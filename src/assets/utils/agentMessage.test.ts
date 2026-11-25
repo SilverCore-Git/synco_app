@@ -198,3 +198,15 @@ describe('agentMessageText (texte final engagé, L15f)', () => {
         expect(() => agentMessageText({ text: 'x', mentionUserIds: ['a|b'] })).toThrow();
     });
 });
+
+describe('text-declaration.json : agentTextCases (texte final rejoué par la crate, L15-rt)', () => {
+    const cases = (td as unknown as { agentTextCases: Array<{ name: string; text: string; mentionUserIds?: string[]; finalText?: string; expect?: string }> }).agentTextCases;
+    test('au moins un cas par règle', () => expect(cases.length).toBeGreaterThanOrEqual(5));
+    for (const c of cases) {
+        test(c.name, () => {
+            const args = { text: c.text, ...(c.mentionUserIds ? { mentionUserIds: c.mentionUserIds } : {}) };
+            if (c.expect === 'invalid_input') expect(() => agentMessageText(args)).toThrow();
+            else expect(agentMessageText(args)).toBe(c.finalText!);
+        });
+    }
+});

@@ -122,6 +122,22 @@ export interface OpenPlanInput {
     knownLocalId: (field: LocalIdField, id: string) => boolean;
     /** Statuts de plan admis à l'ouverture : `proposed` seul pour une décision, plus `accepted`/`executing` pour le suivi et l'exécution. */
     statuses?: readonly string[];
+    /**
+     * `runtimeAuthoredMessages` (12 §4.2) : parmi les messages visés par un `message.edit`, ceux écrits par l'agent
+     * autonome de cet utilisateur vers ce runtime (en-tête `iv` signé, mandat vérifié). Consulté en mode autonome
+     * seulement ; absent ou en échec : aucun (l'édition reste à l'appareil, et un plan qui dit le contraire est refusé).
+     */
+    runtimeAuthored?: (messageIds: readonly string[]) => Promise<ReadonlySet<string>>;
+}
+
+/** `messageId` (dans `args`) des `message.edit` d'un plan déchiffré. */
+export function editedMessageIds(plan: JsonObject): string[] {
+    const actions = Array.isArray(plan.actions) ? plan.actions : [];
+    const out: string[] = [];
+    for (const a of actions) {
+        if (isObj(a) && a.kind === 'message.edit' && isObj(a.args) && typeof a.args.messageId === 'string') out.push(a.args.messageId);
+    }
+    return out;
 }
 
 export interface OpenedPlan {
@@ -150,7 +166,13 @@ export async function openPlan(input: OpenPlanInput): Promise<OpenedPlan> {
         plan = await decryptPlan(input.ck, sessionId, call.planId, call.args);
         if (plan.toolCallId !== call.id) throw new PlanInvalidError('plan_header');
         if (!Array.isArray(plan.actions) || view.actionCount !== plan.actions.length) throw new PlanInvalidError('plan_header');
-        graph = validatePlan(plan, input.context);
+        let context = input.context;
+        if (context.mode === 'auto' && input.runtimeAuthored) {
+            const ids = editedMessageIds(plan);
+            const authored = ids.length ? await input.runtimeAuthored(ids).catch(() => new Set<string>()) : new Set<string>();
+            context = { ...context, runtimeAuthoredMessages: authored };
+        }
+        graph = validatePlan(plan, context);
         checkServedGraph(graph, view.actions);
     } catch (e) {
         if (e instanceof RuntimeFormatError) throw new AiRuntimeError('plan_invalid');

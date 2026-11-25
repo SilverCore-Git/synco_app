@@ -135,8 +135,8 @@ export interface RuntimeRegistry {
     maxDelegationDays: number | null;
 }
 
-/** Forme du certificat (01 §6.2) ; `null` si non conforme. */
-function readCertificate(value: unknown): { cert: RuntimeCertificate; signature: string } | null {
+/** Forme du certificat (01 §6.2) ; `null` si non conforme. Aussi lue hors ligne (auteur `rt1:` d'un message, 03 §10). */
+export function readCertificate(value: unknown): { cert: RuntimeCertificate; signature: string } | null {
     if (!isObj(value) || value.v !== 1) return null;
     const keys = readKeys(value.keys);
     const { orgId, runtimeId, url, adminId, issuedAt, serial, signature } = value;

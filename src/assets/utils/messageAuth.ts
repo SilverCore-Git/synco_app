@@ -353,6 +353,8 @@ export type Rt1AuthorVerifier = (input: {
     delegationId: string;
     senderId: string;
     threadId: string;
+    /** Org du salon (contexte du lecteur) ; `null` : le vérificateur la cherche dans l'annuaire local. */
+    orgId: string | null;
     signed: Uint8Array;
     signature: Uint8Array;
 }) => Promise<'verified' | 'unsigned' | 'invalid'>;
@@ -447,7 +449,10 @@ async function decryptThreadMessageV3(
     let auth: MessageAuthState = 'invalid';
     if (!replayed && p.signature && rt1Verifier) {
         try {
-            auth = await rt1Verifier({ delegationId, senderId: ctx.senderId, threadId: ctx.threadId, signed: enc.encode(signed), signature: fromB64(p.signature) });
+            auth = await rt1Verifier({
+                delegationId, senderId: ctx.senderId, threadId: ctx.threadId, orgId: ctx.reader?.orgId ?? null,
+                signed: enc.encode(signed), signature: fromB64(p.signature),
+            });
         } catch {
             auth = 'invalid';
         }

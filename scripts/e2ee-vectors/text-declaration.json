@@ -1009,5 +1009,54 @@
       "targetAuthor": "rt1:a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "expect": "device"
     }
+  ],
+  "agentTextCases": [
+    {
+      "name": "sans mention : texte tel quel",
+      "text": "Bonjour à tous, la réunion est déplacée à 15 h.",
+      "finalText": "Bonjour à tous, la réunion est déplacée à 15 h."
+    },
+    {
+      "name": "une mention ajoutée en fin, précédée d'une espace",
+      "text": "Bonjour",
+      "mentionUserIds": [
+        "cm3userexample00000000002"
+      ],
+      "finalText": "Bonjour <@:cm3userexample00000000002>"
+    },
+    {
+      "name": "jeton déjà présent : rien n'est ajouté",
+      "text": "Bonjour <@:cm3userexample00000000002>",
+      "mentionUserIds": [
+        "cm3userexample00000000002"
+      ],
+      "finalText": "Bonjour <@:cm3userexample00000000002>"
+    },
+    {
+      "name": "ordre des mentions conservé, doublon ignoré",
+      "text": "Point du jour",
+      "mentionUserIds": [
+        "cm3userexample00000000003",
+        "cm3userexample00000000002",
+        "cm3userexample00000000003"
+      ],
+      "finalText": "Point du jour <@:cm3userexample00000000003> <@:cm3userexample00000000002>"
+    },
+    {
+      "name": "aucune normalisation (espace final, CRLF)",
+      "text": "ligne 1\r\nligne 2 ",
+      "mentionUserIds": [
+        "cm3userexample00000000002"
+      ],
+      "finalText": "ligne 1\r\nligne 2  <@:cm3userexample00000000002>"
+    },
+    {
+      "name": "identifiant de mention invalide",
+      "text": "Bonjour",
+      "mentionUserIds": [
+        "a b"
+      ],
+      "expect": "invalid_input"
+    }
   ]
 }
