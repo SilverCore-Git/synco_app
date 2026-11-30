@@ -6,6 +6,9 @@
 import { ToolManifest, type JsonValue, type PlanContext } from '@/assets/utils/aiActionPlan';
 import type { Org, Category } from '@/types/types';
 import { currentVerifiedMode, type AiRuntimeDeps } from '@/services/aiRuntime';
+import { fetchCurrentDelegation } from '../delegation';
+import { createRt1AuthorVerifier, resolveRuntimeAuthoredMessages } from '../rt1MessageVerifier';
+import { rt1DelegationChecker, rt1VerifierDeps } from '../rt1VerifierInstall';
 import type { LocalIdField } from '../actionPlan';
 import type { ManifestFlags } from '@/services/aiAutoAccept';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
@@ -55,7 +58,11 @@ export interface LoadedPlanEnv {
     flags: ManifestFlags[];
     /** Politique d'org « Toujours accepter » de l'utilisateur ; `unknown` (lecture échouée) vaut refus. */
     autoAcceptPolicy: AutoAcceptPolicy;
+    /** `runtimeAuthoredMessages` (12 §4.2), calculé à l'ouverture du plan depuis l'`iv` signé des messages visés. */
+    runtimeAuthored: (messageIds: readonly string[]) => Promise<ReadonlySet<string>>;
 }
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Lit `GET …/feature-policies/me` ; toute erreur donne `unknown` (échec fermé). */
 export async function readAutoAcceptPolicy(api: AiRuntimeDeps['api'], orgId: string): Promise<AutoAcceptPolicy> {
@@ -74,12 +81,28 @@ export async function loadPlanEnv(
     sessionId: string,
     loadTools: (orgId: string) => Promise<unknown[]>,
 ): Promise<LoadedPlanEnv> {
-    const [tools, verified, registry, autoAcceptPolicy] = await Promise.all([
+    const [tools, verified, registry, autoAcceptPolicy, current] = await Promise.all([
         loadTools(orgId),
         currentVerifiedMode(deps, orgId),
         deps.api.request('GET', `/api/orgs/${encodeURIComponent(orgId)}/ai/runtime`),
         readAutoAcceptPolicy(deps.api, orgId),
+        fetchCurrentDelegation(deps, orgId).catch(() => null),
     ]);
+    // Même règle que le worker (12 §4.2) : message de l'utilisateur, `m3` `rt1:` d'une délégation de lui vers le runtime
+    // de sa délégation courante, mandat vérifié par sa clé de signature ET signature `csk` du message (relecture M2).
+    const checker = rt1DelegationChecker(deps);
+    const runtimeAuthored = (messageIds: readonly string[]) => resolveRuntimeAuthoredMessages({
+        orgId,
+        userId: deps.identity.userId() ?? '',
+        runtimeId: current?.status === 'active' ? current.runtimeId : null,
+        messageIds,
+        async fetchMessage(id) {
+            const r = await deps.api.request('GET', `/api/messages/message/${encodeURIComponent(id)}`);
+            if (r.status !== 200 || !isRecord(r.body)) return null;
+            const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+            return { threadId: str(r.body.threadId), senderId: str(r.body.senderId), content: str(r.body.content), iv: str(r.body.iv) };
+        },
+    }, checker, createRt1AuthorVerifier(rt1VerifierDeps(deps), checker));
     const policy = registry.body && typeof registry.body === 'object' ? (registry.body as { policy?: { toolPolicy?: Record<string, unknown> } }).policy : undefined;
     // Sans règle explicite, `create_thread` se confirme (`ask`) : c'est le cas qui passe par le plan.
     const createThreadAsk = policy?.toolPolicy?.create_thread !== 'auto';
@@ -97,5 +120,6 @@ export async function loadPlanEnv(
         },
         flags: list.map(t => ({ name: t.name, sensitive: t.sensitive === true })),
         autoAcceptPolicy,
+        runtimeAuthored,
     };
 }

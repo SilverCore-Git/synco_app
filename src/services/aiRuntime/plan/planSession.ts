@@ -28,6 +28,8 @@ export interface PlanSessionDeps {
     knownLocalId: (field: LocalIdField, id: string) => boolean;
     resolver: NameResolver;
     flags?: readonly ManifestFlags[];
+    /** `runtimeAuthoredMessages` calculé à l'ouverture (12 §4.2, `loadPlanEnv`). */
+    runtimeAuthored?: (messageIds: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 export type LoadedPlan =
@@ -38,7 +40,7 @@ export async function loadPlan(deps: PlanSessionDeps, call: PendingPlanCall, sta
     if (!call.planId) return { state: 'invalid', code: 'plan_invalid' };
     const view = await fetchPlanView(deps.api, deps.orgId, deps.sessionId, call.planId);
     try {
-        const opened = await openPlan({ ck: deps.ck, pendingToolCall: call, view, context: deps.context, knownLocalId: deps.knownLocalId, statuses });
+        const opened = await openPlan({ ck: deps.ck, pendingToolCall: call, view, context: deps.context, knownLocalId: deps.knownLocalId, statuses, runtimeAuthored: deps.runtimeAuthored });
         return { state: 'ready', opened, view, model: buildPlanModel(opened, deps.resolver, deps.flags) };
     } catch (e) {
         if (e instanceof AiRuntimeError && (e.code === 'plan_invalid' || e.code === 'plan_digest_mismatch')) return { state: 'invalid', code: e.code };

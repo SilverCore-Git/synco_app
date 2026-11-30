@@ -161,7 +161,7 @@ async function init(): Promise<void> {
     flow.value = usePlanFlow({
         session: {
             api: deps.api, ck, orgId: props.orgId, sessionId: props.sessionId, context: env.context, flags: env.flags,
-            resolver, knownLocalId: orgKnownLocalId(() => openedOrg.value),
+            resolver, knownLocalId: orgKnownLocalId(() => openedOrg.value), runtimeAuthored: env.runtimeAuthored,
         },
         pendingCall: async () => {
             const call = asPendingCall(await fetchPendingToolCall(props.orgId, props.sessionId));
