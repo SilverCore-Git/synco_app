@@ -55,23 +55,35 @@ function emitAck<T>(socket: Socket, event: string, payload: unknown, kind: 'read
     });
 }
 
-/** Clé du salon (cache, sinon accès socket + déchiffrement RSA + épinglage FC1), comme le partage de référence. */
-export async function resolveThreadKey(threadId: string): Promise<CryptoKey> {
+/** Réponse du socket `get-thread-access` : la clé scellée et l'enveloppe FC4 de l'utilisateur (L15z : ajout de membres). */
+export interface ThreadAccess {
+    encryptedKey: string;
+    commitment?: string | null;
+    signature?: string | null;
+    envelopeResetAt?: string | null;
+}
+
+/** Clé du salon (cache, sinon accès socket + déchiffrement RSA + épinglage FC1), avec l'accès lu, comme le partage de référence. */
+export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess }> {
     const socket = await socketOrFail();
-    const access = await emitAck<{ encryptedKey?: string; error?: string }>(socket, 'get-thread-access', { threadId });
+    const access = await emitAck<ThreadAccess & { error?: string }>(socket, 'get-thread-access', { threadId });
     if (access?.error || !access?.encryptedKey) throw new DeviceHttpError(403);
     const cached = getCachedThreadKey(threadId);
-    if (cached && cached.encryptedKey === access.encryptedKey) return cached.key;
+    if (cached && cached.encryptedKey === access.encryptedKey) return { key: cached.key, access };
     if (!privateKey.value) throw new AgentMessageError('no_thread_key');
     try {
         const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
         await pinOrCheckKey(key, `thread:${threadId}`, 1);
         setCachedThreadKey(threadId, access.encryptedKey, key);
-        return key;
+        return { key, access };
     } catch (e) {
         if (e instanceof KeyChangedError) throw new AgentMessageError('no_thread_key');
         throw e;
     }
+}
+
+export async function resolveThreadKey(threadId: string): Promise<CryptoKey> {
+    return (await resolveThreadKeyAccess(threadId)).key;
 }
 
 const me = (): string => {
