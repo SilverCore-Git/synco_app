@@ -31,6 +31,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
+import { rotationQueue } from '@/services/keyRotationRunner';
 
 
 const props = defineProps<{
@@ -342,15 +343,17 @@ const initSocketListener = async () => {
 
         // Delay to avoid all users spamming the server at the exact same millisecond
         setTimeout(() => {
-            socket.value?.emit("get-thread-access", { threadId }, async (res: any) => {
-                if (res.encryptedKey && !res.needsReadd) {
+            socket.value?.emit("get-thread-access", { threadId, v: 2 }, async (res: any) => {
+                if (res.encryptedKey && !res.needsReadd && !res.updateRequired) {
                     try {
                         const rawKey = await decryptThreadKeyWithRsa(res.encryptedKey, privateKey.value!);
                         const newEncryptedKey = await encryptThreadKeyForMember(rawKey, trustedKey);
                         // FC4 §2 : signe la copie redistribuée — l'id du
                         // salon est connu ici (contrairement à sa création),
-                        // donc le contexte signé est bien formé.
-                        const envelope = await signKeyEnvelope(rawKey, `thread:${threadId}`, 1).catch(() => null);
+                        // donc le contexte signé est bien formé. Version
+                        // COURANTE de la clé (docs/plan/14 §4.4, PC109).
+                        const version = typeof res.version === 'number' && res.version >= 1 ? res.version : 1;
+                        const envelope = await signKeyEnvelope(rawKey, `thread:${threadId}`, version).catch(() => null);
 
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
@@ -805,6 +808,15 @@ onBeforeUnmount(async () => {
             "
             :class="{ 'stagger-reveal': revealing }"
         >
+
+            <div
+                v-if="rotationQueue"
+                class="absolute bottom-3 left-3 z-50 flex items-center gap-2 px-3 py-2 rounded-xl bg-(--bg2) border border-(--text)/10 text-xs text-(--text2) shadow-lg"
+                role="status"
+            >
+                <i class="bi bi-arrow-repeat animate-spin" />
+                <span>Renouvellement des clés · {{ rotationQueue.done.toLocaleString('fr-FR') }} / {{ rotationQueue.total.toLocaleString('fr-FR') }}</span>
+            </div>
 
             <!-- Organisation bannie : aucun accès à son contenu, ni en
                  lecture ni en écriture — pas de barre d'espaces, de salons,

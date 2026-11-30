@@ -215,6 +215,12 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
     }
 }
 
+/** Adopte la clé qu'on vient de renouveler (rotation, 14 §4.4) : cache de session de l'espace. */
+export function adoptWorkspaceKey(workspaceId: string, key: CryptoKey, version: number): void {
+    workspaceKeyCache.set(workspaceId, key);
+    workspaceKeyVersionCache.set(workspaceId, version);
+}
+
 /**
  * Clé d'espace en une version donnée (14 §3.3, §5.2) : la courante, sinon dérivée par la chaîne `skc1` ; une ancienne
  * version sans maillon (rotation d'avant la chaîne) est lue par sa copie (`GET …/key?version=n`). Épinglée à sa version.

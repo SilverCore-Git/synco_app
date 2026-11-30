@@ -155,6 +155,7 @@ import Popup from '@/components/Popup.vue';
 import WebhooksManager from '@/views/OrgSpace/views/settings/views/components/WebhooksManager.vue';
 import IconSelector from '@/components/common/IconSelector.vue';
 import SpacePermissionsPanel from '@/components/permissions/SpacePermissionsPanel.vue';
+import { startPendingRotations } from '@/services/keyRotationRunner';
 
 const props = defineProps<{
     space: WorkSpace;
@@ -377,6 +378,8 @@ const removeMember = async (id: string) => {
         {
             await WSpubSave();
             toast.show(`Membre retiré avec succès.`, 'success');
+            // Rotation des clés (docs/plan/14 §4.1, D1 = C) : l'appareil qui retire renouvelle, en tâche de fond.
+            void startPendingRotations(props.space.orgId);
         }
         else
         {

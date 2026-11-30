@@ -38,7 +38,7 @@ export class NoFileKeyError extends Error {
 const THREAD_KEY_TIMEOUT_MS = 15000;
 
 /** Clé courante d'un salon et sa version : cache de session, sinon demandée au serveur (get-thread-access, `v: 2`). */
-async function getThreadKey(threadId: string): Promise<{ key: CryptoKey; version: number }> {
+export async function getThreadKey(threadId: string): Promise<{ key: CryptoKey; version: number }> {
     const cached = getCachedThreadKey(threadId);
     if (cached) return { key: cached.key, version: cached.version };
 
