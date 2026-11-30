@@ -50,7 +50,7 @@ const v = raw as unknown as Vectors;
 const fromHex = (h: string) => Uint8Array.from(Buffer.from(h, 'hex'));
 const manifest = ToolManifest.fromJson(v.toolManifest as JsonValue);
 const ctx = (patch: Partial<PlanContext> = {}): PlanContext => ({
-    sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest, mode: 'plan', createThreadAsk: true, ...patch,
+    sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest, mode: 'plan', createThreadAsk: true, availableTools: new Set(['create_thread', 'create_folder', 'create_file']), ...patch,
 });
 const ck = fromHex(v.ckHex);
 const plans: Record<string, JsonObject> = { plan: v.plan, mixedPlan: v.mixedPlan.plan, categoryPlan: v.categoryPlan.plan };
@@ -340,6 +340,19 @@ describe('garde-fous hors vecteurs', () => {
         expect(() => jcs({ a: 1.5 })).toThrow();
         expect(() => jcs({ a: 2 ** 53 })).toThrow();
         expect(jcs({ '｡': 1, '\u{1f600}': 2 })).toBe('{"\u{1f600}":2,"｡":1}');
+    });
+
+    test('kinds historiques liés à leur outil (L15z) : sans l\'outil proposable, plan_kind', () => {
+        const refused = (plan: JsonObject, tools: string[]) =>
+            expect(() => validatePlan(plan, ctx({ availableTools: new Set(tools) }))).toThrow(expect.objectContaining({ detail: 'plan_kind' }));
+        // `thread.create` (et `category.create`) : create_thread ; `folder.create` : create_folder ; `file.create_text` : create_file.
+        refused(v.plan, ['create_folder', 'create_file']);
+        refused(v.plan, ['create_thread', 'create_file']);
+        refused(v.plan, ['create_thread', 'create_folder']);
+        refused(v.categoryPlan.plan, ['create_folder', 'create_file']);
+        // Outil absent du contexte : rien n'est proposable.
+        expect(() => validatePlan(v.plan, ctx({ availableTools: undefined }))).toThrow(expect.objectContaining({ detail: 'plan_kind' }));
+        expect(validatePlan(v.categoryPlan.plan, ctx()).actions.length).toBe(12);
     });
 
     test('exécutants selon le mode ; règle 8 ; délai de l\'org', () => {

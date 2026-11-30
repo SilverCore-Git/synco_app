@@ -3,7 +3,7 @@
     <div class="flex flex-col gap-2">
 
     <div v-if="view.kind === 'search'" class="flex flex-col gap-2">
-        <p class="text-xs text-(--text2) break-words">Recherche envoyée : <span class="text-(--text) font-medium">« {{ view.query }} »</span></p>
+        <p class="text-xs text-(--text2) break-words flex items-center gap-2 flex-wrap"><span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-500"><i class="bi bi-globe2 mr-1" aria-hidden="true"></i>Web</span><span>Recherche envoyée : <span class="text-(--text) font-medium">« {{ view.query }} »</span></span></p>
         <div
             v-for="row in view.rows" :key="row.key"
             class="flex items-start gap-3 bg-black/20 border border-(--text)/10 rounded-xl px-3 py-2.5"
@@ -27,7 +27,7 @@
             </div>
             <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium text-(--text) break-words line-clamp-2">{{ view.title }}</p>
-                <p class="text-[11px] text-(--text)/60 break-all select-all">{{ view.address }}</p>
+                <p class="mt-0.5 flex items-center gap-2 flex-wrap"><span class="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-500"><i class="bi bi-globe2 mr-1" aria-hidden="true"></i>Web</span><span class="text-[11px] text-(--text)/60 break-all select-all">{{ view.address }}</span></p>
                 <p class="text-[11px] text-(--text2)">{{ view.type }} · {{ view.chars.toLocaleString('fr-FR') }} caractères lus<template v-if="view.truncated"> (page coupée)</template></p>
             </div>
         </div>

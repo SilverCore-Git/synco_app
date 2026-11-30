@@ -24,12 +24,12 @@ export const MODULE_LABELS: Record<string, string> = {
 };
 
 const KIND_MODULE: Record<string, string> = {
-    task: 'tasks', event: 'events', thread: 'threads', space: 'spaces', member: 'members', file: 'files', folder: 'files', report: 'reports',
+    task: 'tasks', event: 'events', thread: 'threads', space: 'spaces', member: 'members', file: 'files', folder: 'files', report: 'reports', message: 'messages',
 };
 
 const KIND_ICONS: Record<string, string> = {
     task: 'bi-check2-square', event: 'bi-calendar-event', thread: 'bi-hash', space: 'bi-folder', member: 'bi-person',
-    file: 'bi-file-earmark', folder: 'bi-folder2', report: 'bi-envelope-paper',
+    file: 'bi-file-earmark', folder: 'bi-folder2', report: 'bi-envelope-paper', message: 'bi-chat-left-text',
 };
 
 /** `task:abc` → `task` ; tout ce qui n'est pas de la forme `type:id` → ''. */

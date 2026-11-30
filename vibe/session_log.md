@@ -1642,3 +1642,22 @@ Brancher `planKinds` dans `deviceRunner` quand un lot ajoute un kind.
 
 ### **Reste ouvert**
 `ToolResultBody.vue` garde une branche en dur pour `list_members` (avant le rendu de domaine) : elle lit un tableau, donc `list_members` garde ce format côté API. Recette Firefox : cartes de rôles, d'invitations, de permissions et lien d'invitation.
+
+---
+
+## 📅 **2026-11-30 - Lot L15z (app) : restes de L15**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette navigateur à faire.
+
+### **Changements**
+- `thread.add_members` (`planKinds/thread.add_members.ts`, `agentThreadMembers.ts`) : clés scellées sur l'appareil, enveloppe FC4 signée par l'utilisateur (la route d'appareil n'accepte pas `creatorId`), refus `envelope_not_set` si réinitialisée et pas reposée (PC110).
+- Kinds historiques liés à leur outil (`HISTORIC_KIND_TOOLS`, `aiActionPlan.ts`).
+- Caractères invisibles refusés dans les messages écrits par l'agent (PC111) : `hiddenChars.ts` factorisé, contrôle dans `checkMessageKindArgs`, `validatePlan` et `buildTextDeclarationFor`.
+- Messages de l'appareil fusionnés dans `search_everything` (moteur piloté par le navigateur) : `searchEverythingMerge.ts`, `localMessageSearch.ts`.
+- Badge Web, libellés `web_*`, motifs de la garde dans le dock (`useWebGuard.ts`), `snapshotPending`.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1165 réussis.
+
+### **Reste ouvert**
+Recette Firefox : badge Web, motifs dans le dock, ajout de membres réel (clés, enveloppe), recherche de messages fusionnée.

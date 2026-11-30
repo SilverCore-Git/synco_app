@@ -373,7 +373,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, toRaw, type Ref } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, type Ref } from 'vue';
 import { localLLM } from '@/services/LocalLLMService';
 import { aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncSession, fetchSessions, activeSessionId, clientAgentTurn, resumeClientAgent, activeSessionIsRuntime, loadSession, convertStoredMessagesToChatMessages, chatSessions } from '@/services/AIService';
 import ThreadTextarea from '../components/common/ThreadTextarea.vue';
@@ -392,7 +392,8 @@ import { connectRuntimeConversation } from '@/services/aiRuntime/conversation/co
 import { linkBanner, statusLabel, isBusyStatus } from '@/services/aiRuntime/conversation/status';
 import type { TranscriptMessage } from '@/services/aiRuntime/conversation/transcript';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
-import { isWebGuardTool, loadWebGuard, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
+import { isWebGuardTool } from '@/services/aiRuntime/conversation/webGuard';
+import { useWebGuard } from '@/services/aiRuntime/conversation/useWebGuard';
 import { fetchPendingToolCall } from '@/services/aiRuntime/conversation/wiring';
 import { openConversationKey } from '@/services/aiRuntime';
 import MarkdownRender from './MarkdownRender.vue';
@@ -405,11 +406,8 @@ import { isLittleScreen } from '@/assets/var';
 const route = useRoute();
 const router = useRouter();
 import sfetch from '@/assets/utils/sfetch';
-import globalVectorWorker from '@/services/GlobalVectorWorker';
-
-import { localSearchDB } from '@/services/LocalSearchVectorDB';
-import { SearchSyncService } from '@/services/SearchSyncService';
-import { generateThreadKey, encryptThreadKeyForMember, privateKey } from '@/assets/utils/crypto';
+import { searchLocalIndex } from '@/services/agent/localMessageSearch';
+import { generateThreadKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
@@ -784,28 +782,8 @@ const executeClientTool = async (name: string, args: any, clientValue?: string):
   const orgId = route.params.orgId as string;
 
   if (name === 'search_messages') {
-    const org = openedOrg.value;
-    if (org && org.spaces && privateKey.value) {
-      for (const space of org.spaces) {
-        await SearchSyncService.restoreWorkspaceIndexes(space.id, toRaw(privateKey.value));
-      }
-    }
     const query = args.query;
-    const workerId = Date.now().toString();
-    const vector = await new Promise<number[]>((resolve, reject) => {
-      const handler = (e: MessageEvent) => {
-        if (e.data.id === workerId && e.data.status === 'complete') {
-          globalVectorWorker.removeEventListener('message', handler);
-          resolve(e.data.vector);
-        } else if (e.data.id === workerId && e.data.status === 'error') {
-          globalVectorWorker.removeEventListener('message', handler);
-          reject(new Error(e.data.error));
-        }
-      };
-      globalVectorWorker.addEventListener('message', handler);
-      globalVectorWorker.postMessage({ id: workerId, text: query, type: 'SEARCH' });
-    });
-    const searchResults = await localSearchDB.searchByVector(vector, query, undefined, 5);
+    const searchResults = await searchLocalIndex(query);
     return { query, results: searchResults.map(toLlmSearchHit) };
   }
 
@@ -931,27 +909,13 @@ const pendingAction = computed<{ idx: number; tool: ToolStep } | null>(() => {
  * Motifs de la garde web (10 §4.4) de l'appel en attente : `pendingToolCall.guard` relu par l'API et déchiffré
  * sous `CK`. Runtime seulement ; jamais bloquant (sans motifs, la carte montre le texte exact).
  */
-const webGuard = ref<WebGuard | null>(null);
-const webGuardState = ref<'loading' | 'ready' | 'none' | 'error'>('none');
-let webGuardToken = 0;
-watch(() => (isRuntime.value && pendingAction.value && isWebGuardTool(pendingAction.value.tool.name) ? pendingAction.value.tool.toolCallId : null), async (toolCallId) => {
-  const token = ++webGuardToken;
-  webGuard.value = null;
-  webGuardState.value = 'none';
-  const orgId = openedOrg.value?.id;
-  const sessionId = activeSessionId.value;
-  if (!toolCallId || !orgId || !sessionId) return;
-  webGuardState.value = 'loading';
-  try {
-    const deps = runtimeDeps();
-    const g = await loadWebGuard({ fetchPending: () => fetchPendingToolCall(orgId, sessionId), openKey: () => openConversationKey(deps, orgId, sessionId) }, sessionId, toolCallId);
-    if (token !== webGuardToken) return;
-    webGuard.value = g;
-    webGuardState.value = g ? 'ready' : 'none';
-  } catch {
-    if (token === webGuardToken) webGuardState.value = 'error';
-  }
-}, { immediate: true });
+const { guard: webGuard, state: webGuardState } = useWebGuard({
+  toolCallId: () => (isRuntime.value && pendingAction.value && isWebGuardTool(pendingAction.value.tool.name) ? pendingAction.value.tool.toolCallId : null),
+  sessionId: () => activeSessionId.value,
+  snapshotPending: () => runtime.snapshotPending.value,
+  fetchPending: async () => (openedOrg.value?.id && activeSessionId.value ? fetchPendingToolCall(openedOrg.value.id, activeSessionId.value) : null),
+  openKey: () => openConversationKey(runtimeDeps(), openedOrg.value!.id, activeSessionId.value!),
+});
 
 /** Décision sur un outil en attente d'une conversation runtime : le runtime reprend et le flux continue. */
 function decideOnRuntime(tool: ToolStep, accept: boolean, value?: string) {

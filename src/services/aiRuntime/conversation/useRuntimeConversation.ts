@@ -38,6 +38,8 @@ export function useRuntimeConversation(deps: RuntimeConversationDeps) {
     const error = ref<string | null>(null);
     const source = shallowRef<RuntimeEventSource | null>(null);
     const planToolCallId = ref<string | null>(null);
+    /** `pendingToolCall` du dernier snapshot (porte le `guard` chiffré d'un appel web retenu, 10 §4.4). */
+    const snapshotPending = shallowRef<unknown>(null);
     let st = newTranscriptState();
     let generation = 0;
     let currentSession: string | null = null;
@@ -53,6 +55,7 @@ export function useRuntimeConversation(deps: RuntimeConversationDeps) {
         const last = msgs[msgs.length - 1];
         st = { open: !!last && last.role === 'assistant' && isBusyStatus(snap.status) };
         const pending = snap.pendingToolCall;
+        snapshotPending.value = pending ?? null;
         if (pending && typeof pending === 'object' && (pending as { name?: unknown }).name === PLAN_TOOL) {
             const id = (pending as { id?: unknown }).id;
             if (typeof id === 'string') {
@@ -142,7 +145,7 @@ export function useRuntimeConversation(deps: RuntimeConversationDeps) {
     const answer = (toolCallId: string, value: string) => guarded(s => s.answer(toolCallId, value));
     const cancel = () => guarded(s => s.cancel());
 
-    return { link, status, error, source, planToolCallId, open, close, send, confirm, answer, cancel };
+    return { link, status, error, source, planToolCallId, snapshotPending, open, close, send, confirm, answer, cancel };
 }
 
 export type RuntimeConversation = ReturnType<typeof useRuntimeConversation>;

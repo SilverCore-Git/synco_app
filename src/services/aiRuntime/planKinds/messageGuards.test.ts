@@ -24,7 +24,7 @@ const OTHER_THREAD = 'cm3threadexample000000009';
 const MSG = 'cm3messageexample00000001';
 const ctx = (patch: Partial<PlanContext> = {}): PlanContext => ({
     sessionId: SESSION, maxLifetimeSecs: 604_800, manifest: new ToolManifest(), mode: 'auto', createThreadAsk: true,
-    availableTools: new Set(['send_message', 'forward_message', 'edit_message', 'send_dm', 'edit_dm']), ...patch,
+    availableTools: new Set(['send_message', 'forward_message', 'edit_message', 'send_dm', 'edit_dm', 'create_thread', 'create_file']), ...patch,
 });
 const plan = (...actions: JsonObject[]): JsonObject => ({
     v: 1, planId: '6c2d3e4f-5061-4b72-8c83-a4b5c6d7e8f9', sessionId: SESSION, toolCallId: 'call_9', createdAt: 1_795_000_000, expiresAt: 1_795_000_900, summary: 'x',

@@ -52,6 +52,8 @@ export const TOOL_LABELS: Record<string, { label: string; icon: string }> = {
     ask_question: { label: 'Question à l\'utilisateur', icon: 'bi-question-circle' },
     create_email_report: { label: "Création d'un rapport e-mail", icon: 'bi-envelope-paper' },
     list_email_reports: { label: 'Liste des rapports e-mail', icon: 'bi-envelope-paper' },
+    web_search: { label: 'Recherche sur internet', icon: 'bi-globe2' },
+    web_fetch: { label: 'Lecture d’une page web', icon: 'bi-file-earmark-text' },
 };
 
 export function toolLabel(name: string) {

@@ -859,6 +859,8 @@ const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     chat: async function* (messages) { yield* await aiService.chat(messages); },
     interrupt: () => aiService.interrupt(),
     allowedTools: aiService.isLocal && localLLM.selectedModel.value?.tier === 3 ? SMALL_MODEL_TOOLS : undefined,
+    // Messages de l'appareil fusionnés dans `search_everything` (L15z) : index local déchiffré, rien envoyé à l'API.
+    searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),
 });
 
 /** Tour d'agent d'un moteur piloté par le navigateur. Le message de l'utilisateur est déjà dans aiSessionMessages. */

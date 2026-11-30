@@ -12,7 +12,7 @@ import { runDevicePhase, type DeviceCall } from './deviceRunner';
 interface V { sessionId: string; planId: string; ckHex: string; plan: JsonObject; planValue: string; planExecutors: ('device' | 'agent')[]; toolManifest: JsonValue; serverDigests: { plan: string | null; n: number | null; sha256Hex: string }[] }
 const v = raw as unknown as V;
 const ck = Uint8Array.from(Buffer.from(v.ckHex, 'hex'));
-const context: PlanContext = { sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true };
+const context: PlanContext = { sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true, availableTools: new Set(['create_thread', 'create_folder', 'create_file']) };
 const SPACE = (v.plan.actions as JsonObject[])[0]!.args as JsonObject;
 const actionsClear = v.plan.actions as JsonObject[];
 

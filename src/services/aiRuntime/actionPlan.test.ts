@@ -17,7 +17,7 @@ interface V {
 const v = raw as unknown as V;
 const ck = Uint8Array.from(Buffer.from(v.ckHex, 'hex'));
 const ctx = (patch: Partial<PlanContext> = {}): PlanContext => ({
-    sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true, ...patch,
+    sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true, availableTools: new Set(['create_thread', 'create_folder', 'create_file']), ...patch,
 });
 const SPACE = (v.plan.actions as JsonObject[])[0]!.args as JsonObject;
 const known = (_f: string, id: string) => id === SPACE.spaceId;

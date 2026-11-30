@@ -3,6 +3,7 @@ import { buildClientAgentSystemPrompt, type AgentToolSpec } from './clientAgentP
 import { buildTranscript, type EngineMessage } from './clientAgentTranscript';
 import { ThinkTagSplitter } from './thinkTagSplitter';
 import { rememberToolDomains } from '@/components/ai/results/toolDomains';
+import { isMessagesDelegated, limitOf, mergeMessageHits, wantsMessages, type LocalSearchHit } from './searchEverythingMerge';
 
 // Boucle d'agent pour les moteurs pilotés par le navigateur (WebGPU local, serveur custom). Elle émet
 // exactement les mêmes événements que le flux SSE de synco_api (aiTurnRunner.ts) : l'interface
@@ -29,6 +30,8 @@ export interface ClientAgentDeps {
     interrupt: () => void;
     /** Restreint le manifeste (petits modèles qui se perdent dans une longue liste d'outils). */
     allowedTools?: string[];
+    /** Recherche des messages sur l'appareil (index local déchiffré), fusionnée dans `search_everything` (L15z). */
+    searchMessages?: (query: string) => Promise<LocalSearchHit[]>;
 }
 
 export interface PendingClientTool {
@@ -80,6 +83,19 @@ export const executeServerTool = async (orgId: string, name: string, args: any):
     if (!res.ok) return { error: body?.error || `Erreur ${res.status} pendant l'exécution de l'outil.` };
     return body?.data ?? {};
 };
+
+/** Exécute un outil serveur ; `search_everything` reçoit en plus les messages cherchés localement (jamais envoyés à l'API). */
+async function runServerTool(deps: ClientAgentDeps, name: string, args: any): Promise<any> {
+    const result = await executeServerTool(deps.orgId, name, args);
+    if (name !== 'search_everything' || !deps.searchMessages || !isMessagesDelegated(result) || !wantsMessages(args)) return result;
+    try {
+        const query = typeof args?.query === 'string' ? args.query : '';
+        return mergeMessageHits(result, query ? await deps.searchMessages(query) : [], limitOf(args));
+    } catch {
+        // Index local indisponible : la réponse du serveur reste telle quelle (`messages.delegated`), search_messages reste possible.
+        return result;
+    }
+}
 
 const newId = () => `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -143,7 +159,7 @@ async function* runLoop(deps: ClientAgentDeps): AsyncGenerator<AgentEvent> {
         }
 
         if (spec.category === 'server' && !spec.mutating) {
-            const result = await executeServerTool(deps.orgId, name, args);
+            const result = await runServerTool(deps, name, args);
             yield { type: 'tool_call_result', toolCallId, name, args, mutating: false, result };
             continue;
         }
@@ -166,7 +182,7 @@ export async function* resumeClientAgentTurn(deps: ClientAgentDeps, tool: Pendin
     if (tool.category === 'client') {
         result = decision.clientResult ?? { error: 'Aucun résultat fourni par le client.' };
     } else if (decision.accepted) {
-        result = await executeServerTool(deps.orgId, tool.name, tool.args ?? {});
+        result = await runServerTool(deps, tool.name, tool.args ?? {});
     } else {
         result = { error: "Action refusée par l'utilisateur." };
     }

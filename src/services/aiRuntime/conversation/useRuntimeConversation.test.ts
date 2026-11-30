@@ -118,6 +118,15 @@ describe('conversation runtime', () => {
         expect(h.messages.value[1]!.parts![2]).toEqual({ type: 'text', text: ' suite' });
     });
 
+    test('snapshot : le pendingToolCall (avec son guard web) est conservé pour la lecture des motifs (L15z)', async () => {
+        const h = await setup();
+        const guard = await encryptAiFieldStrict(ck, SID, 'call_w', 'web_guard', JSON.stringify({ v: 1, reasons: ['member_name'], spans: [] }));
+        const state = JSON.stringify({ messages: [{ role: 'user', content: 'Cherche' }], status: 'awaiting_confirmation', pendingToolCall: { id: 'call_w', name: 'web_search', guard } });
+        h.s.push({ v: 1, t: 'snapshot', epoch: 3, seq: 4, state: await encryptAiFieldStrict(ck, SID, '__snapshot__', 'snapshot:3:4', state) });
+        await h.flush();
+        expect(h.conv.snapshotPending.value).toMatchObject({ id: 'call_w', guard });
+    });
+
     test('coupure : reprise, puis hors ligne = lecture seule, envoi refusé', async () => {
         const h = await setup();
         h.s.drop(1006);
