@@ -13,6 +13,7 @@
  */
 import { parseArgRef, type JsonObject, type JsonValue } from './aiActionPlan';
 import { isValidId, toHex } from './runtimeCert';
+import { hasHiddenChars } from './hiddenChars';
 import type { MandateMode } from './runtimeDelegation';
 import {
     agentMessageText, isWellFormedText, signTextDeclaration, textCommit, textSalt, type TextDeclaration, type TextDeclarationKind,
@@ -53,7 +54,7 @@ const distinctIds = (v: JsonValue, max: number): boolean =>
 /**
  * `args` stricts d'une action de message (12 §4.2) : champ inconnu, type, bornes (texte 1 à 8 000 ; 0 à 2 000 avec
  * `forwardOf`), listes d'identifiants distincts. Un champ fourni par `argsRefs` est absent d'`args` mais compte
- * comme présent ; `argsRefs` ne vise qu'un champ d'identifiant du kind. `tool` est interdit hors `server.call`.
+ * comme présent ; `argsRefs` ne vise qu'un champ d'identifiant du kind. Texte sans caractère invisible (PC111). `tool` est interdit hors `server.call`.
  */
 export function checkMessageKindArgs(action: JsonObject): boolean {
     const kind = action.kind;
@@ -75,7 +76,8 @@ export function checkMessageKindArgs(action: JsonObject): boolean {
             
             case 'ids10': if (!distinctIds(v, 10)) return false; break;
             case 'text': {
-                if (typeof v !== 'string' || !isWellFormedText(v)) return false;
+                // PC111 : texte écrit par l'agent, caractères invisibles refusés sans nettoyage (comme le support, L15j).
+                if (typeof v !== 'string' || !isWellFormedText(v) || hasHiddenChars(v)) return false;
                 const n = chars(v);
                 if (forward ? n > MAX_FORWARD_COMMENT : n < 1 || n > MAX_TEXT) return false;
                 break;
@@ -166,6 +168,8 @@ export async function buildTextDeclarationFor(action: JsonObject, input: Declara
     const t = messageTarget(action);
     const args = isObj(action.args) ? action.args : {};
     if (!t || typeof n !== 'number' || typeof args.text !== 'string') throw new Error('text_declaration_unavailable');
+    // PC111 : jamais de déclaration signée pour un texte à caractères invisibles (le runtime l'écrirait tel quel).
+    if (hasHiddenChars(args.text)) throw new Error('text_hidden_chars');
     const mentions = Array.isArray(args.mentionUserIds) ? args.mentionUserIds.filter((x): x is string => typeof x === 'string') : undefined;
     const text = agentMessageText({ text: args.text, mentionUserIds: mentions });
     const salt = await textSalt(input.ck, input.sessionId, input.planId, n);

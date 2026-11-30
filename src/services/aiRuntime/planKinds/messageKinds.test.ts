@@ -183,6 +183,28 @@ describe('exécution : refus locaux avant tout envoi', () => {
         expect(checkMessageKindArgs(act(11))).toBe(false);
     });
 
+    test('caractères invisibles refusés sans nettoyage dans le texte de l’agent (PC111, comme le support)', () => {
+        const act = (kind: string, text: string): JsonObject => ({ ...reference.find(a => a.kind === kind)!, args: { ...(reference.find(a => a.kind === kind)!.args as JsonObject), text } });
+        for (const kind of Object.keys(mods)) {
+            expect(checkMessageKindArgs(act(kind, 'Bonjour\nà demain\t😀'))).toBe(true);
+            for (const bad of ['a\u200bb', 'a\u202eb', 'a\u00adb', 'a\u{e0041}b', 'a\u2060b', 'a\rb', 'a\u0007b', '\ufeffa']) {
+                expect(checkMessageKindArgs(act(kind, bad))).toBe(false);
+            }
+        }
+        // Un transfert : le commentaire est un texte de l'agent aussi.
+        expect(checkMessageKindArgs({ kind: 'message.send', args: { threadId: 'cm3threadexample000000001', text: 'x\u200b', forwardOf: 'cm3messageexample00000001' } })).toBe(false);
+    });
+
+    test('validatePlan refuse un texte à caractère invisible (plan_args) ; l’exécutant d’appareil le refuse avant l’envoi', () => {
+        inject();
+        for (const kind of Object.keys(mods)) {
+            const a = reference.find(x => x.kind === kind)!;
+            const bad = plan({ kind, args: { ...(a.args as JsonObject), text: 'sal\u200but' } });
+            expect(() => validatePlan(bad, ctx())).toThrow(expect.objectContaining({ detail: 'plan_args' }));
+            expect(validatePlan(plan({ kind, args: { ...(a.args as JsonObject), text: 'salut' } }), ctx())).toBeDefined();
+        }
+    });
+
     test('args de référence : l’exécutant et le worker partagent la même validation', () => {
         for (const kind of Object.keys(mods)) expect(checkMessageKindArgs({ ...reference.find(a => a.kind === kind)! })).toBe(true);
     });

@@ -19,6 +19,7 @@ import { TEXT_FILE_FORMATS } from './textFileFormats';
 import { planKindDescription } from '@/services/aiRuntime/planKinds';
 import type { PlanKindTool } from '@/services/aiRuntime/planKinds/registry';
 import { isMessageKind, messageKindExecutor } from './agentMessagePlan';
+import { hasHiddenChars } from './hiddenChars';
 
 const enc = new TextEncoder();
 
@@ -739,6 +740,8 @@ export function validatePlan(plan: JsonValue, ctx: PlanContext): PlanGraph {
             const spec = schema.get(field);
             if (!spec || !checkArg(spec, value)) throw fail('plan_args');
         }
+        // PC111 : texte écrit par l'agent, caractères invisibles refusés sans nettoyage (ce qui est lu est ce qui part).
+        if (isMessageKind(kind) && typeof args.text === 'string' && hasHiddenChars(args.text)) throw fail('plan_args');
         if (kind === 'file.create_text') {
             const name = str(args, 'name') ?? '';
             const dot = name.lastIndexOf('.');

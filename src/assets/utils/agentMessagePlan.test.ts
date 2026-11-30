@@ -81,6 +81,14 @@ describe('déclaration de la décision (12 §10.7, étape 2) avec le code réel'
         expect((await verifyTextDeclaration(msg, seg, encodeTextEnvelope(salt, 'Salut'), deps)).reason).toBe('text_mismatch');
     });
 
+    test('texte à caractère invisible (PC111) : aucune déclaration signée, même si le plan est arrivé jusque-là', async () => {
+        const input = { ck: fromHex(td.keys.ckHex), sessionId: td.ids.sessionId, planId: td.ids.planId, orgId: td.ids.orgId, userId: td.ids.userId, userSignKey: await importEcdsaPrivate(fromHex(td.keys.userSignKey.privateScalarHex)) };
+        const send = (text: string) => buildTextDeclarationFor({ n: 1, kind: 'message.send', args: { threadId: td.ids.threadId, text } }, input);
+        await expect(send('Bon\u200bjour')).rejects.toThrow('text_hidden_chars');
+        await expect(send('Bonjour\u{e0041}')).rejects.toThrow('text_hidden_chars');
+        expect(await send('Bonjour\nà demain')).toContain('td1');
+    });
+
     test('action sans texte dans args (texte par argsRefs) : aucune déclaration possible', async () => {
         const input = { ck: fromHex(td.keys.ckHex), sessionId: td.ids.sessionId, planId: td.ids.planId, orgId: td.ids.orgId, userId: td.ids.userId, userSignKey: await importEcdsaPrivate(fromHex(td.keys.userSignKey.privateScalarHex)) };
         await expect(buildTextDeclarationFor({ n: 2, kind: 'message.send', args: { threadId: 't' }, argsRefs: { text: '$1.id' } }, input)).rejects.toThrow();
