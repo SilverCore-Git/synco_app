@@ -12,7 +12,7 @@ const v = raw as unknown as V;
 /** Annuaire local qui connaît l'espace du vecteur : un lieu inconnu interdirait la carte (PC76). */
 const spaceKnown: NameResolver = { resolve: (kind, id) => (kind === 'space' && id === (((v.plan.actions as JsonObject[])[0]!.args as JsonObject).spaceId as string) ? 'Chantiers' : null) };
 const ck = Uint8Array.from(Buffer.from(v.ckHex, 'hex'));
-const context: PlanContext = { sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true };
+const context: PlanContext = { sessionId: v.sessionId, maxLifetimeSecs: 604_800, manifest: ToolManifest.fromJson(v.toolManifest), mode: 'plan', createThreadAsk: true, availableTools: new Set(['create_thread', 'create_folder', 'create_file']) };
 const SPACE = (v.plan.actions as JsonObject[])[0]!.args as JsonObject;
 const call = { id: 'call_7', name: 'propose_actions', planId: v.planId, args: v.planValue };
 

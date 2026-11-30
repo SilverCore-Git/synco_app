@@ -24,7 +24,7 @@ afterEach(() => setPlanKindModules(undefined));
 const reference = (pk.validationCases[0] as unknown as { plan: { actions: JsonObject[] } }).plan.actions;
 const ctx = (patch: Partial<PlanContext> = {}): PlanContext => ({
     sessionId: 's1', maxLifetimeSecs: 3600, manifest: new ToolManifest(), mode: 'ask', createThreadAsk: true,
-    availableTools: new Set([...Object.values(TOOL), 'forward_message']), ...patch,
+    availableTools: new Set([...Object.values(TOOL), 'forward_message', 'create_thread']), ...patch,
 });
 const plan = (...actions: JsonObject[]): JsonObject => ({
     v: 1, planId: 'p1', sessionId: 's1', toolCallId: 't1', createdAt: 1000, expiresAt: 2000, summary: 'x',

@@ -555,6 +555,18 @@ type HistoricKind = 'category.create' | 'thread.create' | 'folder.create' | 'fil
 export type ActionKind = string;
 const ACTION_KINDS: readonly string[] = ['category.create', 'thread.create', 'folder.create', 'file.create_text', 'server.call'];
 
+/**
+ * Lien kind → outil des kinds historiques (L15z, même règle que les kinds du registre) : un kind n'est admis que si
+ * l'outil qui le produit est proposable à l'org. `category.create` s'attache à `create_thread` (« une catégorie et ses
+ * salons », PC58) ; `server.call` suit le manifeste (outil nommé).
+ */
+const HISTORIC_KIND_TOOLS: Readonly<Record<string, string>> = {
+    'category.create': 'create_thread',
+    'thread.create': 'create_thread',
+    'folder.create': 'create_folder',
+    'file.create_text': 'create_file',
+};
+
 /** Champs exportés (12 §4). */
 export const actionExports = (kind: ActionKind): readonly string[] =>
     kind === 'server.call' ? ['id'] : ACTION_KINDS.includes(kind) ? ['id', 'spaceId'] : (planKindDescription(kind)?.exports ?? ['id']);
@@ -710,6 +722,8 @@ export function validatePlan(plan: JsonValue, ctx: PlanContext): PlanGraph {
         const kind = kindText as ActionKind;
         // Kind déclaré par le registre : lié à son outil, qui doit être proposable à l'org (pas `deny`).
         const declared = ACTION_KINDS.includes(kind) ? undefined : planKindDescription(kind);
+        const historicTool = HISTORIC_KIND_TOOLS[kind];
+        if (historicTool !== undefined && !ctx.availableTools?.has(historicTool)) throw fail('plan_kind');
         if (declared && !declaredToolAvailable(declared.tool, action, ctx)) throw fail('plan_kind');
         let schema: ArgsSchema | undefined;
         if (kind === 'server.call') {
