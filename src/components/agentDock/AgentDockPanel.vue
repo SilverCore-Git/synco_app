@@ -117,6 +117,8 @@
       <PendingActionBar
         v-if="pendingTool"
         :tool="pendingTool"
+        :guard="webGuard"
+        :guard-state="webGuardState"
         @accept="decide(true)"
         @always-accept="decide(true)"
         @reject="decide(false)"
@@ -161,6 +163,10 @@ import MarkdownRender from '@/views/OrgSpace/views/MarkdownRender.vue';
 import type { ToolStep, TurnPart } from '@/views/OrgSpace/components/ai/agentTypes';
 import { activeSessionId, activeSessionIsRuntime, aiSessionMessages, chatSessions, convertStoredMessagesToChatMessages, fetchSessions, loadSession } from '@/services/AIService';
 import { useRuntimeConversation } from '@/services/aiRuntime/conversation/useRuntimeConversation';
+import { isWebGuardTool } from '@/services/aiRuntime/conversation/webGuard';
+import { useWebGuard } from '@/services/aiRuntime/conversation/useWebGuard';
+import { fetchPendingToolCall } from '@/services/aiRuntime/conversation/wiring';
+import { openConversationKey } from '@/services/aiRuntime';
 import { connectRuntimeConversation } from '@/services/aiRuntime/conversation/connect';
 import { linkBanner, isBusyStatus } from '@/services/aiRuntime/conversation/status';
 import type { TranscriptMessage } from '@/services/aiRuntime/conversation/transcript';
@@ -234,6 +240,15 @@ const pendingTool = computed<ToolStep | null>(() => {
   if (!msg?.viaAgentLoop) return null;
   const part = (msg.parts || []).find(p => p.type === 'tool' && p.tool.status === 'pending');
   return part && part.type === 'tool' ? part.tool : null;
+});
+
+// Motifs de la garde web (10 §4.4) : lus dans le snapshot, sinon relus par l'API ; jamais bloquants.
+const { guard: webGuard, state: webGuardState } = useWebGuard({
+  toolCallId: () => (pendingTool.value && isWebGuardTool(pendingTool.value.name) ? pendingTool.value.toolCallId : null),
+  sessionId: () => props.entry.sessionId,
+  snapshotPending: () => runtime.snapshotPending.value,
+  fetchPending: () => fetchPendingToolCall(props.entry.orgId, props.entry.sessionId!),
+  openKey: () => openConversationKey(runtimeDeps(), props.entry.orgId, props.entry.sessionId!),
 });
 
 function decide(accept: boolean, value?: string): void {

@@ -392,7 +392,8 @@ import { connectRuntimeConversation } from '@/services/aiRuntime/conversation/co
 import { linkBanner, statusLabel, isBusyStatus } from '@/services/aiRuntime/conversation/status';
 import type { TranscriptMessage } from '@/services/aiRuntime/conversation/transcript';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
-import { isWebGuardTool, loadWebGuard, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
+import { isWebGuardTool } from '@/services/aiRuntime/conversation/webGuard';
+import { useWebGuard } from '@/services/aiRuntime/conversation/useWebGuard';
 import { fetchPendingToolCall } from '@/services/aiRuntime/conversation/wiring';
 import { openConversationKey } from '@/services/aiRuntime';
 import MarkdownRender from './MarkdownRender.vue';
@@ -908,27 +909,13 @@ const pendingAction = computed<{ idx: number; tool: ToolStep } | null>(() => {
  * Motifs de la garde web (10 §4.4) de l'appel en attente : `pendingToolCall.guard` relu par l'API et déchiffré
  * sous `CK`. Runtime seulement ; jamais bloquant (sans motifs, la carte montre le texte exact).
  */
-const webGuard = ref<WebGuard | null>(null);
-const webGuardState = ref<'loading' | 'ready' | 'none' | 'error'>('none');
-let webGuardToken = 0;
-watch(() => (isRuntime.value && pendingAction.value && isWebGuardTool(pendingAction.value.tool.name) ? pendingAction.value.tool.toolCallId : null), async (toolCallId) => {
-  const token = ++webGuardToken;
-  webGuard.value = null;
-  webGuardState.value = 'none';
-  const orgId = openedOrg.value?.id;
-  const sessionId = activeSessionId.value;
-  if (!toolCallId || !orgId || !sessionId) return;
-  webGuardState.value = 'loading';
-  try {
-    const deps = runtimeDeps();
-    const g = await loadWebGuard({ fetchPending: () => fetchPendingToolCall(orgId, sessionId), openKey: () => openConversationKey(deps, orgId, sessionId) }, sessionId, toolCallId);
-    if (token !== webGuardToken) return;
-    webGuard.value = g;
-    webGuardState.value = g ? 'ready' : 'none';
-  } catch {
-    if (token === webGuardToken) webGuardState.value = 'error';
-  }
-}, { immediate: true });
+const { guard: webGuard, state: webGuardState } = useWebGuard({
+  toolCallId: () => (isRuntime.value && pendingAction.value && isWebGuardTool(pendingAction.value.tool.name) ? pendingAction.value.tool.toolCallId : null),
+  sessionId: () => activeSessionId.value,
+  snapshotPending: () => runtime.snapshotPending.value,
+  fetchPending: async () => (openedOrg.value?.id && activeSessionId.value ? fetchPendingToolCall(openedOrg.value.id, activeSessionId.value) : null),
+  openKey: () => openConversationKey(runtimeDeps(), openedOrg.value!.id, activeSessionId.value!),
+});
 
 /** Décision sur un outil en attente d'une conversation runtime : le runtime reprend et le flux continue. */
 function decideOnRuntime(tool: ToolStep, accept: boolean, value?: string) {
