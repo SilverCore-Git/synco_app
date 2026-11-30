@@ -1,0 +1,142 @@
+import { openedOrg } from '@/assets/var';
+import { KeyChangedError, pinOrCheckKey, type KeyContext } from './keyPinning';
+import { KeyEnvelopeError, verifyKeyEnvelopeFrom, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
+import { lookupCreatorSignKey } from './keyTrust';
+import { ChainInvalidError, isChainShape, openKeyChainLink, type ChainContext } from './keyChain';
+import { registerKeyCache } from './keyCaches';
+import sfetch from './sfetch';
+
+/**
+ * Clés de salon et d'espace versionnées après une rotation (synco_ai_runtime/docs/plan/14 §3).
+ *
+ * - Première vue d'une version : enveloppe FC4 vérifiée (§3.4). La version 1 garde le TOFU de FC4 (une enveloppe absente
+ *   est tolérée) ; une version n ≥ 2 EXIGE une enveloppe, signée par un MEMBRE (jamais `rt1:`), sinon refus : l'API
+ *   ne peut pas injecter une version non signée.
+ * - Versions plus anciennes : dérivées de la clé courante par la chaîne `skc1` (§3.3). Une clé dérivée est authentique
+ *   (elle sort d'un chiffré authentifié sous une clé déjà vérifiée) ; si une épingle existe pour (ctx, v), elle doit lui
+ *   être égale (sinon `KeyChangedError`), sinon elle est épinglée. Mémoire seulement, effacée au verrouillage.
+ */
+
+export interface ServedEnvelope {
+    creatorId?: string | null;
+    commitment?: string | null;
+    signature?: string | null;
+}
+
+/**
+ * Règle du lecteur pour la clé courante servie (§3.4). `memberIds` : membres du salon ou de l'espace dans la liste servie
+ * au moment de la première vue (contrôle faible, mais il écarte au moins un ex-membre correctement retiré).
+ */
+export async function verifyServedKeyEnvelope(
+    rawKey: CryptoKey | ArrayBuffer,
+    ctx: KeyContext,
+    version: number,
+    data: ServedEnvelope,
+    memberIds: readonly string[],
+): Promise<void> {
+    if (version < 2) {
+        await verifyKeyEnvelopeIfPresent(rawKey, ctx, version, data);
+        return;
+    }
+    const { creatorId, commitment, signature } = data;
+    // Une version ≥ 2 sans enveloppe : refusée (pas de TOFU).
+    if (!creatorId || !commitment || !signature) throw new KeyEnvelopeError('untrusted-creator');
+    // `rt1:` refusé pour n ≥ 2 en v1 (D2 = A : le runtime ne renouvelle jamais).
+    if (creatorId.startsWith('rt1:') || !memberIds.includes(creatorId)) throw new KeyEnvelopeError('untrusted-creator');
+    const signKey = lookupCreatorSignKey(creatorId);
+    if (!signKey) throw new KeyEnvelopeError('untrusted-creator');
+    // `trusted` ou `history` : accepté (verifyKeyEnvelopeFrom) ; toute autre issue lève.
+    await verifyKeyEnvelopeFrom(rawKey, { ctx, version, commitment, signature }, creatorId, signKey);
+}
+
+/** Membres connus d'un salon (liste servie) : ses membres, sinon ceux de l'organisation ouverte. */
+export function threadMemberIds(threadId: string): string[] {
+    const org = openedOrg.value;
+    const all = [...(org?.home?.threads ?? []), ...(org?.spaces ?? []).flatMap((s) => s.threads ?? [])];
+    const thread = all.find((t) => t.id === threadId);
+    if (thread && thread.membersId.length > 0) return thread.membersId;
+    return (org?.members ?? []).map((m) => m.userId);
+}
+
+/** Membres connus d'un espace. */
+export function spaceMemberIds(spaceId: string): string[] {
+    return openedOrg.value?.spaces?.find((s) => s.id === spaceId)?.membersId ?? [];
+}
+
+// ── Chaîne ────────────────────────────────────────────────────────────
+
+export interface ChainPage {
+    links: Array<{ version: number; chain: string }>;
+    next: number | null;
+}
+
+/** Page de maillons de `from` vers le bas ; `null` si indisponible. */
+export type FetchChainPage = (from: number) => Promise<ChainPage | null>;
+
+/** Pages de maillons d'un salon ou d'un espace (14 §5.1), `null` si indisponible. */
+export const chainPageFetcher = (kind: 'thread' | 'space', ref: string): FetchChainPage => async (from) => {
+    const res = await sfetch(`/api/e2ee/key-chain/${kind}/${encodeURIComponent(ref)}?from=${from}&limit=100`, { method: 'GET' });
+    return res.ok ? ((await res.json()) as ChainPage) : null;
+};
+
+const derived = new Map<string, CryptoKey>();
+registerKeyCache(() => derived.clear());
+
+const slot = (ctx: ChainContext, version: number) => `${ctx}@${version}`;
+
+/** Garde en mémoire la clé courante servie : point de départ évité d'une requête (utile aux tests). */
+export function rememberDerivedKey(ctx: ChainContext, version: number, key: CryptoKey): void {
+    derived.set(slot(ctx, version), key);
+}
+
+/** Pages de maillons lues au plus pour une remontée (100 maillons chacune). */
+const MAX_PAGES = 20;
+
+const importAes = (raw: ArrayBuffer): Promise<CryptoKey> =>
+    crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+
+/**
+ * Clé de la version `wanted` d'un salon ou d'un espace, dérivée de la clé courante `current` en remontant la chaîne.
+ * Chaque clé dérivée est comparée à l'épingle de sa version (`KeyChangedError` si elle la contredit, sinon épinglée) :
+ * une chaîne qui contredit une épingle est une attaque ou un bogue. Refus (`ChainInvalidError`) : maillon manquant ou invalide.
+ */
+export async function deriveKeyAtVersion(
+    ctx: ChainContext,
+    current: { key: CryptoKey; version: number },
+    wanted: number,
+    fetchPage: FetchChainPage,
+): Promise<CryptoKey> {
+    if (wanted === current.version) return current.key;
+    if (wanted > current.version || wanted < 1) throw new ChainInvalidError();
+    const hit = derived.get(slot(ctx, wanted));
+    if (hit) return hit;
+
+    let key = current.key;
+    let version = current.version;
+    let links = new Map<number, string>();
+    let from: number | null = version;
+    let pages = 0;
+    while (version > wanted) {
+        const cached = derived.get(slot(ctx, version - 1));
+        if (cached) { key = cached; version -= 1; continue; }
+        let chain = links.get(version);
+        if (chain === undefined) {
+            if (from === null || pages++ >= MAX_PAGES) throw new ChainInvalidError();
+            const page = await fetchPage(from);
+            if (!page) throw new ChainInvalidError();
+            links = new Map(page.links.filter((l) => isChainShape(l.chain)).map((l) => [l.version, l.chain]));
+            from = page.next;
+            chain = links.get(version);
+            if (chain === undefined) throw new ChainInvalidError();
+        }
+        const previous = await importAes(await openKeyChainLink(key, ctx, version, chain));
+        version -= 1;
+        // Épingle de la version dérivée : égale, ou posée ici ; une contradiction lève KeyChangedError.
+        await pinOrCheckKey(previous, ctx as KeyContext, version);
+        derived.set(slot(ctx, version), previous);
+        key = previous;
+    }
+    return key;
+}
+
+export { ChainInvalidError, KeyChangedError };

@@ -1,0 +1,68 @@
+import { decryptThreadKeyWithRsa, privateKey } from './crypto';
+import { getCachedThreadKey, setCachedThreadKey } from './threadKeyCache';
+import { pinOrCheckKey } from './keyPinning';
+import { threadMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+
+/**
+ * Clé d'un salon servie par `get-thread-access` (synco_ai_runtime/docs/plan/14 §3, §5.2) : version, enveloppe FC4,
+ * épinglage à la version servie, cache. Un seul chemin pour tous les appelants (ThreadView, fichiers, partage, agent).
+ *
+ * L'appel envoie TOUJOURS `v: 2` : sans lui, l'API répond `updateRequired` sur un salon renouvelé (un ancien client
+ * épinglerait K_n comme version 1).
+ */
+
+/** Réponse du socket `get-thread-access`. */
+export interface ServedThreadAccess {
+    encryptedKey?: string;
+    error?: string;
+    needsReadd?: boolean;
+    updateRequired?: boolean;
+    /** Version de la clé (absente = 1, ancienne API). */
+    version?: number;
+    creatorId?: string | null;
+    commitment?: string | null;
+    signature?: string | null;
+    envelopeResetAt?: string | null;
+    envelopeDelegationId?: string | null;
+}
+
+export const THREAD_ACCESS_PAYLOAD = (threadId: string) => ({ threadId, v: 2 as const });
+
+export class ThreadUpdateRequiredError extends Error {
+    constructor() {
+        super("Mise à jour de l'application requise pour ouvrir ce salon : sa clé a été renouvelée.");
+        this.name = 'ThreadUpdateRequiredError';
+    }
+}
+
+/** Version servie : un entier ≥ 1, sinon 1 (ancienne API). Jamais une valeur inventée plus haute que celle servie. */
+export const servedVersion = (access: Pick<ServedThreadAccess, 'version'>): number =>
+    typeof access.version === 'number' && Number.isSafeInteger(access.version) && access.version >= 1 ? access.version : 1;
+
+/**
+ * Ouvre la clé servie : déchiffrement RSA, enveloppe FC4 (stricte pour une version ≥ 2, §3.4), épinglage à la version
+ * servie, cache. Une clé déjà en cache avec la même copie scellée est rendue telle quelle.
+ */
+export async function openServedThreadKey(threadId: string, access: ServedThreadAccess): Promise<{ key: CryptoKey; version: number }> {
+    if (access.updateRequired) throw new ThreadUpdateRequiredError();
+    if (!access.encryptedKey) throw new Error(access.error || 'Clé du salon indisponible.');
+    const version = servedVersion(access);
+    const cached = getCachedThreadKey(threadId);
+    if (cached && cached.encryptedKey === access.encryptedKey && cached.version === version) return { key: cached.key, version };
+    if (!privateKey.value) throw new Error('Chiffrement de bout en bout verrouillé.');
+    const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
+    await verifyServedKeyEnvelope(key, `thread:${threadId}`, version, access, threadMemberIds(threadId)); // FC4 §2, 14 §3.4
+    await pinOrCheckKey(key, `thread:${threadId}`, version); // FC4 §1
+    setCachedThreadKey(threadId, access.encryptedKey, key, version);
+    return { key, version };
+}
+
+/** Demande la clé au serveur par `emit` (ack du socket) puis l'ouvre. */
+export async function loadThreadKey(
+    threadId: string,
+    emit: (payload: ReturnType<typeof THREAD_ACCESS_PAYLOAD>) => Promise<ServedThreadAccess | undefined>,
+): Promise<{ key: CryptoKey; version: number; access: ServedThreadAccess }> {
+    const access = (await emit(THREAD_ACCESS_PAYLOAD(threadId))) ?? { error: "Le serveur n'a pas répondu." };
+    const opened = await openServedThreadKey(threadId, access);
+    return { ...opened, access };
+}

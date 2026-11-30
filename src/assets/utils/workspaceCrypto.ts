@@ -4,6 +4,8 @@ import { registerKeyCache } from './keyCaches';
 import { resolveRecipientKey } from './keyTrust';
 import { pinOrCheckKey } from './keyPinning';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
+import { chainPageFetcher, deriveKeyAtVersion, spaceMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+import { ChainInvalidError } from './keyChain';
 
 // Cache for Workspace keys
 const workspaceKeyCache = new Map<string, CryptoKey>();
@@ -105,7 +107,8 @@ async function fetchWorkspaceKey(workspaceId: string, response?: Response): Prom
     const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value!);
     // FC4 §2 : vérifie l'origine signée avant de faire confiance à la clé,
     // si une enveloppe accompagne cette copie.
-    await verifyKeyEnvelopeIfPresent(decryptedKey, `space:${workspaceId}`, data.version, data);
+    // Version ≥ 2 (rotation, 14 §3.4) : enveloppe obligatoire, signée par un membre ; version 1 : TOFU de FC4.
+    await verifyServedKeyEnvelope(decryptedKey, `space:${workspaceId}`, data.version, data, spaceMemberIds(workspaceId));
     // Une clé différente de celle épinglée pour cette version est refusée
     // (audit FC4 §1).
     await pinOrCheckKey(decryptedKey, `space:${workspaceId}`, data.version);
@@ -210,4 +213,27 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
         console.error("Error getting WorkspaceKey:", e);
         throw e;
     }
+}
+
+/**
+ * Clé d'espace en une version donnée (14 §3.3, §5.2) : la courante, sinon dérivée par la chaîne `skc1` ; une ancienne
+ * version sans maillon (rotation d'avant la chaîne) est lue par sa copie (`GET …/key?version=n`). Épinglée à sa version.
+ */
+export async function getWorkspaceKeyAtVersion(workspaceId: string, version: number): Promise<CryptoKey> {
+    const current = await getWorkspaceKey(workspaceId);
+    if (version === current.version) return current.key;
+    if (version > current.version || version < 1) throw new Error('Version de clé d\'espace inconnue.');
+    try {
+        return await deriveKeyAtVersion(`space:${workspaceId}`, current, version, chainPageFetcher('space', workspaceId));
+    } catch (e) {
+        if (!(e instanceof ChainInvalidError)) throw e;
+    }
+    const res = await sfetch(`/api/spaces/${workspaceId}/key?version=${version}`, { method: 'GET' });
+    if (!res.ok) throw new Error('Ancienne clé de l\'espace indisponible.');
+    const data = await res.json();
+    if (data.version !== version || !privateKey.value) throw new Error('Ancienne clé de l\'espace illisible.');
+    const key = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value);
+    await verifyKeyEnvelopeIfPresent(key, `space:${workspaceId}`, version, data);
+    await pinOrCheckKey(key, `space:${workspaceId}`, version);
+    return key;
 }

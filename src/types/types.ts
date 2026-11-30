@@ -194,6 +194,8 @@ export interface Message {
     content: string;
     nonce: string;
     iv: string | null;
+    /** Version de la clé du salon sous laquelle le message est chiffré (docs/plan/14 §4.2) ; absente ou null = 1. */
+    keyVersion?: number | null;
     /** Authenticité d'un message de salon (FC7), posée au déchiffrement. */
     authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid';
     /** Message écrit par l'agent (m3, 12 §4.3) : mention « avec Synco AI », déclaration du texte (§10.7). */

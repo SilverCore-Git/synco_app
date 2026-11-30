@@ -119,21 +119,37 @@ const decryptSingleMessage = async (msg: Message | null | undefined, key: Crypto
  * citation de l'original) est du texte normal, déjà rechiffré pour CE salon/
  * DM au moment de l'envoi (voir useShareReference.ts::forwardMessage).
  */
-export const decryptMessages = async (msgs: Message[], key: CryptoKey | null): Promise<Message[]> => {
+/**
+ * Clé d'un message selon sa version (`keyVersion`, null = 1, docs/plan/14 §3.3) : la courante, ou une ancienne dérivée par la
+ * chaîne ; `null` si elle n'est pas disponible (le message reste illisible, jamais une autre clé essayée au hasard).
+ */
+export type MessageKeyResolver = (msg: Message) => Promise<CryptoKey | null>;
 
-    if (!key) return msgs.map(withoutServedMarks);
+/** Version de clé d'un message servi : `keyVersion`, sinon 1. */
+export const messageKeyVersion = (msg: Pick<Message, 'keyVersion'>): number =>
+    typeof msg.keyVersion === 'number' && Number.isSafeInteger(msg.keyVersion) && msg.keyVersion >= 1 ? msg.keyVersion : 1;
+
+export const decryptMessages = async (msgs: Message[], keyOrResolver: CryptoKey | MessageKeyResolver | null): Promise<Message[]> => {
+
+    if (!keyOrResolver) return msgs.map(withoutServedMarks);
+    const keyFor = async (m: Message): Promise<CryptoKey | null> =>
+        typeof keyOrResolver === 'function' ? keyOrResolver(m).catch(() => null) : keyOrResolver;
 
     // Messages qui répètent l'identifiant d'un message plus ancien : rejeux (FC7).
     const replayed = findReplayedMessages(msgs);
 
     const decryptedMessages = await Promise.all(msgs.map(async m => {
 
+        const key = await keyFor(m);
+        // Version de clé indisponible : illisible, sans essai d'une autre clé.
+        if (!key) return m.content && m.content.trim() !== '' && !m.isWebhook ? { ...withoutServedMarks(m), content: undecryptableMessageText() } : withoutServedMarks(m);
         let decryptedMain = await decryptSingleMessage(m, key, replayed.has(m.id));
         if (!decryptedMain) return withoutServedMarks(m);
 
         if (decryptedMain.replyMessage)
         {
-            const decryptedReply = await decryptSingleMessage(decryptedMain.replyMessage, key);
+            const replyKey = await keyFor(decryptedMain.replyMessage);
+            const decryptedReply = replyKey ? await decryptSingleMessage(decryptedMain.replyMessage, replyKey) : null;
             if (decryptedReply) {
                 decryptedMain.replyMessage = decryptedReply;
             }

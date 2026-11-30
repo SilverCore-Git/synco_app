@@ -513,7 +513,7 @@ const loadMore = async () => {
     if (more.length === 0) { hasMore.value = false; isFetchingMore.value = false; return; }
     if (more.length < PAGE_SIZE) hasMore.value = false;
 
-    const decryptedMore = await decryptMessages(more, props.channel.encryptionKey.value);
+    const decryptedMore = await decryptMessages(more, props.channel.decryptionKey?.value ?? props.channel.encryptionKey.value);
     if (gen !== generation) { isFetchingMore.value = false; return; }
 
     const container = messagesContainer.value;
@@ -541,7 +541,7 @@ const subscribe = () => props.channel.subscribe({
         // direct ait aussi ses replyMessage/transferMessage déchiffrés — sans
         // ça l'encart de citation d'une réponse affichait le texte chiffré
         // jusqu'au prochain rechargement complet.
-        const decrypted = (await decryptMessages([msg], props.channel.encryptionKey.value))[0] ?? msg;
+        const decrypted = (await decryptMessages([msg], props.channel.decryptionKey?.value ?? props.channel.encryptionKey.value))[0] ?? msg;
         if (conversation !== props.channel.id.value) return;
         messages.value.push(decrypted);
         // Une déclaration déjà vue sur un autre message de la fenêtre : le plus récent est marqué rejoué (12 §10.7, étape 8).
