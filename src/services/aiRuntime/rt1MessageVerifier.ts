@@ -19,8 +19,8 @@
  * étape 2, parole de l'API) n'est pas recontrôlé.
  */
 import type { Rt1AuthorVerifier } from '@/assets/utils/messageAuth';
-import { isRt1Author, parseM3Iv } from '@/assets/utils/agentMessage';
-import { ecdsaVerify, isValidId, runtimeCertBytes, runtimeFingerprint, toHex, verifyRuntimeCertificate, type RuntimeCertificate } from '@/assets/utils/runtimeCert';
+import { isRt1Author, parseM3Iv, threadSignedV3 } from '@/assets/utils/agentMessage';
+import { ecdsaVerify, fromB64, isValidId, runtimeCertBytes, runtimeFingerprint, toHex, verifyRuntimeCertificate, type RuntimeCertificate } from '@/assets/utils/runtimeCert';
 import { rt1Verdict, verifyMandateVersionedOfflineFromWrapHash, type DelegationContext, type VerifiedMandate } from '@/assets/utils/runtimeDelegation';
 import type { SignatureTrust } from '@/assets/utils/keyTrust';
 import type { ApiPort, SignTrustPort } from './ports';
@@ -170,11 +170,17 @@ export function createRt1AuthorVerifier(deps: Rt1VerifierDeps, checker = createD
     };
 }
 
+/** Message visé tel que servi par `GET /api/messages/message/:id` (chiffré, jamais déchiffré ici). */
+export interface ServedThreadMessage { threadId: string | null; senderId: string | null; content: string | null; iv: string | null }
+
 /**
  * `runtimeAuthoredMessages` (12 §4.2) : messages visés par un `message.edit` dont l'en-tête `iv` signé est un `m3`
  * d'auteur `rt1:<d>`, `d` une délégation (mandat vérifié par la clé de l'utilisateur) du MÊME utilisateur vers CE
  * runtime dans CETTE org. Même règle que le worker (`authoredByRuntime` de l'API) et que le `409 not_agent_message`.
- * Toute erreur de lecture : le message n'en fait pas partie (l'édition reste à l'appareil).
+ * Le message passe par le vérificateur COMPLET (relecture M2) : mandat, certificat ET signature `csk` du message sur
+ * ses octets `synco-sig-v2|thread|…|td` (verdict `verified` exigé) ; un en-tête `rt1:` recopié par le serveur sur un
+ * autre chiffré n'en fait pas partie. Toute erreur de lecture : le message n'en fait pas partie (l'édition reste à
+ * l'appareil).
  */
 export async function resolveRuntimeAuthoredMessages(
     input: {
@@ -182,19 +188,27 @@ export async function resolveRuntimeAuthoredMessages(
         userId: string;
         runtimeId: string | null;
         messageIds: readonly string[];
-        fetchMessage(id: string): Promise<{ senderId: string | null; iv: string | null } | null>;
+        fetchMessage(id: string): Promise<ServedThreadMessage | null>;
     },
     checker: (orgId: string, delegationId: string) => Promise<CheckedDelegation | null>,
+    verify: Rt1AuthorVerifier,
 ): Promise<Set<string>> {
     const out = new Set<string>();
     if (!input.runtimeId) return out;
     for (const id of new Set(input.messageIds)) {
         try {
             const m = await input.fetchMessage(id);
-            if (!m || m.senderId !== input.userId || !m.iv) continue;
+            if (!m || m.senderId !== input.userId || !m.iv || !m.threadId || !m.content) continue;
             const p = parseM3Iv(m.iv);
-            if (!isRt1Author(p.author)) continue;
-            const d = await checker(input.orgId, p.author.slice('rt1:'.length));
+            if (!isRt1Author(p.author) || !p.signature) continue;
+            const delegationId = p.author.slice('rt1:'.length);
+            const signed = threadSignedV3(m.threadId, m.senderId, p.clientMsgId, p.author, p.iv, m.content, p.rev, p.td);
+            const auth = await verify({
+                delegationId, senderId: m.senderId, threadId: m.threadId, orgId: input.orgId,
+                signed: new TextEncoder().encode(signed), signature: fromB64(p.signature),
+            });
+            if (auth !== 'verified') continue;
+            const d = await checker(input.orgId, delegationId);
             if (d && d.userId === input.userId && d.runtimeId === input.runtimeId) out.add(id);
         } catch {
             /* message illisible : appareil */

@@ -213,17 +213,32 @@ describe("cache des délégations (relecture I3) : seuls les verdicts sur donné
 });
 
 describe("runtimeAuthoredMessages (12 §4.2)", () => {
-    test("seul un message de l'utilisateur, m3 rt1: d'une délégation de lui vers le runtime courant", async () => {
+    async function served(csk: CryptoKey, o: { author?: string; senderId?: string; content?: string } = {}) {
+        const author = o.author ?? `rt1:${DELEG}`;
+        const bytes = threadSignedV3(THREAD, o.senderId ?? USER, "cid1", author, "AAECAwQFBgcICQoL", "Y2hpZmZyZQ==", 0, null);
+        const sig = toB64(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, csk, enc.encode(bytes))));
+        const iv = formatM3Iv({ iv: "AAECAwQFBgcICQoL", clientMsgId: "cid1", author, signature: sig, rev: 0, td: null });
+        return { threadId: THREAD, senderId: o.senderId ?? USER, content: o.content ?? "Y2hpZmZyZQ==", iv };
+    }
+
+    test("seul un message de l'utilisateur, m3 rt1: signé par la csk, d'une délégation de lui vers le runtime courant", async () => {
         const w = await world();
-        const checker = createDelegationChecker((await depsOf(w)).deps);
-        const rt1 = formatM3Iv({ iv: "AAECAwQFBgcICQoL", clientMsgId: "cid1", author: `rt1:${DELEG}`, signature: "c2ln", rev: 0, td: null });
+        const { deps } = await depsOf(w);
+        const checker = createDelegationChecker(deps);
+        const verify = createRt1AuthorVerifier(deps, checker);
         const ai = formatM3Iv({ iv: "AAECAwQFBgcICQoL", clientMsgId: "cid1", author: "ai", signature: "c2ln", rev: 0 });
-        const messages: Record<string, { senderId: string; iv: string }> = {
-            agent: { senderId: USER, iv: rt1 }, device: { senderId: USER, iv: ai }, human: { senderId: USER, iv: "m2.AAECAwQFBgcICQoL.c1.c2ln" }, otherSender: { senderId: "bob", iv: rt1 },
+        const messages: Record<string, { threadId: string; senderId: string; content: string; iv: string }> = {
+            agent: await served(w.csk.privateKey),
+            device: { threadId: THREAD, senderId: USER, content: "Y2hpZmZyZQ==", iv: ai },
+            human: { threadId: THREAD, senderId: USER, content: "Y2hpZmZyZQ==", iv: "m2.AAECAwQFBgcICQoL.c1.c2ln" },
+            otherSender: await served(w.csk.privateKey, { senderId: "bob" }),
+            // Relecture M2 : en-tête rt1: valide recopié sur un autre chiffré, ou signé par une autre clé que la csk.
+            copiedHeader: { ...(await served(w.csk.privateKey)), content: "QXV0cmUgY2hpZmZyw6k=" },
+            otherKey: await served(w.other.privateKey),
         };
         const run = (runtimeId: string | null) => resolveRuntimeAuthoredMessages({
             orgId: ORG, userId: USER, runtimeId, messageIds: [...Object.keys(messages), "absent"], fetchMessage: async id => messages[id] ?? null,
-        }, checker);
+        }, checker, verify);
         expect([...await run(RUNTIME)]).toEqual(["agent"]);
         expect([...await run("11111111-2222-4333-8444-555555555555")]).toEqual([]);
         expect([...await run(null)]).toEqual([]);
@@ -239,4 +254,3 @@ describe("runtimeAuthoredMessages (12 §4.2)", () => {
     });
 });
 
-void toB64;

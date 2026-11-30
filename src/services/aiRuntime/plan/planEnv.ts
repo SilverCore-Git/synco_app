@@ -7,8 +7,8 @@ import { ToolManifest, type JsonValue, type PlanContext } from '@/assets/utils/a
 import type { Org, Category } from '@/types/types';
 import { currentVerifiedMode, type AiRuntimeDeps } from '@/services/aiRuntime';
 import { fetchCurrentDelegation } from '../delegation';
-import { resolveRuntimeAuthoredMessages } from '../rt1MessageVerifier';
-import { rt1DelegationChecker } from '../rt1VerifierInstall';
+import { createRt1AuthorVerifier, resolveRuntimeAuthoredMessages } from '../rt1MessageVerifier';
+import { rt1DelegationChecker, rt1VerifierDeps } from '../rt1VerifierInstall';
 import type { LocalIdField } from '../actionPlan';
 import type { ManifestFlags } from '@/services/aiAutoAccept';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
@@ -89,7 +89,8 @@ export async function loadPlanEnv(
         fetchCurrentDelegation(deps, orgId).catch(() => null),
     ]);
     // Même règle que le worker (12 §4.2) : message de l'utilisateur, `m3` `rt1:` d'une délégation de lui vers le runtime
-    // de sa délégation courante, mandat vérifié par sa clé de signature.
+    // de sa délégation courante, mandat vérifié par sa clé de signature ET signature `csk` du message (relecture M2).
+    const checker = rt1DelegationChecker(deps);
     const runtimeAuthored = (messageIds: readonly string[]) => resolveRuntimeAuthoredMessages({
         orgId,
         userId: deps.identity.userId() ?? '',
@@ -98,11 +99,10 @@ export async function loadPlanEnv(
         async fetchMessage(id) {
             const r = await deps.api.request('GET', `/api/messages/message/${encodeURIComponent(id)}`);
             if (r.status !== 200 || !isRecord(r.body)) return null;
-            const senderId = typeof r.body.senderId === 'string' ? r.body.senderId : null;
-            const iv = typeof r.body.iv === 'string' ? r.body.iv : null;
-            return { senderId, iv };
+            const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+            return { threadId: str(r.body.threadId), senderId: str(r.body.senderId), content: str(r.body.content), iv: str(r.body.iv) };
         },
-    }, rt1DelegationChecker(deps));
+    }, checker, createRt1AuthorVerifier(rt1VerifierDeps(deps), checker));
     const policy = registry.body && typeof registry.body === 'object' ? (registry.body as { policy?: { toolPolicy?: Record<string, unknown> } }).policy : undefined;
     // Sans règle explicite, `create_thread` se confirme (`ask`) : c'est le cas qui passe par le plan.
     const createThreadAsk = policy?.toolPolicy?.create_thread !== 'auto';
