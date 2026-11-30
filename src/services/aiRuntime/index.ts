@@ -81,7 +81,7 @@ export {
  * Les octets ouverts sont effacés aussitôt l'import fait.
  */
 export async function openConversationKey(deps: AiRuntimeDeps, orgId: string, sessionId: string, version = 1): Promise<CryptoKey> {
-    const raw = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version });
+    const raw = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version }, { inRegistry: true });
     if (!raw) throw new AiRuntimeError('not_found');
     try {
         return await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -133,6 +133,9 @@ export function bindRuntimeSync(deps: AiRuntimeDeps, sync: RuntimeKeySync, socke
     const handlers: [string, (p: unknown) => void][] = [
         ['thread:created', forOrg],
         ['keys-distributed', any],
+        // Rotation des clés (14 §7) : la nouvelle version du salon ou de l'espace entre dans la délégation (synchro P11).
+        ['thread:key-rotated', any],
+        ['space:key-rotated', any],
         ['ai:session-status', any],
         ['ai:runtime-changed', runtimeChanged],
     ];

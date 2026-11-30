@@ -94,6 +94,8 @@ export interface Harness {
     /** Clés « ouvrables » localement : `kind|ref|version` → octets. */
     held: Map<string, Uint8Array>;
     opened: KeyRef[];
+    /** `CK` dont l'enveloppe v2, signée par soi sur l'org courante, est valide (L00h) : ouvertes sans registre. */
+    bound: Set<string>;
     /** Clés manquantes servies par `GET …/current/missing`. */
     missing: unknown[];
     threads: Set<string>;
@@ -129,6 +131,7 @@ export async function makeHarness(options: { rt?: FakeRuntime; admin?: Person; u
         override: (() => undefined) as Harness['override'],
         held: new Map<string, Uint8Array>(),
         opened: [] as KeyRef[],
+        bound: new Set<string>(),
         missing: [] as unknown[],
         threads: new Set<string>(),
         spaces: new Set<string>(),
@@ -222,9 +225,11 @@ export async function makeHarness(options: { rt?: FakeRuntime; admin?: Person; u
             hasSpace: (orgId, id) => orgId === ORG && h.spaces.has(id),
         },
         keys: {
-            async open(_orgId, key) {
+            async open(_orgId, key, opts) {
                 h.opened.push(key);
                 const raw = h.held.get(`${key.kind}|${key.ref}|${key.version}`);
+                // L00h (14 §8.3) : une `CK` n'est ouverte que si elle est liée à l'org (`bound`) ou ancienne et dans le registre.
+                if (key.kind === 'conv' && !h.bound.has(key.ref) && opts?.inRegistry !== true) return null;
                 return raw ? raw.slice() : null;
             },
         },

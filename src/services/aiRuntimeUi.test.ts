@@ -69,7 +69,8 @@ describe('bascule', () => {
 
         const summary = await switchConversationToRuntime(h.deps, ORG, SESSION, { builder, confirmFirstSeen: true });
         expect(summary.status).toBe('active');
-        expect(await isKnownRuntimeConversation(h.deps, ORG, SESSION)).toBe(true);
+        // L00h : le registre local n'est plus écrit (la preuve est l'enveloppe v2 signée par soi sur l'org).
+        expect(await isKnownRuntimeConversation(h.deps, ORG, SESSION)).toBe(false);
         const sent = h.requests.find(r => r.path === path('switch-to-runtime'));
         expect((sent!.body as { delegationId: string }).delegationId).toBe(summary.delegationId);
 
@@ -113,9 +114,9 @@ describe('bascule', () => {
         expect(h.requests.some(r => r.path === path('switch-to-runtime'))).toBe(false);
     });
 
-    test('ouverture d\'une conversation runtime : enregistrée (PC81), sans jamais lever', async () => {
+    test('ouverture d\'une conversation runtime : plus enregistrée (L00h, registre en lecture seule), sans jamais lever', async () => {
         expect(await registerOpenedRuntimeConversation(h.deps, ORG, SESSION)).toBe(true);
-        expect(await isKnownRuntimeConversation(h.deps, ORG, SESSION)).toBe(true);
+        expect(await isKnownRuntimeConversation(h.deps, ORG, SESSION)).toBe(false);
         expect(await registerOpenedRuntimeConversation(h.deps, ORG, 'identifiant invalide !')).toBe(false);
     });
 });

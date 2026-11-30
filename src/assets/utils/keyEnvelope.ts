@@ -63,7 +63,7 @@ async function assertCommitment(rawKey: CryptoKey | ArrayBuffer, envelope: { ctx
     if (commitment !== envelope.commitment) throw new KeyEnvelopeError('commitment-mismatch');
 }
 
-async function envelopeSignedBy(
+export async function envelopeSignedBy(
     envelope: { ctx: KeyContext; version: number; commitment: string; signature: string },
     publicSignKeyJWK: string | object
 ): Promise<boolean> {
