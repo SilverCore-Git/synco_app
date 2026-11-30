@@ -373,7 +373,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, toRaw, type Ref } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, type Ref } from 'vue';
 import { localLLM } from '@/services/LocalLLMService';
 import { aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncSession, fetchSessions, activeSessionId, clientAgentTurn, resumeClientAgent, activeSessionIsRuntime, loadSession, convertStoredMessagesToChatMessages, chatSessions } from '@/services/AIService';
 import ThreadTextarea from '../components/common/ThreadTextarea.vue';
@@ -405,11 +405,8 @@ import { isLittleScreen } from '@/assets/var';
 const route = useRoute();
 const router = useRouter();
 import sfetch from '@/assets/utils/sfetch';
-import globalVectorWorker from '@/services/GlobalVectorWorker';
-
-import { localSearchDB } from '@/services/LocalSearchVectorDB';
-import { SearchSyncService } from '@/services/SearchSyncService';
-import { generateThreadKey, encryptThreadKeyForMember, privateKey } from '@/assets/utils/crypto';
+import { searchLocalIndex } from '@/services/agent/localMessageSearch';
+import { generateThreadKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
@@ -784,28 +781,8 @@ const executeClientTool = async (name: string, args: any, clientValue?: string):
   const orgId = route.params.orgId as string;
 
   if (name === 'search_messages') {
-    const org = openedOrg.value;
-    if (org && org.spaces && privateKey.value) {
-      for (const space of org.spaces) {
-        await SearchSyncService.restoreWorkspaceIndexes(space.id, toRaw(privateKey.value));
-      }
-    }
     const query = args.query;
-    const workerId = Date.now().toString();
-    const vector = await new Promise<number[]>((resolve, reject) => {
-      const handler = (e: MessageEvent) => {
-        if (e.data.id === workerId && e.data.status === 'complete') {
-          globalVectorWorker.removeEventListener('message', handler);
-          resolve(e.data.vector);
-        } else if (e.data.id === workerId && e.data.status === 'error') {
-          globalVectorWorker.removeEventListener('message', handler);
-          reject(new Error(e.data.error));
-        }
-      };
-      globalVectorWorker.addEventListener('message', handler);
-      globalVectorWorker.postMessage({ id: workerId, text: query, type: 'SEARCH' });
-    });
-    const searchResults = await localSearchDB.searchByVector(vector, query, undefined, 5);
+    const searchResults = await searchLocalIndex(query);
     return { query, results: searchResults.map(toLlmSearchHit) };
   }
 

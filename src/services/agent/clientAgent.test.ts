@@ -1,8 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 
+const serverSearchBodies: unknown[] = [];
 // executeServerTool passe par sfetch (Keycloak, import.meta.env) : on le remplace pour tester la boucle seule.
 mock.module('@/assets/utils/sfetch', () => ({
-    default: async (url: string) => {
+    default: async (url: string, init?: { body?: unknown }) => {
         if (url.endsWith('/orgs/versionnee/ai/tools')) return new Response(JSON.stringify({
             version: 'v-abc',
             tools: [{ name: 'delete_task', description: 'Supprimer', category: 'server', mutating: true, interactive: false, domain: 'tasks', risk: 'R3', sensitive: true, defaultPolicy: 'ask', parameters: { type: 'object', properties: {} } }],
@@ -10,8 +11,13 @@ mock.module('@/assets/utils/sfetch', () => ({
         if (url.endsWith('/ai/tools')) return new Response(JSON.stringify([
             { name: 'read_tasks', description: 'Lire', category: 'server', mutating: false, interactive: false, parameters: { type: 'object', properties: {} } },
             { name: 'create_task', description: 'Créer', category: 'server', mutating: true, interactive: false, parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
+            { name: 'search_everything', description: 'Chercher partout', category: 'server', mutating: false, interactive: false, parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
             { name: 'search_messages', description: 'Chercher', category: 'client', mutating: false, interactive: false, parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
         ]));
+        if (url.endsWith('/ai/tools/search_everything/execute')) {
+            serverSearchBodies.push(JSON.parse(String(init?.body ?? '{}')));
+            return new Response(JSON.stringify({ data: { hits: [{ ref: 'task:t1', module: 'tasks', title: 'Wifi' }], truncated: false, skipped: [], messages: { delegated: true, tool: 'search_messages', note: 'n' } } }));
+        }
         return new Response(JSON.stringify({ data: { tasks: ['t1'] } }));
     },
 }));
@@ -51,6 +57,37 @@ describe("client agent loop", () => {
         const evs = await collect(startClientAgentTurn(deps(engine, [{ role: 'user', content: 'mes tâches ?' }])));
         expect(evs.map(e => e.type)).toEqual(['tool_call_result', 'text', 'done']);
         expect(evs[0].result).toEqual({ tasks: ['t1'] });
+    });
+
+    test("search_everything : messages cherchés sur l'appareil et fusionnés, requête seule envoyée à l'API (L15z)", async () => {
+        serverSearchBodies.length = 0;
+        const asked: string[] = [];
+        const engine = scripted([{ type: 'tool_call', name: 'search_everything', arguments: { query: 'wifi', modules: ['messages', 'tasks'] } }], ['Voilà.']);
+        const evs = await collect(startClientAgentTurn({
+            ...deps(engine, [{ role: 'user', content: 'wifi ?' }]),
+            searchMessages: async q => { asked.push(q); return [{ id: 'm1', type: 'MESSAGE', textContent: 'Le code wifi est 1234', metadata: { senderName: 'Alice', threadId: 't1', createdAt: '2026-11-01T10:00:00.000Z' } }, { id: 'f1', type: 'FILE', textContent: 'pdf' }]; },
+        }));
+        expect(asked).toEqual(['wifi']);
+        const r = evs[0].result;
+        expect(r.hits.map((h: any) => h.ref)).toEqual(['task:t1', 'message:m1']);
+        expect(r.hits[1]).toMatchObject({ module: 'messages', title: 'Message de Alice', snippet: 'Le code wifi est 1234', threadId: 't1' });
+        expect(r.messages).toMatchObject({ merged: true, count: 1 });
+        // Ce qui part à l'API : les arguments de l'outil, jamais un contenu de message.
+        expect(JSON.stringify(serverSearchBodies)).not.toContain('1234');
+        expect(serverSearchBodies).toEqual([{ args: { query: 'wifi', modules: ['messages', 'tasks'] } }]);
+    });
+
+    test("search_everything : sans le module messages, ou index local en panne, le résultat du serveur reste tel quel", async () => {
+        let called = 0;
+        const base = { searchMessages: async () => { called++; return []; } };
+        const noMessages = scripted([{ type: 'tool_call', name: 'search_everything', arguments: { query: 'wifi', modules: ['tasks'] } }], ['ok']);
+        const a = await collect(startClientAgentTurn({ ...deps(noMessages, [{ role: 'user', content: 'x' }]), ...base }));
+        expect(called).toBe(0);
+        expect(a[0].result.messages.delegated).toBe(true);
+        const broken = scripted([{ type: 'tool_call', name: 'search_everything', arguments: { query: 'wifi' } }], ['ok']);
+        const b = await collect(startClientAgentTurn({ ...deps(broken, [{ role: 'user', content: 'x' }]), searchMessages: async () => { throw new Error('index'); } }));
+        expect(b[0].result.messages.delegated).toBe(true);
+        expect(b[0].result.hits).toHaveLength(1);
     });
 
     test("tool mutant : pause en attente de confirmation, puis reprise", async () => {
@@ -106,7 +143,7 @@ describe('manifeste des outils', () => {
 
     test('accepte encore l’ancien tableau nu', async () => {
         const tools = await loadToolManifest('ancienne');
-        expect(tools.map(t => t.name)).toEqual(['read_tasks', 'create_task', 'search_messages']);
+        expect(tools.map(t => t.name)).toEqual(['read_tasks', 'create_task', 'search_everything', 'search_messages']);
         expect(toolManifestVersion('ancienne')).toBeUndefined();
     });
 });

@@ -9,6 +9,12 @@ describe('rendu du domaine Recherche', () => {
         expect(Object.keys(buildResultRegistry({ './SearchResult.vue': loader }))).toEqual(['search']);
     });
 
+    test('résultat de message fusionné depuis l’appareil : ligne « Messages » avec son icône (L15z)', () => {
+        const v = buildSearchView('search_everything', { hits: [{ ref: 'message:m1', module: 'messages', title: 'Message de Alice', snippet: 'Le code wifi', updatedAt: '2026-11-01T10:00:00.000Z' }], truncated: false, messages: { merged: true, count: 1 } });
+        expect(v.kind).toBe('hits');
+        if (v.kind === 'hits') expect(v.rows.map(r => [r.ref, r.icon, r.module])).toEqual([['message:m1', 'bi-chat-left-text', 'Messages']]);
+    });
+
     test('search_everything : une ligne par résultat, module et date lisibles, extrait borné', () => {
         const v = buildSearchView('search_everything', {
             hits: [
@@ -31,7 +37,7 @@ describe('rendu du domaine Recherche', () => {
         expect(buildSearchView('search_everything', null)).toEqual({ kind: 'message', text: 'Aucun résultat.' });
         expect(buildSearchView('search_everything', { hits: [], truncated: false, skipped: [] })).toEqual({ kind: 'message', text: 'Aucun résultat.' });
         expect(buildSearchView('search_everything', { hits: [42, { ref: 'secret:1', title: 'x' }, { title: 'sans ref' }] })).toEqual({ kind: 'message', text: 'Aucun résultat.' });
-        expect(hitRow({ ref: 'message:m1', title: 'x' })).toBeNull();
+        expect(hitRow({ ref: 'dm:m1', title: 'x' })).toBeNull();
         expect(kindOfRef('nocolon')).toBe('');
         expect(shortDate('pas une date')).toBe('');
     });
