@@ -22,6 +22,7 @@ import type { Rt1AuthorVerifier } from '@/assets/utils/messageAuth';
 import { isRt1Author, parseM3Iv } from '@/assets/utils/agentMessage';
 import { ecdsaVerify, isValidId, runtimeCertBytes, runtimeFingerprint, toHex, verifyRuntimeCertificate, type RuntimeCertificate } from '@/assets/utils/runtimeCert';
 import { rt1Verdict, verifyMandateVersionedOfflineFromWrapHash, type DelegationContext, type VerifiedMandate } from '@/assets/utils/runtimeDelegation';
+import type { SignatureTrust } from '@/assets/utils/keyTrust';
 import type { ApiPort, SignTrustPort } from './ports';
 import { readCertificate } from './runtimeTrust';
 
@@ -51,32 +52,56 @@ export interface CheckedDelegation {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const CACHE_MAX = 200;
 
+/** Issue d'une vérification : `cache` seulement pour un verdict porté sur des données LUES (relecture I3). */
+interface CheckOutcome { value: CheckedDelegation | null; cache: boolean }
+const verdict = (value: CheckedDelegation | null): CheckOutcome => ({ value, cache: true });
+/** Échec de transport, statut autre que 200/404, clé de signature indisponible : rien n'est retenu, on relira. */
+const TRANSIENT: CheckOutcome = { value: null, cache: false };
+/** Confiance d'une signature : `trusted`, verdict de refus sur données lues, ou indisponible (transitoire). */
+type TrustRead = 'trusted' | 'refused' | 'unavailable';
+const readTrust = (t: SignatureTrust): TrustRead => (t === 'trusted' ? 'trusted' : t === 'unknown' ? 'unavailable' : 'refused');
+
 /**
- * Étapes 1 à 3 pour la délégation `delegationId` de l'org `orgId` ; `null` au moindre écart. Résultat mis en cache
- * (même un refus : un mandat ne change pas ; un rechargement de l'app vide le cache).
+ * Étapes 1 à 3 pour la délégation `delegationId` de l'org `orgId` ; `null` au moindre écart. Seuls les verdicts portés
+ * sur des données LUES sont mis en cache (un mandat ne change pas ; un rechargement de l'app vide le cache) : mandat
+ * `200` mal formé ou dont une signature est fausse, `404`. Jamais un échec de transport, un autre statut (`401`,
+ * `5xx`…) ni une clé de signature indisponible : la vérification suivante relit (relecture I3).
  */
 export function createDelegationChecker(deps: Rt1VerifierDeps): (orgId: string, delegationId: string) => Promise<CheckedDelegation | null> {
     const cache = new Map<string, Promise<CheckedDelegation | null>>();
-    const check = async (orgId: string, delegationId: string): Promise<CheckedDelegation | null> => {
-        const res = await deps.api.request('GET', `/api/orgs/${encodeURIComponent(orgId)}/ai/runtime/delegations/${encodeURIComponent(delegationId)}/mandate`);
+    const check = async (orgId: string, delegationId: string): Promise<CheckOutcome> => {
+        let res: Awaited<ReturnType<ApiPort['request']>>;
+        try {
+            res = await deps.api.request('GET', `/api/orgs/${encodeURIComponent(orgId)}/ai/runtime/delegations/${encodeURIComponent(delegationId)}/mandate`);
+        } catch {
+            return TRANSIENT;
+        }
+        if (res.status === 404) return verdict(null);
+        if (res.status !== 200) return TRANSIENT;
         const m = res.body;
-        if (res.status !== 200 || !isObj(m)) return null;
+        if (!isObj(m)) return verdict(null);
         if (m.delegationId !== delegationId || m.orgId !== orgId || typeof m.userId !== 'string' || !isValidId(m.userId)
             || typeof m.runtimeId !== 'string' || !isValidId(m.runtimeId) || m.scope !== 'org' || typeof m.iat !== 'number'
-            || typeof m.exp !== 'number' || typeof m.wrapHash !== 'string' || typeof m.signature !== 'string') return null;
+            || typeof m.exp !== 'number' || typeof m.wrapHash !== 'string' || typeof m.signature !== 'string') return verdict(null);
         // 2. Certificat du runtime du mandat, signé par l'admin (clé `trusted`), empreinte recalculée.
         const parsed = readCertificate(m.certificate);
-        if (!parsed) return null;
+        if (!parsed) return verdict(null);
         const cert: RuntimeCertificate = parsed.cert;
-        if (cert.orgId !== orgId || cert.runtimeId !== m.runtimeId) return null;
+        if (cert.orgId !== orgId || cert.runtimeId !== m.runtimeId) return verdict(null);
         try {
             runtimeCertBytes(cert, { allowDevHttp: deps.allowDevHttp });
         } catch {
-            return null;
+            return verdict(null);
         }
-        const certTrust = await deps.signTrust.verify(cert.adminId, deps.signKeyOf(orgId, cert.adminId), jwk =>
-            verifyRuntimeCertificate(jwk, cert, parsed.signature, { allowDevHttp: deps.allowDevHttp })).catch(() => 'none' as const);
-        if (certTrust !== 'trusted') return null;
+        let certTrust: TrustRead;
+        try {
+            certTrust = readTrust(await deps.signTrust.verify(cert.adminId, deps.signKeyOf(orgId, cert.adminId), jwk =>
+                verifyRuntimeCertificate(jwk, cert, parsed.signature, { allowDevHttp: deps.allowDevHttp })));
+        } catch {
+            return TRANSIENT;
+        }
+        if (certTrust === 'unavailable') return TRANSIENT;
+        if (certTrust !== 'trusted') return verdict(null);
         const fprHex = toHex(await runtimeFingerprint(cert.runtimeId, cert.keys));
         // 3. Mandat signé par l'utilisateur de la délégation (octets v1 ou v2 reconstruits).
         const userId = m.userId;
@@ -89,24 +114,36 @@ export function createDelegationChecker(deps: Rt1VerifierDeps): (orgId: string, 
         const out: { verified: VerifiedMandate | null } = { verified: null };
         const wrapHash = m.wrapHash;
         const signature = m.signature;
-        const trust = await deps.signTrust.verify(userId, deps.signKeyOf(orgId, userId), async jwk => {
-            try {
-                out.verified = await verifyMandateVersionedOfflineFromWrapHash(jwk, ctx, fprHex, wrapHash, signature, served);
-                return true;
-            } catch {
-                return false;
-            }
-        }).catch(() => 'none' as const);
-        if (trust !== 'trusted' || !out.verified) return null;
-        return { delegationId, userId, orgId, runtimeId: m.runtimeId, mandate: out.verified, csk: cert.keys.csk };
+        let trust: TrustRead;
+        try {
+            trust = readTrust(await deps.signTrust.verify(userId, deps.signKeyOf(orgId, userId), async jwk => {
+                try {
+                    out.verified = await verifyMandateVersionedOfflineFromWrapHash(jwk, ctx, fprHex, wrapHash, signature, served);
+                    return true;
+                } catch {
+                    return false;
+                }
+            }));
+        } catch {
+            return TRANSIENT;
+        }
+        if (trust === 'unavailable') return TRANSIENT;
+        if (trust !== 'trusted' || !out.verified) return verdict(null);
+        return verdict({ delegationId, userId, orgId, runtimeId: m.runtimeId, mandate: out.verified, csk: cert.keys.csk });
     };
     return (orgId, delegationId) => {
         const key = `${orgId}|${delegationId}`;
         let p = cache.get(key);
         if (!p) {
             if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-            p = check(orgId, delegationId).catch(() => null);
-            cache.set(key, p);
+            const run = check(orgId, delegationId).catch((): CheckOutcome => TRANSIENT);
+            const value = run.then(o => o.value);
+            p = value;
+            cache.set(key, value);
+            // Appels simultanés partagés ; un résultat transitoire est oublié dès qu'il est rendu.
+            void run.then(o => {
+                if (!o.cache && cache.get(key) === value) cache.delete(key);
+            });
         }
         return p;
     };

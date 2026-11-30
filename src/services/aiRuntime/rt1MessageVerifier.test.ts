@@ -128,6 +128,90 @@ describe("vérificateur rt1: (mandat, certificat, csk)", () => {
     });
 });
 
+describe("cache des délégations (relecture I3) : seuls les verdicts sur données lues", () => {
+    /** API scriptée : réponses successives (une exception = échec de transport). */
+    function scripted(w: World, replies: Array<"ok" | "throw" | number>) {
+        let calls = 0;
+        const request = async () => {
+            const r = replies[Math.min(calls, replies.length - 1)]!;
+            calls++;
+            if (r === "throw") throw new Error("réseau");
+            return r === "ok" ? { status: 200, body: w.mandate } : { status: r, body: {} };
+        };
+        return { request, calls: () => calls };
+    }
+
+    test("échec de transport, 401, 429, 500 : jamais retenus, la vérification suivante relit et réussit", async () => {
+        const w = await world();
+        const base = (await depsOf(w)).deps;
+        for (const first of ["throw", 401, 429, 500] as const) {
+            const api = scripted(w, [first, "ok"]);
+            const check = createDelegationChecker({ ...base, api: { request: api.request } });
+            expect(await check(ORG, DELEG)).toBeNull();
+            expect(await check(ORG, DELEG)).not.toBeNull();
+            expect(api.calls()).toBe(2);
+            // Verdict positif retenu.
+            expect(await check(ORG, DELEG)).not.toBeNull();
+            expect(api.calls()).toBe(2);
+        }
+    });
+
+    test("clé de signature indisponible (unknown) ou annuaire en échec : non retenu", async () => {
+        const w = await world();
+        const { deps } = await depsOf(w);
+        let mode: "unknown" | "throw" | "real" = "unknown";
+        const signTrust = {
+            verify: async (u: string, served: string | null, verify: (k: string) => Promise<boolean>) => {
+                if (mode === "throw") throw new Error("annuaire");
+                if (mode === "unknown") return "unknown" as const;
+                return deps.signTrust.verify(u, served, verify);
+            },
+        };
+        let calls = 0;
+        const check = createDelegationChecker({ ...deps, signTrust, api: { request: async (m: string, p: string) => { calls++; return deps.api.request(m, p); } } });
+        expect(await check(ORG, DELEG)).toBeNull();
+        mode = "throw";
+        expect(await check(ORG, DELEG)).toBeNull();
+        mode = "real";
+        expect(await check(ORG, DELEG)).not.toBeNull();
+        expect(calls).toBe(3);
+    });
+
+    test("404, 200 mal formé, signature du mandat fausse : verdicts retenus (une seule lecture)", async () => {
+        const w = await world();
+        const base = (await depsOf(w)).deps;
+        const api404 = scripted(w, [404, "ok"]);
+        const c404 = createDelegationChecker({ ...base, api: { request: api404.request } });
+        expect(await c404(ORG, DELEG)).toBeNull();
+        expect(await c404(ORG, DELEG)).toBeNull();
+        expect(api404.calls()).toBe(1);
+
+        let calls = 0;
+        const malformed = createDelegationChecker({ ...base, api: { request: async () => { calls++; return { status: 200, body: { ...w.mandate, scope: "space" } }; } } });
+        expect(await malformed(ORG, DELEG)).toBeNull();
+        expect(await malformed(ORG, DELEG)).toBeNull();
+        expect(calls).toBe(1);
+
+        const forged = await world({ mandateUser: USER });
+        const other = await pair();
+        // Mandat signé par une autre clé que celle de l'utilisateur : refus `none`, retenu.
+        const deps = (await depsOf(forged)).deps;
+        let n = 0;
+        const badSig = createDelegationChecker({
+            ...deps,
+            signKeyOf: (_o: string, u: string) => (u === USER ? null : deps.signKeyOf(_o, u)),
+            signTrust: { verify: async (u: string, served: string | null, verify: (k: string) => Promise<boolean>) => {
+                if (u !== USER) return deps.signTrust.verify(u, served, verify);
+                return (await verify(await jwk(other.publicKey))) ? "trusted" as const : "none" as const;
+            } },
+            api: { request: async (m: string, p: string) => { n++; return deps.api.request(m, p); } },
+        });
+        expect(await badSig(ORG, DELEG)).toBeNull();
+        expect(await badSig(ORG, DELEG)).toBeNull();
+        expect(n).toBe(1);
+    });
+});
+
 describe("runtimeAuthoredMessages (12 §4.2)", () => {
     test("seul un message de l'utilisateur, m3 rt1: d'une délégation de lui vers le runtime courant", async () => {
         const w = await world();
