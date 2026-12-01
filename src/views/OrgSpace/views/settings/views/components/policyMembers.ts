@@ -1,5 +1,6 @@
 import { openedOrg } from '@/assets/var';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
+import sfetch from '@/assets/utils/sfetch';
 
 export interface DirectoryPerson {
     userId: string;
@@ -24,10 +25,29 @@ export function personOf(userId: string): DirectoryPerson {
 
 export const orgMemberCount = (): number => openedOrg.value?.members?.length ?? 0;
 
-/** Recherche dans l'annuaire local de l'org ouverte (nom ou e-mail) : au plus `limit` résultats, jamais la liste entière. */
-export function searchPeople(query: string, exclude: ReadonlySet<string>, limit = 8): { people: DirectoryPerson[]; total: number } {
-    const q = query.trim().toLowerCase();
-    const members = openedOrg.value?.members ?? [];
-    const hits = members.filter(m => !exclude.has(m.userId) && (!q || (m.user?.name ?? '').toLowerCase().includes(q) || (m.user?.email ?? '').toLowerCase().includes(q)));
-    return { people: hits.slice(0, limit).map(toPerson), total: hits.length };
+export const MIN_QUERY = 2;
+export const MAX_QUERY = 64;
+
+interface ServedPerson { userId: string; name: string; role: string | null; avatarUrl: string | null }
+
+/**
+ * Recherche côté serveur (`GET /api/orgs/:orgId/members/search`, PC121) : l'org entière n'est jamais filtrée ici.
+ * `q` de 2 à 64 caractères, au plus 8 résultats ; les personnes déjà choisies (`exclude`) sont retirées.
+ * Échec réseau ou refus : liste vide et `failed`.
+ */
+export async function searchPeople(orgId: string, query: string, exclude: ReadonlySet<string>, signal?: AbortSignal): Promise<{ people: DirectoryPerson[]; truncated: boolean; failed: boolean }> {
+    const q = query.trim();
+    if (q.length < MIN_QUERY || q.length > MAX_QUERY) return { people: [], truncated: false, failed: false };
+    try {
+        const res = await sfetch(`/api/orgs/${encodeURIComponent(orgId)}/members/search?q=${encodeURIComponent(q)}`, { signal });
+        if (!res.ok) return { people: [], truncated: false, failed: true };
+        const body = await res.json() as { people?: ServedPerson[]; truncated?: boolean };
+        const people = (body.people ?? []).filter(p => !exclude.has(p.userId)).map((p): DirectoryPerson => ({
+            userId: p.userId,
+            name: p.name || 'Membre',
+            role: typeof p.role === 'string' && p.role !== 'member' && p.role !== 'admin' ? p.role : (p.role === 'admin' ? 'Administrateur' : 'Membre'),
+            avatar: p.avatarUrl || defaultAvatar(p.name, '#062d1f'),
+        }));
+        return { people, truncated: body.truncated === true, failed: false };
+    } catch { return { people: [], truncated: false, failed: true }; }
 }

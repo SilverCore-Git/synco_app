@@ -1687,3 +1687,6 @@ Recette Firefox : ligne « ancienne clé » (rendu clair et sombre), appel vocal
 
 ### **Reste ouvert**
 Recette : lancer un plan sur un appareil, le reprendre sur un second après une phase close. MemberPicker : recherche serveur en attente de décision.
+
+### L22 (suite) — PC121 : MemberPicker sur la route serveur
+`searchPeople(orgId, q, exclude)` appelle `/api/orgs/:orgId/members/search` ; `MemberPicker` débounce 250 ms, annule la requête précédente, indique « 2 lettres au moins », échec et troncature. L'ancien filtre local sur `openedOrg.members` est supprimé. vue-tsc 0, tests 1226 réussis. Recette : picker réel dans l'onglet Sécurité.
