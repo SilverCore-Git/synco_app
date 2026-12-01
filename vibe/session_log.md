@@ -1704,3 +1704,16 @@ Recette : lancer un plan sur un appareil, le reprendre sur un second après une 
 
 ### **Reste ouvert**
 Recette Firefox : banni → page OK / autre route sur écran de bannissement ; export réel ; clair, sombre, mobile.
+
+## R7 — index de recherche : effacement serveur (app), 2026-12-01
+
+### **Fait**
+- Décision PC130 : l'effacement de l'index est fait par le serveur ; la clé de ressource HMAC côté app (searchResourceKey.ts, envoi, purge) est retirée.
+- `LocalSearchVectorDB.removeDocument` (+ test) ; `messageChannel` retire le document de l'index local sur chaque `delete-message` reçu (tous les appareils).
+- Aucun appel à ui-avatars.com côté app (déjà `defaultAvatar.ts`).
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1236 réussis, 0 échec.
+
+### **Reste ouvert**
+L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) : après une rotation de clé, l'index serveur périmé est supprimé et ne se reconstitue que pour les nouveaux messages.
