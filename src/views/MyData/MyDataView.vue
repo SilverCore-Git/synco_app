@@ -111,7 +111,14 @@
                             <span>Vos messages et fichiers chiffrés de bout en bout sont exportés <strong>chiffrés</strong> : seuls vos appareils peuvent les lire. Les messages des autres personnes n'en font pas partie.</span>
                         </p>
 
-                        <div v-if="pending" class="flex items-center gap-3 text-sm" role="status">
+                        <div v-if="pending && pollTimedOut" class="flex items-center gap-3 flex-wrap text-sm" role="status">
+                            <span>Toujours en préparation : revenez un peu plus tard.</span>
+                            <button type="button" class="primary text-sm" @click="refreshExports">
+                                <i class="bi bi-arrow-clockwise mr-2" aria-hidden="true" />Actualiser
+                            </button>
+                        </div>
+
+                        <div v-else-if="pending" class="flex items-center gap-3 text-sm" role="status">
                             <i class="bi bi-arrow-repeat animate-spin text-(--primary)" aria-hidden="true" />
                             Préparation en cours… vous pouvez rester sur cette page.
                         </div>
@@ -306,19 +313,35 @@ const loadRequests = async () => {
     try { requests.value = await fetchRequests(); } catch { requests.value = []; }
 };
 
-let poll: ReturnType<typeof setInterval> | null = null;
+// Sondage en setTimeout chaîné : jamais deux requêtes superposées, jamais de reprise après le démontage.
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let unmounted = false;
 const POLL_MS = 3000;
 const POLL_MAX = 100;
 let polls = 0;
-const stopPolling = () => { if (poll !== null) { clearInterval(poll); poll = null; } };
-const startPolling = () => {
-    if (poll !== null) return;
-    polls = 0;
-    poll = setInterval(async () => {
+const pollTimedOut = ref(false);
+const stopPolling = () => { if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; } };
+const scheduleTick = () => {
+    if (unmounted || pollTimer !== null) return;
+    pollTimer = setTimeout(async () => {
+        pollTimer = null;
+        if (unmounted) return;
         polls += 1;
         await loadExports();
-        if (!pending.value || polls >= POLL_MAX) stopPolling();
+        if (unmounted || !pending.value) return;
+        if (polls >= POLL_MAX) { pollTimedOut.value = true; return; }
+        scheduleTick();
     }, POLL_MS);
+};
+const startPolling = () => {
+    if (unmounted || pollTimer !== null) return;
+    polls = 0;
+    pollTimedOut.value = false;
+    scheduleTick();
+};
+const refreshExports = async () => {
+    await loadExports();
+    if (pending.value) startPolling(); else pollTimedOut.value = false;
 };
 
 const prepare = async () => {
@@ -417,7 +440,7 @@ onMounted(async () => {
     await loadExports();
     if (pending.value) startPolling();
 });
-onBeforeUnmount(stopPolling);
+onBeforeUnmount(() => { unmounted = true; stopPolling(); });
 </script>
 
 <style scoped>
