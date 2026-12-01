@@ -126,6 +126,19 @@
                             </p>
                         </div>
 
+                        <div v-else-if="tooLarge" class="flex flex-col gap-3">
+                            <p class="notice bad" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill" aria-hidden="true" />
+                                <span>Votre export dépasse 40 Mo : le relancer échouerait de nouveau. Faites plutôt une demande d'accès : l'équipe Synco vous répondra avant l'échéance indiquée.</span>
+                            </p>
+                            <div>
+                                <button type="button" class="primary flex items-center gap-2 text-sm" :disabled="requestingAccess" @click="askAccess">
+                                    <i :class="requestingAccess ? 'bi bi-arrow-repeat animate-spin' : 'bi bi-envelope-paper'" aria-hidden="true" />
+                                    Faire une demande d'accès
+                                </button>
+                            </div>
+                        </div>
+
                         <div v-else class="flex items-center gap-3 flex-wrap">
                             <button type="button" class="primary flex items-center gap-2 text-sm" :disabled="starting" @click="prepare">
                                 <i :class="starting ? 'bi bi-arrow-repeat animate-spin' : 'bi bi-box-seam'" aria-hidden="true" />
@@ -226,7 +239,7 @@ import { deleteMyAccount } from '@/services/accountDeletion';
 import {
     accessActionText, confirmRequest, downloadExport, errorText, fetchAccessLog, fetchExports, fetchInventory, fetchRequests,
     groupByTheme, MyDataError, pendingExport, protectionLabel, readyExport, remainingText, REQUEST_STATUS_TEXT,
-    requestErasure, sizeText, startExport,
+    requestAccess, requestErasure, sizeText, startExport,
     type AccessLogEntry, type ExportView, type InventoryItem, type OwnRequest,
 } from '@/services/myData';
 
@@ -242,6 +255,9 @@ const groups = computed(() => groupByTheme(inventory.value ?? []));
 const pending = computed(() => pendingExport(exports.value));
 const ready = computed(() => readyExport(exports.value));
 const failedExport = computed(() => exports.value[0]?.status === 'FAILED');
+// Plus de 40 Mo : une relance échouerait de la même façon, on propose une demande d'accès à la place.
+const tooLarge = computed(() => exports.value[0]?.status === 'FAILED' && exports.value[0].errorCode === 'too_large');
+const requestingAccess = ref(false);
 
 const starting = ref(false);
 const downloading = ref(false);
@@ -333,6 +349,21 @@ const download = async (id: string) => {
         if (code === 'expired' || code === 'not_found') await loadExports();
     } finally {
         downloading.value = false;
+    }
+};
+
+const askAccess = async () => {
+    requestingAccess.value = true;
+    exportMessage.value = null;
+    try {
+        await requestAccess();
+        await loadRequests();
+        exportMessage.value = { text: 'Votre demande d’accès est enregistrée : suivez-la dans « Mes demandes ».', tone: 'info' };
+    } catch (e) {
+        const code = e instanceof MyDataError ? e.code : undefined;
+        exportMessage.value = { text: code === 'already_open' ? 'Une demande d’accès est déjà en cours.' : 'Impossible d’enregistrer la demande pour le moment.', tone: 'bad' };
+    } finally {
+        requestingAccess.value = false;
     }
 };
 
