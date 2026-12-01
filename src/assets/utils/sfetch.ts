@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { reportApiFailure, reportApiSuccess } from "@/composables/useApiHealth";
 import { reportRateLimited } from "@/composables/useRateLimit";
 import { setBanned } from "@/composables/useBanStatus";
+import { shouldShowRateLimitOverlay } from "./rateLimitPolicy";
 import { setOrgBanned } from "@/composables/useOrgBanStatus";
 
 // Un compte banni reçoit un 403 portant ce code sur CHAQUE route de l'API
@@ -35,7 +36,8 @@ const detectBan = async (response: Response): Promise<boolean> => {
 };
 
 export default async function sfetch(url: string, arg?: any, retryCount = 0): Promise<Response> {
-    const headers: Record<string, string> = { ...arg?.headers };
+    const { localRateLimit: _localRateLimit, ...fetchArg } = arg ?? {};
+    const headers: Record<string, string> = { ...fetchArg.headers };
 
     if (keycloak.authenticated) {
         try {
@@ -64,7 +66,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
     let response: Response;
     try {
         response = await fetch(`${import.meta.env.VITE_API_URL}${url}`, {
-            ...arg,
+            ...fetchArg,
             method: arg?.method || 'GET',
             headers,
             credentials: 'include'
@@ -92,7 +94,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
     // décompte plutôt que de laisser les appelants en chargement infini.
     // /pin/unlock est exclu : son 429 est un verrouillage de PIN, déjà géré
     // par l'écran de PIN avec son propre décompte (retryAfterSeconds).
-    if (response.status === 429 && !url.includes('/pin/unlock')) {
+    if (shouldShowRateLimitOverlay(response.status, url, arg)) {
         reportRateLimited(response.headers.get('Retry-After'));
         return response;
     }

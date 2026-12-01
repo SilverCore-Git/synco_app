@@ -19,6 +19,7 @@ import ThreadLayout from './views/OrgSpace/views/ThreadLayout.vue';
 import SpaceFiles from './views/OrgSpace/views/SpaceFiles.vue';
 import AdminPanel from './views/AdminPanel.vue';
 import { loadSupportRole } from './services/support/role';
+import { MY_DATA_PATH, MY_DATA_ROUTE_NAME } from './services/myData';
 
 
 const routes = [
@@ -116,6 +117,15 @@ const routes = [
         return next('/');
       }
     },
+  },
+
+  {
+    // « Mes données » (PC122) : plein écran, sans le shell de l'app. Seule route qu'un compte banni
+    // peut afficher (PC123, App.vue + bannedMayShowRoute) : l'API ne lui ouvre que /api/me/privacy.
+    path: MY_DATA_PATH,
+    name: MY_DATA_ROUTE_NAME,
+    component: () => import('./views/MyData/MyDataView.vue'),
+    meta: { overlay: true, title: 'Mes données · Synco' },
   },
 
   {

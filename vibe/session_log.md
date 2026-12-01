@@ -1690,3 +1690,17 @@ Recette : lancer un plan sur un appareil, le reprendre sur un second après une 
 
 ### L22 (suite) — PC121 : MemberPicker sur la route serveur
 `searchPeople(orgId, q, exclude)` appelle `/api/orgs/:orgId/members/search` ; `MemberPicker` débounce 250 ms, annule la requête précédente, indique « 2 lettres au moins », échec et troncature. L'ancien filtre local sur `openedOrg.members` est supprimé. vue-tsc 0, tests 1226 réussis. Recette : picker réel dans l'onglet Sécurité.
+
+## R6 — page « Mes données » (PC122-PC124), 2026-12-01
+
+### **Fait**
+- `services/myData.ts` (+ test) : appels `/api/me/privacy/*`, regroupement par thème, libellés, `bannedMayShowRoute`.
+- Route plein écran `/mes-donnees` (`MyDataView.vue`, `meta.overlay`, sans shell). Inventaire par thème (cherchable en dépliant, pas de rangée par membre), historique des accès de l'équipe (motif), export (préparation, sondage 3 s, téléchargement par l'app, E2EE exporté chiffré, 7 j / 24 h), demandes, suppression via `ConfirmDelete` (messages effacés pour tous, PC66).
+- Compte banni (PC123) : `App.vue` affiche `<RouterView>` à la place de `BannedScreen` seulement si la route est `MyData` ; `BannedScreen` y mène. Un banni ne peut pas faire `DELETE /api/users/me` (403) : il envoie une demande d'effacement (`POST /requests`).
+- Liens : UserSettings (onglet Sécurité) et « Vos données » (L13b) ouvrent la route.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1231 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox : banni → page OK / autre route sur écran de bannissement ; export réel ; clair, sombre, mobile.
