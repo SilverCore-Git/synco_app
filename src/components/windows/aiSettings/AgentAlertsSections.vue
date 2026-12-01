@@ -61,9 +61,8 @@
                 <div class="flex-1 min-w-0 text-sm">
                     <p class="font-semibold text-(--text)">Mes données</p>
                     <p class="text-xs text-(--text2) mt-0.5">Les statistiques de cet écran restent sur cet appareil : rien n'en est envoyé.</p>
-                    <p v-if="!MY_DATA_TAB_AVAILABLE" class="text-xs text-(--text2) mt-1">La page « Mes données » arrive bientôt dans Paramètres.</p>
                 </div>
-                <button type="button" class="px-4 py-2 rounded-xl text-sm font-semibold shrink-0" :class="MY_DATA_TAB_AVAILABLE ? 'primary' : 'opacity-50 cursor-not-allowed bg-(--bg)'" :disabled="!MY_DATA_TAB_AVAILABLE" @click="emit('open-my-data')">Ouvrir</button>
+                <button type="button" class="primary px-4 py-2 rounded-xl text-sm font-semibold shrink-0" @click="openMyData">Ouvrir</button>
             </div>
         </section>
     </div>
@@ -71,6 +70,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { MY_DATA_PATH } from '@/services/myData';
 import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import Switch from '@/components/common/Switch.vue';
@@ -80,10 +81,10 @@ import { useAgentDock } from '@/composables/useAgentDock';
 import { AGENT_NOTIF_CASES, readAgentNotifPrefs, type AgentNotifPrefs } from '@/services/aiAgentNotifications';
 import { expiryText, plansSummary as summary, plansSummaryFailed as summaryFailed, refreshPlansSummary } from '@/services/aiPlansSummary';
 
-/** « Mes données » (PC50, C2 §8) n'a pas encore d'onglet dans UserSettings : la cible reste désactivée tant qu'il n'existe pas. */
-const MY_DATA_TAB_AVAILABLE = false;
-
 const emit = defineEmits<{ examine: []; 'open-my-data': [] }>();
+const router = useRouter();
+/** « Mes données » (PC122) est une route plein écran : la fenêtre des réglages se ferme, la page s'ouvre. */
+const openMyData = () => { emit('open-my-data'); void router.push(MY_DATA_PATH); };
 const dock = useAgentDock();
 const cases = AGENT_NOTIF_CASES;
 const orgId = computed(() => openedOrg.value?.id ?? '');

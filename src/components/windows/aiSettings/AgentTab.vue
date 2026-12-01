@@ -113,7 +113,7 @@
             </div>
         </section>
 
-        <AgentAlertsSections @examine="emit('examine')" />
+        <AgentAlertsSections @examine="emit('examine')" @open-my-data="emit('examine')" />
 
         <ConfirmDelete
             :show="confirmRevoke" :itemName="'la délégation'" itemType="la délégation" title="Révoquer la délégation ?" buttonText="Révoquer" :loading="busy"
