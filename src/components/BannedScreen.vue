@@ -93,15 +93,18 @@ const logout = () => {
 .my-data-link {
   display: inline-flex;
   align-items: center;
-  padding: 0.6rem 1.1rem;
+  padding: 0.7rem 1.4rem;
   border-radius: 0.9rem;
   font-size: 0.875rem;
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  transition: background 0.15s;
+  color: #fff;
+  background: var(--primary);
+  transition: background 0.15s, transform 0.1s;
 }
 .my-data-link:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--primary-hover);
+}
+.my-data-link:active {
+  transform: scale(0.96);
 }
 
 .banned-icon {
