@@ -201,7 +201,8 @@ const handleWorkerMessage = async (e: MessageEvent) => {
             text,
             vector,
             currentThreadKey.value,
-            metadata
+            metadata,
+            currentKeyVersion.value,
         );
     }
 };
