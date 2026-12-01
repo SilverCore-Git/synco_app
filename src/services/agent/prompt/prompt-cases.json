@@ -68,7 +68,7 @@
         "org_config",
         "references"
       ],
-      "expectSha256": "65157ff121948bde94cd6690a7c2bfa407ae289b419ca05e13b000dbe8d19e3c"
+      "expectSha256": "04c2e7a444b1f2397feed0610882e0a3119a475499f511f82bf361ed86250da2"
     },
     {
       "name": "runtime, mode autonome, sous-agents permis, outils à la demande",
@@ -100,7 +100,7 @@
         "org_config",
         "references"
       ],
-      "expectSha256": "6f2872039df1b0a3ee8d1c4af4135364c79ff61bccb805f92bf38e6c01aa2204"
+      "expectSha256": "2eb6b0e561e7f8ada5cdfd3734039891bfcadd968169a92c82bcbb70dcb8a619"
     },
     {
       "name": "runtime, plan, tout présent, effort élevé",
@@ -136,7 +136,7 @@
         "memory",
         "effort_high"
       ],
-      "expectSha256": "71caf38b74394e6e7dfa8be76390d6507ed3d9a99a5de1c3a0706a30b44bb85d"
+      "expectSha256": "54d4f93a28e6f5d7757ebd86cb632e89a8421aa2b4ff8882f808c369fae2a134"
     },
     {
       "name": "runtime, politique subagents refusée",
@@ -167,7 +167,7 @@
         "references",
         "resources"
       ],
-      "expectSha256": "bed6ab10a4214e56c61412585c9d6aaee5ff33d61f419d8d8737554f2da19e97"
+      "expectSha256": "4ea0d16cc692f146b4fd5de858e3897a3388fcb45fa0e8b5188a96c320f90c85"
     },
     {
       "name": "server (OpenAI), effort bas, mémoire",
@@ -197,7 +197,7 @@
         "memory",
         "effort_low"
       ],
-      "expectSha256": "7d9afac20a96ce7408c4ea17934b4897a188645f0a47196225b0d0b5ba1826e3"
+      "expectSha256": "99fd3151b051ab070df23bf90c25d884908a7c3cd79b0eaffffddc5800bcb830"
     },
     {
       "name": "server, extrait de MP et ressource",
@@ -227,7 +227,7 @@
         "resources",
         "dm_excerpt"
       ],
-      "expectSha256": "c5b22139b3ce4a154e9d971ec9d4717b720b7ee2e3155d648374152d398387a8"
+      "expectSha256": "6d22de33ee9817f6102ff14a93757bb62426251712dcfa304fac5e0e6590b911"
     },
     {
       "name": "client natif (passerelle), outils à la demande",
@@ -256,7 +256,7 @@
         "org_config",
         "references"
       ],
-      "expectSha256": "06bc50b6f139dd95a09a5b3fef97c1aa4d9f88b3653f8dade415dd680b36a6f9"
+      "expectSha256": "0f7072f82258ffd18c71ae3c11888deb1d9ad2d97f733c222c7b402652946ea8"
     },
     {
       "name": "client texte (WebGPU), effort bas",
@@ -285,7 +285,7 @@
         "references",
         "effort_low"
       ],
-      "expectSha256": "76bfc1746e7629fbced2a386478d12685dd64395ff37daa5faea76a2fa5f16cb"
+      "expectSha256": "cb774bcad034142796c861cd71fdad9af9317acefc3958d47bd207064b945b0f"
     },
     {
       "name": "client texte avec mémoire et ressources",
@@ -315,7 +315,7 @@
         "resources",
         "memory"
       ],
-      "expectSha256": "b8d5743df05cc96e79c730ae6a4c8c81da527f8f5b04d4456542706b8eab6da7"
+      "expectSha256": "419307d5c4071dde1daf9837c4424b39db91da3b5ad4b4437e13e53cde0b7be5"
     },
     {
       "name": "enfant synco, palier light (effort bas)",
@@ -553,5 +553,5 @@
       "expect": "prompt_case_invalid"
     }
   ],
-  "blocksSha256": "ae5d207eb026d6237fddf12607480516d71aa3a8ead43c2e26e80958ea06eb59"
+  "blocksSha256": "b38e07ad82494d1b70722adf8b106844628e1cc319052349db60d01d52c63b24"
 }
