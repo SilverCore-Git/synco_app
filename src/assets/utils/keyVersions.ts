@@ -73,6 +73,17 @@ export interface ChainPage {
 /** Page de maillons de `from` vers le bas ; `null` si indisponible. */
 export type FetchChainPage = (from: number) => Promise<ChainPage | null>;
 
+/**
+ * Repli par copie d'une ancienne version (`GET …/key?version=n`, enveloppe tolérée absente) : permis SEULEMENT quand aucun
+ * maillon n'existe pour dériver cette version (rotation d'avant la chaîne), c.-à-d. aucun maillon de version `n + 1`.
+ * Un maillon présent mais refusé (`chain_invalid`), ou une chaîne illisible, ne se contourne jamais par la copie.
+ */
+export async function legacyCopyFallbackAllowed(fetchPage: FetchChainPage, version: number): Promise<boolean> {
+    const page = await fetchPage(version + 1).catch(() => null);
+    if (!page) return false;
+    return !page.links.some((l) => l.version === version + 1);
+}
+
 /** Pages de maillons d'un salon ou d'un espace (14 §5.1), `null` si indisponible. */
 export const chainPageFetcher = (kind: 'thread' | 'space', ref: string): FetchChainPage => async (from) => {
     const res = await sfetch(`/api/e2ee/key-chain/${kind}/${encodeURIComponent(ref)}?from=${from}&limit=100`, { method: 'GET' });

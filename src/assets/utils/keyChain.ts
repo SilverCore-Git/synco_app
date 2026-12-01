@@ -74,8 +74,8 @@ export async function openKeyChainLink(
     chain: string,
 ): Promise<ArrayBuffer> {
     const aad = aadOf(ctx, version);
-    // Longueur exacte (85) : tout maillon valide l'a puisque le clair fait 32 octets (contrôlé ci-dessous, seule garde de longueur).
-    if (typeof chain !== 'string' || !chain.startsWith(CHAIN_PREFIX)) throw new ChainInvalidError();
+    // Longueur exacte (85) contrôlée explicitement (revue L21c), et clair de 32 octets contrôlé après GCM (défense en profondeur).
+    if (typeof chain !== 'string' || !chain.startsWith(CHAIN_PREFIX) || chain.length !== 85) throw new ChainInvalidError();
     const blob = fromB64u(chain.slice(CHAIN_PREFIX.length));
     try {
         const plain = await crypto.subtle.decrypt(

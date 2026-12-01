@@ -4,7 +4,7 @@ import { registerKeyCache } from './keyCaches';
 import { resolveRecipientKey } from './keyTrust';
 import { pinOrCheckKey } from './keyPinning';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
-import { chainPageFetcher, deriveKeyAtVersion, spaceMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, spaceMemberIds, verifyServedKeyEnvelope } from './keyVersions';
 import { ChainInvalidError } from './keyChain';
 
 // Cache for Workspace keys
@@ -229,10 +229,13 @@ export async function getWorkspaceKeyAtVersion(workspaceId: string, version: num
     const current = await getWorkspaceKey(workspaceId);
     if (version === current.version) return current.key;
     if (version > current.version || version < 1) throw new Error('Version de clé d\'espace inconnue.');
+    const fetchPage = chainPageFetcher('space', workspaceId);
     try {
-        return await deriveKeyAtVersion(`space:${workspaceId}`, current, version, chainPageFetcher('space', workspaceId));
+        return await deriveKeyAtVersion(`space:${workspaceId}`, current, version, fetchPage);
     } catch (e) {
         if (!(e instanceof ChainInvalidError)) throw e;
+        // Revue L21c : repli par copie seulement si aucun maillon n'existe pour cette version (sinon le refus tient).
+        if (!(await legacyCopyFallbackAllowed(fetchPage, version))) throw e;
     }
     const res = await sfetch(`/api/spaces/${workspaceId}/key?version=${version}`, { method: 'GET' });
     if (!res.ok) throw new Error('Ancienne clé de l\'espace indisponible.');

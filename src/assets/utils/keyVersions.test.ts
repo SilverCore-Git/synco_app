@@ -98,3 +98,15 @@ describe('enveloppe FC4 d\'une version ≥ 2 (§3.4)', () => {
         await expect(verifyServedKeyEnvelope(await key(), e.ctx as never, 2, data, [creator])).rejects.toBeInstanceOf(Error);
     });
 });
+
+describe('repli par copie d une ancienne version d espace (revue L21c)', () => {
+    test('permis seulement sans maillon de la version n + 1 ; chaîne illisible : refusé', async () => {
+        const { legacyCopyFallbackAllowed } = await import('./keyVersions');
+        const chain = `skc1.${'A'.repeat(80)}`;
+        expect(await legacyCopyFallbackAllowed(async () => ({ links: [{ version: 1, chain }], next: null }), 1)).toBe(true);
+        expect(await legacyCopyFallbackAllowed(async () => ({ links: [], next: null }), 2)).toBe(true);
+        expect(await legacyCopyFallbackAllowed(async () => ({ links: [{ version: 3, chain }, { version: 2, chain }], next: null }), 2)).toBe(false);
+        expect(await legacyCopyFallbackAllowed(async () => null, 2)).toBe(false);
+        expect(await legacyCopyFallbackAllowed(async () => { throw new Error('réseau'); }, 2)).toBe(false);
+    });
+});
