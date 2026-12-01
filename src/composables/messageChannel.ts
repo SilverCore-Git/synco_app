@@ -1,5 +1,6 @@
 import { computed, inject, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { SearchSyncService } from '@/services/SearchSyncService';
 import type { Message, Thread, User } from '@/types/types';
 import { member, openedOrg, user } from '@/assets/var';
 import { openProfile } from '@/composables/useProfile';
@@ -208,6 +209,8 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
 
         remove: (id) => {
             socket.value?.emit('delete-message', id);
+            // L'entrée d'index de recherche part avec le message (lot R7) : seul un client sait la retrouver.
+            if (threadId.value) void SearchSyncService.removeResource(threadId.value, 'MESSAGE', id, encryptionKey.value);
         },
 
         react: (messageId, emoji) => new Promise((resolve) => {
