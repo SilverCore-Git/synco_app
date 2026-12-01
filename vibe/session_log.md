@@ -1705,15 +1705,15 @@ Recette : lancer un plan sur un appareil, le reprendre sur un second après une 
 ### **Reste ouvert**
 Recette Firefox : banni → page OK / autre route sur écran de bannissement ; export réel ; clair, sombre, mobile.
 
-## R7 — index de recherche : resourceKey (app), 2026-12-01
+## R7 — index de recherche : effacement serveur (app), 2026-12-01
 
 ### **Fait**
-- `services/searchResourceKey.ts` (+ test) : `resourceKey = base64url(HMAC-SHA256(K, type\0resourceId))`, `K` = HKDF-SHA256 de la clé AES du salon (info `synco/search-index/resource-key/v1`, jamais exportée). Clé non extractable : pas de resourceKey.
-- `SearchSyncService.syncIndex` l'envoie ; `removeResource` retire le document d'Orama et appelle `POST /api/search-index/thread/:id/purge`. Branché sur `remove` du canal de salon (`messageChannel.ts`).
+- Décision PC130 : l'effacement de l'index est fait par le serveur ; la clé de ressource HMAC côté app (searchResourceKey.ts, envoi, purge) est retirée.
+- `LocalSearchVectorDB.removeDocument` (+ test) ; `messageChannel` retire le document de l'index local sur chaque `delete-message` reçu (tous les appareils).
 - Aucun appel à ui-avatars.com côté app (déjà `defaultAvatar.ts`).
 
 ### **Vérifications**
-`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1240 réussis, 0 échec.
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1236 réussis, 0 échec.
 
 ### **Reste ouvert**
-Entrées d'avant R7 (sans clé) : jamais retrouvées. Après rotation de la clé du salon, la clé de ressource change : les entrées d'avant la rotation ne sont plus retrouvées. Recette : supprimer un message, vérifier l'entrée en base disparue (dépend du db push).
+L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) : après une rotation de clé, l'index serveur périmé est supprimé et ne se reconstitue que pour les nouveaux messages.
