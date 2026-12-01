@@ -22,18 +22,31 @@
                         <i class="bi bi-slash-circle-fill" aria-hidden="true" />
                         <span>Votre compte est banni. Vous gardez ici le droit de consulter, d'exporter et de faire effacer vos données personnelles : rien d'autre n'est accessible.</span>
                     </p>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" class="jump" @click="jumpTo('md-export')"><i class="bi bi-download" aria-hidden="true" />Télécharger mes données</button>
+                        <button type="button" class="jump" @click="jumpTo('md-delete')"><i class="bi bi-trash" aria-hidden="true" />{{ isBanned ? 'Faire effacer mes données' : 'Supprimer mon compte' }}</button>
+                    </div>
                     <ul class="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <li class="legend e2ee">
                             <i class="bi bi-lock-fill" aria-hidden="true" />
-                            <span><strong>Illisible pour Synco</strong> : vos messages, fichiers et conversations Synco AI du runtime.</span>
+                            <span class="legend-body">
+                                <strong class="legend-count">{{ levelCount('e2ee') }}</strong>
+                                <span><strong>Illisible pour Synco</strong> : vos messages, fichiers et conversations Synco AI du runtime.</span>
+                            </span>
                         </li>
                         <li class="legend server">
                             <i class="bi bi-key-fill" aria-hidden="true" />
-                            <span><strong>Chiffré au repos</strong> : profil, tâches, agenda, notifications. Synco peut les lire pour faire fonctionner le service.</span>
+                            <span class="legend-body">
+                                <strong class="legend-count">{{ levelCount('server') }}</strong>
+                                <span><strong>Chiffré au repos</strong> : profil, tâches, agenda, notifications. Synco peut les lire pour faire fonctionner le service.</span>
+                            </span>
                         </li>
                         <li class="legend clear">
                             <i class="bi bi-eye-fill" aria-hidden="true" />
-                            <span><strong>Lisible par Synco</strong> : identifiants techniques et dates, sans contenu.</span>
+                            <span class="legend-body">
+                                <strong class="legend-count">{{ levelCount('clear') }}</strong>
+                                <span><strong>Lisible par Synco</strong> : identifiants techniques et dates, sans contenu.</span>
+                            </span>
                         </li>
                     </ul>
                 </header>
@@ -55,19 +68,17 @@
                                 <span class="text-xs text-(--text2)">{{ group.items.length }} type{{ group.items.length > 1 ? 's' : '' }}</span>
                                 <i class="bi bi-chevron-down chevron" aria-hidden="true" />
                             </summary>
-                            <ul class="flex flex-col gap-2 p-3 pt-0">
+                            <ul class="data-list">
                                 <li v-for="entry in group.items" :key="entry.dataTypeId" class="data-row">
-                                    <div class="flex items-start gap-3 flex-wrap">
-                                        <div class="flex-1 min-w-0">
-                                            <p class="font-bold text-sm">{{ entry.label }}</p>
-                                            <p class="text-xs text-(--text2) mt-0.5 leading-relaxed">{{ entry.purpose }}</p>
-                                        </div>
-                                        <span v-if="!entry.outside" class="chip" :class="protectionLabel(entry.protection).tone">
-                                            <i :class="protectionLabel(entry.protection).icon" aria-hidden="true" />
-                                            {{ protectionLabel(entry.protection).text }}
-                                        </span>
+                                    <div class="data-main">
+                                        <p class="font-bold text-sm">{{ entry.label }}</p>
+                                        <p class="text-xs text-(--text2) mt-0.5 leading-relaxed">{{ entry.purpose }}</p>
                                     </div>
-                                    <p class="text-xs text-(--text2) mt-2 leading-relaxed">
+                                    <span v-if="!entry.outside" class="chip" :class="protectionLabel(entry.protection).tone">
+                                        <i :class="protectionLabel(entry.protection).icon" aria-hidden="true" />
+                                        {{ protectionLabel(entry.protection).text }}
+                                    </span>
+                                    <p class="data-meta text-xs text-(--text2) leading-relaxed">
                                         <template v-if="entry.count !== null && !entry.outside"><strong class="text-(--text)">{{ entry.count }}</strong> · </template>
                                         {{ entry.retention }}
                                         <template v-if="entry.nextDeletionAt"> · prochaine suppression le {{ dateText(entry.nextDeletionAt) }}</template>
@@ -88,8 +99,8 @@
                     <p v-else-if="accessLog && accessLog.length === 0" class="card text-sm">
                         <i class="bi bi-check-circle-fill text-(--primary) mr-2" aria-hidden="true" />Aucun : l'équipe n'a jamais ouvert votre fiche.
                     </p>
-                    <ul v-else class="flex flex-col gap-2">
-                        <li v-for="(log, index) in accessLog" :key="index" class="card text-sm">
+                    <ul v-else class="group-card access-list">
+                        <li v-for="(log, index) in accessLog" :key="index" class="access-row text-sm">
                             <div class="flex items-baseline gap-2 flex-wrap">
                                 <span class="font-bold">{{ accessActionText(log.action) }}</span>
                                 <span class="text-xs text-(--text2)">{{ dateTimeText(log.at) }} · demande {{ log.request }}</span>
@@ -124,7 +135,7 @@
                         </div>
 
                         <div v-else-if="ready" class="flex items-center gap-3 flex-wrap">
-                            <button type="button" class="primary flex items-center gap-2 text-sm" :disabled="downloading" @click="download(ready.id)">
+                            <button type="button" class="primary flex items-center gap-2 text-sm w-full sm:w-auto" :disabled="downloading" @click="download(ready.id)">
                                 <i :class="downloading ? 'bi bi-arrow-repeat animate-spin' : 'bi bi-download'" aria-hidden="true" />
                                 Télécharger mon export<template v-if="ready.sizeBytes !== null"> ({{ sizeText(ready.sizeBytes) }})</template>
                             </button>
@@ -139,7 +150,7 @@
                                 <span>Votre export dépasse 40 Mo : le relancer échouerait de nouveau. Faites plutôt une demande d'accès : l'équipe Synco vous répondra avant l'échéance indiquée.</span>
                             </p>
                             <div>
-                                <button type="button" class="primary flex items-center gap-2 text-sm" :disabled="requestingAccess" @click="askAccess">
+                                <button type="button" class="primary flex items-center gap-2 text-sm w-full sm:w-auto" :disabled="requestingAccess" @click="askAccess">
                                     <i :class="requestingAccess ? 'bi bi-arrow-repeat animate-spin' : 'bi bi-envelope-paper'" aria-hidden="true" />
                                     Faire une demande d'accès
                                 </button>
@@ -147,7 +158,7 @@
                         </div>
 
                         <div v-else class="flex items-center gap-3 flex-wrap">
-                            <button type="button" class="primary flex items-center gap-2 text-sm" :disabled="starting" @click="prepare">
+                            <button type="button" class="primary flex items-center gap-2 text-sm w-full sm:w-auto" :disabled="starting" @click="prepare">
                                 <i :class="starting ? 'bi bi-arrow-repeat animate-spin' : 'bi bi-box-seam'" aria-hidden="true" />
                                 Préparer mon export
                             </button>
@@ -164,7 +175,7 @@
                 <section v-if="requests && requests.length > 0" aria-labelledby="md-requests" class="flex flex-col gap-3">
                     <h2 id="md-requests" class="text-xl font-black">Mes demandes</h2>
                     <ul class="flex flex-col gap-2">
-                        <li v-for="request in requests" :key="request.id" class="card text-sm flex items-center gap-3 flex-wrap">
+                        <li v-for="request in requests" :key="request.id" class="card text-sm flex flex-col sm:flex-row sm:items-center gap-3">
                             <div class="flex-1 min-w-0">
                                 <p class="font-bold">{{ requestTypeText(request.type) }} <span class="text-xs font-mono text-(--text2)">{{ request.number }}</span></p>
                                 <p class="text-xs text-(--text2) mt-0.5">
@@ -172,7 +183,7 @@
                                     <template v-if="!request.closedAt"> · réponse avant le {{ dateText(request.extendedDueAt ?? request.dueAt) }}</template>
                                 </p>
                             </div>
-                            <button v-if="request.needsConfirmation" type="button" class="primary text-sm" @click="confirmIdentity(request.id)">Confirmer que c'est moi</button>
+                            <button v-if="request.needsConfirmation" type="button" class="primary text-sm w-full sm:w-auto" @click="confirmIdentity(request.id)">Confirmer que c'est moi</button>
                         </li>
                     </ul>
                 </section>
@@ -198,7 +209,7 @@
                                 <strong>Vos messages sont effacés pour tout le monde</strong>, y compris dans les salons partagés.
                             </template>
                         </p>
-                        <button type="button" class="danger flex items-center gap-2 whitespace-nowrap text-sm" @click="showDelete = true">
+                        <button type="button" class="danger flex items-center justify-center gap-2 whitespace-nowrap text-sm" @click="showDelete = true">
                             <i class="bi bi-trash-fill" aria-hidden="true" />
                             {{ isBanned ? 'Demander l’effacement…' : 'Supprimer mon compte…' }}
                         </button>
@@ -259,6 +270,12 @@ const requests = ref<OwnRequest[] | null>(null);
 const nowMs = ref(Date.now());
 
 const groups = computed(() => groupByTheme(inventory.value ?? []));
+// Nombre de types par niveau de protection (hors « gardé ailleurs »), même règle que la pastille de chaque ligne.
+const levelCount = (tone: 'e2ee' | 'server' | 'clear'): string => {
+    if (inventory.value === null) return '–';
+    return String(inventory.value.filter((entry) => !entry.outside && protectionLabel(entry.protection).tone === tone).length);
+};
+const jumpTo = (id: string) => { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 const pending = computed(() => pendingExport(exports.value));
 const ready = computed(() => readyExport(exports.value));
 const failedExport = computed(() => exports.value[0]?.status === 'FAILED');
@@ -487,11 +504,47 @@ onBeforeUnmount(() => { unmounted = true; stopPolling(); });
 .chevron { transition: transform 0.2s; color: var(--text2); }
 .group-card[open] .chevron { transform: rotate(180deg); }
 
+.data-list { display: flex; flex-direction: column; padding: 0 0.5rem 0.5rem; }
 .data-row {
-    background: var(--bg2);
-    border-radius: 0.8rem;
-    padding: 0.75rem 0.9rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main chip" "meta meta";
+    align-items: start;
+    gap: 0.35rem 0.75rem;
+    padding: 0.75rem 0.6rem;
+    border-top: 1px solid var(--border-color);
 }
+.data-main { grid-area: main; min-width: 0; }
+.data-row .chip { grid-area: chip; }
+.data-meta { grid-area: meta; min-width: 0; }
+@media (min-width: 768px) {
+    .data-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) 9.5rem;
+        grid-template-areas: "main meta chip";
+        align-items: center;
+        gap: 1rem;
+    }
+    .data-row .chip { justify-self: end; }
+    .data-row:not(:has(.chip)) { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); grid-template-areas: "main meta"; }
+}
+
+.access-list { list-style: none; padding: 0.25rem 0.5rem; }
+.access-row { padding: 0.7rem 0.6rem; }
+.access-row + .access-row { border-top: 1px solid var(--border-color); }
+
+.jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.95rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    transition: background 0.15s;
+}
+.jump:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
 
 .chip {
     display: inline-flex;
@@ -522,6 +575,14 @@ onBeforeUnmount(() => { unmounted = true; stopPolling(); });
     color: var(--text2);
 }
 .legend strong { color: var(--text); }
+.legend-body { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+@media (max-width: 767px) {
+    .legend { align-items: center; }
+    .legend i { margin-top: 0; }
+    .legend-body { flex-direction: row; align-items: center; gap: 0.8rem; }
+    .legend .legend-count { min-width: 2.2rem; font-size: 1.6rem; }
+}
+.legend .legend-count { font-size: 1.9rem; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; }
 .legend i { font-size: 1.05rem; margin-top: 0.1rem; }
 
 .notice {
