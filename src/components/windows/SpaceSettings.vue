@@ -148,7 +148,8 @@ import MembersManager from '../settings/MembersManager.vue';
 import { openedOrg } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import useWSocket from '@/composables/useWSocket';
-import { encryptThreadKeyForMember, decryptThreadKeyWithRsa, privateKey } from '@/assets/utils/crypto';
+import { encryptThreadKeyForMember, privateKey } from '@/assets/utils/crypto';
+import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import Popup from '@/components/Popup.vue';
@@ -289,7 +290,7 @@ const addMember = async (member: OrgMember) => {
 
     props.space.membersId.push(member.userId);
 
-    let threadKeysPayload: Array<{ threadId: string, keys: Array<{ userId: string; encryptedKey: string }>, commitment?: string, signature?: string }> = [];
+    let threadKeysPayload: Array<{ threadId: string, keys: Array<{ userId: string; encryptedKey: string }>, commitment?: string, signature?: string, keyVersion: number }> = [];
 
     try {
         if (!privateKey.value) throw new Error("Clé privée introuvable. Veuillez déverrouiller votre espace sécurisé.");
@@ -300,16 +301,19 @@ const addMember = async (member: OrgMember) => {
 
         for (const myKey of myKeys) 
         {
-            const rawThreadKey = await decryptThreadKeyWithRsa(myKey.encryptedKey, privateKey.value!);
+            // Revue L21c (B2) : la copie servie est VÉRIFIÉE (enveloppe FC4, stricte en version ≥ 2, puis épingle) avant
+            // d'être re-scellée et re-signée, à la version SERVIE (jamais 1 en dur).
+            const { key: rawThreadKey, version } = await openServedThreadKey(myKey.threadId, myKey);
             
             if (member.user?.publicKey && typeof member.user.publicKey === 'string' && member.user.publicKey.trim().startsWith('{')) 
             {
                 // Clé épinglée du nouveau membre (audit FC1).
                 const encryptedKeyForNew = await encryptThreadKeyForMember(rawThreadKey, await resolveRecipientKey(member.userId, member.user.publicKey));
                 // FC4 §2 : le salon existe déjà, son id est connu — signable.
-                const envelope = await signKeyEnvelope(rawThreadKey, `thread:${myKey.threadId}`, 1).catch(() => null);
+                const envelope = await signKeyEnvelope(rawThreadKey, `thread:${myKey.threadId}`, version).catch(() => null);
                 threadKeysPayload.push({
                     threadId: myKey.threadId,
+                    keyVersion: version,
                     keys: [{
                         userId: member.userId,
                         encryptedKey: encryptedKeyForNew

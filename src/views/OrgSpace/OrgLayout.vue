@@ -23,7 +23,8 @@ import { navDirection } from '@/assets/navDirection';
 
 import isDesktopApp from '@/assets/isDesktopApp';
 import { useToast } from '@/composables/useToast';
-import { privateKey, decryptThreadKeyWithRsa, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
@@ -346,19 +347,18 @@ const initSocketListener = async () => {
             socket.value?.emit("get-thread-access", { threadId, v: 2 }, async (res: any) => {
                 if (res.encryptedKey && !res.needsReadd && !res.updateRequired) {
                     try {
-                        const rawKey = await decryptThreadKeyWithRsa(res.encryptedKey, privateKey.value!);
-                        const newEncryptedKey = await encryptThreadKeyForMember(rawKey, trustedKey);
-                        // FC4 §2 : signe la copie redistribuée — l'id du
-                        // salon est connu ici (contrairement à sa création),
-                        // donc le contexte signé est bien formé. Version
-                        // COURANTE de la clé (docs/plan/14 §4.4, PC109).
-                        const version = typeof res.version === 'number' && res.version >= 1 ? res.version : 1;
-                        const envelope = await signKeyEnvelope(rawKey, `thread:${threadId}`, version).catch(() => null);
+                        // Revue L21c (B2) : la clé servie est d'abord VÉRIFIÉE (enveloppe FC4, stricte en version ≥ 2, puis
+                        // épingle) avant d'être re-scellée et re-signée — jamais un blanchiment d'une clé injectée par l'API.
+                        // Version SERVIE (docs/plan/14 §4.4, PC109), annoncée à l'API qui la compare à la courante.
+                        const { key, version } = await openServedThreadKey(threadId, res);
+                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey);
+                        const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
                             targetUserId: requesterId,
                             encryptedKey: newEncryptedKey,
+                            keyVersion: version,
                             ...envelope,
                         });
                     } catch (e) {
