@@ -128,6 +128,7 @@ export function pendingExport(exports: readonly ExportView[]): ExportView | null
 export const EXPORT_ERRORS: Readonly<Record<string, string>> = {
     already_running: 'Un export est déjà en préparation.',
     too_many: 'Trois exports par jour au plus : réessayez demain.',
+    too_large: 'Cet export dépasse 40 Mo : une nouvelle tentative échouerait. Faites plutôt une demande d’accès.',
     not_found: 'Cet export n’existe plus.',
     expired: 'Cet export a expiré : demandez-en un nouveau.',
 };
@@ -172,8 +173,13 @@ async function getJson<T>(path: string): Promise<T> {
     return (await response.json()) as T;
 }
 
-async function postJson<T>(path: string, body?: unknown): Promise<T> {
-    const response = await sfetch(`/api/me/privacy${path}`, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+/** `localRateLimit` : le 429 est traité par l'appelant, sans le décompte plein écran global de sfetch. */
+export function postInit(body: unknown, localRateLimit: boolean): { method: 'POST'; localRateLimit?: true; body?: string } {
+    return { method: 'POST', ...(localRateLimit ? { localRateLimit: true as const } : {}), ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+}
+
+async function postJson<T>(path: string, body?: unknown, localRateLimit = false): Promise<T> {
+    const response = await sfetch(`/api/me/privacy${path}`, postInit(body, localRateLimit));
     if (!response.ok) throw new MyDataError(response.status, await readError(response));
     return (await response.json()) as T;
 }
@@ -182,7 +188,9 @@ export const fetchInventory = async (): Promise<InventoryItem[]> => (await getJs
 export const fetchExports = async (): Promise<ExportView[]> => (await getJson<{ exports: ExportView[] }>('/export')).exports;
 export const fetchAccessLog = async (): Promise<AccessLogEntry[]> => (await getJson<{ entries: AccessLogEntry[] }>('/access-log')).entries;
 export const fetchRequests = async (): Promise<OwnRequest[]> => (await getJson<{ requests: OwnRequest[] }>('/requests')).requests;
-export const startExport = (): Promise<{ id: string; status: ExportStatus }> => postJson('/export');
+/** 429 `too_many` (3 exports par jour) : message local, pas de RateLimitOverlay global. */
+export const startExport = (): Promise<{ id: string; status: ExportStatus }> => postJson('/export', undefined, true);
+export const requestAccess = (): Promise<OwnRequest> => postJson('/requests', { type: 'ACCESS' });
 export const requestErasure = (): Promise<OwnRequest> => postJson('/requests', { type: 'ERASURE' });
 export const confirmRequest = (id: string): Promise<OwnRequest> => postJson(`/requests/${encodeURIComponent(id)}/confirm`);
 

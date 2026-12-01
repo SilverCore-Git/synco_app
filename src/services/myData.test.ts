@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     bannedMayShowRoute, groupByTheme, MY_DATA_ROUTE_NAME, pendingExport, protectionLabel, readyExport,
-    remainingText, sizeText, errorText, type ExportView, type InventoryItem,
+    postInit, remainingText, sizeText, errorText, type ExportView, type InventoryItem,
 } from './myData';
 
 const item = (theme: string, protection: InventoryItem['protection']): InventoryItem => ({
@@ -10,6 +10,13 @@ const item = (theme: string, protection: InventoryItem['protection']): Inventory
 const exp = (id: string, status: ExportView['status']): ExportView => ({ id, status, createdAt: '', expiresAt: '', sizeBytes: null, errorCode: null });
 
 describe('Mes données (R6)', () => {
+    test('lancer un export gère son 429 localement ; une demande ne le fait pas', () => {
+        expect(postInit(undefined, true).localRateLimit).toBe(true);
+        expect(postInit({ type: 'ACCESS' }, false).localRateLimit).toBeUndefined();
+        expect(errorText('too_many', 'x')).toContain('Trois exports par jour');
+        expect(errorText('too_large', 'x')).toContain('40 Mo');
+    });
+
     test('un compte banni ne peut afficher que la route « Mes données » (PC123)', () => {
         expect(bannedMayShowRoute(MY_DATA_ROUTE_NAME)).toBe(true);
         for (const other of ['OrgSelection', 'AdminPanel', 'SupportTicketList', 'OrgHome', 'InviteView', undefined, null, '']) {
