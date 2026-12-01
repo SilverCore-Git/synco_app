@@ -103,8 +103,8 @@
                     <h2 id="md-export" class="text-xl font-black">Télécharger mes données</h2>
                     <div class="card flex flex-col gap-4">
                         <p class="text-sm leading-relaxed">
-                            Synco prépare une archive de vos données, que vous téléchargez ici même. Elle reste disponible 7 jours, puis elle est effacée ;
-                            une fois téléchargée, elle est effacée 24 h plus tard.
+                            Synco prépare une archive de vos données, que vous téléchargez ici même. Elle est valable 7 jours après sa préparation,
+                            et elle est effacée 24 h après son premier téléchargement.
                         </p>
                         <p class="notice info">
                             <i class="bi bi-info-circle-fill" aria-hidden="true" />
@@ -122,7 +122,7 @@
                                 Télécharger mon export<template v-if="ready.sizeBytes !== null"> ({{ sizeText(ready.sizeBytes) }})</template>
                             </button>
                             <p class="text-xs text-(--text2)">
-                                Prêt, valable encore {{ remainingText(ready.expiresAt, nowMs) ?? 'peu de temps' }}.
+                                Prêt, valable jusqu'au {{ dateText(ready.expiresAt) }} ({{ remainingText(ready.expiresAt, nowMs) ?? 'bientôt' }}) ; effacé 24 h après le premier téléchargement.
                             </p>
                         </div>
 
@@ -326,7 +326,7 @@ const download = async (id: string) => {
     exportMessage.value = null;
     try {
         saveBlob(await downloadExport(id), 'synco-export.json');
-        exportMessage.value = { text: 'Export téléchargé. Il sera effacé de nos serveurs dans 24 h.', tone: 'info' };
+        exportMessage.value = { text: 'Export téléchargé. Il sera effacé de nos serveurs 24 h après le premier téléchargement.', tone: 'info' };
     } catch (e) {
         const code = e instanceof MyDataError ? e.code : undefined;
         exportMessage.value = { text: errorText(code, 'Le téléchargement a échoué : réessayez.'), tone: 'bad' };
