@@ -5,6 +5,7 @@
 import { AiRuntimeError, apiError } from '../errors';
 import { readPlanView, type PlanResultFrame, type ServedPlanView } from '../actionPlan';
 import type { ApiPort } from '../ports';
+import type { SealedPhase } from './planLocal';
 
 export interface PlanRoute { api: ApiPort; orgId: string; sessionId: string; planId: string }
 
@@ -43,3 +44,20 @@ export async function depositPlanResult(r: PlanRoute, frame: PlanResultFrame): P
 }
 
 export const isCode = (e: unknown, ...codes: string[]): boolean => e instanceof AiRuntimeError && codes.includes(e.code);
+
+/**
+ * `GET …/device-results` : les `plan_result` d'appareil déjà déposés (scellés), pour reprendre un plan commencé sur
+ * un autre appareil. Meilleur effort : une API plus ancienne, une erreur ou une réponse illisible rendent `[]`
+ * (le runner retombe alors sur l'état local, comme avant).
+ */
+export async function fetchDeviceResults(r: PlanRoute): Promise<SealedPhase[]> {
+    try {
+        const res = await r.api.request('GET', `${planPath(r)}/device-results`);
+        const list = res.status === 200 ? (res.body as { results?: unknown } | null)?.results : null;
+        if (!Array.isArray(list)) return [];
+        return list.flatMap((x): SealedPhase[] => {
+            const o = x as { phase?: unknown; value?: unknown } | null;
+            return o && typeof o.phase === 'number' && Number.isInteger(o.phase) && o.phase >= 0 && typeof o.value === 'string' ? [{ phase: o.phase, value: o.value }] : [];
+        });
+    } catch { return []; }
+}
