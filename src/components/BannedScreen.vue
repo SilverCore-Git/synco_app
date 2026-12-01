@@ -36,7 +36,15 @@
         Si vous pensez qu'il s'agit d'une erreur, contactez l'administrateur de votre organisation.
       </p>
 
-      <button @click="logout" class="danger mt-8">
+      <router-link :to="MY_DATA_PATH" class="my-data-link mt-8">
+        <i class="bi bi-shield-check mr-2" />
+        <span class="font-bold">Mes données</span>
+      </router-link>
+      <p class="text-xs text-(--text2) mt-2 leading-relaxed">
+        Vous gardez le droit de consulter, d'exporter et de faire effacer vos données personnelles.
+      </p>
+
+      <button @click="logout" class="danger mt-6">
         <i class="bi bi-box-arrow-right mr-2" />
         <span class="font-bold">Se déconnecter</span>
       </button>
@@ -53,6 +61,7 @@ import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import useTheme from '@/composables/useTheme';
 import { banInfo } from '@/composables/useBanStatus';
+import { MY_DATA_PATH } from '@/services/myData';
 import SimpleMarkdown from '@/components/common/SimpleMarkdown.vue';
 
 const { resolvedTheme: theme } = useTheme();
@@ -80,6 +89,20 @@ const logout = () => {
 </script>
 
 <style scoped>
+
+.my-data-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.6rem 1.1rem;
+  border-radius: 0.9rem;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  transition: background 0.15s;
+}
+.my-data-link:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
 
 .banned-icon {
   width: 4.25rem;

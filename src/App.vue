@@ -95,6 +95,7 @@ const pinLoading = ref<boolean>(false);
 const { initPeer, answerFromNotification: answerCallFromNotification } = useSecurePeer();
 
 import router from '@/router';
+import { bannedMayShowRoute } from '@/services/myData';
 import { openedOrg } from '@/assets/var';
 import { SoundService } from '@/services/SoundService';
 
@@ -118,6 +119,9 @@ watch(() => E2EEUnloked.value, (isUnlocked) => {
     discardV3Migration();
   }
 });
+
+// Compte banni : l'écran de bannissement, sauf sur la route « Mes données » (PC123).
+const bannedShowsRoute = computed(() => bannedMayShowRoute(router.currentRoute.value.name));
 
 const authenticated = ref<boolean>(false);
 // Vrai une fois que Keycloak a répondu (session restaurée ou non) : avant, on ne sait pas encore s'il faut
@@ -888,7 +892,9 @@ onMounted(async () => {
          est banni en cours de session, cet écran remplace immédiatement
          l'app. Il arrive donc bien avant l'écran de code PIN. -->
     <div v-if="banned" class="flex-1 min-h-0 w-full">
-      <BannedScreen />
+      <!-- PC123 : la seule page qu'un compte banni peut ouvrir est « Mes données » (droit d'accès, d'export et d'effacement). -->
+      <RouterView v-if="bannedShowsRoute" />
+      <BannedScreen v-else />
     </div>
 
     <!-- Écran de connexion Tauri (bureau) : authenticated est déjà à false
