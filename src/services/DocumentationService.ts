@@ -8,7 +8,9 @@
  * principal et seraient téléchargés par tous les utilisateurs, y compris ceux
  * qui n'ouvrent jamais l'assistant.
  */
-const docModules = import.meta.glob('../../doc/**/*.md', {
+// `doc/_meta/` (plan, conventions de rédaction, notes de dev) n'est pas de la
+// documentation produit : ni l'IA ni le site ne doivent la servir.
+const docModules = import.meta.glob(['../../doc/**/*.md', '!../../doc/_meta/**'], {
     query: '?raw',
     import: 'default',
 }) as Record<string, () => Promise<string>>;
