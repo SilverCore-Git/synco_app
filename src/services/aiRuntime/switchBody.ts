@@ -97,7 +97,7 @@ export interface SwitchToRuntimeBody {
     baseRev: number;
     messages: EncryptedStoredMessage[];
     title: string;
-    convKey?: { encryptedKey: string; commitment?: string; signature?: string };
+    convKey?: { encryptedKey: string; commitment?: string; signature?: string; envelopeCtxVersion?: 2 };
     convEntry: { kind: 'conv'; ref: string; version: 1; ciphertext: string };
 }
 
@@ -390,6 +390,7 @@ export function checkSwitchBody(body: SwitchToRuntimeBody, sessionId: string): v
         const k = body.convKey;
         if (k.encryptedKey.length < 1 || k.encryptedKey.length > 4096) throw new AiRuntimeError('delegation_invalid');
         if ((k.commitment !== undefined && k.commitment.length > 512) || (k.signature !== undefined && k.signature.length > 512)) throw new AiRuntimeError('delegation_invalid');
+        if (k.envelopeCtxVersion === 2 && (k.commitment === undefined || k.signature === undefined)) throw new AiRuntimeError('delegation_invalid');
     }
 }
 
@@ -434,7 +435,8 @@ async function existingConversationKey(deps: AiRuntimeDeps, orgId: string, sessi
     if (res.status !== 200) throw apiError(res.status, res.body);
     let raw: Uint8Array | null = null;
     try {
-        raw = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version: 1 });
+        // Action de l'utilisateur dans l'org (bascule) : la conversation est de CETTE org (l'API l'a relue), registre acquis.
+        raw = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version: 1 }, { inRegistry: true });
     } catch {
         raw = null;
     }
@@ -446,15 +448,16 @@ async function existingConversationKey(deps: AiRuntimeDeps, orgId: string, sessi
 }
 
 /** 03 §6.2 étapes 2-3 : `CK` scellée pour soi (RSA-OAEP-SHA256) et enveloppe FC4 `aiconv:<sessionId>`. */
-async function sealConversationKeyForSelf(deps: AiRuntimeDeps, sessionId: string, ck: Uint8Array): Promise<NonNullable<SwitchToRuntimeBody['convKey']>> {
+async function sealConversationKeyForSelf(deps: AiRuntimeDeps, orgId: string, sessionId: string, ck: Uint8Array): Promise<NonNullable<SwitchToRuntimeBody['convKey']>> {
     const rsa = await deps.identity.verifiedRsaPublicKey();
     const signKey = deps.identity.signKey();
     if (!rsa || !signKey) throw new AiRuntimeError('e2ee_locked');
     const copy = ck.slice();
     try {
         const encryptedKey = await wrapAiSessionKeyForMember(copy.buffer, rsa);
-        const { commitment, signature } = await signKeyEnvelope(copy.buffer, `aiconv:${sessionId}`, 1, signKey);
-        return { encryptedKey, commitment, signature };
+        // L00h (14 §8.2, §8.4) : le contexte signé nomme l'org ; l'API exige alors commitment et signature.
+        const { commitment, signature } = await signKeyEnvelope(copy.buffer, `aiconv:${orgId}:${sessionId}`, 1, signKey);
+        return { encryptedKey, commitment, signature, envelopeCtxVersion: 2 };
     } finally {
         copy.fill(0);
     }
@@ -553,7 +556,7 @@ export async function buildSwitchToRuntimeBody(deps: AiRuntimeDeps, source: Swit
         const title = await encryptAiFieldStrict(ck, sessionId, TITLE_MESSAGE_ID, 'title', truncateChars(await plainTitle(source, orgId, sessionId, snap, ck), SWITCH_MAX_TITLE_CHARS));
 
         const body: SwitchToRuntimeBody = { runtimeId, delegationId, baseRev: snap.rev, messages, title, convEntry };
-        if (fresh) body.convKey = await sealConversationKeyForSelf(deps, sessionId, ck);
+        if (fresh) body.convKey = await sealConversationKeyForSelf(deps, orgId, sessionId, ck);
         checkSwitchBody(body, sessionId);
         return body;
     } finally {
@@ -583,7 +586,7 @@ function pickEncrypted(m: unknown): EncryptedStoredMessage {
 async function openConvKey(deps: AiRuntimeDeps, orgId: string, sessionId: string): Promise<Uint8Array> {
     let ck: Uint8Array | null = null;
     try {
-        ck = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version: 1 });
+        ck = await deps.keys.open(orgId, { kind: 'conv', ref: sessionId, version: 1 }, { inRegistry: true });
     } catch {
         ck = null;
     }

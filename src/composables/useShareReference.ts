@@ -1,11 +1,11 @@
 import { user } from '@/assets/var';
 import useWSocket from '@/composables/useWSocket';
 import {
-    decryptThreadKeyWithRsa, encryptMessageWithContentKey, encryptForPeer,
+    encryptMessageWithContentKey, encryptForPeer,
     privateKey, E2EEUnloked,
 } from '@/assets/utils/crypto';
-import { pinOrCheckKey, KeyChangedError } from '@/assets/utils/keyPinning';
-import { getCachedThreadKey, setCachedThreadKey } from '@/assets/utils/threadKeyCache';
+import { KeyChangedError } from '@/assets/utils/keyPinning';
+import { loadThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { encryptDmV2, encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
 import { buildReferenceToken, extractReferenceTokens, type ReferenceKind } from '@/composables/useReferences';
@@ -54,29 +54,22 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     const socket = socketRef.value;
     if (!socket) return { ok: false, error: 'Non connecté au serveur.' };
 
-    const access: { encryptedKey?: string; error?: string } = await new Promise((resolve) => {
-        socket.timeout(10000).emit('get-thread-access', { threadId }, (err: Error | null, res: any) => {
-            resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
-        });
-    });
-    if (access.error || !access.encryptedKey) return { ok: false, error: access.error || 'Accès au salon refusé.' };
-
-    const cached = getCachedThreadKey(threadId);
-    let key = cached && cached.encryptedKey === access.encryptedKey ? cached.key : null;
-
-    if (!key) {
-        if (!privateKey.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
-        try {
-            key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
-            await pinOrCheckKey(key, `thread:${threadId}`, 1);
-            setCachedThreadKey(threadId, access.encryptedKey, key);
-        } catch (e) {
-            if (e instanceof KeyChangedError) {
-                return { ok: false, error: 'La clé de sécurité de ce salon a changé — ouvrez-le pour vérifier avant de partager.' };
-            }
-            console.error('[useShareReference] thread key error:', e);
-            return { ok: false, error: 'Échec du déchiffrement de la clé du salon.' };
+    if (!privateKey.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
+    let key: CryptoKey;
+    let keyVersion: number;
+    try {
+        ({ key, version: keyVersion } = await loadThreadKey(threadId, (payload) => new Promise((resolve) => {
+            socket.timeout(10000).emit('get-thread-access', payload, (err: Error | null, res: ServedThreadAccess) => {
+                resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
+            });
+        })));
+    } catch (e) {
+        if (e instanceof KeyChangedError) {
+            return { ok: false, error: 'La clé de sécurité de ce salon a changé — ouvrez-le pour vérifier avant de partager.' };
         }
+        if (e instanceof ThreadUpdateRequiredError) return { ok: false, error: e.message };
+        console.error('[useShareReference] thread key error:', e);
+        return { ok: false, error: e instanceof Error && e.message ? e.message : 'Échec du déchiffrement de la clé du salon.' };
     }
 
     const { ciphertext, iv } = user.value?.id
@@ -93,6 +86,7 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
             context: spaceId ? 'workspace' : 'home',
             references,
             transferOrigin,
+            keyVersion,
         }, (res: any) => resolve(res));
     });
 

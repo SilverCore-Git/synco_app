@@ -14,9 +14,8 @@ import {
     type LocalAudioTrack
 } from 'livekit-client';
 import { openedOrg } from '@/assets/var';
-import { decryptThreadKeyWithRsa, privateKey } from '@/assets/utils/crypto';
-import { pinOrCheckKey } from '@/assets/utils/keyPinning';
-import { verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
+import { privateKey } from '@/assets/utils/crypto';
+import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { RNNoiseProcessor } from '@/assets/utils/rnnoiseProcessor';
 import { getVoicePrefs, saveVoicePrefs } from '@/assets/utils/voicePrefs';
 // En dev, Vite force toujours le worker ?worker en type: module (visible en
@@ -81,6 +80,8 @@ export interface ConnectOptions {
     creatorId?: string | null;
     commitment?: string | null;
     signature?: string | null;
+    /** Version de la clé servie (`e2eeKeyVersion` de /api/livekit/token, docs/plan/14 §4.2) ; absente = 1. */
+    keyVersion?: number | null;
 }
 
 // ── Volume local par participant (0-200%) ───────────────────────────────
@@ -160,16 +161,21 @@ async function deriveMediaKey(threadKeyRaw: ArrayBuffer, threadId: string): Prom
 async function unwrapRoomKey(
     encryptedThreadKey: string | null | undefined,
     threadId: string,
-    envelope: { creatorId?: string | null; commitment?: string | null; signature?: string | null } = {}
+    opts: Pick<ConnectOptions, 'creatorId' | 'commitment' | 'signature' | 'keyVersion'> = {}
 ): Promise<ArrayBuffer | null> {
     if (!encryptedThreadKey || !privateKey.value) return null;
     try {
-        const threadKey = await decryptThreadKeyWithRsa(encryptedThreadKey, privateKey.value);
-        // Même vérification que les messages du salon (audit FC4 §2).
-        await verifyKeyEnvelopeIfPresent(threadKey, `thread:${threadId}`, 1, envelope);
-        // Même épinglage que les messages du salon (audit FC4 §1).
-        await pinOrCheckKey(threadKey, `thread:${threadId}`, 1);
-        return await crypto.subtle.exportKey('raw', threadKey);
+        // Revue L21c (I5, PC120) : même chemin que les messages du salon — version SERVIE, enveloppe vérifiée par
+        // verifyServedKeyEnvelope (stricte en version ≥ 2) puis épinglage à cette version. Plus de version 1 en dur : une clé
+        // renouvelée n'empoisonne plus l'épingle de la version 1.
+        const { key } = await openServedThreadKey(threadId, {
+            encryptedKey: encryptedThreadKey,
+            version: opts.keyVersion ?? undefined,
+            creatorId: opts.creatorId,
+            commitment: opts.commitment,
+            signature: opts.signature,
+        });
+        return await crypto.subtle.exportKey('raw', key);
     } catch (e) {
         console.error('[LiveKit E2EE] Impossible de déchiffrer la clé du salon:', e);
         return null;

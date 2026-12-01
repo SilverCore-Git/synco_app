@@ -9,13 +9,15 @@
  */
 import sfetch from '@/assets/utils/sfetch';
 import { user, openedOrg } from '@/assets/var';
-import { decryptThreadKeyWithRsa, privateKey, E2EEUnloked, decryptFromPeer } from '@/assets/utils/crypto';
-import { pinOrCheckKey, KeyChangedError } from '@/assets/utils/keyPinning';
-import { getCachedThreadKey, setCachedThreadKey } from '@/assets/utils/threadKeyCache';
+import { privateKey, E2EEUnloked, decryptFromPeer } from '@/assets/utils/crypto';
+import { KeyChangedError } from '@/assets/utils/keyPinning';
+import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
+import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { clientMsgIdOf, decryptDmV2, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
-import { decryptMessages } from '@/assets/utils/decryptMessages';
+import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
+import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import { buildForwardToken, extractForwardedPayload } from '@/composables/useForwardedContent';
 import useWSocket from '@/composables/useWSocket';
@@ -58,28 +60,32 @@ function emitAck<T>(socket: Socket, event: string, payload: unknown, kind: 'read
 /** Réponse du socket `get-thread-access` : la clé scellée et l'enveloppe FC4 de l'utilisateur (L15z : ajout de membres). */
 export interface ThreadAccess {
     encryptedKey: string;
+    /** Version de la clé du salon (14 §3.1) ; absente = 1. */
+    version?: number;
     commitment?: string | null;
     signature?: string | null;
     envelopeResetAt?: string | null;
 }
 
-/** Clé du salon (cache, sinon accès socket + déchiffrement RSA + épinglage FC1), avec l'accès lu, comme le partage de référence. */
-export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess }> {
+/** Clé du salon (cache, sinon accès socket `v: 2` + déchiffrement RSA + enveloppe FC4 + épinglage), avec l'accès lu et sa version. */
+export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
     const socket = await socketOrFail();
-    const access = await emitAck<ThreadAccess & { error?: string }>(socket, 'get-thread-access', { threadId });
+    const access = await emitAck<ServedThreadAccess>(socket, 'get-thread-access', { threadId, v: 2 });
     if (access?.error || !access?.encryptedKey) throw new DeviceHttpError(403);
-    const cached = getCachedThreadKey(threadId);
-    if (cached && cached.encryptedKey === access.encryptedKey) return { key: cached.key, access };
     if (!privateKey.value) throw new AgentMessageError('no_thread_key');
     try {
-        const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
-        await pinOrCheckKey(key, `thread:${threadId}`, 1);
-        setCachedThreadKey(threadId, access.encryptedKey, key);
-        return { key, access };
+        const { key, version } = await openServedThreadKey(threadId, access);
+        return { key, access: access as ThreadAccess, version };
     } catch (e) {
-        if (e instanceof KeyChangedError) throw new AgentMessageError('no_thread_key');
+        if (e instanceof KeyChangedError || e instanceof KeyEnvelopeError || e instanceof ThreadUpdateRequiredError) throw new AgentMessageError('no_thread_key');
         throw e;
     }
+}
+
+/** Clé de déchiffrement par message : la courante, ou une ancienne version dérivée par la chaîne (14 §3.3). */
+export async function resolveThreadMessageKeys(threadId: string): Promise<MessageKeyResolver> {
+    const { key, version } = await resolveThreadKeyAccess(threadId);
+    return async (m) => (messageKeyVersion(m) === version ? key : getThreadKeyAtVersion(threadId, messageKeyVersion(m)));
 }
 
 export async function resolveThreadKey(threadId: string): Promise<CryptoKey> {
@@ -107,7 +113,7 @@ export async function sendAgentThreadMessage(args: AgentSendArgs, planHeader?: s
     const senderId = me();
     const text = args.forwardOf ? await forwardContent(args.forwardOf, args.text, args.orgId) : agentMessageText({ text: args.text, mentionUserIds: args.mentionUserIds });
     if (Array.from(text).length > 10000) throw new AgentMessageError('message_too_long');
-    const key = await resolveThreadKey(args.threadId);
+    const { key, version: keyVersion } = await resolveThreadKeyAccess(args.threadId);
     const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: args.threadId, senderId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'send-message', {
@@ -115,6 +121,7 @@ export async function sendAgentThreadMessage(args: AgentSendArgs, planHeader?: s
         content: ciphertext,
         iv,
         nonce: `n_${Date.now()}`,
+        keyVersion,
         replyToId: args.replyTo,
         references: extractReferenceTokens(text),
         ...(args.forwardOf ? { transferOrigin: { kind: 'thread', id: args.forwardOf } } : {}),
@@ -132,7 +139,7 @@ export async function sendAgentThreadMessage(args: AgentSendArgs, planHeader?: s
 async function forwardContent(forwardOf: string, comment: string, orgId: string): Promise<string> {
     const original = await fetchThreadMessage(forwardOf);
     assertThreadInOrg(orgId, original.threadId);
-    const [clear] = await decryptMessages([original], await resolveThreadKey(original.threadId));
+    const [clear] = await decryptMessages([original], await resolveThreadMessageKeys(original.threadId));
     if (!clear || clear.authState === 'invalid') throw new DeviceNotSentError('forward_unreadable');
     const payload = extractForwardedPayload(clear.content)?.payload ?? {
         senderId: clear.senderId ?? '',
@@ -161,11 +168,11 @@ export async function editAgentThreadMessage(args: { orgId: string; messageId: s
     assertThreadInOrg(args.orgId, original.threadId);
     if (original.senderId !== senderId || original.isWebhook) throw new AgentMessageError('not_own_message');
     const text = agentMessageText({ text: args.text });
-    const key = await resolveThreadKey(original.threadId);
+    const { key, version: keyVersion } = await resolveThreadKeyAccess(original.threadId);
     const cid = clientMsgIdOf(original.iv) ?? crypto.randomUUID();
     const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: original.threadId, senderId }, cid, revisionOf(original.iv) + 1);
     const socket = await socketOrFail();
-    socket.emit('edit-message', { id: args.messageId, content: ciphertext, iv, references: extractReferenceTokens(text), ...plan(planHeader) });
+    socket.emit('edit-message', { id: args.messageId, content: ciphertext, iv, references: extractReferenceTokens(text), keyVersion, ...plan(planHeader) });
     return { id: args.messageId, threadId: original.threadId };
 }
 
@@ -293,8 +300,8 @@ export async function readThreadMessages(args: { orgId: string; threadId: string
     if (!res.ok) throw new DeviceHttpError(res.status);
     const body = await res.json() as { messages?: Message[] } | Message[];
     const raw = Array.isArray(body) ? body : (body.messages ?? []);
-    const key = await resolveThreadKey(args.threadId);
-    let list = await decryptMessages(raw, key);
+    const keys = await resolveThreadMessageKeys(args.threadId);
+    let list = await decryptMessages(raw, keys);
     if (args.before) { const i = list.findIndex(m => m.id === args.before); list = i >= 0 ? list.slice(0, i) : list; }
     if (args.after) { const i = list.findIndex(m => m.id === args.after); list = i >= 0 ? list.slice(i + 1) : []; }
     list = list.slice(-limit);
@@ -305,8 +312,8 @@ export async function readThreadMessages(args: { orgId: string; threadId: string
 export async function getThreadMessage(args: { orgId: string; messageId: string }) {
     const original = await fetchThreadMessage(args.messageId);
     assertThreadInOrg(args.orgId, original.threadId);
-    const key = await resolveThreadKey(original.threadId);
-    const [decrypted] = await decryptMessages([original], key);
+    const keys = await resolveThreadMessageKeys(original.threadId);
+    const [decrypted] = await decryptMessages([original], keys);
     const recent = await readThreadMessages({ orgId: args.orgId, threadId: original.threadId, limit: 100 });
     return {
         message: toReadView(decrypted ?? original, memberName),

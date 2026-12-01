@@ -131,11 +131,13 @@ describe('aller-retour avec le banc de L10', () => {
         const body = await build(b);
         expect(Object.keys(body).sort()).toEqual(['baseRev', 'convEntry', 'convKey', 'delegationId', 'messages', 'runtimeId', 'title']);
         expect(body).toMatchObject({ runtimeId: b.h.rt.runtimeId, delegationId: b.delegationId, baseRev: 3, convEntry: { kind: 'conv', ref: S, version: 1 } });
-        expect(await isKnownRuntimeConversation(b.h.deps, ORG, S)).toBe(true);
+        // L00h : registre en lecture seule ; la preuve est l'enveloppe v2 (contexte nommant l'org) ci-dessous.
+        expect(await isKnownRuntimeConversation(b.h.deps, ORG, S)).toBe(false);
+        expect(body.convKey!.envelopeCtxVersion).toBe(2);
 
         const ck = await runtimeOpensCk(b, body);
         expect(ck).toEqual(await rsaUnwrap(b, body.convKey!.encryptedKey));
-        await verifyKeyEnvelope(ck.slice().buffer, { ctx: `aiconv:${S}`, version: 1, commitment: body.convKey!.commitment!, signature: body.convKey!.signature! }, b.h.user.signPub);
+        await verifyKeyEnvelope(ck.slice().buffer, { ctx: `aiconv:${ORG}:${S}`, version: 1, commitment: body.convKey!.commitment!, signature: body.convKey!.signature! }, b.h.user.signPub);
 
         const back = await decryptConversationHistory(ck, S, body.messages, true);
         expect(back).toEqual([
@@ -175,7 +177,8 @@ describe('aller-retour avec le banc de L10', () => {
         expect(posted).not.toBeNull();
         const ck = await runtimeOpensCk(b, posted!);
         expect(await decryptConversationHistory(ck, S, posted!.messages, true)).toEqual(vectorPlain);
-        expect(await isKnownRuntimeConversation(b.h.deps, ORG, S)).toBe(true);
+        expect(await isKnownRuntimeConversation(b.h.deps, ORG, S)).toBe(false); // L00h : registre en lecture seule
+        expect(posted!.convKey!.envelopeCtxVersion).toBe(2);
     });
 
     test('bascule refusée par l\'API : la conversation nouvellement enregistrée est retirée du registre', async () => {

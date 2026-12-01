@@ -72,7 +72,11 @@ export interface KeyRef {
  * disponible sur cet appareil (version ancienne non servie, clé non partagée…).
  */
 export interface KeySourcePort {
-    open(orgId: string, key: KeyRef): Promise<Uint8Array | null>;
+    /**
+     * `inRegistry` (clés `conv` seulement, L00h) : la conversation est dans le registre local — une `CK` ancienne n'est ouverte que
+     * si elle y est (docs/plan/14 §8.3) ; une `CK` v2 n'en a pas besoin.
+     */
+    open(orgId: string, key: KeyRef, opts?: { inRegistry?: boolean }): Promise<Uint8Array | null>;
 }
 
 /** Horloge (secondes Unix) et minuteries, remplaçables dans les tests. */

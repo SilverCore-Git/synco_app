@@ -160,4 +160,21 @@ describe('jamais de boucle', () => {
         expect(listeners.size).toBe(0);
         s.dispose();
     });
+
+    test('rotation des clés (14 §7) : thread:key-rotated et space:key-rotated déclenchent l\'ajout des clés manquantes, regroupé', async () => {
+        const h = await pinned();
+        await createDelegation(h.deps, ORG, { mode: 'plan' });
+        const s = new RuntimeKeySync(h.deps, ORG);
+        const listeners = new Map<string, (p: unknown) => void>();
+        const unbind = bindRuntimeSync(h.deps, s, { on: (e, l) => listeners.set(e, l), off: e => listeners.delete(e) });
+        expect(listeners.has('thread:key-rotated') && listeners.has('space:key-rotated')).toBe(true);
+        const before = count(h, 'GET', '/current/missing');
+        listeners.get('thread:key-rotated')!({ threadId: T2, version: 2 });
+        listeners.get('space:key-rotated')!({ spaceId: 's1', version: 3 });
+        await h.advance(5_000);
+        await s.idle();
+        expect(count(h, 'GET', '/current/missing')).toBe(before + 1);
+        unbind();
+        s.dispose();
+    });
 });

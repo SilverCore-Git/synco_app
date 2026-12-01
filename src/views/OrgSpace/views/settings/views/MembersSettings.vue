@@ -635,6 +635,7 @@ import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import CapacityGauge from '@/components/common/CapacityGauge.vue';
 import { usePermissions } from '@/composables/usePermissions';
 import { getMemberLimit, getUsedSeats, isMemberLimitError, memberLimitMessage } from '@/config/orgLimits';
+import { startPendingRotations } from '@/services/keyRotationRunner';
 
 const toast = useToast();
 
@@ -841,6 +842,8 @@ const removeMember = async (memberId: string) => {
             toast.show(res.error, 'error');
         } else {
             toast.show(res.message, 'success');
+            // Rotation des clés (docs/plan/14 §4.1, D1 = C) : l'appareil qui expulse renouvelle, en tâche de fond.
+            void startPendingRotations(openedOrg.value!.id);
         }
 
     } catch (err) {

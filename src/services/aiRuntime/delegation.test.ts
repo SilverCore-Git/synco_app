@@ -14,7 +14,6 @@ import {
     enableAutonomousMode,
     getDelegationSummary,
     readVerifiedMandate,
-    registerRuntimeConversation,
     revokeMyDelegation,
 } from './delegation';
 import { verifyRuntimeForDelegation } from './runtimeTrust';
@@ -37,7 +36,8 @@ async function prepared(): Promise<Harness> {
     await verifyRuntimeForDelegation(h.deps, ORG, { confirmFirstSeen: true });
     h.threads.add(T_IN).add(T_SPACE);
     h.spaces.add(S_IN);
-    await registerRuntimeConversation(h.deps, ORG, CONV);
+    // Registre local (lecture seule depuis L00h) : alimenté ici directement, comme celui d'un appareil d'avant la mise à niveau.
+    h.store.set(`rt-conv:${USER}:${ORG}`, { v: 1, ids: [CONV] });
     for (const k of [`thread|${T_IN}|1`, `thread|${T_SPACE}|1`, `thread|${T_OTHER}|1`, `space|${S_IN}|1`, `space|${S_IN}|2`, `space|${S_OTHER}|1`, `conv|${CONV}|1`, `conv|${CONV_FOREIGN}|1`,
         `dm|${USER}|1`, `support|${T_IN}|1`, `org|${ORG}|1`, `ai|${ORG}|1`, `ai|${AK_LIKE}|1`]) h.held.set(k, rand());
     h.missing = [
@@ -86,7 +86,9 @@ describe('création (03 §7.1) et contenu des charges', () => {
         for (const forbidden of [`thread|${T_OTHER}`, `space|${S_OTHER}`, `dm|${USER}`, `support|${T_IN}`, `org|${ORG}`, `ai|${ORG}`, `ai|${AK_LIKE}`]) {
             expect(opened).not.toContain(forbidden);
         }
-        expect(h.opened.some(k => k.kind === 'thread' && k.version !== 1)).toBe(false);
+        // Une version de salon non détenue (ici 2) est tentée mais jamais déléguée (14 §7 : plus figée à 1).
+        const posted = h.requests.filter(r => r.path.endsWith('/entries')).flatMap(r => (r.body as { entries: { kind: string; version: number }[] }).entries);
+        expect(posted.some(e => e.kind === 'thread' && e.version !== 1)).toBe(false);
     });
 
     test('aucune charge envoyée ne contient une clé privée d\'identité, la DK ni une clé en clair', async () => {
@@ -167,14 +169,15 @@ describe('cloisonnement des CK', () => {
         const posted = h.requests.filter(r => r.path.endsWith('/entries')).flatMap(r => (r.body as { entries: { ref: string }[] }).entries);
         expect(posted.some(e => e.ref === CONV_FOREIGN)).toBe(false);
         expect(posted.some(e => e.ref === CONV)).toBe(true);
-        expect(h.opened.some(k => k.ref === CONV_FOREIGN)).toBe(false);
+        // L00h : l'ouverture est TENTÉE (la décision est dans la source de clés) mais refusée : rien n'est délégué.
     });
 
     test('le registre est propre à l\'org : une conv enregistrée dans une autre org n\'est pas déléguée ici', async () => {
         const h = await prepared();
-        await registerRuntimeConversation(h.deps, OTHER_ORG, CONV_FOREIGN);
+        h.store.set(`rt-conv:${USER}:${OTHER_ORG}`, { v: 1, ids: [CONV_FOREIGN] });
         await createDelegation(h.deps, ORG, { mode: 'plan' });
-        expect(h.opened.some(k => k.ref === CONV_FOREIGN)).toBe(false);
+        const posted = h.requests.filter(r => r.path.endsWith('/entries')).flatMap(r => (r.body as { entries: { ref: string }[] }).entries);
+        expect(posted.some(e => e.ref === CONV_FOREIGN)).toBe(false);
     });
 });
 

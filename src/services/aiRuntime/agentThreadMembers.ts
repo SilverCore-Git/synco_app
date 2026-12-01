@@ -16,7 +16,8 @@ export interface AddMembersEnv {
     /** Membres de l'org de la conversation : `publicKey` null = aucune clé exploitable. */
     directory(userId: string): { publicKey: string | null } | null;
     resolveRecipientKey(userId: string, publicKey: string): Promise<string>;
-    threadKey(threadId: string): Promise<{ key: CryptoKey; access: { commitment?: string | null; signature?: string | null; envelopeResetAt?: string | null } }>;
+    /** `version` : version de la clé du salon (14 §3.1) ; absente = 1. */
+    threadKey(threadId: string): Promise<{ key: CryptoKey; version?: number; access: { commitment?: string | null; signature?: string | null; envelopeResetAt?: string | null } }>;
     seal(key: CryptoKey, recipientKey: string): Promise<string>;
     sign(key: CryptoKey, ctx: `thread:${string}`, version: number): Promise<{ commitment: string; signature: string }>;
     post(path: string, body: unknown, planHeader?: string): Promise<void>;
@@ -38,9 +39,9 @@ export async function addThreadMembersOnDevice(
         throw new DeviceNotSentError('member_without_key');
     }
 
-    const { key, access } = await env.threadKey(args.threadId);
-    // PC110 : réinitialisée et pas reposée = rien à reprendre ; une enveloppe reposée suit son cours.
-    if (access.envelopeResetAt && !access.commitment && !access.signature) throw new DeviceNotSentError('envelope_not_set');
+    const { key, access, version = 1 } = await env.threadKey(args.threadId);
+    // PC110 (version 1 seulement, 14 §5.2) : réinitialisée et pas reposée = rien à reprendre ; une enveloppe reposée suit son cours.
+    if (version === 1 && access.envelopeResetAt && !access.commitment && !access.signature) throw new DeviceNotSentError('envelope_not_set');
 
     const sealed: { userId: string; encryptedKey: string }[] = [];
     for (let i = 0; i < targets.length; i += KEY_BATCH) {
@@ -52,10 +53,10 @@ export async function addThreadMembersOnDevice(
         sealed.push(...part);
     }
     let envelope: { commitment: string; signature: string };
-    try { envelope = await env.sign(key, `thread:${args.threadId}`, 1); } catch { throw new DeviceNotSentError('envelope_not_set'); }
+    try { envelope = await env.sign(key, `thread:${args.threadId}`, version); } catch { throw new DeviceNotSentError('envelope_not_set'); }
 
     await env.post(`/api/threads/${encodeURIComponent(args.threadId)}/members`, {
-        userIds, keys: sealed.map(k => ({ ...k, commitment: envelope.commitment, signature: envelope.signature })),
+        userIds, keyVersion: version, keys: sealed.map(k => ({ ...k, commitment: envelope.commitment, signature: envelope.signature })),
     }, planHeader);
     return { threadId: args.threadId };
 }

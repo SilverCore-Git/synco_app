@@ -238,6 +238,13 @@
                                 <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                 <MessageAuthBadge v-if="!msg.isWebhook && channel.authenticatedMessages" :state="msg.authState" />
                                 <AgentMessageMark v-if="!msg.isWebhook" :mark="msg.agentMark" :auth-state="msg.authState" :sender-name="msg.sender?.name" />
+                                <p
+                                    v-if="staleKey"
+                                    class="mt-0.5 flex items-center gap-1 text-[11px] text-(--text2)/80"
+                                    title="Ce message a été écrit après un renouvellement de la clé du salon, avec une clé antérieure. Le serveur aurait dû le refuser : il peut venir d'un ancien membre."
+                                >
+                                    <i class="bi bi-key" /> Chiffré avec une ancienne clé du salon
+                                </p>
                             </div>
                             
                             <!-- Message reactions -->
@@ -346,6 +353,8 @@ const props = defineProps<{
     isReadOnly?: boolean;
     isStacked?: boolean;
     isEditing?: boolean;
+    /** Écrit sous une clé plus ancienne qu'un message antérieur (docs/plan/14 §6) : ligne d'avertissement discrète. */
+    staleKey?: boolean;
 }>();
 
 /** Marque « avec Synco AI » du message cité (aperçu, 12 §4.3). */

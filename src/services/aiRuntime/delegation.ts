@@ -234,7 +234,8 @@ function sleep(deps: AiRuntimeDeps, ms: number): Promise<void> {
 export function isDelegableInOrg(deps: AiRuntimeDeps, orgId: string, k: { kind: string; ref: unknown; version: unknown }): k is KeyRef {
     if (!isDelegationEntryKind(k.kind) || typeof k.ref !== 'string' || !isValidId(k.ref)) return false;
     if (typeof k.version !== 'number' || !Number.isSafeInteger(k.version) || k.version < 1) return false;
-    if (k.kind === 'thread') return k.version === 1 && deps.directory.hasThread(orgId, k.ref);
+    // Version de la clé de salon (14 §7) : celle de la copie détenue, plus figée à 1.
+    if (k.kind === 'thread') return deps.directory.hasThread(orgId, k.ref);
     if (k.kind === 'space') return deps.directory.hasSpace(orgId, k.ref);
     return k.version >= 1;
 }
@@ -251,7 +252,6 @@ export function isDelegableInOrg(deps: AiRuntimeDeps, orgId: string, k: { kind: 
  * conversation runtime, via `registerRuntimeConversation`), jamais par `/current/missing`. Une `conv`
  * absente du registre n'est jamais ouverte ni déléguée (échec fermé).
  */
-const MAX_KNOWN_CONVERSATIONS = 20_000;
 const convSlot = (userId: string, orgId: string) => `rt-conv:${userId}:${orgId}`;
 
 async function readKnownConversations(deps: AiRuntimeDeps, userId: string, orgId: string): Promise<string[]> {
@@ -260,13 +260,14 @@ async function readKnownConversations(deps: AiRuntimeDeps, userId: string, orgId
     return v.ids.filter((x): x is string => typeof x === 'string' && isValidId(x));
 }
 
-/** Enregistre une conversation runtime de CETTE org, sur action de l'utilisateur. */
-export async function registerRuntimeConversation(deps: AiRuntimeDeps, orgId: string, sessionId: string): Promise<void> {
-    const userId = requireUserId(deps);
+/**
+ * Registre local en LECTURE SEULE (L00h, 14 §8.4) : il n'est plus écrit — toute `CK` neuve porte son enveloppe v2 signée par soi
+ * sur l'org courante. Il reste lu comme repli pour les anciennes `CK` non mises à niveau. Cette fonction valide l'identifiant
+ * et ne conserve rien (conservée pour les appelants ; sa suppression est un lot ultérieur).
+ */
+export async function registerRuntimeConversation(deps: AiRuntimeDeps, _orgId: string, sessionId: string): Promise<void> {
+    requireUserId(deps);
     if (!isValidId(sessionId)) throw new AiRuntimeError('delegation_invalid');
-    const ids = await readKnownConversations(deps, userId, orgId);
-    if (ids.includes(sessionId)) return;
-    await deps.store.set(convSlot(userId, orgId), { v: 1, ids: [...ids, sessionId].slice(-MAX_KNOWN_CONVERSATIONS) });
 }
 
 /** Retire une conversation du registre (bascule échouée avant tout dépôt) ; sans effet si absente. */
@@ -281,10 +282,13 @@ export async function isKnownRuntimeConversation(deps: AiRuntimeDeps, orgId: str
     return (await readKnownConversations(deps, requireUserId(deps), orgId)).includes(sessionId);
 }
 
-/** Filtre complet : format et annuaire (`isDelegableInOrg`), puis registre local pour les `conv`. */
-async function isDelegable(deps: AiRuntimeDeps, orgId: string, known: Set<string>, k: { kind: string; ref: unknown; version: unknown }): Promise<boolean> {
-    if (!isDelegableInOrg(deps, orgId, k)) return false;
-    return k.kind !== 'conv' || known.has(k.ref as string);
+/**
+ * Filtre complet : format et annuaire (`isDelegableInOrg`). Pour une `conv`, la preuve n'est plus le seul registre local :
+ * `deps.keys.open` exige l'enveloppe v2 signée par soi sur l'org courante, ou une ancienne `CK` présente dans le registre
+ * (L00h, 14 §8.3) ; le registre n'est plus écrit (§8.4).
+ */
+async function isDelegable(deps: AiRuntimeDeps, orgId: string, _known: Set<string>, k: { kind: string; ref: unknown; version: unknown }): Promise<boolean> {
+    return isDelegableInOrg(deps, orgId, k);
 }
 
 interface SealedEntry {
@@ -311,7 +315,7 @@ async function sealEntries(deps: AiRuntimeDeps, orgId: string, h: HeldDelegation
         seen.add(id);
         let raw: Uint8Array | null = null;
         try {
-            raw = await deps.keys.open(orgId, { kind: k.kind, ref: k.ref, version: k.version });
+            raw = await deps.keys.open(orgId, { kind: k.kind, ref: k.ref, version: k.version }, k.kind === 'conv' ? { inRegistry: known.has(k.ref) } : undefined);
             if (!raw || raw.length !== 32) {
                 bad.add(id);
                 skipped++;
