@@ -171,6 +171,7 @@
                         <p class="flex-1 text-sm leading-relaxed">
                             <template v-if="isBanned">
                                 Votre compte étant banni, l'effacement passe par une demande : l'équipe Synco la traite avant l'échéance indiquée dans « Mes demandes ».
+                                Une fois exécuté, il est définitif et <strong>vos messages sont effacés pour tout le monde</strong>, y compris dans les salons partagés.
                             </template>
                             <template v-else>
                                 Définitif : votre compte, votre profil et vos données personnelles sont supprimés de Synco et de l'annuaire d'authentification.
@@ -199,7 +200,7 @@
             :message="deleteMessageBody"
             :buttonText="isBanned ? 'Envoyer la demande' : 'Supprimer mon compte'"
             :checkbox="true"
-            :checkboxLabel="isBanned ? 'Je demande l’effacement de mes données personnelles.' : 'Je comprends que mon compte et mes messages seront effacés pour tout le monde, définitivement.'"
+            :checkboxLabel="isBanned ? 'Je demande l’effacement de mon compte et de mes données. Je comprends que mes messages seront effacés pour tout le monde, définitivement.' : 'Je comprends que mon compte et mes messages seront effacés pour tout le monde, définitivement.'"
             :loading="deleting"
             :extraWarning="deleteWarning"
             @confirm="confirmDelete"
@@ -267,7 +268,7 @@ const dateTimeText = (iso: string): string => {
 // Un compte banni n'a pas de profil chargé : le nom affiché reste générique.
 const deleteItemName = computed(() => user.value?.email || user.value?.name || 'votre compte');
 const deleteMessageBody = computed(() => isBanned.value
-    ? 'Une demande d’effacement sera enregistrée à votre nom. Vous serez prévenu de son avancement dans cette page et par e-mail.'
+    ? 'Une demande d’effacement sera enregistrée à votre nom. Une fois exécutée, votre compte sera supprimé et vos messages seront effacés pour tout le monde, y compris dans les salons partagés avec d’autres personnes. Vous serez prévenu de son avancement dans cette page et par e-mail.'
     : 'Votre compte sera supprimé définitivement. Vos messages seront effacés pour tout le monde, y compris dans les salons partagés avec d’autres personnes.');
 const deleteWarning = computed(() => isBanned.value
     ? 'Les journaux de sécurité gardent des identifiants pendant leur durée légale, et la demande elle-même est conservée comme preuve.'
