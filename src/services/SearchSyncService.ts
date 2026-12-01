@@ -1,7 +1,6 @@
 import sfetch from '@/assets/utils/sfetch';
 import { localSearchDB } from './LocalSearchVectorDB';
 import { decryptThreadKeyWithRsa } from '@/assets/utils/crypto';
-import { computeResourceKey } from './searchResourceKey';
 
 export class SearchSyncService {
     /**
@@ -37,10 +36,6 @@ export class SearchSyncService {
             const encryptedBlob = btoa(String.fromCharCode(...new Uint8Array(ciphertextBuffer)));
             const ivBase64 = btoa(String.fromCharCode(...iv));
 
-            // Clé opaque de la ressource (lot R7) : permet de supprimer l'entrée avec le message, sans que le serveur
-            // puisse relier l'entrée à la ressource. Absente (null) si la clé du salon n'est pas extractable.
-            const resourceKey = await computeResourceKey(aesKey, type, resourceId);
-
             // Envoyer au backend
             await sfetch('/api/search-index', {
                 method: 'POST',
@@ -51,33 +46,12 @@ export class SearchSyncService {
                     resourceId,
                     encryptedBlob,
                     iv: ivBase64,
-                    ...(resourceKey ? { resourceKey } : {}),
                     keyVersion,
                 })
             });
 
         } catch (error) {
             console.error("[SearchSyncService] Error syncing index:", error);
-        }
-    }
-
-    /**
-     * Supprime l'entrée d'index d'une ressource supprimée (message), côté serveur et dans l'index local. Les
-     * entrées antérieures au lot R7 n'ont pas de clé de ressource : elles ne sont pas retrouvées et partent avec le
-     * salon. Sans clé de salon extractable, seul l'index local est nettoyé.
-     */
-    static async removeResource(threadId: string, type: 'MESSAGE' | 'FILE' | 'TODO', resourceId: string, aesKey: CryptoKey | null) {
-        try {
-            await localSearchDB.removeDocument(resourceId);
-            if (!aesKey) return;
-            const resourceKey = await computeResourceKey(aesKey, type, resourceId);
-            if (!resourceKey) return;
-            await sfetch(`/api/search-index/thread/${encodeURIComponent(threadId)}/purge`, {
-                method: 'POST',
-                body: JSON.stringify({ resourceKeys: [resourceKey] }),
-            });
-        } catch (error) {
-            console.error("[SearchSyncService] Error removing index entry:", error);
         }
     }
 

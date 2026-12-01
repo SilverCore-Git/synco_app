@@ -1,6 +1,6 @@
 import { computed, inject, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { SearchSyncService } from '@/services/SearchSyncService';
+import { localSearchDB } from '@/services/LocalSearchVectorDB';
 import type { Message, Thread, User } from '@/types/types';
 import { member, openedOrg, user } from '@/assets/var';
 import { openProfile } from '@/composables/useProfile';
@@ -209,8 +209,6 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
 
         remove: (id) => {
             socket.value?.emit('delete-message', id);
-            // L'entrée d'index de recherche part avec le message (lot R7) : seul un client sait la retrouver.
-            if (threadId.value) void SearchSyncService.removeResource(threadId.value, 'MESSAGE', id, encryptionKey.value);
         },
 
         react: (messageId, emoji) => new Promise((resolve) => {
@@ -239,7 +237,9 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
                 if (msg.threadId !== threadId.value) return;
                 listeners.onEdit(msg);
             };
-            const onDelete = (msgId: string) => listeners.onDelete(msgId);
+            // L'index chiffré du serveur est effacé par le serveur avec le message (lot R7) ; l'index local, lui,
+            // est nettoyé ici sur chaque appareil qui voit la suppression.
+            const onDelete = (msgId: string) => { void localSearchDB.removeDocument(msgId); listeners.onDelete(msgId); };
             // Un seul écouteur pour tout le salon, au lieu d'un par message.
             const onReactions = (data: { messageId: string; reactions: ReactionMap }) =>
                 listeners.onReactions(data.messageId, data.reactions);
