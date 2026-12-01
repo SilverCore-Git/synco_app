@@ -1661,3 +1661,18 @@ Brancher `planKinds` dans `deviceRunner` quand un lot ajoute un kind.
 
 ### **Reste ouvert**
 Recette Firefox : badge Web, motifs dans le dock, ajout de membres réel (clés, enveloppe), recherche de messages fusionnée.
+
+## L21c — corrections après revue crypto (rotation des clés), 2026-12-01
+
+### **Fait**
+- B2 : OrgLayout (key-requested) et SpaceSettings vérifient la clé servie (`openServedThreadKey`) avant de la re-sceller et
+  signent la version servie ; I5 : LiveKit sous la version servie, enveloppe vérifiée ; avertissement « chiffré avec une
+  ancienne clé du salon » (14 §6) ; repli par copie d'une ancienne clé d'espace seulement sans maillon ; longueur du maillon
+  explicite ; index de recherche avec `keyVersion`.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée au premier passage). `bun test src/services src/components src/assets` :
+1224 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox : ligne « ancienne clé » (rendu clair et sombre), appel vocal après rotation, ajout de membre d'espace.
