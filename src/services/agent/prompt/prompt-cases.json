@@ -1,0 +1,557 @@
+{
+  "description": "Assemblage du prompt système (15 §5.2) : liste, ordre et conditions des blocs, figés par L17-spec (bloc org_config ajouté par PC147, 15 §13). Implémentation de référence en Python (script jetable hors dépôt). L17-prompt écrit le texte des blocs dans synco_api/src/ai/prompt/blocks.ts, régénère prompt-blocks.json et REMPLIT expectSha256 (SHA-256 hex du texte assemblé, blocs joints par \"\\n\\n\") pour chaque cas ok, sans changer input, expect ni expectBlocks (un changement exige d'amender 15 §5.2). Rejoué par l'API (générateur), l'app (clientAgentPrompt) et le runtime (worker, parent et enfant).",
+  "blockOrder": [
+    "identity",
+    "tools_native",
+    "tools_text",
+    "untrusted",
+    "confidentiality",
+    "ask_question",
+    "find_tools",
+    "steps",
+    "plan_mode",
+    "autonomous_mode",
+    "background",
+    "subagents",
+    "org_config",
+    "references",
+    "resources",
+    "dm_excerpt",
+    "memory",
+    "subagent_synco",
+    "subagent_web",
+    "subagent_analyst",
+    "effort_low",
+    "effort_high"
+  ],
+  "joiner": "\n\n",
+  "dynamicData": "Les données (souvenirs, fiches de ressources, extraits de MP, outils chargés) suivent les blocs, dans cet ordre, hors de l'empreinte.",
+  "inputFields": {
+    "role": "parent | child",
+    "regime": "client | server | runtime",
+    "toolFormat": "native | text (text : client seulement)",
+    "mode": "plan | auto (parent runtime seulement), sinon null",
+    "effort": "low | medium | high (enfant : effort du palier, 15 §6.5)",
+    "profile": "synco | web | analyst (enfant seulement), sinon null",
+    "hasDeferredTools": "bool",
+    "subagentsAllowed": "bool (parent runtime seulement)",
+    "resources": "nombre de ressources épinglées",
+    "dmExcerpts": "nombre d'extraits de MP",
+    "memoriesInjected": "nombre de souvenirs injectés"
+  },
+  "cases": [
+    {
+      "name": "runtime, mode plan, minimal",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "plan_mode",
+        "background",
+        "org_config",
+        "references"
+      ],
+      "expectSha256": "65157ff121948bde94cd6690a7c2bfa407ae289b419ca05e13b000dbe8d19e3c"
+    },
+    {
+      "name": "runtime, mode autonome, sous-agents permis, outils à la demande",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "auto",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": true,
+        "subagentsAllowed": true,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "find_tools",
+        "steps",
+        "autonomous_mode",
+        "background",
+        "subagents",
+        "org_config",
+        "references"
+      ],
+      "expectSha256": "6f2872039df1b0a3ee8d1c4af4135364c79ff61bccb805f92bf38e6c01aa2204"
+    },
+    {
+      "name": "runtime, plan, tout présent, effort élevé",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "high",
+        "profile": null,
+        "hasDeferredTools": true,
+        "subagentsAllowed": true,
+        "resources": 3,
+        "dmExcerpts": 1,
+        "memoriesInjected": 4
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "find_tools",
+        "steps",
+        "plan_mode",
+        "background",
+        "subagents",
+        "org_config",
+        "references",
+        "resources",
+        "dm_excerpt",
+        "memory",
+        "effort_high"
+      ],
+      "expectSha256": "71caf38b74394e6e7dfa8be76390d6507ed3d9a99a5de1c3a0706a30b44bb85d"
+    },
+    {
+      "name": "runtime, politique subagents refusée",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 1,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "plan_mode",
+        "background",
+        "org_config",
+        "references",
+        "resources"
+      ],
+      "expectSha256": "bed6ab10a4214e56c61412585c9d6aaee5ff33d61f419d8d8737554f2da19e97"
+    },
+    {
+      "name": "server (OpenAI), effort bas, mémoire",
+      "input": {
+        "role": "parent",
+        "regime": "server",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "low",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 2
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "org_config",
+        "references",
+        "memory",
+        "effort_low"
+      ],
+      "expectSha256": "7d9afac20a96ce7408c4ea17934b4897a188645f0a47196225b0d0b5ba1826e3"
+    },
+    {
+      "name": "server, extrait de MP et ressource",
+      "input": {
+        "role": "parent",
+        "regime": "server",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 1,
+        "dmExcerpts": 1,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "org_config",
+        "references",
+        "resources",
+        "dm_excerpt"
+      ],
+      "expectSha256": "c5b22139b3ce4a154e9d971ec9d4717b720b7ee2e3155d648374152d398387a8"
+    },
+    {
+      "name": "client natif (passerelle), outils à la demande",
+      "input": {
+        "role": "parent",
+        "regime": "client",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": true,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "find_tools",
+        "steps",
+        "org_config",
+        "references"
+      ],
+      "expectSha256": "06bc50b6f139dd95a09a5b3fef97c1aa4d9f88b3653f8dade415dd680b36a6f9"
+    },
+    {
+      "name": "client texte (WebGPU), effort bas",
+      "input": {
+        "role": "parent",
+        "regime": "client",
+        "toolFormat": "text",
+        "mode": null,
+        "effort": "low",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_text",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "org_config",
+        "references",
+        "effort_low"
+      ],
+      "expectSha256": "76bfc1746e7629fbced2a386478d12685dd64395ff37daa5faea76a2fa5f16cb"
+    },
+    {
+      "name": "client texte avec mémoire et ressources",
+      "input": {
+        "role": "parent",
+        "regime": "client",
+        "toolFormat": "text",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 2,
+        "dmExcerpts": 0,
+        "memoriesInjected": 1
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_text",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "org_config",
+        "references",
+        "resources",
+        "memory"
+      ],
+      "expectSha256": "b8d5743df05cc96e79c730ae6a4c8c81da527f8f5b04d4456542706b8eab6da7"
+    },
+    {
+      "name": "enfant synco, palier light (effort bas)",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "low",
+        "profile": "synco",
+        "hasDeferredTools": true,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "find_tools",
+        "subagent_synco",
+        "effort_low"
+      ],
+      "expectSha256": "a27087ef91d979cc69f21bb56c34c8e6fda7ed2c8760fa3ade80f96726ceac9c"
+    },
+    {
+      "name": "enfant web, palier main",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": "web",
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "subagent_web"
+      ],
+      "expectSha256": "d8dcd5d816a42eefa4a43dc275f83e0a15d204ffecc8dcb9c0fa0e947e2d202c"
+    },
+    {
+      "name": "enfant analyst, palier strong (effort élevé)",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "high",
+        "profile": "analyst",
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "subagent_analyst",
+        "effort_high"
+      ],
+      "expectSha256": "28de482818be114a175c19370d70ae6252b27d82670c48e607a5e7a14176be8d"
+    },
+    {
+      "name": "enfant : ressources et mémoire jamais injectées",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": "synco",
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 2,
+        "dmExcerpts": 1,
+        "memoriesInjected": 3
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "subagent_synco"
+      ],
+      "expectSha256": "935f08f8e2464c5e1f11babce79327487a73b73ed0c9e6955d6379e28cbc1eb6"
+    },
+    {
+      "name": "format texte hors régime client",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "text",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "enfant hors runtime",
+      "input": {
+        "role": "child",
+        "regime": "server",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": "synco",
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "enfant sans profil",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "enfant profil inconnu (reader, nom L16)",
+      "input": {
+        "role": "child",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": "reader",
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "parent runtime sans mandat",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "mode plan hors runtime",
+      "input": {
+        "role": "parent",
+        "regime": "server",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "sous-agents permis hors runtime",
+      "input": {
+        "role": "parent",
+        "regime": "client",
+        "toolFormat": "native",
+        "mode": null,
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": true,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "effort inconnu",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "max",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0
+      },
+      "expect": "prompt_case_invalid"
+    }
+  ],
+  "blocksSha256": "ae5d207eb026d6237fddf12607480516d71aa3a8ead43c2e26e80958ea06eb59"
+}
