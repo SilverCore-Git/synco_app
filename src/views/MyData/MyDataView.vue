@@ -215,6 +215,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { user } from '@/assets/var';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
+import { saveBlob } from '@/assets/utils/downloadFile';
 import sfetch from '@/assets/utils/sfetch';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SpinLoader from '@/components/SpinLoader.vue';
@@ -319,22 +320,11 @@ const prepare = async () => {
     }
 };
 
-const saveJson = (blob: Blob) => {
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = 'synco-export.json';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
-};
-
 const download = async (id: string) => {
     downloading.value = true;
     exportMessage.value = null;
     try {
-        saveJson(await downloadExport(id));
+        saveBlob(await downloadExport(id), 'synco-export.json');
         exportMessage.value = { text: 'Export téléchargé. Il sera effacé de nos serveurs dans 24 h.', tone: 'info' };
     } catch (e) {
         const code = e instanceof MyDataError ? e.code : undefined;
