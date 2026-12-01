@@ -1704,3 +1704,16 @@ Recette : lancer un plan sur un appareil, le reprendre sur un second après une 
 
 ### **Reste ouvert**
 Recette Firefox : banni → page OK / autre route sur écran de bannissement ; export réel ; clair, sombre, mobile.
+
+## R7 — index de recherche : resourceKey (app), 2026-12-01
+
+### **Fait**
+- `services/searchResourceKey.ts` (+ test) : `resourceKey = base64url(HMAC-SHA256(K, type\0resourceId))`, `K` = HKDF-SHA256 de la clé AES du salon (info `synco/search-index/resource-key/v1`, jamais exportée). Clé non extractable : pas de resourceKey.
+- `SearchSyncService.syncIndex` l'envoie ; `removeResource` retire le document d'Orama et appelle `POST /api/search-index/thread/:id/purge`. Branché sur `remove` du canal de salon (`messageChannel.ts`).
+- Aucun appel à ui-avatars.com côté app (déjà `defaultAvatar.ts`).
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1240 réussis, 0 échec.
+
+### **Reste ouvert**
+Entrées d'avant R7 (sans clé) : jamais retrouvées. Après rotation de la clé du salon, la clé de ressource change : les entrées d'avant la rotation ne sont plus retrouvées. Recette : supprimer un message, vérifier l'entrée en base disparue (dépend du db push).
