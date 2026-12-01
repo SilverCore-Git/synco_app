@@ -1676,3 +1676,17 @@ Recette Firefox : badge Web, motifs dans le dock, ajout de membres réel (clés,
 
 ### **Reste ouvert**
 Recette Firefox : ligne « ancienne clé » (rendu clair et sombre), appel vocal après rotation, ajout de membre d'espace.
+
+## L22 — reprise d'un plan depuis un autre appareil, 2026-12-01
+
+### **Fait**
+- `fetchDeviceResults` (`planApi.ts`) lit `…/device-results` ; `runDevicePhase` fusionne les phases servies dans l'état local avant de relire les sorties précédentes. Meilleur effort : API ancienne, erreur ou résultat altéré, retombée sur l'état local.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1226 réussis. Mutation (retrait de la fusion) détectée.
+
+### **Reste ouvert**
+Recette : lancer un plan sur un appareil, le reprendre sur un second après une phase close. MemberPicker : recherche serveur en attente de décision.
+
+### L22 (suite) — PC121 : MemberPicker sur la route serveur
+`searchPeople(orgId, q, exclude)` appelle `/api/orgs/:orgId/members/search` ; `MemberPicker` débounce 250 ms, annule la requête précédente, indique « 2 lettres au moins », échec et troncature. L'ancien filtre local sur `openedOrg.members` est supprimé. vue-tsc 0, tests 1226 réussis. Recette : picker réel dans l'onglet Sécurité.

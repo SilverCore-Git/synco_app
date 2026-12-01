@@ -27,6 +27,7 @@ class FakeServer implements ApiPort {
     claim: { deviceId: string; phase: number } | null = null;
     deposits: { phase: number; value: string }[] = [];
     log: string[] = [];
+    serverResults: { phase: number; value: string }[] | null = [];
     rateLimitOnce = false;
     claimedElsewhere = false;
     constructor(public agentDone = false) {
@@ -57,6 +58,7 @@ class FakeServer implements ApiPort {
     async request(method: HttpMethod, path: string, body?: unknown) {
         const b = (body ?? {}) as Record<string, unknown>;
         const err = (status: number, error: string) => ({ status, body: { error } });
+        if (method === 'GET' && path.endsWith('/device-results')) return this.serverResults ? { status: 200, body: { results: this.serverResults } } : err(404, 'not_found');
         if (method === 'GET') return { status: 200, body: this.view() };
         if (path.endsWith('/claim')) {
             if (this.claimedElsewhere) return err(409, 'plan_claimed');
@@ -178,7 +180,7 @@ describe('phase d’appareil', () => {
     });
 
     /** Reprise après rechargement : 1 à 3 faites par une phase précédente, 4 (dépend de 3) reste à faire. */
-    async function afterPhaseOne(seal: 'valid' | 'tampered' | 'none') {
+    async function afterPhaseOne(seal: 'valid' | 'tampered' | 'none' | 'server') {
         const s = await setup({ concurrency: 1 });
         s.server.state = ['done', 'done', 'done', 'pending', 'pending'];
         s.server.status = 'executing';
@@ -188,7 +190,8 @@ describe('phase d’appareil', () => {
         if (seal !== 'none') {
             const shown = outs.map((o, i) => ({ n: i + 1, state: 'done' as const, output: seal === 'tampered' && i === 2 ? { ...o, id: 'autre' } : o }));
             const frame = await sealDevicePhaseResult(ck, v.sessionId, (await opened()).graph, v.planId, 1, shown);
-            s.local.addPhase(v.planId, 1, frame.value);
+            if (seal === 'server') s.server.serverResults = [{ phase: 1, value: frame.value }];
+            else s.local.addPhase(v.planId, 1, frame.value);
         }
         return s;
     }
@@ -198,6 +201,26 @@ describe('phase d’appareil', () => {
         await ok.run();
         expect(ok.calls.map(c => c.call.n)).toEqual([4]);
         expect(ok.calls[0]!.call.args.folderId).toBe('obj3');
+    });
+    test('reprise depuis un autre appareil : le plan_result servi par l’API (stockage local vide) fournit les sorties ; mémorisé localement', async () => {
+        const s = await afterPhaseOne('server');
+        expect(s.local.read(v.planId).phases).toHaveLength(0);
+        await s.run();
+        expect(s.calls.map(c => c.call.n)).toEqual([4]);
+        expect(s.calls[0]!.call.args.folderId).toBe('obj3');
+        expect(s.local.read(v.planId).phases.map(p => p.phase)).toContain(1);
+    });
+    test('API sans la route (404) ou résultat servi altéré : retombée sur l’état local, la dépendante échoue sans appel', async () => {
+        const s = await afterPhaseOne('none');
+        s.server.serverResults = null;
+        await s.run();
+        expect(s.calls).toHaveLength(0);
+        expect(s.server.state[3]).toBe('failed');
+        const t = await afterPhaseOne('none');
+        t.server.serverResults = [{ phase: 1, value: 'gcm1:corrompu' }];
+        await t.run();
+        expect(t.calls).toHaveLength(0);
+        expect(t.server.state[3]).toBe('failed');
     });
     test('sans résultat scellé lisible ou sortie différente de l’API : la dépendante passe « failed », sans appel', async () => {
         for (const seal of ['none', 'tampered'] as const) {

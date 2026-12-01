@@ -17,7 +17,7 @@ import { parseArgRef, type ExportField, type JsonObject, type JsonValue } from '
 import { fetchPlanView, openAgentResults, openPhaseResult, sealDevicePhaseResult, type OpenedPlan, type PhaseOutcome, type ServedPlanView } from '../actionPlan';
 import type { PlanLocalStore } from './planLocal';
 import { creationFailureState } from './deviceErrors';
-import { claimPhase, depositPlanResult, isCode, postProgress, type PlanRoute } from './planApi';
+import { claimPhase, depositPlanResult, fetchDeviceResults, isCode, postProgress, type PlanRoute } from './planApi';
 
 export const DEVICE_KINDS = ['category.create', 'thread.create', 'folder.create', 'file.create_text'] as const;
 /**
@@ -107,10 +107,12 @@ export async function runDevicePhase(deps: RunnerDeps): Promise<PhaseResult> {
     deps.onView?.(view);
     const atClaim = new Map(view.actions.map(a => [a.n, a.state]));
 
-    // Phases d'appareil précédentes : relues depuis les `plan_result` scellés conservés ici (l'API ne les
-    // sert pas). Sorties pour contrôler les références, actions déjà portées pour ne pas les rapporter deux fois.
+    // Phases d'appareil précédentes : relues depuis les `plan_result` scellés, ceux servis par l'API (reprise
+    // depuis un autre appareil) comme ceux conservés ici. Sorties pour contrôler les références, actions déjà portées pour ne pas les rapporter deux fois.
     const prior = new Map<number, Record<string, string>>();
     const carried = new Set<number>();
+    const known = new Set(deps.local.read(route.planId).phases.map(p => p.phase));
+    for (const p of await fetchDeviceResults(route)) if (p.phase < phase && !known.has(p.phase)) deps.local.addPhase(route.planId, p.phase, p.value);
     for (const p of deps.local.read(route.planId).phases) {
         if (p.phase >= phase) continue;
         try {

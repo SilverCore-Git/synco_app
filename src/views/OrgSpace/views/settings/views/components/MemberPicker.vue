@@ -25,10 +25,10 @@
                             <span class="text-xs text-(--text2) truncate max-w-32">{{ p.role }}</span>
                         </button>
                     </li>
-                    <li v-if="!results.people.length" class="px-3 py-4 text-sm text-(--text2)">Personne ne correspond.</li>
+                    <li v-if="hint" class="px-3 py-4 text-sm text-(--text2)">{{ hint }}</li>
                 </ul>
                 <p class="px-4 py-3 text-xs text-(--text2)">
-                    {{ results.total }} résultat{{ results.total > 1 ? 's' : '' }} sur {{ total }} membres · tapez pour affiner
+                    {{ total }} membres · {{ results.truncated ? 'tapez plus de lettres pour affiner' : 'recherche par nom, pseudo ou e-mail' }}
                 </p>
             </div>
         </Transition>
@@ -37,7 +37,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { orgMemberCount, searchPeople } from './policyMembers';
+import { openedOrg } from '@/assets/var';
+import { MIN_QUERY, orgMemberCount, searchPeople, type DirectoryPerson } from './policyMembers';
 
 const props = defineProps<{ exclude: ReadonlySet<string>; disabled?: boolean; label?: string }>();
 const emit = defineEmits<{ pick: [userId: string] }>();
@@ -49,9 +50,36 @@ const active = ref(0);
 const root = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
 
-const results = computed(() => searchPeople(query.value, props.exclude));
+const DEBOUNCE_MS = 250;
+const results = ref<{ people: DirectoryPerson[]; truncated: boolean; failed: boolean }>({ people: [], truncated: false, failed: false });
+const loading = ref(false);
+let timer: ReturnType<typeof setTimeout> | null = null;
+let ctrl: AbortController | null = null;
+const hint = computed(() => {
+    if (query.value.trim().length < MIN_QUERY) return `Tapez au moins ${MIN_QUERY} lettres.`;
+    if (loading.value) return 'Recherche…';
+    if (results.value.failed) return 'Recherche indisponible, réessayez.';
+    return results.value.people.length ? '' : 'Personne ne correspond.';
+});
+const run = async () => {
+    ctrl?.abort();
+    ctrl = new AbortController();
+    const mine = ctrl;
+    loading.value = true;
+    const r = await searchPeople(openedOrg.value?.id ?? '', query.value, props.exclude, mine.signal);
+    if (mine !== ctrl) return; // une frappe plus récente a pris le relais
+    results.value = r;
+    loading.value = false;
+};
 const total = computed(() => orgMemberCount());
-watch(query, () => { active.value = 0; });
+watch(query, () => {
+    active.value = 0;
+    if (timer) clearTimeout(timer);
+    results.value = { people: [], truncated: false, failed: false };
+    if (query.value.trim().length < MIN_QUERY) { ctrl?.abort(); ctrl = null; loading.value = false; return; }
+    loading.value = true;
+    timer = setTimeout(() => { void run(); }, DEBOUNCE_MS);
+});
 
 const toggle = async () => {
     open.value = !open.value;
@@ -79,7 +107,7 @@ const onDown = (e: MouseEvent) => {
     if (open.value && root.value && !root.value.contains(e.target as Node)) open.value = false;
 };
 onMounted(() => document.addEventListener('mousedown', onDown));
-onBeforeUnmount(() => document.removeEventListener('mousedown', onDown));
+onBeforeUnmount(() => { document.removeEventListener('mousedown', onDown); if (timer) clearTimeout(timer); ctrl?.abort(); });
 </script>
 
 <style scoped>
