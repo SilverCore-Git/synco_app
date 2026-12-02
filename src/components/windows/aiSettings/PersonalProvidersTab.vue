@@ -17,7 +17,7 @@
             </div>
 
             <div v-if="allowed && connectKinds.length && !loading && !loadError" class="flex flex-wrap gap-2" aria-label="Connexion guidée par clé">
-                <a v-for="k in connectKinds" :key="k" :href="PROVIDER_KEY_PAGES[k].url" target="_blank" rel="noopener noreferrer"
+                <a v-for="k in connectKinds" :key="k" :href="atLimit ? undefined : PROVIDER_KEY_PAGES[k].url" target="_blank" rel="noopener noreferrer"
                     class="connect" :class="atLimit ? 'pointer-events-none opacity-50' : ''" :aria-disabled="atLimit" @click="connect(k)">
                     <i class="bi" :class="PERSONAL_KIND_META[k].icon"></i>Connecter {{ PROVIDER_KEY_PAGES[k].label }}
                     <i class="bi bi-box-arrow-up-right text-[11px] opacity-70"></i>
