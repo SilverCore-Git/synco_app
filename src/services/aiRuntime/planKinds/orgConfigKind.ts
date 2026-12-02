@@ -42,7 +42,7 @@ export function nameList(userIds: readonly string[], names: ConfigNames, max: nu
     let unknown = 0;
     for (const id of new Set(userIds)) {
         const n = names.member(id);
-        if (n) known.push(cleanText(n, 40)); else unknown++;
+        if (n) known.push(`« ${cleanText(n, 40)} »`); else unknown++; // nom choisi par le membre : toujours cité
     }
     const parts = known.slice(0, max);
     const more = known.length - parts.length;
@@ -83,7 +83,7 @@ function configLabel(kind: ConfigKind, a: JsonObject, names?: ConfigNames): stri
         case 'org.ai.key.set': return `Saisir la clé d’API de ${provider(a.provider)} (carte sécurisée)`;
         case 'org.ai.personal_provider.block': {
             const owner = typeof a.providerId === 'string' ? names?.owner?.(a.providerId) : null;
-            const whose = owner ? `de ${cleanText(owner, 40)}` : 'd’un membre';
+            const whose = owner ? `de « ${cleanText(owner, 40)} »` : 'd’un membre';
             return `${a.blocked === true ? 'Bloquer' : 'Débloquer'} un fournisseur personnel ${whose}`;
         }
         case 'personal_provider.upsert':

@@ -244,7 +244,7 @@ export function beneficiary(action: { kind: string; args: JsonObject }, state: R
     }
     if (action.kind === 'org.ai.personal_provider.block' && typeof action.args.providerId === 'string') {
         const n = names.owner?.(action.args.providerId);
-        return n ? cleanText(n, 40) : 'un membre que Synco n’a pas pu identifier';
+        return n ? `« ${cleanText(n, 40)} »` : 'un membre que Synco n’a pas pu identifier';
     }
     return undefined;
 }
