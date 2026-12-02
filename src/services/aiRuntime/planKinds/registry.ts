@@ -35,6 +35,11 @@ export interface PlanKindExecutor {
      */
     tool?: PlanKindTool;
     schema?: ArgsSchema;
+    /**
+     * Contrôle propre au kind après celui des champs (`validatePlan`) : `false` → `plan_args`. Sert aux champs `json`
+     * et aux règles croisées (kinds de configuration : aucune clé, PC148).
+     */
+    check?(args: JsonObject, argsRefs: JsonObject | undefined): boolean;
     /** Champs exportables vers `argsRefs` (défaut : `id`). */
     exports?: readonly string[];
     /** Intitulé d'une action de ce kind dans le graphe, et sa puce de synthèse (« 2 fichiers »). */

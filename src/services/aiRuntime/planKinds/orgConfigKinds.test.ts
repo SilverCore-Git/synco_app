@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, mock, test } from 'bun:test';
+import oc from '../../../../scripts/e2ee-vectors/org-config-kinds.json';
+import { PlanInvalidError, ToolManifest, validatePlan, type JsonObject, type JsonValue, type PlanContext } from '@/assets/utils/aiActionPlan';
+import { isAutoAcceptable } from '@/services/aiAutoAccept';
+
+mock.module('idb-keyval', () => ({ get: async () => undefined, set: async () => {}, del: async () => {} }));
+
+// Kinds de configuration (L17-conf, 12 §4.2 bis, 15 §13) rejoués sur le vecteur `org-config-kinds.json` : validation
+// stricte (aucune clé), exécutant toujours l'appareil, permission recontrôlée par l'appareil, hausses de pouvoir.
+
+const { setPlanKindModules } = await import('./index');
+const { CONFIG_KINDS, configAllowed, carriesSecret } = await import('./orgConfigArgs');
+const { mergeAiConfig, mergeModules } = await import('./orgConfigApply');
+const { computeRaises, raiseSentence } = await import('../plan/powerRaise');
+const { isSensitiveAction, buildPlanModel } = await import('../plan/planModel');
+const { noResolver } = await import('../plan/planLabels');
+const { canAutoAccept } = await import('../plan/planAutoAccept');
+
+const mods: Record<string, { default: unknown }> = {};
+for (const k of CONFIG_KINDS) mods[`./${k}.ts`] = { default: (await import(`./${k}.ts`)).default };
+const inject = () => setPlanKindModules(mods);
+afterEach(() => setPlanKindModules(undefined));
+
+const ids = oc.ids;
+const ctx = (patch: Partial<PlanContext> = {}): PlanContext => ({
+    sessionId: ids.sessionId, maxLifetimeSecs: ids.expiresAt - ids.createdAt, manifest: new ToolManifest(), mode: 'ask', createThreadAsk: true,
+    availableTools: new Set([oc.configTool]), ...patch,
+});
+const plan = (actions: JsonValue[]): JsonObject => ({
+    v: 1, planId: ids.planId, sessionId: ids.sessionId, toolCallId: ids.toolCallId, createdAt: ids.createdAt, expiresAt: ids.expiresAt, summary: 'Réglages', actions,
+});
+const detailOf = (fn: () => unknown): string => {
+    try { fn(); return 'ok'; } catch (e) { return e instanceof PlanInvalidError ? e.detail : String(e); }
+};
+
+describe('validation (vecteur validationCases)', () => {
+    for (const c of oc.validationCases) {
+        test(c.name, () => {
+            inject();
+            const tools = (c as { tools?: string[] }).tools;
+            const got = detailOf(() => validatePlan(plan(c.actions as JsonValue[]), ctx(tools ? { availableTools: new Set(tools) } : {})));
+            expect(got).toBe(c.expect === 'ok' ? 'ok' : (c as { detail: string }).detail);
+        });
+    }
+
+    test('mode autonome : chaque action de configuration reste à l’appareil (PC149)', () => {
+        inject();
+        const ok = oc.validationCases[0]!;
+        for (const mode of ['ask', 'auto'] as const) {
+            const graph = validatePlan(plan(ok.actions as JsonValue[]), ctx({ mode }));
+            expect(graph.actions.every(a => a.executor === 'device')).toBe(true);
+        }
+    });
+
+    test('sans le registre (kind non déclaré) : refusé', () => {
+        expect(detailOf(() => validatePlan(plan([{ n: 1, kind: 'org.settings.update', args: { name: 'a' } }]), ctx()))).toBe('plan_kind');
+    });
+});
+
+describe('sensibles : jamais précochés, jamais « Toujours accepter », jamais acceptés sans clic', () => {
+    test('chaque kind est sensible et hors liste blanche', () => {
+        for (const k of CONFIG_KINDS) {
+            expect(isSensitiveAction(k, undefined, [])).toBe(true);
+            expect(isAutoAcceptable(k)).toBe(false);
+        }
+    });
+
+    test('un plan d’une baisse de pouvoir, liste « Toujours accepter » forcée et politique ouverte : clic exigé', () => {
+        inject();
+        const actions = [{ n: 1, kind: 'ai.self.opt_in', args: { feature: 'web_access', enabled: false } }];
+        const opened = { plan: plan(actions), graph: validatePlan(plan(actions), ctx({ mode: 'auto' })) } as unknown as Parameters<typeof buildPlanModel>[0];
+        const model = buildPlanModel(opened, noResolver);
+        expect(model.actions[0]!.sensitive).toBe(true);
+        expect(canAutoAccept(model, ['ai.self.opt_in'], [], true)).toBe(false);
+    });
+});
+
+describe('permission recontrôlée par l’appareil (vecteur permissionCases)', () => {
+    for (const c of oc.permissionCases) {
+        test(c.name, () => {
+            const kind = c.config.kind as (typeof CONFIG_KINDS)[number];
+            const args = (c.config as unknown as JsonObject);
+            const rights = { isOwner: c.user.isOwner, permissions: new Set(c.user.permissions), allowedPolicies: new Set(c.allowedPolicies) };
+            expect(configAllowed(kind, args, rights) ? 'allowed' : 'permission_required').toBe(c.expect as 'allowed' | 'permission_required');
+        });
+    }
+    test('hors de l’org : refus', () => {
+        for (const k of CONFIG_KINDS) expect(configAllowed(k, { feature: 'web_access', enabled: false }, null)).toBe(false);
+    });
+});
+
+describe('hausses de pouvoir (vecteur raiseCases)', () => {
+    const state = oc.raiseState as unknown as Parameters<typeof computeRaises>[1];
+    for (const c of oc.raiseCases) {
+        test(c.name, () => {
+            expect(computeRaises(c.action as { kind: string; args: JsonObject }, state)).toEqual(c.expect as ReturnType<typeof computeRaises>);
+        });
+    }
+
+    test('codes du vecteur seulement, une phrase par effet', () => {
+        const codes = new Set(oc.raiseCases.flatMap(c => c.expect.map(e => e.code)));
+        expect([...codes].sort()).toEqual([...oc.raiseCodes].sort());
+        for (const c of oc.raiseCases) for (const r of c.expect) expect(raiseSentence(r as ReturnType<typeof computeRaises>[number]).length).toBeGreaterThan(10);
+    });
+
+    test('état illisible : toute ouverture est signalée (échec fermé)', () => {
+        expect(computeRaises({ kind: 'org.ai.policy.update', args: { feature: 'web_access', addMemberIds: ['cm3userexample00000000001'] } }, {})).toHaveLength(1);
+        expect(computeRaises({ kind: 'ai.self.opt_in', args: { feature: 'web_access', enabled: true } }, {})).toHaveLength(1);
+        expect(computeRaises({ kind: 'org.modules.update', args: { modules: { agenda: true } } }, {})).toHaveLength(1);
+        expect(computeRaises({ kind: 'org.ai.personal_provider.block', args: { providerId: 'x', blocked: false } }, {})).toHaveLength(1);
+    });
+});
+
+describe('écriture : aucune clé relue ne repart, seuls les champs de l’action changent', () => {
+    const normalize = (raw: unknown) => ({ defaultProvider: 'local', reasoningEffort: 'medium', providers: { local: { enabled: true } }, raw });
+    test('config v2 : fusion champ par champ, clé et alias retirés', () => {
+        const current = { defaultProvider: 'openai', providers: { openai: { enabled: true, modelId: 'm', apiKey: 'fuite', hasApiKey: true }, mistral: { enabled: false, key: 'x' } }, runtime: { enabled: false, toolPolicy: { a: 'ask' }, limits: { maxStepsPerTurn: 10 } } };
+        const out = mergeAiConfig(current, { providers: { mistral: { enabled: true, strongModelId: null } }, runtime: { toolPolicy: { b: 'deny' }, limits: { maxTokensPerTurn: 5 } } }, normalize);
+        expect(carriesSecret(out as unknown as JsonObject)).toBe(false);
+        expect(out).toEqual({
+            defaultProvider: 'openai',
+            providers: { openai: { enabled: true, modelId: 'm', hasApiKey: true }, mistral: { enabled: true, strongModelId: '' } },
+            runtime: { enabled: false, toolPolicy: { a: 'ask', b: 'deny' }, limits: { maxStepsPerTurn: 10, maxTokensPerTurn: 5 } },
+        });
+    });
+    test('ancien format : lu par la normalisation, écrit en v2', () => {
+        const out = mergeAiConfig({ provider: 'local' }, { reasoningEffort: 'low' }, normalize);
+        expect(out.providers).toEqual({ local: { enabled: true } });
+        expect(out.reasoningEffort).toBe('low');
+    });
+    test('modules : l’existant est gardé, sans clé', () => {
+        expect(mergeModules({ todo: true, aiConfig: { providers: { openai: { apiKey: 'x', enabled: true } } } }, { agenda: true }))
+            .toEqual({ todo: true, agenda: true, aiConfig: { providers: { openai: { enabled: true } } } });
+    });
+});
