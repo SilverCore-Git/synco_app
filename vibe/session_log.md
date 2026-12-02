@@ -1717,3 +1717,9 @@ Recette Firefox : banni → page OK / autre route sur écran de bannissement ; e
 
 ### **Reste ouvert**
 L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) : après une rotation de clé, l'index serveur périmé est supprimé et ne se reconstitue que pour les nouveaux messages.
+
+### L17-conf — configuration de l'org par la conversation, 2026-12-02
+- Dix kinds de configuration (`planKinds/*.ts`, fabrique `orgConfigKind.ts`, règles `orgConfigArgs.ts`, exécution `orgConfigApply.ts`) : exécutant toujours l'appareil, sensibles, aucune clé (`plan_args`) ; `aiActionPlan.ts` gagne le type `json` et le contrôle `check` du kind.
+- Carte de saisie sécurisée `SecretKeyCard.vue` (montée par `secretKeyHost.ts`) ; garde `secretPasteGuard.ts` en tête de l'envoi d'`OrgAI.vue` et d'`AgentDockPanel.vue`.
+- Section rouge des hausses (`powerRaise.ts`, `PowerRaiseSection.vue` dans `PlanCard.vue` et la fenêtre du graphe), état relu par l'appareil, droits recontrôlés.
+- Vérifié : vue-tsc 0, `bun test src/services src/components src/assets` 1388/0, captures Firefox headless. Recette manuelle : exécution réelle des routes, délégation du mode autonome, clé posée.
