@@ -98,7 +98,7 @@ export function applyAgentEvent(messages: TranscriptMessage[], st: TranscriptSta
         }
         case 'tool_call_result': {
             const t = turn(messages, st);
-            const tool = upsertTool(t.parts!, ev.toolCallId, { name: ev.name, status: 'done', result: ev.result });
+            const tool = upsertTool(t.parts!, ev.toolCallId, { name: ev.name, status: ev.result && typeof ev.result === 'object' && typeof (ev.result as { error?: unknown }).error === 'string' ? 'error' : 'done', result: ev.result });
             return tool ? null : 'plan';
         }
         case 'error': {

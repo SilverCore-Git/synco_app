@@ -37,3 +37,14 @@ describe('appel du runtime en attente de l’utilisateur (10 §4.4)', () => {
         expect(p.type === 'tool' && p.tool.status).toBe('executing');
     });
 });
+
+describe('résultat d’outil en erreur (I2)', () => {
+    test('un `tool_call_result` portant `error` donne le statut `error`, pas `done`', () => {
+        const msgs: TranscriptMessage[] = [];
+        const st = newTranscriptState();
+        applyAgentEvent(msgs, st, { type: 'tool_call_client_required', toolCallId: 'c', name: 'create_task', args: {}, mutating: false, interactive: false });
+        applyAgentEvent(msgs, st, { type: 'tool_call_result', toolCallId: 'c', name: 'create_task', mutating: false, result: { error: 'refusé' } } as never);
+        const p = msgs[0]!.parts![0]!;
+        expect(p.type === 'tool' && p.tool.status).toBe('error');
+    });
+});
