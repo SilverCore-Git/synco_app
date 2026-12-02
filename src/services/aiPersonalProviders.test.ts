@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { ApiPort, HttpMethod } from '@/services/aiRuntime/ports';
-import { allowedPersonalKinds, normalizeAiConfig, PERSONAL_PROVIDER_KINDS } from './aiProviders';
+import {
+    allowedPersonalKinds, AI_PROVIDERS, isConnectableKind, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, PROVIDER_KEY_PAGES, regimeOf,
+} from './aiProviders';
 import {
     PERSONAL_KIND_META, PERSONAL_PROVIDER_WARNING_VERSION, PersonalProviderApiError, addPersonalProvider, blockPersonalProvider,
     kindMeta, listMyPersonalProviders, updatePersonalProvider, listPersonalProvidersAdmin, personalProviderErrorMessage,
+    keyTestMessage, testProviderKey,
 } from './aiPersonalProviders';
 import { GrantApiError, createModelGrant, listAlwaysGrants, revokeAlwaysGrant } from './aiModelGrants';
 
@@ -104,5 +107,57 @@ describe('API des accords de modèle', () => {
         const err = await createModelGrant(api, 'o', 's', { provider: 'p', modelId: 'm', scope: 'once', toolCallId: 't' }).catch(e => e);
         expect(err).toBeInstanceOf(GrantApiError);
         expect(err.code).toBe('model_not_allowed');
+    });
+});
+
+describe('Claude et « Connecter » guidé (PC152, PC153)', () => {
+    test('anthropic : fournisseur cloud en régime server et type personnel, avec ses modèles par défaut', () => {
+        expect(regimeOf('anthropic')).toBe('server');
+        expect(AI_PROVIDERS.find(p => p.id === 'anthropic')).toMatchObject({ category: 'cloud', needsKey: true, defaultModel: 'claude-sonnet-5-5' });
+        expect(PERSONAL_KIND_META.anthropic).toMatchObject({ cloud: true, needsKey: true });
+        expect(allowedPersonalKinds(normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true } } }))).toContain('anthropic');
+    });
+
+    test('ancien aiConfig sans anthropic : lu sans erreur, aucun fournisseur Claude ajouté', () => {
+        const cfg = normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true, modelId: 'm' } } });
+        expect(cfg.providers.anthropic).toBeUndefined();
+        expect(normalizeAiConfig({ defaultProvider: 'anthropic', providers: { anthropic: { enabled: true, modelId: 'claude-sonnet-5-5' } } }).defaultProvider).toBe('anthropic');
+    });
+
+    test('liens officiels : https, hôte attendu, sans paramètre — échoue si un lien venait d\'une autre origine', () => {
+        for (const [kind, page] of Object.entries(PROVIDER_KEY_PAGES)) {
+            const u = new URL(page.url);
+            expect(u.protocol).toBe('https:');
+            expect(u.host).toBe(page.host);
+            expect(u.search + u.hash).toBe('');
+            expect(isConnectableKind(kind)).toBe(true);
+        }
+        expect(PROVIDER_KEY_PAGES.anthropic.host).toBe('console.anthropic.com');
+        for (const bad of ['custom', 'gateway', '__proto__', 'constructor', '']) expect(isConnectableKind(bad)).toBe(false);
+    });
+
+    test('test de clé : POST fixe { kind, apiKey } vers /test-key, résultat sans clé', async () => {
+        const { api, calls } = fakeApi(() => ({ status: 200, body: { ok: true, code: 'ok' } }));
+        expect(await testProviderKey(api, 'o 1', 'anthropic', 'sk-ant-xxxxxxxx')).toEqual({ ok: true, code: 'ok' });
+        expect(calls).toEqual([{ method: 'POST', path: '/api/orgs/o%201/ai/personal-providers/test-key', body: { kind: 'anthropic', apiKey: 'sk-ant-xxxxxxxx' } }]);
+    });
+
+    test('échecs : clé refusée, trop de tests, réponse illisible, réseau coupé ; ok ne vaut vrai que si le code est ok', async () => {
+        const run = async (status: number, body: unknown) => testProviderKey(fakeApi(() => ({ status, body })).api, 'o1', 'mistral', 'k'.repeat(10));
+        expect(await run(200, { ok: false, code: 'invalid_key' })).toEqual({ ok: false, code: 'invalid_key' });
+        expect(await run(200, { ok: true, code: 'invalid_key' })).toEqual({ ok: false, code: 'invalid_key' });
+        expect(await run(200, { ok: true, code: 'inconnu' })).toEqual({ ok: false, code: 'provider_error' });
+        expect(await run(429, { error: 'rate_limited' })).toEqual({ ok: false, code: 'rate_limited' });
+        expect(await run(400, { error: 'invalid_body' })).toEqual({ ok: false, code: 'provider_error' });
+        const down: ApiPort = { request: async () => { throw new Error('réseau'); } };
+        expect(await testProviderKey(down, 'o1', 'gemini', 'k'.repeat(10))).toEqual({ ok: false, code: 'network' });
+    });
+
+    test('messages : un par code, jamais le code brut ni la clé', () => {
+        for (const c of ['ok', 'invalid_key', 'rate_limited', 'provider_error', 'unreachable', 'network'] as const) {
+            const m = keyTestMessage(c, 'Claude');
+            expect(m.length).toBeGreaterThan(10);
+            expect(m).not.toContain('_');
+        }
     });
 });
