@@ -176,6 +176,7 @@ import { composeFirstMessage, contextChip, contextSuggestions, GENERIC_SUGGESTIO
 import { startRuntimeConversation } from '@/services/agentDock/newConversation';
 import { newConversationIo } from '@/services/agentDock/newConversationIo';
 import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
+import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 interface PanelMessage { role: string; content?: string; viaAgentLoop?: boolean; parts?: TurnPart[]; queued?: boolean }
 
@@ -301,6 +302,7 @@ onMounted(async () => {
 const useSuggestion = (prompt: string) => { draft.value = prompt; void submit(); };
 
 async function submit(): Promise<void> {
+  if (guardSecretPaste(draft.value, masked => { draft.value = masked; })) return;
   const text = draft.value.trim();
   if (!text || composerDisabled.value) return;
   if (!props.entry.sessionId) { await startNew(text); return; }

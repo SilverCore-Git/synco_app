@@ -414,6 +414,7 @@ import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import { planClientTool } from '@/services/aiRuntime/planKinds';
 import { isDocumentationTool, runDocumentationTool } from '@/services/DocumentationService';
 import { autoFocus } from '@/assets/utils/autoFocus';
+import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 
 // Le rendu markdown passe par MarkdownRender.vue (partagé avec le chat/les
@@ -963,6 +964,7 @@ function rejectPendingAction() {
  * (OpenAI/Mistral/Gemini/passerelle) ou dans le navigateur (WebGPU local, serveur custom).
  */
 const sendMessage = async () => {
+  if (guardSecretPaste(inputMsg.value, masked => { inputMsg.value = masked; })) return;
   if (isRuntime.value) {
     const text = inputMsg.value.trim();
     if (!text) return;
