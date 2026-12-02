@@ -137,6 +137,28 @@ export async function setPersonalProviderKey(orgId: string, providerId: string, 
 
 const str = (v: JsonValue | undefined): string => (typeof v === 'string' ? v : '');
 
+export type OptInFeature = 'web_access' | 'autonomous_mode';
+/** Montre l'avertissement officiel ; `true` seulement après « J'ai compris » puis « Activer ». */
+export type ShowOptInWarning = (feature: OptInFeature, provider: string | null) => Promise<boolean>;
+
+/**
+ * `warningVersion` à envoyer pour activer une fonctionnalité (12 §11.3, relecture I3) : rendue SEULEMENT après que
+ * l'avertissement officiel versionné a été affiché et accepté sur cet appareil ; refus ou fermeture = rien n'est envoyé.
+ */
+export async function acceptedWarningVersion(
+    feature: OptInFeature, me: { warningVersion: number | null; provider?: string | null } | undefined, show: ShowOptInWarning,
+): Promise<number> {
+    if (!me?.warningVersion) throw new DeviceNotSentError('feature_not_allowed');
+    if (!(await show(feature, me.provider ?? null))) throw new DeviceNotSentError('warning_declined');
+    return me.warningVersion;
+}
+
+async function officialWarning(): Promise<ShowOptInWarning> {
+    const { showOptInWarning } = await import('@/components/ai/optInWarningHost');
+    const { webProviderLabel } = await import('@/services/aiFeaturePolicies');
+    return (feature, provider) => showOptInWarning(feature, webProviderLabel(provider as Parameters<typeof webProviderLabel>[0]));
+}
+
 export async function applyConfigAction(kind: ConfigKind, args: JsonObject, orgId: string): Promise<Record<string, string>> {
     precheck(kind, args, orgId);
     switch (kind) {
@@ -225,15 +247,13 @@ export async function applyConfigAction(kind: ConfigKind, args: JsonObject, orgI
             const me = (await fetchMyFeatures(deps.api, orgId).catch(() => [])).find(f => f.feature === feature);
             if (feature === 'web_access') {
                 if (!on) await disableWebAccess(deps.api, orgId);
-                else if (!me?.warningVersion) throw new DeviceNotSentError('feature_not_allowed');
-                else await enableWebAccess(deps.api, orgId, me.warningVersion);
+                else await enableWebAccess(deps.api, orgId, await acceptedWarningVersion('web_access', me, await officialWarning()));
                 return { id: feature };
             }
-            // Mode autonome : nouvelle délégation signée par l'appareil (12 §11.3).
+            // Mode autonome : avertissement officiel, puis nouvelle délégation signée par l'appareil (12 §11.3).
             const { disableAutonomousMode, enableAutonomousMode } = await import('../delegation');
             if (!on) await disableAutonomousMode(deps, orgId);
-            else if (!me?.warningVersion) throw new DeviceNotSentError('feature_not_allowed');
-            else await enableAutonomousMode(deps, orgId, me.warningVersion);
+            else await enableAutonomousMode(deps, orgId, await acceptedWarningVersion('autonomous_mode', me, await officialWarning()));
             return { id: feature };
         }
     }

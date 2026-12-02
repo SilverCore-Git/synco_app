@@ -10,7 +10,7 @@ mock.module('idb-keyval', () => ({ get: async () => undefined, set: async () => 
 
 const { setPlanKindModules } = await import('./index');
 const { CONFIG_KINDS, configAllowed, carriesSecret } = await import('./orgConfigArgs');
-const { mergeAiConfig, mergeModules } = await import('./orgConfigApply');
+const { mergeAiConfig, mergeModules, acceptedWarningVersion } = await import('./orgConfigApply');
 const { computeRaises, raiseSentence, namedRaiseRows } = await import('../plan/powerRaise');
 const { isSensitiveAction, buildPlanModel } = await import('../plan/planModel');
 const { noResolver } = await import('../plan/planLabels');
@@ -151,6 +151,29 @@ describe('bénéficiaires nommés depuis l’état relu (relecture I4)', () => {
         const opened = { plan: plan(actions), graph: validatePlan(plan(actions), ctx()) } as unknown as Parameters<typeof buildPlanModel>[0];
         const model = buildPlanModel(opened, { resolve: (k, id) => (k === 'user' && id === 'u1' ? 'Alice' : null) });
         expect(model.actions[0]!.label).toContain('+1 membre (Alice)');
+    });
+});
+
+describe('activation personnelle : avertissement officiel versionné avant l’envoi (relecture I3)', () => {
+    test('la version n’est rendue qu’après l’avertissement affiché et accepté — échoue sans l’affichage', async () => {
+        const shown: Array<[string, string | null]> = [];
+        const v = await acceptedWarningVersion('web_access', { warningVersion: 3, provider: 'mojeek' }, async (f, p) => { shown.push([f, p]); return true; });
+        expect(v).toBe(3);
+        expect(shown).toEqual([['web_access', 'mojeek']]);
+    });
+
+    test('avertissement refusé ou fermé : rien n’est envoyé (DeviceNotSentError)', async () => {
+        const err = await acceptedWarningVersion('autonomous_mode', { warningVersion: 2 }, async () => false).catch(e => e);
+        expect(err).toBeInstanceOf(Error);
+        expect((err as Error).name).toBe('DeviceNotSentError');
+        expect((err as Error).message).toBe('warning_declined');
+    });
+
+    test('aucune version courante (fonctionnalité non permise) : l’avertissement n’est même pas ouvert', async () => {
+        let opened = false;
+        const err = await acceptedWarningVersion('web_access', { warningVersion: null }, async () => { opened = true; return true; }).catch(e => e);
+        expect((err as Error).message).toBe('feature_not_allowed');
+        expect(opened).toBe(false);
     });
 });
 
