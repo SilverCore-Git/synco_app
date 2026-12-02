@@ -19,16 +19,17 @@
 
         <div v-if="!decided" class="grid grid-cols-1 sm:grid-cols-2 gap-2 px-5 pb-5">
             <button v-for="c in choices" :key="c.id" type="button" :disabled="busy"
-                class="text-left px-4 py-3 rounded-xl text-sm transition-colors disabled:opacity-50"
+                class="!flex !flex-col !items-start !justify-start !gap-0 text-left px-4 py-3 rounded-xl text-sm transition-colors disabled:opacity-50"
                 :class="c.id === 'once' ? 'primary' : c.id === 'refuse' ? 'default !text-red-400' : 'default'"
                 @click="choose(c.id)">
                 <span class="block font-semibold">{{ c.label }}</span>
-                <span class="block text-[11px] mt-0.5 opacity-80 leading-snug">{{ c.hint }}</span>
+                <span class="block text-xs mt-1 font-normal opacity-80 leading-snug">{{ c.hint }}</span>
             </button>
         </div>
 
-        <p v-else class="px-5 pb-5 text-xs text-(--text2) flex items-center gap-2" role="status">
-            <i class="bi" :class="decided === 'refuse' ? 'bi-x-circle' : 'bi-check-circle-fill text-green-500'"></i>
+        <p v-else class="mx-5 mb-5 px-4 py-3 rounded-xl text-sm flex items-start gap-3 leading-relaxed"
+            :class="decided === 'refuse' ? 'bg-(--bg) text-(--text2)' : 'bg-green-500/10 text-(--text)'" role="status">
+            <i class="bi mt-0.5" :class="decided === 'refuse' ? 'bi-x-circle' : 'bi-check-circle-fill text-green-500'"></i>
             {{ decidedText }}
         </p>
 
