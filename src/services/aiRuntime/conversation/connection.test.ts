@@ -193,6 +193,30 @@ describe('envoi', () => {
         expect(await decryptAiFieldStrict(ck, SID, '__answer__', 'answer:call_2', ans.value as string)).toBe('oui');
     });
 
+    test('pièces jointes : scellées sous CK (AAD attachments), envoyées seulement si ready.caps les annonce', async () => {
+        const att = { v: 1 as const, contextRefs: [{ kind: 'thread' as const, id: 't1' }] };
+        // Runtime sans `caps` (ancien) : rien ne part, jamais de trame inconnue (4400).
+        const old = harness();
+        const so = await old.open();
+        so.push({ v: 1, t: 'ready', status: 'idle', rev: 0, epoch: 1, lastSeq: 0, mode: 'idle' });
+        await old.flush();
+        await expect(old.conn.sendMessage('Salut', att)).rejects.toThrow('caps_missing');
+        expect(so.sent.map(f => f.t)).toEqual(['hello']);
+        expect(old.deposits).toEqual([]);
+        // Runtime à jour : le champ part chiffré, le clair n'apparaît nulle part.
+        const h = harness();
+        const s = await h.open();
+        s.push({ v: 1, t: 'ready', status: 'idle', rev: 0, epoch: 1, lastSeq: 0, mode: 'idle', caps: ['attachments'] });
+        await h.flush();
+        const id = await h.conn.sendMessage('Salut', att);
+        const frame = s.sent.find(f => f.t === 'message')!;
+        expect(JSON.stringify(frame)).not.toContain('"t1"');
+        expect(JSON.parse(await decryptAiFieldStrict(ck, SID, id, 'attachments', frame.attachments as string))).toEqual(att);
+        // Sans pièce jointe, aucun champ `attachments` (ancien format conservé).
+        await h.conn.sendMessage('Simple');
+        expect(s.sent.filter(f => f.t === 'message')[1]).not.toHaveProperty('attachments');
+    });
+
     test('hors ligne : dépôt par l’API, erreur si refusé', async () => {
         const h = harness();
         expect(await h.conn.confirm('call_1', 'reject')).toBe('api');

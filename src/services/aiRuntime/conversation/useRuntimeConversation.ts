@@ -10,6 +10,8 @@ import type { AgentStreamEvent, ConversationStatus, SnapshotState } from './even
 import type { RuntimeEventSource } from './runtimeSource';
 import { applyAgentEvent, artifactPartsFromHistory, newTranscriptState, planPartsFromHistory, PLAN_TOOL, type TranscriptMessage } from './transcript';
 import { isBusyStatus, messageWillQueue } from './status';
+import { AttachmentsError, composeAttachments, type MessageAttachments } from './attachments';
+import { takeDraft } from './attachmentsDraft';
 
 export interface RuntimeConversationDeps {
     messages: Ref<TranscriptMessage[]>;
@@ -121,14 +123,29 @@ export function useRuntimeConversation(deps: RuntimeConversationDeps) {
         const src = source.value;
         if (!src || readOnly()) return false;
         const queued = messageWillQueue(status.value);
+        // Pièces jointes du brouillon (ResourcePicker) : contrôlées AVANT tout affichage ou envoi.
+        const taken = takeDraft(currentSession);
+        let attachments: MessageAttachments | null = null;
+        try {
+            attachments = composeAttachments({ refs: taken.refs, excerpt: taken.excerpt }, taken.already);
+            if (attachments && !src.attachmentsSupported) throw new AttachmentsError('caps_missing');
+        } catch (e) {
+            taken.restore();
+            error.value = e instanceof AttachmentsError && e.code === 'caps_missing'
+                ? 'Mettez à jour le serveur IA de votre organisation pour joindre des ressources ou un extrait de message privé.'
+                : "Les pièces jointes ne respectent pas les limites (5 par message, 20 par conversation).";
+            return false;
+        }
         const msg: TranscriptMessage = { role: 'user', content: text, queued };
         deps.messages.value.push(msg);
         st = { open: false };
         try {
-            await src.sendMessage(text);
+            await src.sendMessage(text, attachments);
+            taken.commit();
             if (!queued) status.value = 'queued';
             return true;
         } catch {
+            taken.restore();
             deps.messages.value = deps.messages.value.filter(m => m !== msg);
             error.value = "Le message n'a pas pu être envoyé.";
             return false;

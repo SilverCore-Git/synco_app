@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import { encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
 import { backoffMs, type ConnectionDeps, type InboxItem, type SocketLike } from './connection';
 import { RuntimeEventSource } from './runtimeSource';
+import { addRef, clearDraft, draftOf } from './attachmentsDraft';
 import { useRuntimeConversation } from './useRuntimeConversation';
 import { artifactPartsFromHistory, type TranscriptMessage } from './transcript';
 
@@ -91,6 +92,25 @@ describe('conversation runtime', () => {
         h.s.push({ v: 1, t: 'status', epoch: 2, seq: 2, status: 'idle' });
         await h.flush();
         expect(mine.queued).toBe(false);
+    });
+
+    test('ressources jointes : un runtime sans `caps` refuse, rien ne part et le brouillon est conservé', async () => {
+        clearDraft(SID);
+        const h = await setup(); // `ready` sans caps : runtime ancien
+        addRef(SID, { kind: 'thread', id: 't1' });
+        expect(await h.conv.send('Résume ce salon')).toBe(false);
+        expect(h.conv.error.value).toContain('Mettez à jour le serveur IA');
+        expect(h.s.sent.some(f => f.t === 'message')).toBe(false);
+        expect(h.messages.value.some(m => m.content === 'Résume ce salon')).toBe(false);
+        expect(draftOf(SID).refs).toHaveLength(1);
+        // Runtime à jour : la même jointure part, chiffrée, et le brouillon se vide.
+        h.s.push({ v: 1, t: 'ready', status: 'idle', rev: 1, epoch: 2, lastSeq: 0, mode: 'idle', caps: ['attachments'] });
+        await h.flush();
+        expect(await h.conv.send('Résume ce salon')).toBe(true);
+        const item = h.s.sent.find(f => f.t === 'message')!;
+        expect(typeof item.attachments).toBe('string');
+        expect(draftOf(SID).refs).toHaveLength(0);
+        clearDraft(SID);
     });
 
     test('confirmation, réponse et annulation partent par le socket', async () => {
