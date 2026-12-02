@@ -76,16 +76,19 @@ function aiConfigRaises(args: JsonObject, state: RaiseState): PowerRaise[] {
     if (isObj(args.runtime)) {
         const r = args.runtime;
         const cur = cfg?.runtime;
+        // Config illisible (relecture m7) : rang le plus bas pour un outil (`deny`), aucun plafond connu.
+        const readable = cfg !== undefined;
         if (r.enabled === true && cur?.enabled !== true) out.push({ code: 'runtime_widened', subject: 'enabled' });
-        if (typeof r.maxDelegationDays === 'number' && r.maxDelegationDays > (cur?.maxDelegationDays ?? DEFAULT_DELEGATION_DAYS)) out.push({ code: 'runtime_widened', subject: 'maxDelegationDays' });
+        if (typeof r.maxDelegationDays === 'number' && (!readable || r.maxDelegationDays > (cur?.maxDelegationDays ?? DEFAULT_DELEGATION_DAYS))) out.push({ code: 'runtime_widened', subject: 'maxDelegationDays' });
         if (isObj(r.toolPolicy)) {
             for (const [tool, mode] of Object.entries(r.toolPolicy)) {
-                if (toolRank(mode) > toolRank(cur?.toolPolicy?.[tool])) out.push({ code: 'tool_relaxed', subject: tool });
+                const before = readable ? toolRank(cur?.toolPolicy?.[tool]) : TOOL_RANK.deny;
+                if (toolRank(mode) > before) out.push({ code: 'tool_relaxed', subject: tool });
             }
         }
         if (isObj(r.limits)) {
             for (const [k, v] of Object.entries(r.limits)) {
-                const before = cur?.limits?.[k] ?? DEFAULT_LIMITS[k as keyof typeof DEFAULT_LIMITS];
+                const before = readable ? cur?.limits?.[k] ?? DEFAULT_LIMITS[k as keyof typeof DEFAULT_LIMITS] : undefined;
                 if (typeof v === 'number' && (before === undefined || v > before)) out.push({ code: 'runtime_widened', subject: k });
             }
         }

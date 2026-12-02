@@ -108,6 +108,9 @@ describe('hausses de pouvoir (vecteur raiseCases)', () => {
         expect(computeRaises({ kind: 'ai.self.opt_in', args: { feature: 'web_access', enabled: true } }, {})).toHaveLength(1);
         expect(computeRaises({ kind: 'org.modules.update', args: { modules: { agenda: true } } }, {})).toHaveLength(1);
         expect(computeRaises({ kind: 'org.ai.personal_provider.block', args: { providerId: 'x', blocked: false } }, {})).toHaveLength(1);
+        // Relecture m7 : politique d'outil inconnue = `deny` ; plafonds inconnus = toute valeur est une hausse.
+        expect(computeRaises({ kind: 'org.ai.config.update', args: { runtime: { toolPolicy: { create_task: 'ask' }, limits: { maxStepsPerTurn: 1 }, maxDelegationDays: 1 } } }, {}))
+            .toEqual([{ code: 'runtime_widened', subject: 'maxDelegationDays' }, { code: 'tool_relaxed', subject: 'create_task' }, { code: 'runtime_widened', subject: 'maxStepsPerTurn' }]);
     });
 });
 
