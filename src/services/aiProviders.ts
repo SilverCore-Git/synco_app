@@ -49,23 +49,54 @@ export const isReasoningEffort = (v: unknown): v is ReasoningEffort => v === 'lo
 
 export interface AiProviderEntry {
     enabled: boolean;
+    /** Palier `main` (15 §6.3) : le modèle habituel. */
     modelId?: string;
+    /** Palier `light` (facultatif ; absent = `main`). */
+    lightModelId?: string;
+    /** Palier `strong` (facultatif ; absent = `main`). */
+    strongModelId?: string;
     endpointUrl?: string;
     gatewayUrl?: string;
     hasApiKey?: boolean;
+}
+
+/**
+ * Types de fournisseur qu'un membre peut ajouter lui-même (15 §12.2). Liste extensible : un nouveau type
+ * (L17-anthropic) s'ajoute ici et dans `PERSONAL_KIND_META`, sans toucher aux écrans. Miroir de l'API.
+ */
+export const PERSONAL_PROVIDER_KINDS = ['openai', 'mistral', 'gemini', 'custom', 'gateway'] as const;
+export type PersonalProviderKind = (typeof PERSONAL_PROVIDER_KINDS)[number];
+export const isPersonalProviderKind = (v: unknown): v is PersonalProviderKind =>
+    typeof v === 'string' && (PERSONAL_PROVIDER_KINDS as readonly string[]).includes(v);
+
+/** `aiConfig.personalProviders` : types permis par l'admin ; absent = tous. */
+export interface PersonalProvidersConfig {
+    allowedKinds?: PersonalProviderKind[];
 }
 
 export interface NormalizedAiConfig {
     defaultProvider: AiProviderId;
     reasoningEffort: ReasoningEffort;
     providers: Partial<Record<AiProviderId, AiProviderEntry>>;
+    personalProviders?: PersonalProvidersConfig;
 }
+
+/** Types permis aux membres selon la config de l'org (absent = tous). */
+export const allowedPersonalKinds = (cfg: NormalizedAiConfig): readonly PersonalProviderKind[] =>
+    cfg.personalProviders?.allowedKinds ?? PERSONAL_PROVIDER_KINDS;
+
+const normalizePersonal = (raw: any): PersonalProvidersConfig | undefined => {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.allowedKinds)) return undefined;
+    return { allowedKinds: [...new Set((raw.allowedKinds as unknown[]).filter(isPersonalProviderKind))] };
+};
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
 const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => ({
     enabled: forceEnabled || raw?.enabled === true,
     ...(str(raw?.modelId) && { modelId: str(raw.modelId) }),
+    ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
+    ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
     ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
     ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
     ...(raw?.hasApiKey === true && { hasApiKey: true }),
@@ -84,7 +115,8 @@ export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
     const enabledIds = AI_PROVIDER_IDS.filter(id => providers[id]?.enabled);
     const wanted: unknown = raw.defaultProvider;
     const defaultProvider: AiProviderId = isProviderId(wanted) && providers[wanted]?.enabled ? wanted : (enabledIds[0] ?? 'local');
-    return { defaultProvider, reasoningEffort, providers };
+    const personalProviders = normalizePersonal(raw.personalProviders);
+    return { defaultProvider, reasoningEffort, providers, ...(personalProviders && { personalProviders }) };
 };
 
 export const enabledProviderIds = (cfg: NormalizedAiConfig): AiProviderId[] =>

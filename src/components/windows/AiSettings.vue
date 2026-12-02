@@ -29,6 +29,8 @@
 
                         <StatsTab v-else-if="tab === 'stats'" />
 
+                        <PersonalProvidersTab v-else-if="tab === 'providers'" />
+
                         <!-- Modèles locaux -->
                         <template v-else-if="tab === 'local'">
                             <div class="card flex items-center gap-4">
@@ -144,6 +146,7 @@ import { computed, ref, watch } from 'vue';
 import Window from './Window.vue';
 import AgentTab from './aiSettings/AgentTab.vue';
 import StatsTab from './aiSettings/StatsTab.vue';
+import PersonalProvidersTab from './aiSettings/PersonalProvidersTab.vue';
 import { openedOrg } from '@/assets/var';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { plansSummary, refreshPlansSummary } from '@/services/aiPlansSummary';
@@ -155,10 +158,11 @@ const props = defineProps<{ show: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const toast = useToast();
 
-type Tab = 'agent' | 'stats' | 'local' | 'debug';
+type Tab = 'agent' | 'stats' | 'providers' | 'local' | 'debug';
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
     { id: 'agent', label: 'Agent', icon: 'bi-sliders' },
     { id: 'stats', label: 'Statistiques', icon: 'bi-bar-chart-line' },
+    { id: 'providers', label: 'Mes fournisseurs', icon: 'bi-key' },
     { id: 'local', label: 'Modèles locaux', icon: 'bi-gpu-card' },
     { id: 'debug', label: 'Débogage', icon: 'bi-bug' },
 ];

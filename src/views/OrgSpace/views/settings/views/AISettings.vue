@@ -17,6 +17,7 @@
 
                 <AIRuntimeSettings v-if="tab === 'runtime'" />
                 <AISecuritySettings v-else-if="tab === 'security'" />
+                <PersonalProvidersAdmin v-else-if="tab === 'personal'" />
 
                 <template v-else>
 
@@ -62,6 +63,22 @@
                             </select>
                         </div>
                         <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
+                    </section>
+
+                    <section class="space-y-4">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
+                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
+                            Si vous autorisez les fournisseurs privés (onglet Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
+                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans l'onglet « Fournisseurs privés ».
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
+                                class="flex items-center gap-2 px-4 py-2 rounded-full border text-sm cursor-pointer transition-colors"
+                                :class="personalKinds.includes(k) ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2)'">
+                                <input type="checkbox" class="sr-only" :checked="personalKinds.includes(k)" @change="togglePersonalKind(k)" />
+                                <i class="bi" :class="personalKinds.includes(k) ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ PERSONAL_KIND_META[k].name }}
+                            </label>
+                        </div>
                     </section>
 
                     <section class="space-y-6">
@@ -149,16 +166,19 @@ import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import AIRuntimeSettings from './AIRuntimeSettings.vue';
 import AISecuritySettings from './AISecuritySettings.vue';
+import PersonalProvidersAdmin from './components/PersonalProvidersAdmin.vue';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import {
-    AI_PROVIDERS, normalizeAiConfig, type AiProviderId, type ReasoningEffort,
+    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
+import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
 const toast = useToast();
 
-type Tab = 'providers' | 'runtime' | 'security';
+type Tab = 'providers' | 'personal' | 'runtime' | 'security';
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
     { id: 'providers', label: 'Fournisseurs', icon: 'bi-cpu' },
+    { id: 'personal', label: 'Fournisseurs privés', icon: 'bi-key' },
     { id: 'runtime', label: 'Runtime', icon: 'bi-hdd-network' },
     { id: 'security', label: 'Sécurité', icon: 'bi-shield-check' },
 ];
@@ -183,6 +203,8 @@ const buildForms = (): Record<AiProviderId, ProviderForm> => {
         return [meta.id, {
             enabled: !!entry?.enabled,
             modelId: entry?.modelId || '',
+            lightModelId: entry?.lightModelId || '',
+            strongModelId: entry?.strongModelId || '',
             endpointUrl: entry?.endpointUrl || '',
             gatewayUrl: entry?.gatewayUrl || '',
             apiKey: '',
@@ -197,17 +219,22 @@ const forms = reactive<Record<AiProviderId, ProviderForm>>(buildForms());
 const initialConfig = () => normalizeAiConfig(openedOrg.value?.activeModules?.aiConfig);
 const defaultProvider = ref<AiProviderId>(initialConfig().defaultProvider);
 const reasoningEffort = ref<ReasoningEffort>(initialConfig().reasoningEffort);
+// Types de fournisseur que les membres peuvent ajouter eux-mêmes (15 §12.2) ; absent côté serveur = tous.
+const personalKinds = ref<PersonalProviderKind[]>([...allowedPersonalKinds(initialConfig())]);
+const togglePersonalKind = (k: PersonalProviderKind) => {
+    personalKinds.value = personalKinds.value.includes(k) ? personalKinds.value.filter(x => x !== k) : [...personalKinds.value, k];
+};
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
 // Un défaut désactivé ou jamais choisi retombe sur le premier fournisseur activé.
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
 
-type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'endpointUrl' | 'gatewayUrl'>;
+type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
 
-const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort) => JSON.stringify({
-    def, effort,
-    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
+const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort, kinds: readonly string[]) => JSON.stringify({
+    def, effort, kinds: [...kinds].sort(),
+    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
 });
 
 const hasChanges = computed(() => {
@@ -215,18 +242,19 @@ const hasChanges = computed(() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
             const e = cfg.providers[p.id];
-            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
+            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
         })) as Record<AiProviderId, SnapForm>;
     })();
     const initial = initialConfig();
     const keysTouched = AI_PROVIDERS.some(p => forms[p.id].apiKey !== '' || forms[p.id].removeKey);
-    return keysTouched || snapshot(forms, effectiveDefault.value, reasoningEffort.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort);
+    return keysTouched || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
 });
 
 const resetChanges = () => {
     Object.assign(forms, buildForms());
     defaultProvider.value = initialConfig().defaultProvider;
     reasoningEffort.value = initialConfig().reasoningEffort;
+    personalKinds.value = [...allowedPersonalKinds(initialConfig())];
 };
 
 const validate = (): string | null => {
@@ -263,6 +291,9 @@ const saveSettings = async () => {
             return [meta.id, {
                 enabled: f.enabled,
                 modelId: f.modelId,
+                // Vide = palier absent (retombe sur le modèle habituel).
+                lightModelId: f.lightModelId,
+                strongModelId: f.strongModelId,
                 endpointUrl: f.endpointUrl,
                 gatewayUrl: f.gatewayUrl,
                 // undefined = clé inchangée, null = suppression explicite.
@@ -270,7 +301,10 @@ const saveSettings = async () => {
             }];
         }));
 
-        const aiConfig = { defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers };
+        const aiConfig = {
+            defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers,
+            personalProviders: { allowedKinds: personalKinds.value },
+        };
         const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
 
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}`, {

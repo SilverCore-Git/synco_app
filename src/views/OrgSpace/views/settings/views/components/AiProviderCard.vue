@@ -74,6 +74,21 @@
                 </select>
                 <input v-if="!modelOptions.length || modelSelection === '__manual__'" v-model="form.modelId" type="text" :placeholder="meta.defaultModel || 'Ex: llama3.1:8b'"
                     class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                <div class="pt-3 space-y-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label class="space-y-1.5 block">
+                            <span class="text-xs font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Modèle économique <span class="font-normal text-(--text2)">(facultatif)</span></span>
+                            <input v-model="form.lightModelId" type="text" placeholder="Ex : un modèle « mini »"
+                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                        </label>
+                        <label class="space-y-1.5 block">
+                            <span class="text-xs font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Modèle puissant <span class="font-normal text-(--text2)">(facultatif)</span></span>
+                            <input v-model="form.strongModelId" type="text" placeholder="Ex : le plus capable du fournisseur"
+                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                        </label>
+                    </div>
+                    <p class="text-[11px] text-(--text2) leading-relaxed">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
+                </div>
                 <p v-if="meta.id === 'gateway' && loadingModels" class="text-xs text-(--text2)">
                     <i class="bi bi-arrow-repeat animate-spin mr-1"></i> Récupération des modèles disponibles sur Ollama...
                 </p>
@@ -112,6 +127,8 @@ import type { AiProviderMeta } from '@/services/aiProviders';
 export interface ProviderForm {
     enabled: boolean;
     modelId: string;
+    lightModelId: string;
+    strongModelId: string;
     endpointUrl: string;
     gatewayUrl: string;
     apiKey: string;

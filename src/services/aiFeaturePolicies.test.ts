@@ -19,7 +19,7 @@ describe('API des politiques', () => {
             status: 200,
             body: { policies: [
                 { feature: 'autonomous_mode', mode: 'none', memberCount: 0, enabledCount: 0 },
-                { feature: 'subagents', mode: 'all', memberCount: 9, enabledCount: 1 },
+                { feature: 'runtime_transcription', mode: 'all', memberCount: 9, enabledCount: 1 },
                 { feature: 'runtime_mode', mode: 'weird', memberCount: 9, enabledCount: 1 },
                 { feature: 'tool_auto_accept', mode: 'list', memberCount: 24, enabledCount: 12 },
             ] },
