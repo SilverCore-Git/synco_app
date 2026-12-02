@@ -101,6 +101,7 @@
 </template>
 
 <script setup lang="ts">
+import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 import { ref, computed } from 'vue';
 import type { ToolStep } from './agentTypes';
@@ -193,6 +194,7 @@ const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const answerText = ref('');
 function submitAnswer() {
+    if (guardSecretPaste(answerText.value, masked => { answerText.value = masked; })) return;
     const value = answerText.value.trim();
     if (!value) return;
     emit('answer', value);
