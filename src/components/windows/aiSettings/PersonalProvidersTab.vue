@@ -75,7 +75,7 @@
                             <p v-if="p.state !== 'active'" class="text-xs text-red-400 leading-relaxed" role="status">
                                 <i class="bi bi-slash-circle mr-1"></i>Fournisseur interdit par l'administrateur de votre organisation. Vous pouvez le supprimer.
                             </p>
-                            <p v-else-if="kindMeta(p.kind)?.needsKey && !p.hasApiKey" class="text-xs text-amber-500 leading-relaxed"><i class="bi bi-exclamation-circle mr-1"></i>Aucune clé enregistrée : ressaisissez-la en supprimant puis en ajoutant de nouveau ce fournisseur.</p>
+                            <p v-else-if="kindMeta(p.kind)?.needsKey && !p.hasApiKey" class="text-xs text-amber-500 leading-relaxed"><i class="bi bi-exclamation-circle mr-1"></i>Aucune clé enregistrée : utilisez « Modifier » pour la ressaisir.</p>
                         </div>
                         <div class="flex items-center gap-1 shrink-0 ml-auto">
                             <button v-if="p.state === 'active' && p.config" type="button" class="act text-(--text2) hover:text-(--text)" @click="openEdit(p)">
