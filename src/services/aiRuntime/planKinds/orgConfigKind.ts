@@ -8,6 +8,7 @@ import type { JsonObject, JsonValue } from '@/assets/utils/aiActionPlan';
 import { cleanText } from '../plan/planLabels';
 import type { PlanKindExecutor } from './registry';
 import { CONFIG_SCHEMAS, CONFIG_TOOL, checkConfigArgs, type ConfigKind } from './orgConfigArgs';
+import { configClientTools } from './orgConfigClient';
 
 const s = (v: JsonValue | undefined, max = 60): string => (typeof v === 'string' ? cleanText(v, max) : '');
 const isObj = (v: JsonValue | undefined): v is JsonObject => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -127,6 +128,8 @@ export function configKind(kind: ConfigKind): PlanKindExecutor {
         chip: n => `${n} ${n > 1 ? meta.chip[1] : meta.chip[0]}`,
         icon: meta.icon,
         title: meta.title,
+        // `change_org_settings` hors runtime (relecture I2) : déclaré par chaque kind, le dispatcher le dédoublonne.
+        clientTools: configClientTools,
         async execute(args, _planHeader, orgId) {
             const { applyConfigAction } = await import('./orgConfigApply');
             return applyConfigAction(kind, args, orgId);

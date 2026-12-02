@@ -37,7 +37,8 @@ import type { PlanModel } from './planModel';
  * l'état courant relu par l'appareil (jamais depuis le plan), une phrase par effet ; et recontrôle de la permission
  * à l'affichage (point 1). Rien n'est affiché pour un plan sans action de configuration.
  */
-const props = defineProps<{ model: PlanModel; /** Org de la conversation (jamais l'org affichée à l'écran). */ orgId: string }>();
+/** `model` : un plan, ou la confirmation de `change_org_settings` hors runtime (mêmes actions numérotées). */
+const props = defineProps<{ model: Pick<PlanModel, 'planId'> & { actions: ReadonlyArray<Pick<PlanModel['actions'][number], 'n' | 'kind' | 'args' | 'label'>> }; /** Org de la conversation (jamais l'org affichée à l'écran). */ orgId: string }>();
 /** `true` tant que l'état n'est pas relu : la carte garde « Accepter » désactivé (relecture m6). */
 const emit = defineEmits<{ (e: 'busy', v: boolean): void }>();
 
