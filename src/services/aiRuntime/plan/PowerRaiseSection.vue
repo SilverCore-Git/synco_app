@@ -26,10 +26,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { openedOrg } from '@/assets/var';
-import { isConfigKind, configAllowed, type ConfigRights } from '../planKinds/orgConfigArgs';
-import { loadConfigRights, loadRaiseState, raisesForPlan, raiseSentence, type RaiseState } from './powerRaise';
+import { computed, watch } from 'vue';
+import { isConfigKind, configAllowed } from '../planKinds/orgConfigArgs';
+import { loadConfigRights, loadRaiseState, raisesForPlan, raiseSentence } from './powerRaise';
+import { useRaiseState } from './useRaiseState';
 import type { PlanModel } from './planModel';
 
 /**
@@ -37,14 +37,17 @@ import type { PlanModel } from './planModel';
  * l'état courant relu par l'appareil (jamais depuis le plan), une phrase par effet ; et recontrôle de la permission
  * à l'affichage (point 1). Rien n'est affiché pour un plan sans action de configuration.
  */
-const props = defineProps<{ model: PlanModel }>();
+const props = defineProps<{ model: PlanModel; /** Org de la conversation (jamais l'org affichée à l'écran). */ orgId: string }>();
+/** `true` tant que l'état n'est pas relu : la carte garde « Accepter » désactivé (relecture m6). */
+const emit = defineEmits<{ (e: 'busy', v: boolean): void }>();
 
 const headId = `raise-${Math.random().toString(36).slice(2, 8)}`;
 const configActions = computed(() => props.model.actions.filter(a => isConfigKind(a.kind)));
 const hasConfig = computed(() => configActions.value.length > 0);
-const loading = ref(false);
-const state = ref<RaiseState>({});
-const rights = ref<ConfigRights | null>(null);
+const { loading, state, rights } = useRaiseState(
+    () => ({ planId: props.model.planId, has: hasConfig.value, orgId: props.orgId }),
+    { state: loadRaiseState, rights: loadConfigRights },
+);
 
 const stateComplete = computed(() => !!state.value.aiConfig && !!state.value.policies && !!state.value.optIns && !!state.value.modules);
 const rows = computed(() => raisesForPlan(configActions.value, state.value).map(r => ({ n: r.n, label: r.label, sentences: r.raises.map(raiseSentence) })));
@@ -52,16 +55,5 @@ const forbidden = computed(() => (rights.value
     ? configActions.value.filter(a => isConfigKind(a.kind) && !configAllowed(a.kind, a.args, rights.value)).map(a => a.label)
     : []));
 
-watch(() => [props.model.planId, hasConfig.value] as const, async ([, has]) => {
-    const orgId = openedOrg.value?.id;
-    if (!has || !orgId) return;
-    loading.value = true;
-    try {
-        const [s, r] = await Promise.all([loadRaiseState(orgId).catch(() => ({})), loadConfigRights(orgId).catch(() => null)]);
-        state.value = s;
-        rights.value = r;
-    } finally {
-        loading.value = false;
-    }
-}, { immediate: true });
+watch(loading, v => emit('busy', v), { immediate: true });
 </script>
