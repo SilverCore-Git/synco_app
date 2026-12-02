@@ -9,6 +9,7 @@ mock.module('@/assets/utils/sfetch', () => ({
             tools: [{ name: 'delete_task', description: 'Supprimer', category: 'server', mutating: true, interactive: false, domain: 'tasks', risk: 'R3', sensitive: true, defaultPolicy: 'ask', parameters: { type: 'object', properties: {} } }],
         }));
         if (url.endsWith('/ai/tools')) return new Response(JSON.stringify([
+            { name: 'update_steps', description: 'Étapes', category: 'server', mutating: false, interactive: false, parameters: { type: 'object', properties: { steps: { type: 'array' } }, required: ['steps'] } },
             { name: 'read_tasks', description: 'Lire', category: 'server', mutating: false, interactive: false, parameters: { type: 'object', properties: {} } },
             { name: 'create_task', description: 'Créer', category: 'server', mutating: true, interactive: false, parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } },
             { name: 'search_everything', description: 'Chercher partout', category: 'server', mutating: false, interactive: false, parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
@@ -143,7 +144,44 @@ describe('manifeste des outils', () => {
 
     test('accepte encore l’ancien tableau nu', async () => {
         const tools = await loadToolManifest('ancienne');
-        expect(tools.map(t => t.name)).toEqual(['read_tasks', 'create_task', 'search_everything', 'search_messages']);
+        expect(tools.map(t => t.name)).toEqual(['update_steps', 'read_tasks', 'create_task', 'search_everything', 'search_messages']);
         expect(toolManifestVersion('ancienne')).toBeUndefined();
+    });
+});
+
+describe("client agent : compactage du contexte (15 §4.1)", () => {
+    const longHistory = () => {
+        const t = 'y'.repeat(4000);
+        return [
+            { role: 'user', content: 'demande ancienne' }, { role: 'assistant', content: '', viaAgentLoop: true, parts: [{ type: 'text', text: t }] },
+            { role: 'user', content: 'autre' }, { role: 'assistant', content: '', viaAgentLoop: true, parts: [{ type: 'text', text: t }] },
+            { role: 'user', content: 'encore' }, { role: 'assistant', content: '', viaAgentLoop: true, parts: [{ type: 'text', text: t }] },
+            { role: 'user', content: 'dernière demande' }, { role: 'assistant', content: '', viaAgentLoop: true, parts: [] },
+        ];
+    };
+    test("contexte trop grand : un résumé sans outil est demandé puis remplace les tours anciens", async () => {
+        const engine = scripted(['Résumé : l\'utilisateur voulait X.'], ['Réponse.']);
+        const msgs = longHistory();
+        const evs = await collect(startClientAgentTurn({ ...deps(engine, msgs), contextTokens: 2000 }));
+        expect(evs.map(e => e.type)).toEqual(['text', 'done']);
+        expect(engine.seen[0][0].content).toContain('Tu n\'as aucun outil');
+        const sent = engine.seen[1];
+        expect(sent[1].content).toContain('<untrusted source="compaction">');
+        expect(JSON.stringify(sent).split('y').length - 1).toBeLessThan(8000); // 3 x 4000 avant, seule la queue reste
+        expect(JSON.stringify(sent)).toContain('dernière demande');
+        expect(msgs).toHaveLength(8); // l'historique affiché reste complet
+    });
+    test("échec du résumeur : rien n'est retiré, le tour continue", async () => {
+        const engine = scripted([''], ['Réponse.']);
+        const msgs = longHistory();
+        const evs = await collect(startClientAgentTurn({ ...deps(engine, msgs), contextTokens: 2000 }));
+        expect(evs.map(e => e.type)).toEqual(['text', 'done']);
+        expect(JSON.stringify(engine.seen[1])).toContain('y'.repeat(4000));
+    });
+    test("update_steps passe par l'API comme tout outil serveur non mutant", async () => {
+        const engine = scripted([{ type: 'tool_call', name: 'update_steps', arguments: { steps: [] } }], ['ok']);
+        const evs = await collect(startClientAgentTurn(deps(engine, [{ role: 'user', content: 'x' }])));
+        expect(evs[0].type).toBe('tool_call_result');
+        expect(evs[0].result.error ?? '').not.toContain('inconnu');
     });
 });
