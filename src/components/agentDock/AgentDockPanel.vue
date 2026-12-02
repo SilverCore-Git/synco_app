@@ -117,6 +117,7 @@
       <PendingActionBar
         v-if="pendingTool"
         :tool="pendingTool"
+        :org-id="entry.orgId"
         :guard="webGuard"
         :guard-state="webGuardState"
         @accept="decide(true)"
