@@ -51,9 +51,14 @@
                             </p>
                             <p v-else-if="kindMeta(p.kind)?.needsKey && !p.hasApiKey" class="text-xs text-amber-500 pt-1">Aucune clé enregistrée : ressaisissez-la en supprimant puis en ajoutant de nouveau ce fournisseur.</p>
                         </div>
-                        <button type="button" class="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 shrink-0" @click="toRemove = p">
-                            <i class="bi bi-trash"></i> Supprimer
-                        </button>
+                        <div class="flex flex-col items-end gap-2 shrink-0">
+                            <button v-if="p.state === 'active' && p.config" type="button" class="text-xs text-(--text2) hover:text-(--text) flex items-center gap-1" @click="openEdit(p)">
+                                <i class="bi bi-pencil"></i> Modifier
+                            </button>
+                            <button type="button" class="text-xs text-red-400 hover:text-red-300 flex items-center gap-1" @click="toRemove = p">
+                                <i class="bi bi-trash"></i> Supprimer
+                            </button>
+                        </div>
                     </li>
                 </ul>
                 <p v-if="allowed && atLimit" class="text-xs text-(--text2)">Vous avez atteint le maximum de {{ MAX_PER_MEMBER }} fournisseurs privés.</p>
@@ -85,11 +90,11 @@
         </section>
 
         <Popup :is-open="formOpen" @close="closeForm">
-            <template #title>Ajouter un fournisseur</template>
+            <template #title>{{ editingId ? 'Modifier le fournisseur' : 'Ajouter un fournisseur' }}</template>
             <form class="space-y-4" @submit.prevent="submit">
                 <label class="block space-y-1.5">
                     <span class="text-xs font-semibold text-(--text)">Type</span>
-                    <select v-model="form.kind" class="field" @change="onKindChange">
+                    <select v-model="form.kind" class="field" :disabled="!!editingId" @change="onKindChange">
                         <option v-for="k in kinds" :key="k" :value="k">{{ PERSONAL_KIND_META[k].name }}</option>
                     </select>
                     <span class="block text-[11px] text-(--text2)">{{ meta.desc }}</span>
@@ -120,8 +125,8 @@
                 </details>
 
                 <label v-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
-                    <span class="text-xs font-semibold text-(--text)">Clé API<template v-if="!meta.needsKey"> (facultatif)</template></span>
-                    <input v-model="form.apiKey" type="password" autocomplete="off" class="field font-mono" placeholder="sk-..." />
+                    <span class="text-xs font-semibold text-(--text)">Clé API<template v-if="!meta.needsKey || editingId"> (facultatif)</template></span>
+                    <input v-model="form.apiKey" type="password" autocomplete="off" class="field font-mono" :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'sk-...'" />
                 </label>
 
                 <div class="bg-orange-500/5 border border-orange-500/20 p-4 rounded-xl space-y-3">
@@ -139,7 +144,7 @@
             </form>
             <template #footer>
                 <button type="button" class="default px-5 py-2.5 rounded-xl text-sm font-medium" @click="closeForm">Annuler</button>
-                <button type="button" class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="saving ? 'loader' : ''" :disabled="saving || !form.understood" @click="submit">Ajouter</button>
+                <button type="button" class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="saving ? 'loader' : ''" :disabled="saving || !form.understood" @click="submit">{{ editingId ? 'Enregistrer' : 'Ajouter' }}</button>
             </template>
         </Popup>
 
@@ -166,7 +171,7 @@ import {
 } from '@/services/aiProviders';
 import {
     PERSONAL_KIND_META, PersonalProviderApiError, addPersonalProvider, kindMeta, listMyPersonalProviders,
-    personalProviderErrorMessage, removePersonalProvider, type PersonalProvider,
+    personalProviderErrorMessage, removePersonalProvider, updatePersonalProvider, type PersonalProvider,
 } from '@/services/aiPersonalProviders';
 import { listAlwaysGrants, revokeAlwaysGrant, type AlwaysGrant } from '@/services/aiModelGrants';
 
@@ -238,7 +243,21 @@ const warningText = computed(() => meta.value.cloud
 
 const onKindChange = () => { form.apiKey = ''; form.url = ''; if (!form.modelId) form.modelId = meta.value.defaultModel ?? ''; };
 
+const editingId = ref('');
+const openEdit = (p: PersonalProvider) => {
+    const m = kindMeta(p.kind);
+    if (!m || !p.config) return;
+    Object.assign(form, {
+        kind: m.id, label: p.label, modelId: p.config.modelId, lightModelId: p.config.lightModelId ?? '', strongModelId: p.config.strongModelId ?? '',
+        url: (m.urlField && p.config[m.urlField]) || '', apiKey: '', understood: false,
+    });
+    editingId.value = p.id;
+    formError.value = '';
+    formOpen.value = true;
+};
+
 const openForm = () => {
+    editingId.value = '';
     Object.assign(form, {
         kind: kinds.value[0] ?? 'openai', label: '', modelId: '', lightModelId: '', strongModelId: '', url: '', apiKey: '', understood: false,
     });
@@ -246,7 +265,7 @@ const openForm = () => {
     formError.value = '';
     formOpen.value = true;
 };
-const closeForm = () => { formOpen.value = false; form.apiKey = ''; };
+const closeForm = () => { formOpen.value = false; form.apiKey = ''; editingId.value = ''; };
 
 const submit = async () => {
     if (saving.value || !form.understood) return;
@@ -254,10 +273,26 @@ const submit = async () => {
     if (!form.label.trim()) return void (formError.value = 'Donnez un nom à ce fournisseur.');
     if (!form.modelId.trim()) return void (formError.value = 'Indiquez le modèle à utiliser.');
     if (m.urlField && !form.url.trim()) return void (formError.value = "Indiquez l'adresse.");
-    if (m.needsKey && !form.apiKey) return void (formError.value = 'Saisissez votre clé API.');
+    if (m.needsKey && !form.apiKey && !editingId.value) return void (formError.value = 'Saisissez votre clé API.');
     saving.value = true;
     formError.value = '';
     try {
+        if (editingId.value) {
+            await updatePersonalProvider(api, orgId.value, editingId.value, {
+                label: form.label,
+                config: {
+                    modelId: form.modelId.trim(),
+                    ...(form.lightModelId.trim() && { lightModelId: form.lightModelId.trim() }),
+                    ...(form.strongModelId.trim() && { strongModelId: form.strongModelId.trim() }),
+                    ...(m.urlField && { [m.urlField]: form.url.trim() }),
+                },
+                apiKey: form.apiKey,
+            });
+            closeForm();
+            toast.show('Fournisseur modifié.', 'success');
+            await load();
+            return;
+        }
         await addPersonalProvider(api, orgId.value, {
             kind: form.kind,
             label: form.label,

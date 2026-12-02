@@ -10,7 +10,7 @@ export interface HttpResult {
     body: unknown;
 }
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** API Synco (`/api/...`), authentifiée. */
 export interface ApiPort {

@@ -3,7 +3,7 @@ import type { ApiPort, HttpMethod } from '@/services/aiRuntime/ports';
 import { allowedPersonalKinds, normalizeAiConfig, PERSONAL_PROVIDER_KINDS } from './aiProviders';
 import {
     PERSONAL_KIND_META, PERSONAL_PROVIDER_WARNING_VERSION, PersonalProviderApiError, addPersonalProvider, blockPersonalProvider,
-    kindMeta, listMyPersonalProviders, listPersonalProvidersAdmin, personalProviderErrorMessage,
+    kindMeta, listMyPersonalProviders, updatePersonalProvider, listPersonalProvidersAdmin, personalProviderErrorMessage,
 } from './aiPersonalProviders';
 import { GrantApiError, createModelGrant, listAlwaysGrants, revokeAlwaysGrant } from './aiModelGrants';
 
@@ -71,6 +71,13 @@ describe('API des fournisseurs personnels', () => {
         expect(page.items[0]!.models).toEqual(['a', 'b']);
         expect(page.next).toBe('p1');
         expect(JSON.stringify(page)).not.toContain('sk-secret');
+    });
+    test('modification : PATCH, clé envoyée seulement si ressaisie, avertissement ré-accepté', async () => {
+        const { api, calls } = fakeApi(() => ({ status: 200, body: {} }));
+        await updatePersonalProvider(api, 'o', 'p1', { label: ' Nouveau ', config: { modelId: 'm2' }, apiKey: '' });
+        await updatePersonalProvider(api, 'o', 'p1', { label: 'N', config: { modelId: 'm2' }, apiKey: 'sk-new' });
+        expect(calls[0]).toEqual({ method: 'PATCH', path: '/api/orgs/o/ai/personal-providers/p1', body: { label: 'Nouveau', config: { modelId: 'm2' }, warningVersion: PERSONAL_PROVIDER_WARNING_VERSION } });
+        expect(calls[1]!.body).toMatchObject({ apiKey: 'sk-new' });
     });
     test('blocage : POST sur la route admin', async () => {
         const { api, calls } = fakeApi(() => ({ status: 204, body: null }));

@@ -92,7 +92,7 @@ const isState = (v: unknown): v is PersonalState => v === 'active' || v === 'blo
 
 const base = (orgId: string) => `/api/orgs/${encodeURIComponent(orgId)}/ai/personal-providers`;
 
-async function call(api: ApiPort, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<Record<string, unknown>> {
+async function call(api: ApiPort, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Record<string, unknown>> {
     const res = await api.request(method, path, body);
     if (res.status < 200 || res.status >= 300) {
         const code = isObj(res.body) && typeof res.body.error === 'string' ? res.body.error : 'api_error';
@@ -132,6 +132,22 @@ export async function addPersonalProvider(api: ApiPort, orgId: string, p: NewPer
         label: p.label.trim(),
         config: p.config,
         apiKey: p.apiKey ? p.apiKey : null,
+        warningVersion: PERSONAL_PROVIDER_WARNING_VERSION,
+    });
+}
+
+/**
+ * `PATCH` : nom, modèles, adresse, et clé SEULEMENT si le membre en ressaisit une (`apiKey` vide = inchangée ; la clé
+ * n'est jamais relue). L'acceptation du nouvel avertissement est renvoyée à chaque modification.
+ */
+export async function updatePersonalProvider(
+    api: ApiPort, orgId: string, id: string,
+    p: { label: string; config: PersonalConfig; apiKey?: string },
+): Promise<void> {
+    await call(api, 'PATCH', `${base(orgId)}/${encodeURIComponent(id)}`, {
+        label: p.label.trim(),
+        config: p.config,
+        ...(p.apiKey ? { apiKey: p.apiKey } : {}),
         warningVersion: PERSONAL_PROVIDER_WARNING_VERSION,
     });
 }
