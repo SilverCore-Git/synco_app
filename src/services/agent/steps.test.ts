@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { latestSteps, parseSteps, progressLabel, progressOf } from './steps';
+import { currentTurnSteps, latestSteps, parseSteps, progressLabel, progressOf } from './steps';
 
 const three = { steps: [{ id: 's1', title: 'Lire', state: 'done' }, { id: 's2', title: 'Croiser', state: 'in_progress' }, { id: 's3', title: 'Proposer', state: 'pending' }] };
 
@@ -36,5 +36,10 @@ describe('étapes visibles', () => {
     test('une étape au titre piégé (bidi, invisible, retour à la ligne, plage tag) est ignorée (PC111)', () => {
         const mk = (title: string) => ({ steps: [{ id: 'a', title, state: 'done' }, { id: 'b', title: 'ok', state: 'done' }] });
         for (const bad of ['x\u202Ey', 'x\u200By', 'ligne\nsuivante', 'x\u{E0041}y']) expect(parseSteps(mk(bad)).map(s => s.id)).toEqual(['b']);
+    });
+    test('currentTurnSteps : seules les étapes du tour en cours comptent, pas celles d\'une demande passée', () => {
+        const old = { role: 'assistant', parts: [{ type: 'tool', tool: { name: 'update_steps', status: 'done', args: three } }] };
+        expect(currentTurnSteps([{ role: 'user' }, old, { role: 'user' }, { role: 'assistant', parts: [] }])).toEqual([]);
+        expect(currentTurnSteps([{ role: 'user' }, old])).toHaveLength(3);
     });
 });
