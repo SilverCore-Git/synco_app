@@ -27,35 +27,61 @@
             </div>
 
             <template v-else>
-                <div v-if="!allowed" class="card flex items-start gap-3">
-                    <i class="bi bi-shield-lock text-xl text-(--text2) mt-0.5"></i>
-                    <p class="text-sm text-(--text2) leading-relaxed">Votre organisation n'autorise pas, pour l'instant, les fournisseurs IA privés.</p>
+                <div v-if="!allowed" class="rounded-3xl border border-orange-500/30 bg-orange-500/5 p-6 flex flex-col sm:flex-row items-start gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0">
+                        <i class="bi bi-shield-lock-fill text-2xl"></i>
+                    </div>
+                    <div class="space-y-1 min-w-0">
+                        <h4 class="font-black text-(--text)">Fournisseurs privés désactivés</h4>
+                        <p class="text-sm text-(--text2) leading-relaxed">Votre organisation n'autorise pas, pour l'instant, les fournisseurs IA privés. Vous utilisez ceux que vos administrateurs ont activés ; demandez-leur si vous en avez besoin d'un autre.</p>
+                    </div>
                 </div>
 
-                <p v-else-if="!providers.length" class="card text-sm text-(--text2) leading-relaxed">
-                    Aucun fournisseur privé. Utilisez « Ajouter » pour brancher votre compte OpenAI, Mistral, Gemini ou un serveur que vous contrôlez.
-                </p>
+                <div v-else-if="!providers.length" class="rounded-3xl border border-dashed border-(--border-color) bg-(--bg2) p-6 sm:p-8 flex flex-col items-start gap-5">
+                    <div class="w-14 h-14 rounded-2xl bg-(--primary)/10 text-(--primary) flex items-center justify-center">
+                        <i class="bi bi-key text-3xl"></i>
+                    </div>
+                    <div class="space-y-1.5 max-w-lg">
+                        <h4 class="text-base font-black text-(--text)">Aucun fournisseur privé</h4>
+                        <p class="text-sm text-(--text2) leading-relaxed">Branchez votre compte OpenAI, Mistral, Gemini ou un serveur que vous contrôlez : il apparaîtra ensuite dans le choix du fournisseur de l'assistant, pour vous seul.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2" aria-label="Types autorisés">
+                        <span v-for="k in kinds" :key="k" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-(--bg) border border-(--border-color) text-xs text-(--text2)">
+                            <i class="bi" :class="PERSONAL_KIND_META[k].icon"></i>{{ PERSONAL_KIND_META[k].name }}
+                        </span>
+                    </div>
+                </div>
 
-                <ul v-if="providers.length" class="space-y-3">
-                    <li v-for="p in providers" :key="p.id" class="rounded-2xl border bg-(--bg2) p-4 flex items-start gap-4"
+                <ul v-if="allowed && providers.length" class="space-y-3">
+                    <li v-for="p in providers" :key="p.id" class="rounded-2xl border bg-(--bg2) p-4 sm:p-5 flex flex-wrap items-start gap-x-4 gap-y-3"
                         :class="p.state === 'active' ? 'border-(--border-color)' : 'border-red-500/30'">
-                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
                             :class="p.state === 'active' ? 'bg-(--primary)/10 text-(--primary)' : 'bg-red-500/10 text-red-400'">
-                            <i class="bi text-lg" :class="kindMeta(p.kind)?.icon ?? 'bi-cpu'"></i>
+                            <i class="bi text-xl" :class="kindMeta(p.kind)?.icon ?? 'bi-cpu'"></i>
                         </div>
-                        <div class="flex-1 min-w-0 space-y-1">
-                            <p class="font-bold text-sm text-(--text) truncate">{{ p.label }}</p>
-                            <p class="text-xs text-(--text2)">{{ kindMeta(p.kind)?.name ?? p.kind }}<template v-if="p.config"> · <span class="font-mono">{{ p.config.modelId }}</span></template></p>
-                            <p v-if="p.state !== 'active'" class="text-xs text-red-400 leading-relaxed pt-1" role="status">
+                        <div class="flex-1 min-w-0 basis-52 space-y-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <p class="font-bold text-sm text-(--text) truncate max-w-full">{{ p.label }}</p>
+                                <span v-if="p.state !== 'active'" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-500/10 text-red-400">Interdit</span>
+                                <span v-else-if="kindMeta(p.kind)?.cloud" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-500">Cloud externe</span>
+                                <span v-else class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-(--primary)/10 text-(--primary)">Votre serveur</span>
+                            </div>
+                            <p class="text-xs text-(--text2)">{{ kindMeta(p.kind)?.name ?? p.kind }}<template v-if="p.createdAt"> · ajouté le {{ formatDate(p.createdAt) }}</template></p>
+                            <div v-if="p.config" class="flex flex-wrap gap-1.5">
+                                <span class="tier"><i class="bi bi-cpu"></i><b>Habituel</b><code>{{ p.config.modelId }}</code></span>
+                                <span v-if="p.config.lightModelId" class="tier"><i class="bi bi-lightning-charge"></i><b>Économique</b><code>{{ p.config.lightModelId }}</code></span>
+                                <span v-if="p.config.strongModelId" class="tier"><i class="bi bi-stars"></i><b>Puissant</b><code>{{ p.config.strongModelId }}</code></span>
+                            </div>
+                            <p v-if="p.state !== 'active'" class="text-xs text-red-400 leading-relaxed" role="status">
                                 <i class="bi bi-slash-circle mr-1"></i>Fournisseur interdit par l'administrateur de votre organisation. Vous pouvez le supprimer.
                             </p>
-                            <p v-else-if="kindMeta(p.kind)?.needsKey && !p.hasApiKey" class="text-xs text-amber-500 pt-1">Aucune clé enregistrée : ressaisissez-la en supprimant puis en ajoutant de nouveau ce fournisseur.</p>
+                            <p v-else-if="kindMeta(p.kind)?.needsKey && !p.hasApiKey" class="text-xs text-amber-500 leading-relaxed"><i class="bi bi-exclamation-circle mr-1"></i>Aucune clé enregistrée : ressaisissez-la en supprimant puis en ajoutant de nouveau ce fournisseur.</p>
                         </div>
-                        <div class="flex flex-col items-end gap-2 shrink-0">
-                            <button v-if="p.state === 'active' && p.config" type="button" class="text-xs text-(--text2) hover:text-(--text) flex items-center gap-1" @click="openEdit(p)">
+                        <div class="flex items-center gap-1 shrink-0 ml-auto">
+                            <button v-if="p.state === 'active' && p.config" type="button" class="act text-(--text2) hover:text-(--text)" @click="openEdit(p)">
                                 <i class="bi bi-pencil"></i> Modifier
                             </button>
-                            <button type="button" class="text-xs text-red-400 hover:text-red-300 flex items-center gap-1" @click="toRemove = p">
+                            <button type="button" class="act text-red-400 hover:text-red-300" @click="toRemove = p">
                                 <i class="bi bi-trash"></i> Supprimer
                             </button>
                         </div>
@@ -77,12 +103,18 @@
                 <p class="flex-1 text-sm">Les accords n'ont pas pu être chargés.</p>
                 <button class="default px-4 py-2 rounded-xl text-sm" @click="loadGrants">Réessayer</button>
             </div>
-            <p v-else-if="!grants.length" class="card text-sm text-(--text2)">Aucun accord « toujours ». Synco AI vous demandera avant d'envoyer une sous-tâche chez un autre fournisseur.</p>
+            <div v-else-if="!grants.length" class="rounded-2xl border border-dashed border-(--border-color) bg-(--bg2) px-5 py-4 flex items-start gap-3">
+                <i class="bi bi-hand-thumbs-up text-xl text-(--text2)"></i>
+                <p class="text-sm text-(--text2) leading-relaxed">Aucun accord « toujours ». Synco AI vous demandera avant d'envoyer une sous-tâche chez un autre fournisseur.</p>
+            </div>
             <ul v-else class="space-y-2">
                 <li v-for="g in grants" :key="g.id" class="rounded-2xl border border-(--border-color) bg-(--bg2) px-4 py-3 flex items-center gap-3">
-                    <i class="bi bi-box-arrow-up-right text-(--text2)"></i>
-                    <p class="flex-1 min-w-0 text-sm truncate">{{ grantName(g.provider) }} <span class="text-(--text2)">/</span> <span class="font-mono text-xs">{{ g.modelId }}</span></p>
-                    <button type="button" class="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 shrink-0" @click="grantToRevoke = g">
+                    <div class="w-9 h-9 rounded-lg bg-orange-500/10 text-orange-500 flex items-center justify-center shrink-0"><i class="bi" :class="grantIcon(g.provider)"></i></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm truncate"><span class="font-semibold">{{ grantName(g.provider) }}</span> <span class="text-(--text2)">/</span> <span class="font-mono text-xs">{{ g.modelId }}</span></p>
+                        <p v-if="g.createdAt" class="text-[11px] text-(--text2)">Autorisé le {{ formatDate(g.createdAt) }}</p>
+                    </div>
+                    <button type="button" class="act text-red-400 hover:text-red-300 shrink-0" @click="grantToRevoke = g">
                         <i class="bi bi-x-circle"></i> Retirer
                     </button>
                 </li>
@@ -115,18 +147,25 @@
                     <input v-model="form.modelId" type="text" class="field font-mono" :placeholder="meta.defaultModel || 'llama3.1:8b'" />
                 </label>
 
-                <details class="rounded-xl bg-(--bg2) px-4 py-3">
-                    <summary class="text-xs font-semibold text-(--text) cursor-pointer">Modèles économique et puissant (facultatif)</summary>
+                <details class="rounded-xl bg-(--bg2) px-4 py-3" :open="!!(form.lightModelId || form.strongModelId)">
+                    <summary class="text-xs font-semibold text-(--text) cursor-pointer"><i class="bi bi-sliders mr-2"></i>Modèles économique et puissant (facultatif)</summary>
                     <p class="text-[11px] text-(--text2) leading-relaxed mt-2">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                        <input v-model="form.lightModelId" type="text" class="field font-mono" placeholder="Modèle économique" aria-label="Modèle économique" />
-                        <input v-model="form.strongModelId" type="text" class="field font-mono" placeholder="Modèle puissant" aria-label="Modèle puissant" />
+                        <label class="block space-y-1">
+                            <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Économique</span>
+                            <input v-model="form.lightModelId" type="text" class="field font-mono" placeholder="Modèle économique" />
+                        </label>
+                        <label class="block space-y-1">
+                            <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Puissant</span>
+                            <input v-model="form.strongModelId" type="text" class="field font-mono" placeholder="Modèle puissant" />
+                        </label>
                     </div>
                 </details>
 
                 <label v-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
                     <span class="text-xs font-semibold text-(--text)">Clé API<template v-if="!meta.needsKey || editingId"> (facultatif)</template></span>
                     <input v-model="form.apiKey" type="password" autocomplete="off" class="field font-mono" :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'sk-...'" />
+                    <span class="block text-[11px] text-(--text2)"><i class="bi bi-lock-fill mr-1"></i>Chiffrée, jamais montrée aux administrateurs.</span>
                 </label>
 
                 <div class="bg-orange-500/5 border border-orange-500/20 p-4 rounded-xl space-y-3">
@@ -196,6 +235,12 @@ const atLimit = computed(() => providers.value.length >= MAX_PER_MEMBER);
 const grantName = (provider: string): string => {
     if (isProviderId(provider)) return getProviderMeta(provider).name;
     return kindMeta(provider)?.name ?? provider;
+};
+
+const grantIcon = (provider: string): string => (isProviderId(provider) ? getProviderMeta(provider).icon : kindMeta(provider)?.icon) ?? 'bi-box-arrow-up-right';
+const formatDate = (iso: string): string => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 const load = async () => {
@@ -355,5 +400,10 @@ const confirmRevoke = async () => {
     border-radius: 0.75rem;
     color: var(--text);
 }
+.act { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; padding: 0.375rem 0.625rem; border-radius: 0.625rem; transition: background-color .15s; }
+.act:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tier { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 11px; padding: 0.2rem 0.6rem; border-radius: 9999px; background: var(--bg); border: 1px solid var(--border-color); color: var(--text2); max-width: 100%; }
+.tier b { font-weight: 600; color: var(--text); }
+.tier code { font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 </style>
