@@ -5,6 +5,7 @@
  * Aucun clair n'est journalisé ni stocké ; les erreurs ne portent que des codes.
  */
 import { decryptAiFieldStrict, encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
+import { AttachmentsError, sealAttachments, supportsAttachments, type MessageAttachments } from './attachments';
 import type { ConversationStatus, JsonLike, RuntimeEvent, SnapshotState, UsageFrame } from './events';
 
 export type LinkState =
@@ -85,6 +86,8 @@ export class RuntimeConnection {
     private attempts = 0;
     private stopped = false;
     private ready = false;
+    /** `ready.caps` : ce que le runtime sait recevoir (05 §5.1) ; vide tant qu'aucun `ready` n'est arrivé. */
+    private caps: string[] = [];
     private awaitingSnapshot = false;
     private buffer: Record<string, unknown>[] = [];
     private retryTimer: unknown = null;
@@ -102,6 +105,9 @@ export class RuntimeConnection {
     }
 
     get linkState(): LinkState { return this.state; }
+
+    /** Le runtime accepte-t-il `attachments` ? Faux pour un runtime ancien ou avant le premier `ready`. */
+    get attachmentsSupported(): boolean { return supportsAttachments(this.caps); }
 
     start(): void {
         this.stopped = false;
@@ -226,6 +232,7 @@ export class RuntimeConnection {
 
     private onReady(f: Record<string, unknown>): void {
         this.ready = true;
+        this.caps = Array.isArray(f.caps) ? f.caps.filter((c): c is string => typeof c === 'string') : [];
         this.attempts = 0;
         this.ticketRetried = false;
         this.setState('live');
@@ -357,10 +364,19 @@ export class RuntimeConnection {
         return 'api';
     }
 
-    async sendMessage(content: string): Promise<string> {
+    /**
+     * Envoie un message. `attachments` (15 §3) : n'est envoyé que si le runtime l'a annoncé (`ready.caps`) ;
+     * sinon `AttachmentsError('caps_missing')` et RIEN ne part (un runtime ancien fermerait en 4400).
+     */
+    async sendMessage(content: string, attachments?: MessageAttachments | null): Promise<string> {
         const id = this.deps.uuid();
+        let sealedAttachments: string | undefined;
+        if (attachments) {
+            if (!this.attachmentsSupported) throw new AttachmentsError('caps_missing');
+            sealedAttachments = await sealAttachments(this.deps.ck, this.deps.sessionId, id, attachments);
+        }
         const sealed = await encryptAiFieldStrict(this.deps.ck, this.deps.sessionId, id, 'content', content);
-        await this.send({ t: 'message', id, content: sealed, createdAt: this.deps.nowIso() });
+        await this.send({ t: 'message', id, content: sealed, createdAt: this.deps.nowIso(), ...(sealedAttachments ? { attachments: sealedAttachments } : {}) });
         return id;
     }
 

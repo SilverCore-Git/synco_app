@@ -4,6 +4,7 @@
  * qui ne sont pas du flux de l'agent (état du lien, snapshot, mise en file, relecture) passent par des
  * rappels. Aucun clair n'est journalisé.
  */
+import type { MessageAttachments } from './attachments';
 import { RuntimeConnection, type ConnectionDeps, type InboxItem, type LinkState } from './connection';
 import { toAgentEvent, type AgentEventSource, type AgentStreamEvent, type RuntimeEvent, type SnapshotState } from './events';
 
@@ -63,7 +64,8 @@ export class RuntimeEventSource implements AgentEventSource {
         }
     }
 
-    sendMessage(content: string): Promise<string> { return this.connection.sendMessage(content); }
+    get attachmentsSupported(): boolean { return this.connection.attachmentsSupported; }
+    sendMessage(content: string, attachments?: MessageAttachments | null): Promise<string> { return this.connection.sendMessage(content, attachments); }
     confirm(toolCallId: string, decision: 'accept' | 'reject'): Promise<'ws' | 'api'> { return this.connection.confirm(toolCallId, decision); }
     answer(toolCallId: string, value: string): Promise<void> { return this.connection.answer(toolCallId, value); }
     upload(toolCallId: string, ref: string): Promise<'ws' | 'api'> { return this.connection.upload(toolCallId, ref); }
