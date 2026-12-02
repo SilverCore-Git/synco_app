@@ -2,9 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { decryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
 import {
-    AttachmentsError, DM_MAX_MESSAGES, DM_MAX_TEXT_BYTES, MAX_RESOURCES, buildDmExcerpt, composeAttachments, previewDmExcerpt, isValidRef, sealAttachments, supportsAttachments,
+    AttachmentsError, DM_MAX_MESSAGES, DM_MAX_TEXT_BYTES, MAX_RESOURCES, buildDmExcerpt, composeAttachments, countSentResources, providerNameOfOrg, previewDmExcerpt, isValidRef, sealAttachments, supportsAttachments,
 } from './attachments';
-import { addRef, clearDraft, setExcerpt, takeDraft } from './attachmentsDraft';
+import { addRef, clearAllDrafts, clearDraft, draftOf, setExcerpt, setSent, takeDraft } from './attachmentsDraft';
+import { watchDraftLifecycle } from './draftLifecycle';
+import { openedOrg, user } from '@/assets/var';
 
 const line = (i: number, text = `m${i}`, from: 'me' | 'peer' = i % 2 ? 'peer' : 'me') => ({ at: `2026-11-18T10:${String(i % 60).padStart(2, '0')}:00Z`, from, text });
 const base = (lines: ReturnType<typeof line>[], warningAccepted = true) => ({ dmId: 'dm1', peerId: 'u2', peerName: 'Léa', lines, range: { last: 50 }, warningAccepted });
@@ -137,5 +139,47 @@ describe('scellement', () => {
         expect(supportsAttachments(['attachments', 'steps'])).toBe(true);
         expect(supportsAttachments([])).toBe(false);
         expect(supportsAttachments(undefined)).toBe(false);
+    });
+});
+
+describe('recomptage et cycle de vie (I2, I3, m8)', () => {
+    const ck = new Uint8Array(32).fill(4);
+    const SID = '0f0e0d0c-0b0a-4908-8706-050403020100';
+
+    test('le plafond de 20 se recompte sur l’historique chiffré, pas sur la mémoire (échoue sans countSentResources)', async () => {
+        const mk = async (id: string, refs: number) => ({
+            id, role: 'user',
+            attachments: await sealAttachments(ck, SID, id, { v: 1, contextRefs: Array.from({ length: refs }, (_, i) => ({ kind: 'thread' as const, id: `t${id}${i}` })) }),
+        });
+        const history = [await mk('a', 5), await mk('b', 5), await mk('c', 5), await mk('d', 4), { id: 'e', role: 'assistant', attachments: 'gcm1:xx' }, { id: 'f', role: 'user', attachments: 'gcm1:illisible' }];
+        expect(await countSentResources(ck, SID, history)).toBe(19);
+        setSent('sx', await countSentResources(ck, SID, history));
+        addRef('sx', { kind: 'thread', id: 'nouvelle' });
+        expect(codeOf(() => addRef('sx', { kind: 'thread', id: 'trop' }))).toBe('too_many_resources');
+        // Une pièce jointe collée sur un autre message (AAD) ne compte pas.
+        expect(await countSentResources(ck, SID, [{ ...(await mk('a', 5)), id: 'zz' }])).toBe(0);
+        clearAllDrafts();
+    });
+
+    test('le fournisseur cité est celui de l’org, pas la config locale', () => {
+        const names = { mistral: 'Mistral AI', openai: 'OpenAI' };
+        expect(providerNameOfOrg({ activeModules: { aiConfig: { defaultProvider: 'mistral' } } }, names)).toBe('Mistral AI');
+        expect(providerNameOfOrg(null, names)).toBe('configuré par votre organisation');
+    });
+
+    test('déconnexion ou changement d’org : plus aucun brouillon ni extrait (échoue sans watchDraftLifecycle)', () => {
+        watchDraftLifecycle();
+        (user as { value: unknown }).value = { id: 'u1' };
+        (openedOrg as { value: unknown }).value = { id: 'o1' };
+        addRef('s9', { kind: 'thread', id: 't1' });
+        setExcerpt('s9', buildDmExcerpt(base([line(1, 'secret')])).excerpt);
+        expect(draftOf('s9').excerpt).not.toBeNull();
+        (openedOrg as { value: unknown }).value = { id: 'o2' };
+        expect(draftOf('s9').refs).toEqual([]);
+        expect(draftOf('s9').excerpt).toBeNull();
+        addRef('s9', { kind: 'thread', id: 't2' });
+        (user as { value: unknown }).value = null;
+        expect(draftOf('s9').refs).toEqual([]);
+        clearAllDrafts();
     });
 });

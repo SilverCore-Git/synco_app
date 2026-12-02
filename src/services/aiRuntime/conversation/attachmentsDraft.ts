@@ -61,3 +61,9 @@ export function takeDraft(scope: string | null | undefined): { refs: ResourceRef
 }
 
 export function clearDraft(scope: string | null | undefined): void { drafts.delete(scope || NEW_CONVERSATION); }
+
+/** Remet le compteur d'envois à ce que relit l'historique (rechargement, changement de session). */
+export function setSent(scope: string | null | undefined, n: number): void { draftOf(scope).sent = Math.max(0, n); }
+
+/** Déconnexion ou changement d'org : plus aucun brouillon (références, extrait de MP) ne survit. */
+export function clearAllDrafts(): void { drafts.clear(); }

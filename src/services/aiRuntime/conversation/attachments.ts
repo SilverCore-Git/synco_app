@@ -8,7 +8,7 @@
  * - une référence ne porte jamais un MP, un ticket de support ni un membre ;
  * - le clair n'existe que le temps de le sceller sous `CK` (AAD `sessionId:messageId:attachments`).
  */
-import { encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
+import { decryptAiFieldStrict, encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
 
 export const MAX_RESOURCES = 20;
 export const MAX_REFS_PER_MESSAGE = 5;
@@ -152,3 +152,24 @@ export function sealAttachments(ck: CryptoKey | Uint8Array, sessionId: string, m
 
 /** Le runtime annonce `attachments` dans `ready.caps` ; sans cela, rien n'est envoyé (il fermerait en 4400). */
 export const supportsAttachments = (caps: readonly string[] | null | undefined): boolean => !!caps && caps.includes('attachments');
+
+/** Texte du fournisseur cité dans l'avertissement : celui de l'org pour les conversations runtime (jamais la config locale de l'appareil). */
+export function providerNameOfOrg(org: { activeModules?: { aiConfig?: { defaultProvider?: unknown } } } | null | undefined, names: Record<string, string>): string {
+    const id = org?.activeModules?.aiConfig?.defaultProvider;
+    return typeof id === 'string' && names[id] ? names[id] : 'configuré par votre organisation';
+}
+
+/** Ressources déjà jointes dans l'historique d'une conversation : relit `attachments` (scellé sous CK) des messages `user`. */
+export async function countSentResources(
+    ck: CryptoKey | Uint8Array, sessionId: string, stored: ReadonlyArray<{ id?: unknown; role?: unknown; attachments?: unknown }>,
+): Promise<number> {
+    let n = 0;
+    for (const m of stored) {
+        if (m.role !== 'user' || typeof m.id !== 'string' || typeof m.attachments !== 'string' || !m.attachments.startsWith('gcm1:')) continue;
+        try {
+            const a = JSON.parse(await decryptAiFieldStrict(ck, sessionId, m.id, 'attachments', m.attachments)) as MessageAttachments;
+            n += countResources({ contextRefs: Array.isArray(a.contextRefs) ? a.contextRefs : undefined, dmExcerpt: a.dmExcerpt });
+        } catch { /* illisible : ne compte pas (le worker applique le même plafond) */ }
+    }
+    return Math.min(n, MAX_RESOURCES);
+}

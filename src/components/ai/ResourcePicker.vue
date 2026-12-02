@@ -23,7 +23,7 @@
             <DmExcerptWarning
                 v-if="pending"
                 :peer-name="pending.peer.name"
-                :provider-name="providerName"
+                :provider-name="providerLabel"
                 :count="pending.count"
                 :trimmed="pending.trimmed"
                 @cancel="pending = null"
@@ -84,6 +84,10 @@ import { addRef, draftOf, removeRef, setExcerpt, totalResources } from '@/servic
 import { searchResources, TAB_TYPES, type ResourceHit, type SearchTab } from '@/services/aiRuntime/conversation/resourceSearch';
 import { LOAD_LIMIT, PEER_MIN_QUERY, type DmPeer, type DmSource } from '@/services/aiRuntime/conversation/dmSource';
 import { createRealDmSource } from '@/services/aiRuntime/conversation/dmSourceReal';
+import { watchDraftLifecycle } from '@/services/aiRuntime/conversation/draftLifecycle';
+import { providerNameOfOrg } from '@/services/aiRuntime/conversation/attachments';
+import { openedOrg } from '@/assets/var';
+import { AI_PROVIDERS } from '@/services/aiProviders';
 
 /**
  * « Joindre » : sélecteur de ressources du composeur (15 §3.2, §3.6). Écrit dans le brouillon de la conversation
@@ -93,13 +97,13 @@ const props = withDefaults(defineProps<{
     /** Identifiant de la conversation, ou null tant qu'elle n'existe pas. */
     scope: string | null;
     orgId: string;
-    /** Nom du fournisseur de la conversation, cité dans l'avertissement des MP. */
+    /** Nom du fournisseur de la conversation, cité dans l'avertissement des MP (par défaut : celui de l'org, jamais la config locale). */
     providerName?: string;
     disabled?: boolean;
     placement?: 'up' | 'down';
     /** Source des MP, injectable pour les tests. */
     dmSource?: DmSource;
-}>(), { providerName: 'de la conversation', disabled: false, placement: 'up' });
+}>(), { providerName: undefined, disabled: false, placement: 'up' });
 
 type Tab = SearchTab | 'dm';
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
@@ -130,6 +134,8 @@ const pending = ref<{ peer: DmPeer; count: number; trimmed: boolean; lines: Awai
 
 const minQuery = computed(() => (tab.value === 'dm' ? PEER_MIN_QUERY : 1));
 const placeholder = computed(() => (tab.value === 'dm' ? 'Chercher une personne…' : `Chercher parmi les ${TAB_TYPES[tab.value as SearchTab].label.toLowerCase()}…`));
+watchDraftLifecycle();
+const providerLabel = computed(() => props.providerName ?? providerNameOfOrg(openedOrg.value as never, Object.fromEntries(AI_PROVIDERS.map(p => [p.id, p.name]))));
 const dm = computed(() => props.dmSource ?? createRealDmSource());
 
 let timer: ReturnType<typeof setTimeout> | null = null;
