@@ -26,6 +26,7 @@
             <PlanCard
                 v-if="f.status === 'proposed'"
                 :model="f.loaded.model"
+                :org-id="orgId"
                 :offline="offline"
                 :expired="f.expired"
                 @accept="onAccept($event, 'card')"
@@ -59,6 +60,7 @@
             <PlanGraphWindow
                 v-if="openMode"
                 :model="f.loaded.model"
+                :org-id="orgId"
                 :mode="openMode"
                 :resolver="resolver"
                 :progress="f.progress"

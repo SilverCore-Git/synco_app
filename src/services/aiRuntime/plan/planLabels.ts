@@ -113,7 +113,7 @@ const SERVER_TEMPLATES: Record<string, (a: JsonObject) => string> = {
 };
 
 /** Intitulé d'une action, de la forme « Créer le salon #budget » (12 §17). */
-export function actionLabel(kind: string, tool: string | undefined, args: JsonObject): string {
+export function actionLabel(kind: string, tool: string | undefined, args: JsonObject, resolver?: NameResolver): string {
     switch (kind) {
         case 'category.create': return `Créer la catégorie ${q(args.name)}`;
         case 'thread.create': return `Créer le salon ${args.type === 'voice' ? 'vocal ' : ''}#${cleanText(args.name, 40)}`;
@@ -126,7 +126,7 @@ export function actionLabel(kind: string, tool: string | undefined, args: JsonOb
             if (t.startsWith('delete_')) return `Supprimer (${cleanText(t, 40)})`;
             return `Appeler l’outil ${cleanText(t, 40)}`;
         }
-        default: return planKindDescription(kind)?.label?.(args) ?? 'Action inconnue';
+        default: return planKindDescription(kind)?.label?.(args, resolver) ?? 'Action inconnue';
     }
 }
 

@@ -20,6 +20,7 @@
             <blockquote v-if="model.summary" class="mx-5 mt-3 border-l-4 border-(--text)/20 bg-(--text)/4 px-3 py-2 text-sm">
                 <span class="text-(--text2)">Texte de Synco AI, présenté tel quel : </span><span class="font-semibold break-words">« {{ model.summary }} »</span>
             </blockquote>
+            <PowerRaiseSection v-if="mode === 'validate'" class="mx-5" :model="model" :org-id="orgId" @busy="raiseBusy = $event" />
             <div v-if="mode === 'validate' && result.cascades.length" class="mx-5 mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
                 <i class="bi bi-arrow-return-right" /> <template v-for="c in result.cascades" :key="c.root">Décocher <strong>« {{ label(c.root) }} »</strong> retire aussi <strong v-for="(d, i) in c.dropped" :key="d">{{ i ? ', ' : '' }}« {{ label(d) }} »</strong>, qui en dépend. </template>
             </div>
@@ -53,7 +54,7 @@
                     <span v-if="offline" class="text-xs text-(--text2)">Reconnectez-vous pour décider</span>
                     <span v-else-if="result.pendingSensitive.length" class="text-xs text-amber-600"><i class="bi bi-exclamation-triangle-fill" /> Cochez ou retirez les actions à vérifier pour continuer</span>
                     <button type="button" class="rounded-lg bg-red-500/10 text-red-500 px-4 py-2 font-semibold disabled:opacity-50" :disabled="!canDecide" @click="emit('reject')">Refuser tout</button>
-                    <button type="button" class="rounded-lg bg-(--primary) text-white px-4 py-2 font-semibold disabled:opacity-40 disabled:cursor-not-allowed" :disabled="!canDecide || !result.canAccept" @click="emit('accept', result.accepted)">
+                    <button type="button" class="rounded-lg bg-(--primary) text-white px-4 py-2 font-semibold disabled:opacity-40 disabled:cursor-not-allowed" :disabled="!canDecide || raiseBusy || !result.canAccept" @click="!raiseBusy && emit('accept', result.accepted)">
                         <i class="bi bi-check2-all" /> Accepter {{ result.accepted.length }} action{{ result.accepted.length > 1 ? 's' : '' }}
                     </button>
                 </template>
@@ -87,9 +88,12 @@ import { usePlanSelection } from './usePlanSelection';
 import { GEO, levelTitle, type PlanModel } from './planModel';
 import type { NameResolver } from './planLabels';
 import { dockLabel, failureBanner, queuedMessageBanner, type Progress } from './planProgress';
+import PowerRaiseSection from './PowerRaiseSection.vue';
 
 const props = defineProps<{
     model: PlanModel;
+    /** Org de la conversation (section rouge, relecture m6). */
+    orgId: string;
     /** `validate` : cases ; `follow` : états en direct ; `review` : lecture seule après la clôture (PC56). */
     mode: 'validate' | 'follow' | 'review';
     resolver: NameResolver;
@@ -112,6 +116,8 @@ const emit = defineEmits<{
 
 const { sel, result, toggle: toggleSel } = usePlanSelection(toRef(props, 'model'));
 const selected = ref<number | null>(null);
+/** Section rouge en cours de relecture : « Accepter » désactivé (relecture m6). */
+const raiseBusy = ref(false);
 const expanded = ref<ReadonlySet<string>>(new Set());
 const stopAsk = ref(false);
 

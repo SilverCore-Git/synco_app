@@ -12,6 +12,7 @@
             <span v-for="c in chips" :key="c" class="rounded-full bg-(--text)/7 px-2.5 py-0.5 text-xs">{{ c }}</span>
             <span v-if="sensitiveCount" class="rounded-full bg-amber-500/15 text-amber-600 px-2.5 py-0.5 text-xs font-medium"><i class="bi bi-exclamation-triangle-fill" /> {{ sensitiveCount }} à vérifier</span>
         </div>
+        <PowerRaiseSection :model="model" :org-id="orgId" @busy="raiseBusy = $event" />
         <p class="mt-2 text-xs text-(--text2)"><i class="bi bi-laptop" /> {{ device }} sur votre appareil · <i class="bi bi-robot" /> {{ agent }} par Synco AI</p>
 
         <div v-if="invalid" class="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-500" role="alert">Plan illisible, refusé sans rien faire.</div>
@@ -33,7 +34,7 @@
                 <button type="button" class="text-xs text-(--text2) underline mr-auto" @click="emit('review')">Voir le graphe</button>
                 <span v-if="offline" class="text-xs text-(--text2)">Reconnectez-vous pour décider</span>
                 <button type="button" class="rounded-lg bg-red-500/10 text-red-500 px-3 py-1.5 text-sm font-semibold disabled:opacity-50" :disabled="offline" @click="emit('reject')">Refuser</button>
-                <button type="button" class="rounded-lg bg-(--primary) text-white px-3 py-1.5 text-sm font-semibold disabled:opacity-40" :disabled="offline || !result.canAccept" @click="accept">
+                <button type="button" class="rounded-lg bg-(--primary) text-white px-3 py-1.5 text-sm font-semibold disabled:opacity-40" :disabled="offline || raiseBusy || !result.canAccept" @click="accept">
                     Accepter {{ result.accepted.length }} action{{ result.accepted.length > 1 ? 's' : '' }}
                 </button>
             </div>
@@ -46,14 +47,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, toRef, watch } from 'vue';
+import { computed, ref, toRef, watch } from 'vue';
 import { isSmallPlan, type PlanModel } from './planModel';
 import { kindChip } from './planLabels';
 import { usePlanSelection } from './usePlanSelection';
+import PowerRaiseSection from './PowerRaiseSection.vue';
 
-const props = defineProps<{ model: PlanModel; offline?: boolean; expired?: boolean; invalid?: boolean }>();
+const props = defineProps<{ model: PlanModel; orgId: string; offline?: boolean; expired?: boolean; invalid?: boolean }>();
 const emit = defineEmits<{ (e: 'accept', accepted: number[]): void; (e: 'reject' | 'review'): void }>();
 
+/** Section rouge en cours de relecture : on ne décide pas sans voir les hausses (relecture m6). */
+const raiseBusy = ref(false);
 const { sel, result, toggle, reset } = usePlanSelection(toRef(props, 'model'));
 // Le plan affiché peut changer entre deux rendus : la sélection repart de zéro et PC76 est réévalué.
 watch(() => props.model, reset);
@@ -63,7 +67,7 @@ const inline = computed(() => isSmallPlan(props.model));
 const dropped = (n: number) => !sel.value.checked.has(n) || result.value.ignoredBecause.has(n);
 const label = (n: number) => props.model.actions[n - 1]?.label ?? String(n);
 /** Revalide la règle au moment de décider : un plan devenu grand ou sensible ne part jamais d'ici. */
-const accept = () => { if (isSmallPlan(props.model) && result.value.canAccept) emit('accept', result.value.accepted); else emit('review'); };
+const accept = () => { if (raiseBusy.value) return; if (isSmallPlan(props.model) && result.value.canAccept) emit('accept', result.value.accepted); else emit('review'); };
 
 const steps = computed(() => `${props.model.maxLevel} étape${props.model.maxLevel > 1 ? 's' : ''}`);
 const expiry = computed(() => (props.model.expiresAt ? `${props.expired ? 'expiré' : 'expire'} le ${new Date(props.model.expiresAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''));

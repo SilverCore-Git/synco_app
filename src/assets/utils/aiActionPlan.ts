@@ -487,8 +487,12 @@ export class PlanInvalidError extends RuntimeFormatError {
 
 type ParamType = 'string' | 'integer' | 'boolean';
 export interface ParamSpec {
-    /** `ids` : liste d'identifiants distincts (`min` / `max` bornent la TAILLE de la liste, chaque élément est un id). */
-    type: ParamType | 'ids';
+    /**
+     * `ids` : liste d'identifiants distincts (`min` / `max` bornent la TAILLE de la liste, chaque élément est un id).
+     * `json` : valeur structurée contrôlée par le `check` du kind (kinds de configuration, 12 §4.2 bis) ; jamais cible
+     * d'un `argsRefs`.
+     */
+    type: ParamType | 'ids' | 'json';
     required: boolean;
     min?: number;
     max?: number;
@@ -598,6 +602,7 @@ const KIND_SCHEMAS: Record<Exclude<HistoricKind, 'server.call'>, ArgsSchema> = {
 const TEXT_EXTENSIONS = new Set(TEXT_FILE_FORMATS.map(f => f.ext));
 
 function checkArg(spec: ParamSpec, value: JsonValue): boolean {
+    if (spec.type === 'json') return true;
     if (spec.type === 'ids') {
         return Array.isArray(value)
             && (spec.min === undefined || value.length >= spec.min) && (spec.max === undefined || value.length <= spec.max)
@@ -740,6 +745,8 @@ export function validatePlan(plan: JsonValue, ctx: PlanContext): PlanGraph {
             const spec = schema.get(field);
             if (!spec || !checkArg(spec, value)) throw fail('plan_args');
         }
+        // Contrôles propres au kind (structure des champs `json`, aucune clé : kinds de configuration, PC148).
+        if (declared?.check && !declared.check(args, isObject(action.argsRefs) ? action.argsRefs : undefined)) throw fail('plan_args');
         // PC111 : texte écrit par l'agent, caractères invisibles refusés sans nettoyage (ce qui est lu est ce qui part).
         if (isMessageKind(kind) && typeof args.text === 'string' && hasHiddenChars(args.text)) throw fail('plan_args');
         if (kind === 'file.create_text') {
@@ -771,7 +778,7 @@ export function validatePlan(plan: JsonValue, ctx: PlanContext): PlanGraph {
             for (const [field, target] of Object.entries(refs)) {
                 const ref = typeof target === 'string' ? parseArgRef(target) : null;
                 const source = ref ? kinds[ref.m - 1] : undefined;
-                if (!ref || !source || !after.includes(ref.m) || !actionExports(source).includes(ref.field) || !schema.has(field) || has(args, field)) throw fail('plan_args_refs');
+                if (!ref || !source || !after.includes(ref.m) || !actionExports(source).includes(ref.field) || !schema.has(field) || schema.get(field)?.type === 'json' || has(args, field)) throw fail('plan_args_refs');
             }
         }
         for (const [field, spec] of schema) {

@@ -336,6 +336,7 @@
           <div v-if="pendingAction" :key="pendingAction.tool.toolCallId" class="w-full max-w-5xl mx-auto mb-2">
             <PendingActionBar
               :tool="pendingAction.tool"
+              :org-id="(route.params.orgId as string)"
               :guard="webGuard"
               :guard-state="webGuardState"
               @accept="acceptPendingAction()"
@@ -415,8 +416,10 @@ import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import { planClientTool } from '@/services/aiRuntime/planKinds';
+import { neverAutoTool } from '@/services/aiRuntime/planKinds/orgConfigClient';
 import { isDocumentationTool, runDocumentationTool } from '@/services/DocumentationService';
 import { autoFocus } from '@/assets/utils/autoFocus';
+import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 
 // Le rendu markdown passe par MarkdownRender.vue (partagé avec le chat/les
@@ -727,7 +730,7 @@ const consumeAgentStream = async (
       }
     } else if (ev.type === 'tool_call_pending') {
       upsertToolPart(idx, ev.toolCallId, { name: ev.name, args: ev.args, status: 'pending', category: 'server', mutating: true });
-      if (autoAcceptTools.value.has(ev.name)) {
+      if (autoAcceptTools.value.has(ev.name) && !neverAutoTool(ev.name)) {
         const parts = messages.value[idx]!.parts!;
         const tool = (parts.find((p) => p.type === 'tool' && p.tool.toolCallId === ev.toolCallId) as { type: 'tool'; tool: ToolStep }).tool;
         await handleAgentToolDecision(tool, true, idx);
@@ -742,7 +745,8 @@ const consumeAgentStream = async (
       // Tool client non-mutant (ex: search_messages) : toujours auto-exécuté, confirmation ou pas —
       // "interactive" (ex: ask_question, upload d'image) reste exclu, même avec autoAcceptTools :
       // il n'y a aucune valeur à fournir automatiquement à la place de l'utilisateur.
-      if ((!ev.mutating && !ev.interactive) || (ev.mutating && !ev.interactive && autoAcceptTools.value.has(ev.name))) {
+      // `change_org_settings` : jamais exécuté sans le clic sur sa confirmation (PC149, relecture I2).
+      if (!neverAutoTool(ev.name) && ((!ev.mutating && !ev.interactive) || (ev.mutating && !ev.interactive && autoAcceptTools.value.has(ev.name)))) {
         const parts = messages.value[idx]!.parts!;
         const tool = (parts.find((p) => p.type === 'tool' && p.tool.toolCallId === ev.toolCallId) as { type: 'tool'; tool: ToolStep }).tool;
         await handleAgentToolDecision(tool, true, idx);
@@ -938,7 +942,7 @@ function acceptPendingAction(always = false, value?: string) {
     return;
   }
 
-  if (always) autoAcceptTools.value.add(pending.tool.name);
+  if (always && !neverAutoTool(pending.tool.name)) autoAcceptTools.value.add(pending.tool.name);
 
   // PendingActionBar renvoie directement le base64 pour request_image_upload : c'est ici, au
   // moment de la décision, qu'on lui attribue un id temporaire — comme le faisait l'ancien
@@ -966,6 +970,7 @@ function rejectPendingAction() {
  * (OpenAI/Mistral/Gemini/passerelle) ou dans le navigateur (WebGPU local, serveur custom).
  */
 const sendMessage = async () => {
+  if (guardSecretPaste(inputMsg.value, masked => { inputMsg.value = masked; })) return;
   if (isRuntime.value) {
     const text = inputMsg.value.trim();
     if (!text) return;

@@ -68,6 +68,9 @@
             </div>
         </template>
 
+        <!-- Réglages de l'org hors runtime : même liste et même section rouge que le plan, jamais « Toujours accepter » -->
+        <OrgConfigConfirm v-else-if="tool.name === CONFIG_TOOL" :tool-call-id="tool.toolCallId" :args="args" :org-id="orgId || openedOrg?.id || ''" @accept="$emit('accept')" @reject="$emit('reject')" />
+
         <!-- Confirmation d'une action mutante (create_space, create_task, delete_task...) -->
         <template v-else>
             <div class="flex items-center gap-3 text-sm text-(--text)">
@@ -101,6 +104,7 @@
 </template>
 
 <script setup lang="ts">
+import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 import { ref, computed } from 'vue';
 import type { ToolStep } from './agentTypes';
@@ -112,13 +116,15 @@ import { summarizeTool, type SummaryContext } from '@/components/ai/summaries/su
 import { summaryModules } from '@/components/ai/summaries/summaryModules';
 import { supportPreview } from '@/components/ai/summaries/supportPreview';
 import { orgResolver } from '@/services/aiRuntime/plan/planEnv';
+import OrgConfigConfirm from '@/components/ai/OrgConfigConfirm.vue';
+import { CONFIG_TOOL } from '@/services/aiRuntime/planKinds/orgConfigArgs';
 import { guardedText, guardReasonText, guardSegments, isWebGuardTool, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
 
 /**
  * `guard` / `guardState` : motifs de la garde web déchiffrés par la vue (runtime seulement) ; sans eux, la carte
  * web montre quand même le texte exact et les boutons « Envoyer / Ne pas envoyer ».
  */
-const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error' }>();
+const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error'; /** Org de la conversation. */ orgId?: string }>();
 const emit = defineEmits<{
     accept: [];
     'always-accept': [];
@@ -193,6 +199,7 @@ const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const answerText = ref('');
 function submitAnswer() {
+    if (guardSecretPaste(answerText.value, masked => { answerText.value = masked; })) return;
     const value = answerText.value.trim();
     if (!value) return;
     emit('answer', value);

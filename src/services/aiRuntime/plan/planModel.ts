@@ -67,7 +67,7 @@ export function buildPlanModel(opened: OpenedPlan, resolver: NameResolver, flags
         const args = isObj(o.args) ? o.args : {};
         return {
             n: g.n, kind, tool, args, argsRefs: isObj(o.argsRefs) ? o.argsRefs : undefined, group: typeof o.group === 'string' ? o.group : undefined, after: [...g.after], executor: g.executor,
-            level: levels[i] ?? 1, sensitive: isSensitiveAction(kind, tool, flags), label: actionLabel(kind, tool, args), place: placeOf(args, resolver, isObj(o.argsRefs) ? o.argsRefs : undefined),
+            level: levels[i] ?? 1, sensitive: isSensitiveAction(kind, tool, flags), label: actionLabel(kind, tool, args, resolver), place: placeOf(args, resolver, isObj(o.argsRefs) ? o.argsRefs : undefined),
         };
     });
     const groups = (Array.isArray(plan.groups) ? plan.groups : []).flatMap(g => (isObj(g) && typeof g.id === 'string' ? [{ id: g.id, label: cleanText(g.label, 100) }] : []));
