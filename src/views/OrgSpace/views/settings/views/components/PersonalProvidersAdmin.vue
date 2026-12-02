@@ -64,8 +64,8 @@
                     </span>
                     <span class="date text-xs text-(--text2)">{{ formatDate(r.createdAt) }}</span>
                     <span class="act-cell">
-                        <button v-if="r.state === 'active'" type="button" class="default px-3.5 py-1.5 rounded-lg !text-xs font-medium !text-red-400" :disabled="busyId === r.id" @click="toBlock = r">Bloquer</button>
-                        <button v-else-if="r.state === 'blocked'" type="button" class="default px-3.5 py-1.5 rounded-lg !text-xs font-medium" :disabled="busyId === r.id" @click="unblock(r)">Débloquer</button>
+                        <button v-if="r.state === 'active'" type="button" class="btn-row btn-danger" :disabled="busyId === r.id" @click="toBlock = r">Bloquer</button>
+                        <button v-else-if="r.state === 'blocked'" type="button" class="btn-row" :disabled="busyId === r.id" @click="unblock(r)">Débloquer</button>
                     </span>
                 </li>
             </ul>
@@ -181,6 +181,11 @@ const unblock = async (r: PersonalProviderAdminRow) => {
 </script>
 
 <style scoped>
+.btn-row { font-size: 0.75rem; font-weight: 600; line-height: 1; padding: 0.5rem 0.875rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: var(--bg); color: var(--text); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.btn-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, var(--bg)); }
+.btn-row:disabled { opacity: .5; cursor: default; }
+.btn-danger { color: #f87171; border-color: color-mix(in srgb, #ef4444 40%, transparent); }
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, #ef4444 12%, var(--bg)); }
 .row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }
 .chip { font-size: 0.6875rem; font-weight: 600; padding: 0.125rem 0.625rem; border-radius: 9999px; justify-self: start; }
 .date { display: none; }
