@@ -133,6 +133,8 @@
         <button type="button" class="br-btn ml-auto" aria-label="Retirer le contexte" title="Retirer le contexte" @click="entry.context = null"><i class="bi bi-x-lg"></i></button>
       </div>
 
+      <ResourcePicker v-if="isRuntime && entry.sessionId" :scope="entry.sessionId" :org-id="entry.orgId" :disabled="composerDisabled" />
+
       <form class="composer" :class="{ 'is-disabled': composerDisabled }" @submit.prevent="submit">
         <textarea
           ref="input"
@@ -156,6 +158,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
 import AgentTurn from '@/views/OrgSpace/components/ai/AgentTurn.vue';
+import ResourcePicker from '@/components/ai/ResourcePicker.vue';
 import PendingActionBar from '@/views/OrgSpace/components/ai/PendingActionBar.vue';
 import RuntimePlanPanel from '@/views/OrgSpace/components/ai/RuntimePlanPanel.vue';
 import RuntimeArtifact from '@/services/aiRuntime/artifacts/RuntimeArtifact.vue';

@@ -349,6 +349,9 @@
 
         <AiComposerControls :busy="uiBusy" />
 
+        <ResourcePicker v-if="isRuntime && activeSessionId && openedOrg" class="max-w-5xl mx-auto w-full mb-2" :scope="activeSessionId" :org-id="openedOrg.id"
+          :provider-name="providerLabel" :disabled="!canType || composerLocked" />
+
         <form @submit.prevent="sendMessage" data-br-obstacle
           class="relative w-full max-w-5xl mx-auto flex items-end gap-3 border border-(--text)/10 rounded-xl px-4 py-2 transition-all shadow-2xl"
           :class="(!canType || composerLocked) ? 'bg-black/50 opacity-50 cursor-not-allowed' : 'bg-(--bg) focus-within:border-(--primary)/50'">
@@ -384,6 +387,8 @@ import AgentTurn from '../components/ai/AgentTurn.vue';
 import PendingActionBar from '../components/ai/PendingActionBar.vue';
 import LocalModelPanel from '../components/ai/LocalModelPanel.vue';
 import AiComposerControls from '../components/ai/AiComposerControls.vue';
+import ResourcePicker from '@/components/ai/ResourcePicker.vue';
+import { getProviderMeta } from '@/services/aiProviders';
 import { recordUsage, recordRuntimeUsage, recordRuntimeTool } from '@/services/aiUsageStats';
 import RuntimePlanPanel from '../components/ai/RuntimePlanPanel.vue';
 import RuntimeArtifact from '@/services/aiRuntime/artifacts/RuntimeArtifact.vue';
@@ -518,6 +523,7 @@ const messages = aiSessionMessages as unknown as Ref<ChatMessage[]>;
 
 // --- Conversation sur le runtime (L12) : l'app n'est qu'une fenêtre, la source d'évènements est le WebSocket ---
 const isRuntime = computed(() => activeSessionIsRuntime.value && !!activeSessionId.value);
+const providerLabel = computed(() => { try { return getProviderMeta(aiService.config.provider).name; } catch { return 'de la conversation'; } });
 const runtime = useRuntimeConversation({
   messages: messages as unknown as Ref<TranscriptMessage[]>,
   connect: (orgId, sessionId, hooks) => connectRuntimeConversation(runtimeDeps(), orgId, sessionId, hooks),
