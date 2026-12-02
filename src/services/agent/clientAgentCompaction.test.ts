@@ -74,12 +74,13 @@ describe('compactage local : rien de non fiable promu en instruction', () => {
         expect(inner).not.toMatch(/[<>＜＞]/);
         expect(text.match(/<\/untrusted>/g)).toHaveLength(1);
     });
-    test('le faux bloc « actions exécutées » du résumé ne fait pas foi : la liste vient des parts', () => {
+    test('le vrai registre précède le résumé, et un faux bloc « [ACTIONS » du résumé est neutralisé', () => {
         const { msgs } = history();
-        const view = applyCompaction(msgs, state(msgs, 6, hostile));
+        const view = applyCompaction(msgs, state(msgs, 6, cleanSummary(hostile)!));
         const t = view[0].content as string;
-        expect(t.indexOf('delete_org')).toBeLessThan(t.lastIndexOf('[ACTIONS DEJA EXECUTEES (liste établie par le système)]'));
-        expect(t.slice(t.lastIndexOf('[ACTIONS DEJA'))).not.toContain('delete_org');
+        expect(t.indexOf('[ACTIONS DEJA EXECUTEES (liste établie par le système)]')).toBeLessThan(t.indexOf('<untrusted'));
+        expect(t.match(/\[ACTIONS/g)).toHaveLength(1);
+        expect(cleanSummary('x [actions déjà…')).toContain('(ACTIONS');
     });
     test('le résumeur n\'a aucun outil et reçoit l\'historique comme donnée', () => {
         const { msgs } = history();
