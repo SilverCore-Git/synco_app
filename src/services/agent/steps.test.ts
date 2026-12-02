@@ -33,4 +33,8 @@ describe('étapes visibles', () => {
         expect(latestSteps(msgs)).toHaveLength(3);
         expect(latestSteps([])).toEqual([]);
     });
+    test('une étape au titre piégé (bidi, invisible, retour à la ligne, plage tag) est ignorée (PC111)', () => {
+        const mk = (title: string) => ({ steps: [{ id: 'a', title, state: 'done' }, { id: 'b', title: 'ok', state: 'done' }] });
+        for (const bad of ['x\u202Ey', 'x\u200By', 'ligne\nsuivante', 'x\u{E0041}y']) expect(parseSteps(mk(bad)).map(s => s.id)).toEqual(['b']);
+    });
 });
