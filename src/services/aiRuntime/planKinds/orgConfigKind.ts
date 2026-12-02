@@ -21,7 +21,36 @@ const PROVIDER_LABEL: Readonly<Record<string, string>> = { openai: 'OpenAI', mis
 const provider = (v: JsonValue | undefined) => PROVIDER_LABEL[s(v, 32)] ?? s(v, 32);
 const MODE_LABEL: Readonly<Record<string, string>> = { all: 'tous les membres', none: 'personne', list: 'une liste de membres' };
 
-function configLabel(kind: ConfigKind, a: JsonObject): string {
+/**
+ * Noms relus par l'appareil (relecture I4) : bénéficiaires d'une politique, propriétaire d'un fournisseur personnel.
+ * Jamais tirés du plan ; `null` = inconnu de cette org.
+ */
+export interface ConfigNames {
+    member(userId: string): string | null;
+    owner?(providerId: string): string | null;
+}
+
+const idList = (v: JsonValue | undefined): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+/**
+ * « Alice, Bob et 3 autres » : au plus `max` noms (nettoyés), puis le reste compté ; les identifiants inconnus de l'org
+ * sont dits à part (« 2 inconnus de l'organisation »), jamais affichés bruts.
+ */
+export function nameList(userIds: readonly string[], names: ConfigNames, max: number): string {
+    const known: string[] = [];
+    let unknown = 0;
+    for (const id of new Set(userIds)) {
+        const n = names.member(id);
+        if (n) known.push(cleanText(n, 40)); else unknown++;
+    }
+    const parts = known.slice(0, max);
+    const more = known.length - parts.length;
+    if (more > 0) parts.push(`${more} autre${more > 1 ? 's' : ''}`);
+    if (unknown > 0) parts.push(`${unknown} inconnu${unknown > 1 ? 's' : ''} de l’organisation`);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} et ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+function configLabel(kind: ConfigKind, a: JsonObject, names?: ConfigNames): string {
     switch (kind) {
         case 'org.settings.update': return `Renommer l’organisation en « ${s(a.name, 80)} »`;
         case 'org.modules.update': {
@@ -42,13 +71,20 @@ function configLabel(kind: ConfigKind, a: JsonObject): string {
         }
         case 'org.ai.policy.update': {
             const f = FEATURE_LABEL[s(a.feature, 32)] ?? s(a.feature, 32);
-            const add = Array.isArray(a.addMemberIds) ? a.addMemberIds.length : 0;
-            const rem = Array.isArray(a.removeMemberIds) ? a.removeMemberIds.length : 0;
-            const bits = [typeof a.mode === 'string' ? `ouvert à ${MODE_LABEL[a.mode] ?? a.mode}` : '', add ? `+${add} membre${add > 1 ? 's' : ''}` : '', rem ? `−${rem} membre${rem > 1 ? 's' : ''}` : ''];
+            const addIds = idList(a.addMemberIds);
+            const remIds = idList(a.removeMemberIds);
+            const add = addIds.length;
+            const rem = remIds.length;
+            const who = (list: string[]) => (names ? ` (${nameList(list, names, 3)})` : '');
+            const bits = [typeof a.mode === 'string' ? `ouvert à ${MODE_LABEL[a.mode] ?? a.mode}` : '', add ? `+${add} membre${add > 1 ? 's' : ''}${who(addIds)}` : '', rem ? `−${rem} membre${rem > 1 ? 's' : ''}${who(remIds)}` : ''];
             return `Politique « ${f} » : ${bits.filter(Boolean).join(', ')}`;
         }
         case 'org.ai.key.set': return `Saisir la clé d’API de ${provider(a.provider)} (carte sécurisée)`;
-        case 'org.ai.personal_provider.block': return a.blocked === true ? 'Bloquer un fournisseur personnel d’un membre' : 'Débloquer un fournisseur personnel d’un membre';
+        case 'org.ai.personal_provider.block': {
+            const owner = typeof a.providerId === 'string' ? names?.owner?.(a.providerId) : null;
+            const whose = owner ? `de ${cleanText(owner, 40)}` : 'd’un membre';
+            return `${a.blocked === true ? 'Bloquer' : 'Débloquer'} un fournisseur personnel ${whose}`;
+        }
         case 'personal_provider.upsert':
             return typeof a.providerId === 'string' ? `Modifier mon fournisseur personnel${a.label ? ` « ${s(a.label)} »` : ''}` : `Ajouter mon fournisseur personnel « ${s(a.label)} » (${provider(a.kind)})`;
         case 'personal_provider.delete': return 'Supprimer un de mes fournisseurs personnels';
@@ -73,6 +109,9 @@ const META: Readonly<Record<ConfigKind, { icon: string; title: string; chip: [st
     'ai.self.opt_in': { icon: 'bi-toggle-on', title: 'Mes activations Synco AI', chip: ['activation personnelle', 'activations personnelles'] },
 };
 
+/** Intitulé avec les noms relus par l'appareil (section rouge, confirmation hors runtime). */
+export const namedConfigLabel = (kind: ConfigKind, a: JsonObject, names: ConfigNames): string => configLabel(kind, a, names);
+
 export function configKind(kind: ConfigKind): PlanKindExecutor {
     const meta = META[kind];
     return {
@@ -82,7 +121,9 @@ export function configKind(kind: ConfigKind): PlanKindExecutor {
         check: (args, refs) => checkConfigArgs(kind, args, refs),
         // Seul un fournisseur personnel créé exporte son identifiant (sa clé peut suivre dans le même plan, `$n.id`).
         exports: kind === 'personal_provider.upsert' ? ['id'] : [],
-        label: a => configLabel(kind, a),
+        // Noms des membres par l'annuaire de l'org (bénéficiaires d'une politique) ; le propriétaire d'un fournisseur
+        // personnel est nommé par la section rouge, qui le relit (relecture I4).
+        label: (a, r) => configLabel(kind, a, r ? { member: id => r.resolve('user', id) } : undefined),
         chip: n => `${n} ${n > 1 ? meta.chip[1] : meta.chip[0]}`,
         icon: meta.icon,
         title: meta.title,

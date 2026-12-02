@@ -11,7 +11,7 @@ mock.module('idb-keyval', () => ({ get: async () => undefined, set: async () => 
 const { setPlanKindModules } = await import('./index');
 const { CONFIG_KINDS, configAllowed, carriesSecret } = await import('./orgConfigArgs');
 const { mergeAiConfig, mergeModules } = await import('./orgConfigApply');
-const { computeRaises, raiseSentence } = await import('../plan/powerRaise');
+const { computeRaises, raiseSentence, namedRaiseRows } = await import('../plan/powerRaise');
 const { isSensitiveAction, buildPlanModel } = await import('../plan/planModel');
 const { noResolver } = await import('../plan/planLabels');
 const { canAutoAccept } = await import('../plan/planAutoAccept');
@@ -111,6 +111,46 @@ describe('hausses de pouvoir (vecteur raiseCases)', () => {
         // Relecture m7 : politique d'outil inconnue = `deny` ; plafonds inconnus = toute valeur est une hausse.
         expect(computeRaises({ kind: 'org.ai.config.update', args: { runtime: { toolPolicy: { create_task: 'ask' }, limits: { maxStepsPerTurn: 1 }, maxDelegationDays: 1 } } }, {}))
             .toEqual([{ code: 'runtime_widened', subject: 'maxDelegationDays' }, { code: 'tool_relaxed', subject: 'create_task' }, { code: 'runtime_widened', subject: 'maxStepsPerTurn' }]);
+    });
+});
+
+describe('bénéficiaires nommés depuis l’état relu (relecture I4)', () => {
+    const memberNames = { u1: 'Alice Martin', u2: 'Bob\u202eniboR', u3: 'Chloé' };
+    const act = (kind: string, args: JsonObject) => ({ n: 1, kind, args, label: 'intitulé du plan' });
+
+    test('membres ajoutés à une politique : nommés dans l’intitulé et la phrase rouge — échoue sans la résolution', () => {
+        inject();
+        const rows = namedRaiseRows([act('org.ai.policy.update', { feature: 'web_access', mode: 'list', addMemberIds: ['u1', 'u2', 'zz'] })], { policies: { web_access: 'none' }, memberNames });
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.label).toBe('Politique « accès web » : ouvert à une liste de membres, +3 membres (Alice Martin, Bob niboR et 1 inconnu de l’organisation)');
+        expect(rows[0]!.sentences).toEqual(['Ouvre « accès web » à Alice Martin, Bob niboR et 1 inconnu de l’organisation.']);
+    });
+
+    test('jusqu’à 100 membres : tous nommés dans la section rouge, l’intitulé en montre 3', () => {
+        inject();
+        const many = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`m${i}`, `Membre ${i}`]));
+        const rows = namedRaiseRows([act('org.ai.policy.update', { feature: 'agent_memory', addMemberIds: Object.keys(many) })], { policies: { agent_memory: 'list' }, memberNames: many });
+        expect(rows[0]!.label).toContain('(Membre 0, Membre 1, Membre 2 et 97 autres)');
+        for (let i = 0; i < 100; i++) expect(rows[0]!.sentences[0]).toContain(i === 99 ? 'et Membre 99.' : i === 98 ? 'Membre 98 et' : `Membre ${i},`);
+    });
+
+    test('déblocage : le propriétaire relu est nommé ; inconnu, la phrase le dit', () => {
+        inject();
+        const a = act('org.ai.personal_provider.block', { providerId: 'p1', blocked: false });
+        const named = namedRaiseRows([a], { personalProviders: [{ id: 'p1', blocked: true, userId: 'u3' }], memberNames });
+        expect(named[0]!.label).toBe('Débloquer un fournisseur personnel de Chloé');
+        expect(named[0]!.sentences[0]).toContain('Débloque le fournisseur personnel de Chloé');
+        const unknown = namedRaiseRows([a], {});
+        expect(unknown[0]!.label).toBe('Débloquer un fournisseur personnel d’un membre');
+        expect(unknown[0]!.sentences[0]).toContain('que Synco n’a pas pu identifier');
+    });
+
+    test('intitulé du plan : membres nommés par l’annuaire de l’org', () => {
+        inject();
+        const actions = [{ n: 1, kind: 'org.ai.policy.update', args: { feature: 'subagents', addMemberIds: ['u1'] } }];
+        const opened = { plan: plan(actions), graph: validatePlan(plan(actions), ctx()) } as unknown as Parameters<typeof buildPlanModel>[0];
+        const model = buildPlanModel(opened, { resolve: (k, id) => (k === 'user' && id === 'u1' ? 'Alice' : null) });
+        expect(model.actions[0]!.label).toContain('+1 membre (Alice)');
     });
 });
 

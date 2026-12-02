@@ -158,11 +158,12 @@ export async function removePersonalProvider(api: ApiPort, orgId: string, id: st
 
 /** Page de l'admin (50 lignes) ; `memberId` et `kind` filtrent côté serveur. */
 export async function listPersonalProvidersAdmin(
-    api: ApiPort, orgId: string, opts: { cursor?: string; memberId?: string; kind?: string } = {},
+    api: ApiPort, orgId: string, opts: { cursor?: string; memberId?: string; id?: string; kind?: string } = {},
 ): Promise<{ items: PersonalProviderAdminRow[]; next: string | null }> {
     const qs = new URLSearchParams();
     if (opts.cursor) qs.set('cursor', opts.cursor);
     if (opts.memberId) qs.set('memberId', opts.memberId);
+    if (opts.id) qs.set('id', opts.id);
     if (opts.kind) qs.set('kind', opts.kind);
     const body = await call(api, 'GET', `${base(orgId)}/admin${qs.size ? `?${qs.toString()}` : ''}`);
     const rows = Array.isArray(body.items) ? body.items : [];

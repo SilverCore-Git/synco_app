@@ -6,8 +6,9 @@
  * Liste fermée des codes et cas figés par le vecteur `org-config-kinds.json` (`raiseCodes`, `raiseCases`).
  */
 import type { JsonObject, JsonValue } from '@/assets/utils/aiActionPlan';
-import { FEATURE_LABEL, MODULE_LABEL } from '../planKinds/orgConfigKind';
+import { FEATURE_LABEL, MODULE_LABEL, nameList, namedConfigLabel, type ConfigNames } from '../planKinds/orgConfigKind';
 import { isConfigKind, LIMIT_KEYS, type ConfigRights } from '../planKinds/orgConfigArgs';
+import { cleanText } from './planLabels';
 
 export type RaiseCode = 'policy_widened' | 'self_opt_in' | 'tool_relaxed' | 'runtime_widened' | 'module_enabled' | 'new_recipient';
 export interface PowerRaise { code: RaiseCode; subject: string }
@@ -26,7 +27,9 @@ export interface RaiseState {
     };
     policies?: Record<string, string>;
     optIns?: Record<string, boolean>;
-    personalProviders?: Array<{ id: string; kind?: string; blocked?: boolean }>;
+    personalProviders?: Array<{ id: string; kind?: string; blocked?: boolean; userId?: string }>;
+    /** Annuaire de l'org relu (`userId` → nom) : nomme les bénéficiaires d'une hausse (relecture I4). */
+    memberNames?: Record<string, string>;
 }
 
 /** Plafonds par défaut (09 §2, §3 ; `DEFAULT_ORG_RUNTIME_LIMITS` de l'API) : un plafond absent vaut sa valeur par défaut. */
@@ -128,11 +131,14 @@ export function computeRaises(action: { kind: string; args: JsonObject }, state:
 
 const providerName = (id: string) => ({ openai: 'OpenAI', mistral: 'Mistral', gemini: 'Gemini', custom: 'le serveur personnalisé', gateway: 'la passerelle Synco AI', local: 'le modèle local' } as Record<string, string>)[id] ?? id;
 
-/** Phrase affichée dans la section rouge (une par effet). */
-export function raiseSentence(r: PowerRaise): string {
+/**
+ * Phrase affichée dans la section rouge (une par effet). `who` : bénéficiaire nommé depuis l'état relu (membres ajoutés à
+ * une politique, propriétaire d'un fournisseur débloqué), jamais depuis le plan (relecture I4).
+ */
+export function raiseSentence(r: PowerRaise, who?: string): string {
     const [head, tail = ''] = r.subject.split(':');
     switch (r.code) {
-        case 'policy_widened': return `Ouvre « ${FEATURE_LABEL[r.subject] ?? r.subject} » à davantage de membres.`;
+        case 'policy_widened': return `Ouvre « ${FEATURE_LABEL[r.subject] ?? r.subject} » à ${who ? who : 'davantage de membres'}.`;
         case 'self_opt_in':
             return r.subject === 'autonomous_mode'
                 ? 'Active pour vous le mode autonome : Synco AI pourra agir en votre absence, sans vous demander chaque action.'
@@ -154,7 +160,7 @@ export function raiseSentence(r: PowerRaise): string {
                 case 'personal_key': return 'Pose la clé de votre fournisseur personnel : il pourra recevoir vos conversations.';
                 case 'personal_provider': return 'Ajoute votre propre fournisseur : vos conversations pourront lui être envoyées.';
                 case 'personal_endpoint': return 'Envoie les données de votre fournisseur personnel vers une nouvelle adresse.';
-                case 'personal_unblock': return 'Débloque le fournisseur personnel d’un membre : il pourra de nouveau recevoir ses conversations.';
+                case 'personal_unblock': return `Débloque le fournisseur personnel ${who ? `de ${who}` : 'd’un membre'} : il pourra de nouveau recevoir ses conversations.`;
                 default: return 'Envoie des données à un nouveau destinataire.';
             }
     }
@@ -170,10 +176,11 @@ const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
  * Relit l'état par les routes normales de l'utilisateur. Ce qui ne se lit pas (politiques d'org sans `ORG_AI`, liste
  * des fournisseurs bloqués sans droit d'admin) reste absent : inconnu, donc compté comme hausse.
  */
-export async function loadRaiseState(orgId: string): Promise<RaiseState> {
+export async function loadRaiseState(orgId: string, providerIds: readonly string[] = []): Promise<RaiseState> {
     const { runtimeDeps } = await import('@/services/aiRuntimeUi');
     const { fetchMyFeatures, listPolicies } = await import('@/services/aiFeaturePolicies');
     const { normalizeAiConfig } = await import('@/services/aiProviders');
+    const { listPersonalProvidersAdmin } = await import('@/services/aiPersonalProviders');
     const api = runtimeDeps().api;
     const state: RaiseState = {};
     const [org, policies, mine] = await Promise.all([
@@ -181,6 +188,19 @@ export async function loadRaiseState(orgId: string): Promise<RaiseState> {
         listPolicies(api, orgId).catch(() => null),
         fetchMyFeatures(api, orgId).catch(() => null),
     ]);
+    // Fournisseurs personnels visés (au plus 20 relus) : état et propriétaire (route d'admin ; sans le droit, inconnus).
+    const rows = await Promise.all([...new Set(providerIds)].slice(0, 20).map(id =>
+        listPersonalProvidersAdmin(api, orgId, { id }).then(p => p.items.find(i => i.id === id) ?? null).catch(() => null)));
+    const known = rows.filter((r): r is NonNullable<typeof r> => r !== null);
+    if (known.length) state.personalProviders = known.map(r => ({ id: r.id, kind: r.kind, blocked: r.state === 'blocked', userId: r.userId }));
+    if (org && org.status === 200 && isRec(org.body) && Array.isArray(org.body.members)) {
+        const names: Record<string, string> = {};
+        for (const m of org.body.members) {
+            if (!isRec(m) || typeof m.userId !== 'string' || !isRec(m.user) || typeof m.user.name !== 'string') continue;
+            names[m.userId] = m.user.name;
+        }
+        state.memberNames = names;
+    }
     if (org && org.status === 200 && isRec(org.body) && isRec(org.body.activeModules)) {
         const am = org.body.activeModules;
         state.modules = Object.fromEntries(['todo', 'files', 'ai', 'agenda'].map(m => [m, am[m] === true]));
@@ -204,6 +224,39 @@ export async function loadRaiseState(orgId: string): Promise<RaiseState> {
     if (policies) state.policies = Object.fromEntries(policies.map(p => [p.feature, p.mode]));
     if (mine) state.optIns = Object.fromEntries(mine.filter(f => f.feature === 'autonomous_mode' || f.feature === 'web_access').map(f => [f.feature, f.enabled]));
     return state;
+}
+
+/** Noms relus (annuaire de l'org, propriétaires des fournisseurs personnels relus). */
+export function namesFromState(state: RaiseState): ConfigNames {
+    return {
+        member: id => state.memberNames?.[id] ?? null,
+        owner: pid => { const uid = state.personalProviders?.find(p => p.id === pid)?.userId; return uid ? state.memberNames?.[uid] ?? null : null; },
+    };
+}
+
+/** Bénéficiaire d'une hausse, nommé : membres ajoutés à une politique (100 au plus), propriétaire d'un fournisseur. */
+export function beneficiary(action: { kind: string; args: JsonObject }, state: RaiseState): string | undefined {
+    const names = namesFromState(state);
+    if (action.kind === 'org.ai.policy.update') {
+        if (action.args.mode === 'all') return 'tous les membres';
+        const add = ids(action.args.addMemberIds);
+        return add.length ? nameList(add, names, 100) : undefined;
+    }
+    if (action.kind === 'org.ai.personal_provider.block' && typeof action.args.providerId === 'string') {
+        const n = names.owner?.(action.args.providerId);
+        return n ? cleanText(n, 40) : 'un membre que Synco n’a pas pu identifier';
+    }
+    return undefined;
+}
+
+/** Lignes de la section rouge : intitulé nommé et une phrase par hausse, depuis l'état relu. */
+export function namedRaiseRows(actions: ReadonlyArray<{ n: number; kind: string; args: JsonObject; label: string }>, state: RaiseState): Array<{ n: number; label: string; sentences: string[] }> {
+    const names = namesFromState(state);
+    return raisesForPlan(actions, state).map(r => {
+        const a = actions.find(x => x.n === r.n)!;
+        const who = beneficiary(a, state);
+        return { n: r.n, label: isConfigKind(a.kind) ? namedConfigLabel(a.kind, a.args, names) : r.label, sentences: r.raises.map(x => raiseSentence(x, who)) };
+    });
 }
 
 /** Hausses du plan, action par action (seules les actions qui en ont). */

@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { isConfigKind, configAllowed } from '../planKinds/orgConfigArgs';
-import { loadConfigRights, loadRaiseState, raisesForPlan, raiseSentence } from './powerRaise';
+import { loadConfigRights, loadRaiseState, namedRaiseRows } from './powerRaise';
 import { useRaiseState } from './useRaiseState';
 import type { PlanModel } from './planModel';
 
@@ -44,13 +44,15 @@ const emit = defineEmits<{ (e: 'busy', v: boolean): void }>();
 const headId = `raise-${Math.random().toString(36).slice(2, 8)}`;
 const configActions = computed(() => props.model.actions.filter(a => isConfigKind(a.kind)));
 const hasConfig = computed(() => configActions.value.length > 0);
+const providerIds = computed(() => configActions.value.filter(a => a.kind === 'org.ai.personal_provider.block' && typeof a.args.providerId === 'string').map(a => a.args.providerId as string));
 const { loading, state, rights } = useRaiseState(
     () => ({ planId: props.model.planId, has: hasConfig.value, orgId: props.orgId }),
-    { state: loadRaiseState, rights: loadConfigRights },
+    // Fournisseurs personnels visés : relus pour nommer leur propriétaire (relecture I4).
+    { state: orgId => loadRaiseState(orgId, providerIds.value), rights: loadConfigRights },
 );
 
 const stateComplete = computed(() => !!state.value.aiConfig && !!state.value.policies && !!state.value.optIns && !!state.value.modules);
-const rows = computed(() => raisesForPlan(configActions.value, state.value).map(r => ({ n: r.n, label: r.label, sentences: r.raises.map(raiseSentence) })));
+const rows = computed(() => namedRaiseRows(configActions.value, state.value));
 const forbidden = computed(() => (rights.value
     ? configActions.value.filter(a => isConfigKind(a.kind) && !configAllowed(a.kind, a.args, rights.value)).map(a => a.label)
     : []));

@@ -6,6 +6,7 @@
  * exécutés par `deviceActions.ts`.
  */
 import type { ArgsSchema, JsonObject } from '@/assets/utils/aiActionPlan';
+import type { NameResolver } from '../plan/planLabels';
 
 /** Outil(s) de l'agent d'un kind : un nom, une liste (l'un suffit) ou fonction de l'action (`args`, `argsRefs`). */
 export type PlanKindTool = string | readonly string[] | ((args: JsonObject, argsRefs: JsonObject) => string);
@@ -43,7 +44,7 @@ export interface PlanKindExecutor {
     /** Champs exportables vers `argsRefs` (défaut : `id`). */
     exports?: readonly string[];
     /** Intitulé d'une action de ce kind dans le graphe, et sa puce de synthèse (« 2 fichiers »). */
-    label?(args: JsonObject): string;
+    label?(args: JsonObject, resolver?: NameResolver): string;
     chip?(count: number): string;
     icon?: string;
     /** Nom de l'action dans la liste « Toujours accepter » / réglages. */
