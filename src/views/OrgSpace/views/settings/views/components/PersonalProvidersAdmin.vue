@@ -46,26 +46,30 @@
             Aucun fournisseur privé{{ kindFilter || memberFilter ? ' pour ce filtre' : " pour l'instant" }}.
         </p>
 
-        <ul v-if="rows.length" class="space-y-3">
-            <li v-for="r in rows" :key="r.id" class="rounded-2xl border bg-(--bg2) p-4 flex flex-wrap items-center gap-4"
-                :class="r.state === 'blocked' ? 'border-red-500/30' : 'border-(--border-color)'">
-                <img :src="personOf(r.userId).avatar" alt="" class="w-9 h-9 rounded-full shrink-0" />
-                <div class="flex-1 min-w-0 basis-56">
-                    <p class="text-sm font-bold text-(--text) truncate">{{ personOf(r.userId).name }}</p>
-                    <p class="text-xs text-(--text2) truncate">
-                        {{ r.label }} · {{ PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.name ?? r.kind }}<template v-if="r.host"> · {{ r.host }}</template>
-                    </p>
-                    <p v-if="r.models.length" class="text-[11px] text-(--text2) font-mono truncate">{{ r.models.join(', ') }}</p>
-                </div>
-                <span class="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full"
-                    :class="r.state === 'active' ? 'bg-green-500/10 text-green-500' : r.state === 'blocked' ? 'bg-red-500/10 text-red-400' : 'bg-(--text)/10 text-(--text2)'">
-                    {{ STATE_LABEL[r.state] }}
-                </span>
-                <span class="text-xs text-(--text2) shrink-0">{{ formatDate(r.createdAt) }}</span>
-                <button v-if="r.state === 'active'" type="button" class="default px-4 py-2 rounded-xl text-xs font-medium !text-red-400" :disabled="busyId === r.id" @click="toBlock = r">Bloquer</button>
-                <button v-else-if="r.state === 'blocked'" type="button" class="default px-4 py-2 rounded-xl text-xs font-medium" :disabled="busyId === r.id" @click="unblock(r)">Débloquer</button>
-            </li>
-        </ul>
+        <div v-if="rows.length" class="space-y-3">
+            <p class="text-xs text-(--text2)" aria-live="polite">{{ rows.length }} fournisseur{{ rows.length > 1 ? 's' : '' }} affiché{{ rows.length > 1 ? 's' : '' }}<template v-if="next"> · la liste continue</template></p>
+            <ul class="rounded-2xl border border-(--border-color) bg-(--bg2) divide-y divide-(--border-color) overflow-hidden">
+                <li v-for="r in rows" :key="r.id" class="row" :class="r.state === 'blocked' ? 'bg-red-500/5' : ''">
+                    <img :src="personOf(r.userId).avatar" alt="" class="w-9 h-9 rounded-full shrink-0" />
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-(--text) truncate">{{ personOf(r.userId).name }}</p>
+                        <p class="text-xs text-(--text2) truncate">
+                            <i class="bi mr-1" :class="PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.icon ?? 'bi-cpu'"></i>{{ r.label }} · {{ PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.name ?? r.kind }}<template v-if="r.host"> · {{ r.host }}</template>
+                        </p>
+                        <p v-if="r.models.length" class="text-[11px] text-(--text2) font-mono truncate">{{ r.models.join(', ') }}</p>
+                    </div>
+                    <span class="chip"
+                        :class="r.state === 'active' ? 'bg-green-500/10 text-green-500' : r.state === 'blocked' ? 'bg-red-500/10 text-red-400' : 'bg-(--text)/10 text-(--text2)'">
+                        {{ STATE_LABEL[r.state] }}
+                    </span>
+                    <span class="date text-xs text-(--text2)">{{ formatDate(r.createdAt) }}</span>
+                    <span class="act-cell">
+                        <button v-if="r.state === 'active'" type="button" class="default px-3.5 py-1.5 rounded-lg !text-xs font-medium !text-red-400" :disabled="busyId === r.id" @click="toBlock = r">Bloquer</button>
+                        <button v-else-if="r.state === 'blocked'" type="button" class="default px-3.5 py-1.5 rounded-lg !text-xs font-medium" :disabled="busyId === r.id" @click="unblock(r)">Débloquer</button>
+                    </span>
+                </li>
+            </ul>
+        </div>
 
         <button v-if="next" type="button" class="default px-5 py-2.5 rounded-xl text-sm font-medium" :disabled="loading" @click="more">Voir plus</button>
 
@@ -177,6 +181,16 @@ const unblock = async (r: PersonalProviderAdminRow) => {
 </script>
 
 <style scoped>
+.row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }
+.chip { font-size: 0.6875rem; font-weight: 600; padding: 0.125rem 0.625rem; border-radius: 9999px; justify-self: start; }
+.date { display: none; }
+.act-cell { grid-column: 2 / -1; display: flex; }
+@media (min-width: 768px) {
+    .row { grid-template-columns: 2.25rem minmax(0, 1fr) 5rem 6.5rem 6rem; }
+    .chip { justify-self: start; text-align: center; }
+    .date { display: block; }
+    .act-cell { grid-column: auto; justify-content: flex-end; }
+}
 .field {
     width: 100%;
     background: var(--bg);
