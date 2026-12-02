@@ -16,6 +16,15 @@
                 </button>
             </div>
 
+            <div v-if="allowed && connectKinds.length && !loading && !loadError" class="flex flex-wrap gap-2" aria-label="Connexion guidée par clé">
+                <a v-for="k in connectKinds" :key="k" :href="atLimit ? undefined : PROVIDER_KEY_PAGES[k].url" target="_blank" rel="noopener noreferrer"
+                    class="connect" :class="atLimit ? 'pointer-events-none opacity-50' : ''" :aria-disabled="atLimit" @click="connect(k)">
+                    <i class="bi" :class="PERSONAL_KIND_META[k].icon"></i>Connecter {{ PROVIDER_KEY_PAGES[k].label }}
+                    <i class="bi bi-box-arrow-up-right text-[11px] opacity-70"></i>
+                    <span class="sr-only"> (ouvre la page de création de clé dans un nouvel onglet)</span>
+                </a>
+            </div>
+
             <div v-if="loadError" class="card flex items-center gap-3" role="alert">
                 <i class="bi bi-wifi-off text-xl text-(--text2)"></i>
                 <p class="flex-1 text-sm">Vos fournisseurs n'ont pas pu être chargés.</p>
@@ -43,7 +52,7 @@
                     </div>
                     <div class="space-y-1.5 max-w-lg">
                         <h4 class="text-base font-black text-(--text)">Aucun fournisseur privé</h4>
-                        <p class="text-sm text-(--text2) leading-relaxed">Branchez votre compte OpenAI, Mistral, Gemini ou un serveur que vous contrôlez : il apparaîtra ensuite dans le choix du fournisseur de l'assistant, pour vous seul.</p>
+                        <p class="text-sm text-(--text2) leading-relaxed">Branchez votre compte Claude, OpenAI, Mistral, Gemini ou un serveur que vous contrôlez : il apparaîtra ensuite dans le choix du fournisseur de l'assistant, pour vous seul.</p>
                     </div>
                     <div class="flex flex-wrap gap-2" aria-label="Types autorisés">
                         <span v-for="k in kinds" :key="k" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-(--bg) border border-(--border-color) text-xs text-(--text2)">
@@ -162,7 +171,10 @@
                     </div>
                 </details>
 
-                <label v-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
+                <ProviderKeyConnect v-if="connectable" v-model="form.apiKey" :kind="connectable" :org-id="orgId"
+                    :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'Collez votre clé'" />
+
+                <label v-else-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
                     <span class="text-xs font-semibold text-(--text)">Clé API<template v-if="!meta.needsKey || editingId"> (facultatif)</template></span>
                     <input v-model="form.apiKey" type="password" autocomplete="off" class="field font-mono" :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'sk-...'" />
                     <span class="block text-[11px] text-(--text2)"><i class="bi bi-lock-fill mr-1"></i>Chiffrée, jamais montrée aux administrateurs.</span>
@@ -200,13 +212,15 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Popup from '@/components/Popup.vue';
+import ProviderKeyConnect from './ProviderKeyConnect.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { openedOrg } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import {
-    allowedPersonalKinds, getProviderMeta, isProviderId, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, type PersonalProviderKind,
+    allowedPersonalKinds, getProviderMeta, isConnectableKind, isProviderId, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, PROVIDER_KEY_PAGES,
+    type ConnectableKind, type PersonalProviderKind,
 } from '@/services/aiProviders';
 import {
     PERSONAL_KIND_META, PersonalProviderApiError, addPersonalProvider, kindMeta, listMyPersonalProviders,
@@ -231,6 +245,10 @@ const kinds = computed<PersonalProviderKind[]>(() => {
     return PERSONAL_PROVIDER_KINDS.filter(k => ok.includes(k));
 });
 const atLimit = computed(() => providers.value.length >= MAX_PER_MEMBER);
+// « Connecter Claude / Mistral / Gemini » : les types cloud permis par l'admin pour lesquels on sait créer et tester une clé.
+const CONNECT_ORDER: ConnectableKind[] = ['anthropic', 'mistral', 'gemini'];
+const connectKinds = computed(() => CONNECT_ORDER.filter(k => kinds.value.includes(k)));
+const connectable = computed<ConnectableKind | null>(() => (isConnectableKind(form.kind) ? form.kind : null));
 
 const grantName = (provider: string): string => {
     if (isProviderId(provider)) return getProviderMeta(provider).name;
@@ -309,6 +327,14 @@ const openForm = () => {
     form.modelId = meta.value.defaultModel ?? '';
     formError.value = '';
     formOpen.value = true;
+};
+/** Le lien s'ouvre dans un nouvel onglet (navigation native du <a>) ; le formulaire s'ouvre en même temps, prêt à recevoir la clé. */
+const connect = (k: ConnectableKind) => {
+    if (atLimit.value) return;
+    openForm();
+    form.kind = k;
+    form.modelId = PERSONAL_KIND_META[k].defaultModel ?? '';
+    form.label = `Mon compte ${PROVIDER_KEY_PAGES[k].label}`;
 };
 const closeForm = () => { formOpen.value = false; form.apiKey = ''; editingId.value = ''; };
 
@@ -400,6 +426,9 @@ const confirmRevoke = async () => {
     border-radius: 0.75rem;
     color: var(--text);
 }
+.connect { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; font-weight: 600; padding: 0.6rem 1rem; border-radius: 0.875rem; color: var(--text); background: var(--bg2); border: 1px solid var(--border-color); transition: border-color .15s, background-color .15s; }
+.connect:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--bg2)); }
+.connect:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .act { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; padding: 0.375rem 0.625rem; border-radius: 0.625rem; transition: background-color .15s; }
 .act:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .tier { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 11px; padding: 0.2rem 0.6rem; border-radius: 9999px; background: var(--bg); border: 1px solid var(--border-color); color: var(--text2); max-width: 100%; }

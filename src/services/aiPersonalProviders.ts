@@ -25,11 +25,12 @@ export interface PersonalKindMeta {
     desc: string;
 }
 
-/** Un nouveau type (L17-anthropic) s'ajoute ici et dans `PERSONAL_PROVIDER_KINDS` : les écrans ne changent pas. */
+/** Un nouveau type s'ajoute ici et dans `PERSONAL_PROVIDER_KINDS` : les écrans ne changent pas. */
 export const PERSONAL_KIND_META: Record<PersonalProviderKind, PersonalKindMeta> = {
     openai: { id: 'openai', name: 'OpenAI', icon: 'bi-stars', cloud: true, needsKey: true, defaultModel: 'gpt-4o-mini', desc: 'Votre propre clé OpenAI.' },
     mistral: { id: 'mistral', name: 'Mistral AI', icon: 'bi-wind', cloud: true, needsKey: true, defaultModel: 'mistral-small-latest', desc: 'Votre propre clé Mistral.' },
     gemini: { id: 'gemini', name: 'Google Gemini', icon: 'bi-google', cloud: true, needsKey: true, defaultModel: 'gemini-2.0-flash', desc: 'Votre propre clé Gemini.' },
+    anthropic: { id: 'anthropic', name: 'Anthropic (Claude)', icon: 'bi-asterisk', cloud: true, needsKey: true, defaultModel: 'claude-sonnet-5-5', desc: 'Votre propre clé Claude (API Anthropic).' },
     custom: { id: 'custom', name: 'Serveur compatible OpenAI', icon: 'bi-hdd-rack', cloud: false, needsKey: false, urlField: 'endpointUrl', desc: 'Ollama, vLLM ou autre serveur que vous contrôlez ; appelé depuis votre navigateur.' },
     gateway: { id: 'gateway', name: 'Passerelle Synco AI', icon: 'bi-hdd-network', cloud: false, needsKey: false, urlField: 'gatewayUrl', desc: 'Votre passerelle auto-hébergée ; appelée depuis votre navigateur.' },
 };
@@ -185,6 +186,39 @@ export const blockPersonalProvider = (api: ApiPort, orgId: string, id: string) =
     call(api, 'POST', `${base(orgId)}/${encodeURIComponent(id)}/block`).then(() => undefined);
 export const unblockPersonalProvider = (api: ApiPort, orgId: string, id: string) =>
     call(api, 'POST', `${base(orgId)}/${encodeURIComponent(id)}/unblock`).then(() => undefined);
+
+export type KeyTestCode = 'ok' | 'invalid_key' | 'rate_limited' | 'provider_error' | 'unreachable' | 'network';
+export interface KeyTestResult { ok: boolean; code: KeyTestCode }
+
+const KEY_TEST_CODES: readonly string[] = ['ok', 'invalid_key', 'rate_limited', 'provider_error', 'unreachable'];
+
+/**
+ * Teste une clé collée par le serveur de Synco (appel fixe chez le fournisseur : l'app n'envoie jamais d'adresse).
+ * La clé n'est ni stockée ni renvoyée ; elle ne sert que pour cet appel.
+ */
+export async function testProviderKey(api: ApiPort, orgId: string, kind: string, apiKey: string): Promise<KeyTestResult> {
+    try {
+        const res = await api.request('POST', `${base(orgId)}/test-key`, { kind, apiKey });
+        if (res.status === 429) return { ok: false, code: 'rate_limited' };
+        if (res.status < 200 || res.status >= 300 || !isObj(res.body)) return { ok: false, code: 'provider_error' };
+        const code = typeof res.body.code === 'string' && KEY_TEST_CODES.includes(res.body.code) ? (res.body.code as KeyTestCode) : 'provider_error';
+        return { ok: res.body.ok === true && code === 'ok', code };
+    } catch {
+        return { ok: false, code: 'network' };
+    }
+}
+
+/** Phrase pour l'utilisateur d'un résultat de test (jamais le code brut). */
+export function keyTestMessage(code: KeyTestCode, providerName: string): string {
+    switch (code) {
+        case 'ok': return `Clé valide : ${providerName} l'a acceptée.`;
+        case 'invalid_key': return `${providerName} a refusé cette clé. Vérifiez que vous l'avez copiée en entier, sans espace.`;
+        case 'rate_limited': return 'Trop de tests en peu de temps. Patientez une minute puis réessayez.';
+        case 'unreachable': return `Synco n'a pas pu joindre ${providerName}. Réessayez dans un instant.`;
+        case 'network': return "Le test n'a pas pu partir : vérifiez votre connexion.";
+        default: return `${providerName} a répondu par une erreur : la clé n'a pas pu être vérifiée.`;
+    }
+}
 
 /** Message pour l'utilisateur d'un code d'erreur de l'API (jamais le code brut). */
 export function personalProviderErrorMessage(code: string): string {

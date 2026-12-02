@@ -1,7 +1,7 @@
 // Miroir côté app de synco_api/src/services/ai/orgAiConfig.ts : même normalisation, pour que les
 // deux côtés lisent identiquement l'ancien format (un seul provider) et le nouveau (plusieurs activés).
 
-export type AiProviderId = 'local' | 'custom' | 'gateway' | 'openai' | 'gemini' | 'mistral';
+export type AiProviderId = 'local' | 'custom' | 'gateway' | 'openai' | 'gemini' | 'mistral' | 'anthropic';
 export type ReasoningEffort = 'low' | 'medium' | 'high';
 /** Famille de stockage/pilotage de conversation : on ne peut pas poursuivre une session dans une autre. */
 /**
@@ -38,6 +38,9 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     { id: 'mistral', name: 'Mistral AI', icon: 'bi-wind', category: 'cloud', regime: 'server', needsKey: true,
         defaultModel: 'pixtral-12b-2409', recommendedModels: ['pixtral-12b-2409', 'mistral-large-latest', 'mistral-small-latest'],
         desc: 'Modèles souverains européens (Mistral Large, Pixtral).' },
+    { id: 'anthropic', name: 'Anthropic (Claude)', icon: 'bi-asterisk', category: 'cloud', regime: 'server', needsKey: true,
+        defaultModel: 'claude-sonnet-5-5', recommendedModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+        desc: 'Les modèles Claude (Haiku, Sonnet, Opus) : raisonnement, code et textes longs.' },
 ];
 
 export const AI_PROVIDER_IDS = AI_PROVIDERS.map(p => p.id);
@@ -62,9 +65,9 @@ export interface AiProviderEntry {
 
 /**
  * Types de fournisseur qu'un membre peut ajouter lui-même (15 §12.2). Liste extensible : un nouveau type
- * (L17-anthropic) s'ajoute ici et dans `PERSONAL_KIND_META`, sans toucher aux écrans. Miroir de l'API.
+ * s'ajoute ici et dans `PERSONAL_KIND_META`, sans toucher aux écrans. Miroir de l'API.
  */
-export const PERSONAL_PROVIDER_KINDS = ['openai', 'mistral', 'gemini', 'custom', 'gateway'] as const;
+export const PERSONAL_PROVIDER_KINDS = ['openai', 'mistral', 'gemini', 'anthropic', 'custom', 'gateway'] as const;
 export type PersonalProviderKind = (typeof PERSONAL_PROVIDER_KINDS)[number];
 export const isPersonalProviderKind = (v: unknown): v is PersonalProviderKind =>
     typeof v === 'string' && (PERSONAL_PROVIDER_KINDS as readonly string[]).includes(v);
@@ -143,3 +146,19 @@ export const providerForRegime = (cfg: NormalizedAiConfig, regime: SessionRegime
     const candidates = enabledProviderIds(cfg).filter(id => regimeOf(id) === regime);
     return (preferred && candidates.includes(preferred) ? preferred : candidates[0]) ?? null;
 };
+
+/** Types dont on peut tester une clé collée (miroir de `TESTABLE_KINDS` de l'API). */
+export type ConnectableKind = 'anthropic' | 'mistral' | 'gemini' | 'openai';
+
+/**
+ * Pages OFFICIELLES de création de clé (PC152). Liens fixes et en dur : jamais construits depuis une donnée du serveur.
+ * Ouverts dans un nouvel onglet avec `rel="noopener noreferrer"`.
+ */
+export const PROVIDER_KEY_PAGES: Record<ConnectableKind, { label: string; url: string; host: string }> = {
+    anthropic: { label: 'Claude', url: 'https://platform.claude.com/settings/keys', host: 'platform.claude.com' },
+    mistral: { label: 'Mistral', url: 'https://console.mistral.ai/api-keys', host: 'console.mistral.ai' },
+    gemini: { label: 'Gemini', url: 'https://aistudio.google.com/apikey', host: 'aistudio.google.com' },
+    openai: { label: 'OpenAI', url: 'https://platform.openai.com/api-keys', host: 'platform.openai.com' },
+};
+export const isConnectableKind = (v: unknown): v is ConnectableKind =>
+    typeof v === 'string' && Object.prototype.hasOwnProperty.call(PROVIDER_KEY_PAGES, v);

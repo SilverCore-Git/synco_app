@@ -23,8 +23,10 @@
         <div v-if="form.enabled" class="px-5 pb-5 pt-1 space-y-5 border-t border-(--border-color)/60">
 
             <div v-if="meta.needsKey" class="space-y-2 pt-4">
-                <label class="text-xs font-semibold text-(--text)">Clé API</label>
-                <div class="relative group">
+                <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''"
+                    :placeholder="form.hasApiKey && !form.removeKey ? '•••••••••••• (clé configurée, collez pour remplacer)' : 'Collez votre clé'" />
+                <label v-else class="text-xs font-semibold text-(--text)">Clé API</label>
+                <div v-if="!connectKind" class="relative group">
                     <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2) group-focus-within:text-(--primary) transition-colors">
                         <i class="bi bi-key-fill"></i>
                     </div>
@@ -122,7 +124,8 @@
 import { computed, ref, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';
-import type { AiProviderMeta } from '@/services/aiProviders';
+import { isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
+import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
 
 export interface ProviderForm {
     enabled: boolean;
@@ -146,6 +149,7 @@ const props = defineProps<{
 defineEmits<{ (e: 'learn-more'): void }>();
 
 const showKey = ref(false);
+const connectKind = computed<ConnectableKind | null>(() => (isConnectableKind(props.meta.id) ? props.meta.id : null));
 const gatewayModels = ref<string[]>([]);
 const loadingModels = ref(false);
 const modelsError = ref('');

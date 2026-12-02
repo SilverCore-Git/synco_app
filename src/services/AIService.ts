@@ -15,7 +15,7 @@ import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
 export interface AIProviderConfig {
-    provider: 'local' | 'openai' | 'gemini' | 'mistral' | 'custom' | 'gateway';
+    provider: 'local' | 'openai' | 'gemini' | 'mistral' | 'anthropic' | 'custom' | 'gateway';
     apiKey?: string;
     endpointUrl?: string;
     /** URL de la Synco AI Gateway auto-hébergée (provider 'gateway' uniquement). */
