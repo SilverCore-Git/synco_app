@@ -20,6 +20,7 @@
             <blockquote v-if="model.summary" class="mx-5 mt-3 border-l-4 border-(--text)/20 bg-(--text)/4 px-3 py-2 text-sm">
                 <span class="text-(--text2)">Texte de Synco AI, présenté tel quel : </span><span class="font-semibold break-words">« {{ model.summary }} »</span>
             </blockquote>
+            <PowerRaiseSection v-if="mode === 'validate'" class="mx-5" :model="model" />
             <div v-if="mode === 'validate' && result.cascades.length" class="mx-5 mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
                 <i class="bi bi-arrow-return-right" /> <template v-for="c in result.cascades" :key="c.root">Décocher <strong>« {{ label(c.root) }} »</strong> retire aussi <strong v-for="(d, i) in c.dropped" :key="d">{{ i ? ', ' : '' }}« {{ label(d) }} »</strong>, qui en dépend. </template>
             </div>
@@ -87,6 +88,7 @@ import { usePlanSelection } from './usePlanSelection';
 import { GEO, levelTitle, type PlanModel } from './planModel';
 import type { NameResolver } from './planLabels';
 import { dockLabel, failureBanner, queuedMessageBanner, type Progress } from './planProgress';
+import PowerRaiseSection from './PowerRaiseSection.vue';
 
 const props = defineProps<{
     model: PlanModel;

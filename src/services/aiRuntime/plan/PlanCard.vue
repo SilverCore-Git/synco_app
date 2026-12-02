@@ -12,6 +12,7 @@
             <span v-for="c in chips" :key="c" class="rounded-full bg-(--text)/7 px-2.5 py-0.5 text-xs">{{ c }}</span>
             <span v-if="sensitiveCount" class="rounded-full bg-amber-500/15 text-amber-600 px-2.5 py-0.5 text-xs font-medium"><i class="bi bi-exclamation-triangle-fill" /> {{ sensitiveCount }} à vérifier</span>
         </div>
+        <PowerRaiseSection :model="model" />
         <p class="mt-2 text-xs text-(--text2)"><i class="bi bi-laptop" /> {{ device }} sur votre appareil · <i class="bi bi-robot" /> {{ agent }} par Synco AI</p>
 
         <div v-if="invalid" class="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-500" role="alert">Plan illisible, refusé sans rien faire.</div>
@@ -50,6 +51,7 @@ import { computed, toRef, watch } from 'vue';
 import { isSmallPlan, type PlanModel } from './planModel';
 import { kindChip } from './planLabels';
 import { usePlanSelection } from './usePlanSelection';
+import PowerRaiseSection from './PowerRaiseSection.vue';
 
 const props = defineProps<{ model: PlanModel; offline?: boolean; expired?: boolean; invalid?: boolean }>();
 const emit = defineEmits<{ (e: 'accept', accepted: number[]): void; (e: 'reject' | 'review'): void }>();
