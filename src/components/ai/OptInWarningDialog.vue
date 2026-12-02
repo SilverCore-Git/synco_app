@@ -7,7 +7,7 @@
                 </div>
                 <div class="min-w-0 flex-1">
                     <h2 :id="titleId" class="text-lg font-bold leading-snug">{{ feature === 'web_access' ? 'Activer l’accès web pour vous' : 'Activer le mode autonome pour vous' }}</h2>
-                    <p class="mt-0.5 text-sm text-(--text2)">Vous avez accepté cette action dans le plan. Lisez l’avertissement : rien n’est activé sans votre accord ici.</p>
+                    <p class="mt-0.5 text-sm text-(--text2)">Vous avez accepté ce changement proposé par Synco AI. Lisez l’avertissement : rien n’est activé sans votre accord ici.</p>
                 </div>
             </div>
             <WebAccessWarning v-if="feature === 'web_access'" :provider-name="providerName" @cancel="emitCancel" @confirm="props.onConfirm?.()" />
