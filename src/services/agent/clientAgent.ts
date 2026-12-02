@@ -2,6 +2,10 @@ import sfetch from '@/assets/utils/sfetch';
 import { buildClientAgentSystemPrompt, type AgentToolSpec } from './clientAgentPrompt';
 import { buildTranscript, type EngineMessage } from './clientAgentTranscript';
 import { ThinkTagSplitter } from './thinkTagSplitter';
+import {
+    DEFAULT_CONTEXT_TOKENS, applyCompaction, cleanSummary, messageChars, planCompaction, summaryRequest, thresholdTokens, tokensOf,
+    type CompactionState,
+} from './clientAgentCompaction';
 import { rememberToolDomains } from '@/components/ai/results/toolDomains';
 import { isMessagesDelegated, limitOf, mergeMessageHits, wantsMessages, type LocalSearchHit } from './searchEverythingMerge';
 
@@ -32,6 +36,8 @@ export interface ClientAgentDeps {
     allowedTools?: string[];
     /** Recherche des messages sur l'appareil (index local déchiffré), fusionnée dans `search_everything` (L15z). */
     searchMessages?: (query: string) => Promise<LocalSearchHit[]>;
+    /** Fenêtre de contexte du moteur, en tokens (compactage à 70 %, 15 §4.1) ; 8192 si inconnue. */
+    contextTokens?: number;
 }
 
 export interface PendingClientTool {
@@ -97,6 +103,31 @@ async function runServerTool(deps: ClientAgentDeps, name: string, args: any): Pr
     }
 }
 
+/** Compactage par liste de messages affichés (en mémoire : les messages affichés restent complets, 15 §4.1). */
+const compactions = new WeakMap<object, CompactionState & { retryAt: number }>();
+const RETRY_AFTER_MESSAGES = 6;
+
+/** Résume les tours anciens quand le contexte dépasse 70 % de la fenêtre ; échec : rien n'est retiré, nouvel essai plus tard. */
+async function maybeCompact(deps: ClientAgentDeps, system: string, messages: any[]): Promise<void> {
+    const prev = compactions.get(messages);
+    if (prev && prev.retryAt > messages.length) return;
+    const threshold = thresholdTokens(deps.contextTokens ?? DEFAULT_CONTEXT_TOKENS);
+    const view = applyCompaction(messages, prev);
+    const chars = view.reduce((n, m) => n + messageChars(m), 0) + system.length;
+    if (tokensOf(chars) <= threshold) return;
+    const thresholdChars = threshold * 4;
+    const plan = planCompaction(messages, prev, { tailChars: Math.floor(thresholdChars / 3), minGainChars: Math.floor(thresholdChars / 5) });
+    const retry = () => { if (prev) prev.retryAt = messages.length + RETRY_AFTER_MESSAGES; else compactions.set(messages, { boundary: null, summary: '', retryAt: messages.length + RETRY_AFTER_MESSAGES }); };
+    if (!plan) return retry();
+    let raw = '';
+    try {
+        for await (const chunk of deps.chat(summaryRequest(plan.input))) if (typeof chunk === 'string') raw += chunk;
+    } catch { /* échec du résumeur : rien n'est retiré */ }
+    const summary = cleanSummary(raw);
+    if (!summary) return retry();
+    compactions.set(messages, { boundary: messages[plan.cut], summary, retryAt: 0 });
+}
+
 const newId = () => `call_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
 async function* runLoop(deps: ClientAgentDeps): AsyncGenerator<AgentEvent> {
@@ -112,7 +143,9 @@ async function* runLoop(deps: ClientAgentDeps): AsyncGenerator<AgentEvent> {
     const untrustedSources = new Map(tools.flatMap(t => (t.untrusted ? [[t.name, t.untrusted] as [string, string]] : [])));
 
     for (let step = 0; step < MAX_STEPS; step++) {
-        const transcript: EngineMessage[] = [{ role: 'system', content: system }, ...buildTranscript(deps.getMessages(), untrustedSources)];
+        const shown = deps.getMessages();
+        await maybeCompact(deps, system, shown);
+        const transcript: EngineMessage[] = [{ role: 'system', content: system }, ...buildTranscript(applyCompaction(shown, compactions.get(shown)), untrustedSources)];
         const splitter = new ThinkTagSplitter();
         let call: { name: string; arguments: any } | null = null;
 

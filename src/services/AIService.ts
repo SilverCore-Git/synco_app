@@ -518,11 +518,16 @@ export const fetchSessions = async () => {
  * une réponse peut en effet être composée de plusieurs StoredMessage successifs (texte, tool,
  * texte, tool...) qui forment visuellement un seul tour assistant continu.
  */
+/** Résumé de compactage du runtime (15 §4.1) : texte écrit par un modèle, jamais affiché comme une réponse de Synco AI. */
+export const isCompactionStored = (m: any): boolean =>
+    m?.role === 'assistant' && typeof m.id === 'string' && m.id.startsWith('cmp-') && !(m.toolCalls?.length);
+
 export function convertStoredMessagesToChatMessages(stored: any[]): any[] {
     const result: any[] = [];
     let currentTurn: any = null;
 
     for (const m of stored) {
+        if (isCompactionStored(m)) continue;
         if (m.role === 'user') {
             currentTurn = null;
             result.push({ role: 'user', content: m.content || '' });
@@ -852,12 +857,16 @@ const SMALL_MODEL_TOOLS = [
     'read_tasks', 'create_task', 'list_spaces', 'ask_question',
 ];
 
+/** Fenêtre de contexte supposée d'un moteur piloté par le navigateur (aucune fenêtre déclarée côté app) : petit modèle WebGPU, sinon serveur custom ou passerelle. */
+export const clientContextTokens = (provider: string): number => (provider === 'local' ? 8_192 : 32_000);
+
 const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     orgId,
     effort: aiService.config.reasoningEffort,
     getMessages: () => aiSessionMessages.value,
     chat: async function* (messages) { yield* await aiService.chat(messages); },
     interrupt: () => aiService.interrupt(),
+    contextTokens: clientContextTokens(aiService.provider),
     allowedTools: aiService.isLocal && localLLM.selectedModel.value?.tier === 3 ? SMALL_MODEL_TOOLS : undefined,
     // Messages de l'appareil fusionnés dans `search_everything` (L15z) : index local déchiffré, rien envoyé à l'API.
     searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),

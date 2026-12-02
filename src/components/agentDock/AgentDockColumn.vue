@@ -21,6 +21,7 @@
         <button type="button" class="flex-1 min-w-0 h-full flex items-center gap-2 pl-3 text-left" :title="`Déplier : ${e.title}`" @click="dock.restoreOpen(e.key)">
           <span class="agent-mark" aria-hidden="true"><i class="bi bi-robot"></i></span>
           <span class="flex-1 min-w-0 truncate text-sm font-semibold text-(--text)">{{ e.title }}</span>
+          <span v-if="stepsLabelOf(e)" class="steps-line" :title="`Avancement : ${stepsLabelOf(e)}`">{{ stepsLabelOf(e) }}</span>
           <span class="state" :class="`tone-${stateOf(e).tone}`">
             <span v-if="stateOf(e).live" class="live-dot" aria-hidden="true"></span>
             {{ stateOf(e).label }}
@@ -55,11 +56,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import { aiEnabled, isLittleScreen, openedOrg, user } from '@/assets/var';
-import { chatSessions, fetchSessions } from '@/services/AIService';
+import { activeSessionId, aiSessionMessages, chatSessions, fetchSessions } from '@/services/AIService';
 import useNotifications from '@/composables/useNotifications';
 import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
 import { agentShortcutAction } from '@/services/agentDock/shortcut';
 import { barState } from '@/services/agentDock/barState';
+import { recordSteps, stepsProgressOf } from '@/services/agentDock/stepsProgress';
+import { currentTurnSteps, progressLabel } from '@/services/agent/steps';
 import { pendingNudges } from '@/services/agentDock/nudges';
 import { nudgeAllowed, readAgentNotifPrefs } from '@/services/aiAgentNotifications';
 import AgentDockPanel from './AgentDockPanel.vue';
@@ -72,6 +75,18 @@ const { notifications, notify, remove } = useNotifications();
 const orgId = computed(() => openedOrg.value?.id ?? null);
 const sessionOf = (e: AgentDockEntry) => chatSessions.value.find((s: { id: string }) => s.id === e.sessionId);
 const stateOf = (e: AgentDockEntry) => barState(sessionOf(e)?.status, undefined);
+/** « étape 3/7 » (15 §1.4) : lu de la liste déjà déchiffrée de la conversation ouverte, jamais de l'API. */
+const stepsLabelOf = (e: AgentDockEntry) => (stateOf(e).live ? progressLabel(stepsProgressOf(e.sessionId)) : '');
+// Pas de watch profond : on ne relit que la signature (faites/total) du tour en cours, un calcul léger à chaque changement.
+watch(() => {
+  const id = activeSessionId.value;
+  if (!id) return '';
+  const steps = currentTurnSteps(aiSessionMessages.value as Parameters<typeof currentTurnSteps>[0]);
+  return `${id}|${steps.map(x => x.state[0]).join('')}`;
+}, () => {
+  const id = activeSessionId.value;
+  if (id) recordSteps(id, currentTurnSteps(aiSessionMessages.value as Parameters<typeof currentTurnSteps>[0]));
+}, { immediate: true });
 const regimeOf = (e: AgentDockEntry) => (sessionOf(e)?.regime === 'runtime' ? 'runtime' : 'device') as 'runtime' | 'device';
 
 // Les conversations sont propres à une organisation ; au retour, les barres reviennent réduites.
@@ -179,6 +194,7 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 .tone-attention { color: #f59e0b; }
 .tone-error { color: #ef4444; }
 .tone-done { color: var(--primary); }
+.steps-line { font-size: 0.7rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text2); padding: 0.1rem 0.45rem; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .live-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--primary); animation: agent-pulse 1.2s ease-in-out infinite; }
 .regime { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 0.5rem; font-size: 0.7rem; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .regime.is-runtime { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
