@@ -62,7 +62,7 @@ import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
 import { agentShortcutAction } from '@/services/agentDock/shortcut';
 import { barState } from '@/services/agentDock/barState';
 import { recordSteps, stepsProgressOf } from '@/services/agentDock/stepsProgress';
-import { latestSteps, progressLabel } from '@/services/agent/steps';
+import { currentTurnSteps, progressLabel } from '@/services/agent/steps';
 import { pendingNudges } from '@/services/agentDock/nudges';
 import { nudgeAllowed, readAgentNotifPrefs } from '@/services/aiAgentNotifications';
 import AgentDockPanel from './AgentDockPanel.vue';
@@ -76,8 +76,17 @@ const orgId = computed(() => openedOrg.value?.id ?? null);
 const sessionOf = (e: AgentDockEntry) => chatSessions.value.find((s: { id: string }) => s.id === e.sessionId);
 const stateOf = (e: AgentDockEntry) => barState(sessionOf(e)?.status, undefined);
 /** « étape 3/7 » (15 §1.4) : lu de la liste déjà déchiffrée de la conversation ouverte, jamais de l'API. */
-const stepsLabelOf = (e: AgentDockEntry) => progressLabel(stepsProgressOf(e.sessionId));
-watch([activeSessionId, aiSessionMessages], ([id, msgs]) => { if (id) recordSteps(id, latestSteps(msgs as Parameters<typeof latestSteps>[0])); }, { deep: true, immediate: true });
+const stepsLabelOf = (e: AgentDockEntry) => (stateOf(e).live ? progressLabel(stepsProgressOf(e.sessionId)) : '');
+// Pas de watch profond : on ne relit que la signature (faites/total) du tour en cours, un calcul léger à chaque changement.
+watch(() => {
+  const id = activeSessionId.value;
+  if (!id) return '';
+  const steps = currentTurnSteps(aiSessionMessages.value as Parameters<typeof currentTurnSteps>[0]);
+  return `${id}|${steps.map(x => x.state[0]).join('')}`;
+}, () => {
+  const id = activeSessionId.value;
+  if (id) recordSteps(id, currentTurnSteps(aiSessionMessages.value as Parameters<typeof currentTurnSteps>[0]));
+}, { immediate: true });
 const regimeOf = (e: AgentDockEntry) => (sessionOf(e)?.regime === 'runtime' ? 'runtime' : 'device') as 'runtime' | 'device';
 
 // Les conversations sont propres à une organisation ; au retour, les barres reviennent réduites.
