@@ -13,6 +13,11 @@ export const SECRET_PREFIXES = ['sk-', 'AIza', 'xai-', 'gsk_', 'hf_', 'ghp_', 'g
 export const PREFIXED_MIN_LENGTH = 20;
 export const ENTROPY_MIN_LENGTH = 32;
 export const ENTROPY_MIN_BITS = 4.0;
+/** Règle dédiée : 32 chiffres hexadécimaux minuscules ou plus (clés hex, empreintes). */
+export const HEX_MIN_LENGTH = 32;
+/** Hôtes dont les adresses sont ignorées (identifiants de documents, pas des clés). */
+export const IGNORED_URL_HOSTS = ['docs.google.com', 'drive.google.com'] as const;
+const IGNORED_URL = /https?:\/\/(?:docs|drive)\.google\.com(?=[/?#\s]|$)\S*/g;
 
 /** Ce qui remplace une clé dans la zone de saisie (jamais la clé, même tronquée). */
 export const SECRET_MASK = '[clé retirée]';
@@ -33,15 +38,25 @@ function entropyBits(token: string): number {
 /** Un jeton ressemble-t-il à une clé d'API ? */
 export function tokenIsSecret(token: string): boolean {
     if (SECRET_PREFIXES.some(p => token.startsWith(p)) && token.length >= PREFIXED_MIN_LENGTH) return true;
+    if (token.length >= HEX_MIN_LENGTH && /^[0-9a-f]+$/.test(token)) return true;
     if (token.length < ENTROPY_MIN_LENGTH) return false;
     return /[A-Z]/.test(token) && /[a-z]/.test(token) && /[0-9]/.test(token) && entropyBits(token) >= ENTROPY_MIN_BITS;
 }
 
 /** Le texte contient-il une clé ? */
-export const looksLikeSecret = (text: string): boolean => (text.match(TOKEN) ?? []).some(tokenIsSecret);
+export const looksLikeSecret = (text: string): boolean => (text.replace(IGNORED_URL, ' ').match(TOKEN) ?? []).some(tokenIsSecret);
 
 /** Le texte avec chaque clé remplacée par `SECRET_MASK` (le reste du message est gardé). */
-export const maskSecrets = (text: string): string => text.replace(TOKEN, t => (tokenIsSecret(t) ? SECRET_MASK : t));
+export function maskSecrets(text: string): string {
+    // Les adresses ignorées restent telles quelles ; le reste est analysé jeton par jeton.
+    let out = '', last = 0;
+    const mask = (part: string) => part.replace(TOKEN, t => (tokenIsSecret(t) ? SECRET_MASK : t));
+    for (const m of text.matchAll(IGNORED_URL)) {
+        out += mask(text.slice(last, m.index)) + m[0];
+        last = (m.index ?? 0) + m[0].length;
+    }
+    return out + mask(text.slice(last));
+}
 
 /** Ce que fait l'app quand une clé est trouvée : proposer la carte sécurisée (injectable pour les tests). */
 export type SecretPasteNotifier = () => void;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sp from '../../../scripts/e2ee-vectors/secret-paste-cases.json';
-import { guardSecretPaste, looksLikeSecret, maskSecrets, setSecretPasteNotifier, SECRET_MASK, SECRET_PREFIXES } from './secretPasteGuard';
+import { guardSecretPaste, HEX_MIN_LENGTH, IGNORED_URL_HOSTS, looksLikeSecret, maskSecrets, setSecretPasteNotifier, SECRET_MASK, SECRET_PREFIXES } from './secretPasteGuard';
 
 // Clé collée dans le chat (L17-conf, 15 §13.4, PC148) : détectée (vecteur partagé avec synco-e2ee et l'API), masquée
 // dans la zone de saisie, jamais envoyée ; la carte sécurisée est proposée. Les deux composeurs appellent le garde en
@@ -14,6 +14,8 @@ const textOf = (c: { text?: string; parts?: string[] }) => c.text ?? (c.parts ??
 describe('détection (vecteur secret-paste-cases.json)', () => {
     test('mêmes règles que le vecteur', () => {
         expect([...SECRET_PREFIXES]).toEqual(sp.prefixes);
+        expect(HEX_MIN_LENGTH).toBe(sp.hexMinLength);
+        expect([...IGNORED_URL_HOSTS]).toEqual(sp.ignoredUrlHosts);
     });
     for (const c of sp.cases) {
         test(c.name, () => expect(looksLikeSecret(textOf(c))).toBe(c.secret));
@@ -39,6 +41,11 @@ describe('garde des composeurs', () => {
         setSecretPasteNotifier(() => { opened++; });
         for (const c of sp.cases.filter(x => !x.secret)) expect(guardSecretPaste(textOf(c))).toBe(false);
         expect(opened).toBe(0);
+    });
+
+    test('masquage : un lien Google Docs voisin reste intact', () => {
+        const doc = 'https://docs.google.com/document/d/1Xq7pL2mN9vB4cR8tY1wE6uI3oP5aS0dFgHjK/edit';
+        expect(maskSecrets(`${doc} Xq7pL2mN9vB4cR8tY1wE6uI3oP5aS0dF`)).toBe(`${doc} ${SECRET_MASK}`);
     });
 
     test('masquage : chaque clé remplacée, le reste gardé', () => {
