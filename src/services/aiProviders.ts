@@ -155,7 +155,7 @@ export type ConnectableKind = 'anthropic' | 'mistral' | 'gemini' | 'openai';
  * Ouverts dans un nouvel onglet avec `rel="noopener noreferrer"`.
  */
 export const PROVIDER_KEY_PAGES: Record<ConnectableKind, { label: string; url: string; host: string }> = {
-    anthropic: { label: 'Claude', url: 'https://console.anthropic.com/settings/keys', host: 'console.anthropic.com' },
+    anthropic: { label: 'Claude', url: 'https://platform.claude.com/settings/keys', host: 'platform.claude.com' },
     mistral: { label: 'Mistral', url: 'https://console.mistral.ai/api-keys', host: 'console.mistral.ai' },
     gemini: { label: 'Gemini', url: 'https://aistudio.google.com/apikey', host: 'aistudio.google.com' },
     openai: { label: 'OpenAI', url: 'https://platform.openai.com/api-keys', host: 'platform.openai.com' },

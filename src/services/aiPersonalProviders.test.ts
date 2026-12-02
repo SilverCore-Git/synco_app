@@ -132,7 +132,7 @@ describe('Claude et « Connecter » guidé (PC152, PC153)', () => {
             expect(u.search + u.hash).toBe('');
             expect(isConnectableKind(kind)).toBe(true);
         }
-        expect(PROVIDER_KEY_PAGES.anthropic.host).toBe('console.anthropic.com');
+        expect(PROVIDER_KEY_PAGES.anthropic.host).toBe('platform.claude.com');
         for (const bad of ['custom', 'gateway', '__proto__', 'constructor', '']) expect(isConnectableKind(bad)).toBe(false);
     });
 
