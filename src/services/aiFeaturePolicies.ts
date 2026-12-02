@@ -5,7 +5,7 @@
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
 
-export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access'] as const;
+export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers'] as const;
 export type PolicyFeature = (typeof POLICY_FEATURES)[number];
 export type PolicyMode = 'all' | 'none' | 'list';
 
@@ -254,18 +254,27 @@ const CONSEQUENCE: Record<PolicyFeature, string> = {
     runtime_mode: 'Leurs conversations reviennent en local et leur délégation est révoquée.',
     tool_auto_accept: 'Leurs « Toujours accepter » cessent de s\'appliquer.',
     web_access: "L'agent ne cherche plus sur internet pour elles ; une recherche en cours est coupée.",
+    subagents: 'Leurs sous-tâches en cours sont arrêtées.',
+    agent_memory: "L'agent ne se souvient plus de rien pour elles.",
+    personal_ai_providers: 'Leurs fournisseurs privés sont retirés et leurs clés effacées.',
 };
 const CONSEQUENCE_ONE: Record<PolicyFeature, string> = {
     autonomous_mode: 'ses conversations reprennent en mode plan',
     runtime_mode: 'ses conversations reviennent en local et sa délégation est révoquée',
     tool_auto_accept: 'ses « Toujours accepter » cessent de s\'appliquer',
     web_access: "l'agent ne cherche plus sur internet pour elle",
+    subagents: 'ses sous-tâches en cours sont arrêtées',
+    agent_memory: "l'agent ne se souvient plus de rien pour elle",
+    personal_ai_providers: 'ses fournisseurs privés sont retirés et ses clés effacées',
 };
 const FEATURE_LABEL: Record<PolicyFeature, string> = {
     autonomous_mode: 'le mode autonome',
     runtime_mode: 'le mode runtime',
     tool_auto_accept: 'le « Toujours accepter »',
     web_access: "l'accès web de l'agent",
+    subagents: 'les sous-agents',
+    agent_memory: 'la mémoire de l\'agent',
+    personal_ai_providers: 'les fournisseurs IA privés',
 };
 
 /**

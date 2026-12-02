@@ -100,6 +100,25 @@ const METAS: Record<PolicyFeature, Meta> = {
         all: "Chaque membre peut l'activer pour lui", none: 'Valeur conseillée, administrateurs compris',
         noneNote: "Personne ne peut activer l'accès web : l'agent ne cherche jamais sur internet.",
     },
+    subagents: {
+        title: 'Sous-agents', icon: 'bi-diagram-3', showUsage: false,
+        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        risk: "L'agent confie des sous-tâches à d'autres instances de lui-même.",
+        all: 'Chaque membre peut en profiter', none: 'Aucune sous-tâche déléguée',
+    },
+    agent_memory: {
+        title: "Mémoire de l'agent", icon: 'bi-journal-bookmark', showUsage: false,
+        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        risk: "L'agent garde des souvenirs chiffrés d'une conversation à l'autre.",
+        all: 'Chaque membre peut en profiter', none: 'Aucun souvenir conservé',
+    },
+    personal_ai_providers: {
+        title: 'Fournisseurs IA privés', icon: 'bi-key', showUsage: false,
+        iconClass: 'bg-orange-500/15 text-orange-500', cardClass: 'border-orange-500/40',
+        risk: "Un membre branche sa propre clé ou son propre serveur IA. Ses conversations partent chez ce fournisseur, hors de votre choix ; vous voyez les fournisseurs ajoutés, jamais les clés, et vous pouvez les bloquer.",
+        all: 'Chaque membre peut ajouter les siens', none: 'Valeur conseillée, administrateurs compris',
+        noneNote: "Personne ne peut utiliser un fournisseur privé ; ceux déjà ajoutés sont retirés et leurs clés effacées à l'enregistrement.",
+    },
 };
 
 /** `note` : précision propre à l'org (ex. service de recherche déclaré par le runtime), texte seulement. */

@@ -80,8 +80,9 @@ const toast = useToast();
 const deps = runtimeDeps();
 const orgId = computed(() => openedOrg.value?.id ?? '');
 
-const FEATURES: PolicyFeature[] = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access'];
-const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web' };
+// `subagents` et `agent_memory` ont leur carte avec leur écran (L17-sub-app, L17-mem-app).
+const FEATURES: PolicyFeature[] = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'personal_ai_providers'];
+const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés' };
 
 /**
  * Service de recherche déclaré par le runtime (`GET /me`, champ `provider`) : l'ouvrir revient à l'accepter comme
