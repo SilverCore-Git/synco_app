@@ -6,10 +6,12 @@
                 <i class="bi bi-box-arrow-up-right text-lg"></i>
             </div>
             <div class="flex-1 min-w-0 space-y-2">
-                <h4 id="model-access-title" class="font-bold text-sm text-(--text) leading-snug">
+                <h4 id="model-access-title" class="font-bold text-sm text-(--text) leading-snug break-words">
                     Synco AI voudrait utiliser {{ providerName }} / <span class="font-mono">{{ request.modelId }}</span>
-                    <template v-if="request.title"> pour la sous-tâche « {{ request.title }} »</template>
+                    pour {{ request.title ? 'cette sous-tâche :' : 'une sous-tâche.' }}
                 </h4>
+                <p v-if="request.title" class="rounded-lg bg-(--bg) border border-(--text)/10 px-3 py-2 text-sm text-(--text) break-words"
+                    aria-label="Titre de la sous-tâche, écrit par l'assistant">{{ request.title }}</p>
                 <p class="text-xs text-(--text2) leading-relaxed">
                     Vos données de cette sous-tâche partiraient chez {{ providerName }}.
                     Si vous refusez, la sous-tâche reste chez le fournisseur de cette conversation.
