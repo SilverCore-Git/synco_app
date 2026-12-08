@@ -12,7 +12,7 @@ import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conv
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
 import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
-import { memoryForTurn, stripInjectedMemory, withServerMemory } from './agent/memoryInjection';
+import { memoryForTurn, serverMemoryContext, stripInjectedMemory } from './agent/memoryInjection';
 import { defaultMemoryDeps } from './aiMemory/memoryDefaults';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
@@ -190,9 +190,10 @@ export class AIService {
      */
     public async *chatAgentTurn(orgId: string, sessionId: string | null, message: string): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
-        // Régime `server` (15 §4.4) : l'API ne peut pas déchiffrer MK ; les souvenirs retenus sont joints, en clair, au PREMIER
-        // message de la conversation (le contexte du fournisseur les garde ensuite) et retirés à l'affichage.
-        if (!sessionId) message = withServerMemory(message, await memoryForTurn(defaultMemoryDeps(), orgId, message));
+        // Régime `server` (15 §4.4) : l'API ne peut pas déchiffrer MK ; les souvenirs retenus partent à CHAQUE tour dans un
+        // champ à part, `memoryContext`, que l'API met dans le prompt système sans jamais l'écrire dans la conversation.
+        const memory = serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, message));
+        this.serverMemory = { orgId, memory };
 
         const response = await sfetch(`/api/orgs/${orgId}/ai/chat`, {
             method: 'POST',
@@ -201,6 +202,7 @@ export class AIService {
                 message,
                 provider: this.config.provider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...memory,
             }),
             signal: this.abortController.signal,
         });
@@ -216,12 +218,18 @@ export class AIService {
     public async *resumeAgentTurn(orgId: string, sessionId: string, decision: { accepted?: boolean; clientResult?: any }): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
 
+        // La reprise relance le fournisseur : mêmes souvenirs que le tour, sinon une sélection sans requête.
+        const memory = this.serverMemory?.orgId === orgId
+            ? this.serverMemory.memory
+            : serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, ''));
+
         const response = await sfetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
             method: 'POST',
             body: JSON.stringify({
                 ...decision,
                 provider: this.config.provider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...memory,
             }),
             signal: this.abortController.signal,
         });
@@ -273,6 +281,8 @@ export class AIService {
     }
 
     private abortController: AbortController | null = null;
+    /** Souvenirs du dernier tour du régime server (`memoryContext`), renvoyés à la reprise du même tour. */
+    private serverMemory: { orgId: string; memory: ReturnType<typeof serverMemoryContext> } | null = null;
 
     private async *chatOpenAICompatible(messages: any[]): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
