@@ -24,7 +24,7 @@
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <button type="submit" class="primary" :disabled="busy || globalDays.trim() === '' || globalReason.trim().length < 3">Enregistrer…</button>
-                        <button v-if="view.global" type="button" class="default" :disabled="globalReason.trim().length < 3" @click="askReset(null, null, globalReason)">Rétablir la durée du catalogue…</button>
+                        <button v-if="view.global" type="button" class="default" :disabled="globalReason.trim().length < 3" @click="askReset(null, null, globalReason, view.global?.days ?? null)">Rétablir la durée du catalogue…</button>
                     </div>
                     <p v-if="view.global" class="text-(--text2)">Réglée le {{ formatDate(view.global.setAt) }} : « {{ view.global.reason }} ». Pour la rétablir, renseignez d’abord un motif.</p>
                 </form>
@@ -46,7 +46,7 @@
                         </div>
                         <div class="flex flex-wrap gap-2">
                             <button type="submit" class="primary" :disabled="busy || orgDays.trim() === '' || orgReason.trim().length < 3">Enregistrer pour cette organisation…</button>
-                            <button v-if="orgView.data.value?.override" type="button" class="default" :disabled="orgReason.trim().length < 3" @click="askReset(org.id, orgTarget, orgReason)">Retirer le réglage…</button>
+                            <button v-if="orgView.data.value?.override" type="button" class="default" :disabled="orgReason.trim().length < 3" @click="askReset(org.id, orgTarget, orgReason, orgView.data.value?.override?.days ?? null)">Retirer le réglage…</button>
                         </div>
                     </form>
                 </div>
@@ -59,7 +59,7 @@
                             <span class="min-w-0 truncate" :title="row.orgId">{{ orgNames.get(row.orgId) ?? `Organisation …${row.orgId.slice(-6)}` }}</span>
                             <span class="flex shrink-0 items-center gap-3">
                                 <span class="tabular-nums font-bold">{{ formatDays(row.days) }}</span>
-                                <button type="button" class="default text-xs" :disabled="orgReason.trim().length < 3" :title="orgReason.trim().length < 3 ? 'Renseignez d’abord un motif ci-dessus' : ''" @click="askReset(row.orgId, orgNames.get(row.orgId) ?? null, orgReason)">Retirer</button>
+                                <button type="button" class="default text-xs" :disabled="orgReason.trim().length < 3" :title="orgReason.trim().length < 3 ? 'Renseignez d’abord un motif ci-dessus' : ''" @click="askReset(row.orgId, orgNames.get(row.orgId) ?? null, orgReason, row.days)">Retirer</button>
                             </span>
                         </li>
                     </ul>
@@ -80,7 +80,7 @@
 import { computed, onMounted, ref } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import {
-    errorMessage, formatCount, formatDate, formatDays, guardedCall, pathSegment, usePaged, useResource,
+    errorMessage, formatCount, formatDate, formatDays, guardedCall, pathSegment, retentionShortens, usePaged, useResource,
     type CatalogDataType, type OrgRetentionView, type OverviewItem, type ResetRetentionResult, type RetentionPreviewRequired, type RetentionView, type SetRetentionResult,
 } from '@/services/adminPrivacy';
 import ErrorLine from './ErrorLine.vue';
@@ -95,6 +95,8 @@ interface Pending {
     days?: number;
     reason: string;
     step: 'confirm' | 'preview';
+    /** Raccourcit : le serveur répond d'abord par un aperçu sans rien appliquer ; l'appareil confirme APRÈS (un seul PIN). */
+    shortens: boolean;
     preview?: RetentionPreviewRequired;
 }
 
@@ -161,12 +163,17 @@ const start = (kind: 'set', orgId: string | null, orgName: string | null, daysTe
     if (days === null) { error.value = 'La durée doit être un nombre entier de jours, au moins 1.'; return; }
     error.value = null;
     saved.value = null;
-    pending.value = { kind, orgId, orgName, days, reason: reason.trim(), step: 'confirm' };
+    const current = orgId === null ? view.value?.effectiveDays ?? null : orgView.data.value?.effectiveDays ?? null;
+    pending.value = { kind, orgId, orgName, days, reason: reason.trim(), step: 'confirm', shortens: retentionShortens({ kind, orgId, newDays: days, currentEffectiveDays: current }) };
 };
-const askReset = (orgId: string | null, orgName: string | null, reason: string) => {
+const askReset = (orgId: string | null, orgName: string | null, reason: string, overrideDays: number | null) => {
     error.value = null;
     saved.value = null;
-    pending.value = { kind: 'reset', orgId, orgName, reason: reason.trim(), step: 'confirm' };
+    const shortens = retentionShortens({
+        kind: 'reset', orgId, currentEffectiveDays: null, overrideDays,
+        globalEffectiveDays: view.value?.effectiveDays ?? null, catalogDays: view.value?.catalogDays ?? null,
+    });
+    pending.value = { kind: 'reset', orgId, orgName, reason: reason.trim(), step: 'confirm', shortens };
 };
 
 const submit = async () => {
@@ -178,7 +185,12 @@ const submit = async () => {
     busy.value = true;
     pending.value = null;
     try {
-        const result = await guardedCall<SetRetentionResult | ResetRetentionResult>(confirmDevice, `Confirmez la modification de la durée de « ${props.entry.label} ».`, path, { method: p.kind === 'set' ? 'PUT' : 'DELETE', body });
+        const request = { method: p.kind === 'set' ? 'PUT' : 'DELETE', body } as const;
+        // Un seul PIN : si la durée raccourcit, le premier envoi n'applique rien (aperçu du serveur) et part sans
+        // confirmation ; l'appareil confirme au second envoi, avec le jeton d'aperçu. Sinon il confirme avant l'unique envoi.
+        const result = p.shortens && p.step === 'confirm'
+            ? await call<SetRetentionResult | ResetRetentionResult>(path, request)
+            : await guardedCall<SetRetentionResult | ResetRetentionResult>(confirmDevice, `Confirmez la modification de la durée de « ${props.entry.label} ».`, path, request);
         if (result.status === 'preview_required') {
             pending.value = { ...p, step: 'preview', preview: result };
             return;
