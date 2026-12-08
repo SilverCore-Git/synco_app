@@ -293,9 +293,10 @@ watch(orgId, load);
 .tag { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
 .switch { position: relative; display: inline-flex; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
-.track { width: 2.5rem; height: 1.4rem; border-radius: 999px; background: color-mix(in srgb, var(--text) 18%, transparent); transition: background-color .15s; position: relative; }
-.thumb { position: absolute; top: 0.2rem; left: 0.2rem; width: 1rem; height: 1rem; border-radius: 999px; background: var(--bg); transition: transform .15s; }
-.switch input:checked + .track { background: var(--primary); }
+.track { width: 2.5rem; height: 1.4rem; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); box-shadow: inset 0 0 0 2px var(--text2); transition: background-color .15s, box-shadow .15s; position: relative; }
+.thumb { position: absolute; top: 0.2rem; left: 0.2rem; width: 1rem; height: 1rem; border-radius: 999px; background: var(--text2); transition: transform .15s, background-color .15s; }
+.switch input:checked + .track { background: var(--primary); box-shadow: none; }
+.switch input:checked + .track .thumb { background: var(--bg); }
 .switch input:disabled + .track { opacity: .55; }
 .switch input:checked + .track .thumb { transform: translateX(1.1rem); }
 @media (prefers-reduced-motion: reduce) { .track, .thumb { transition: none; } }
