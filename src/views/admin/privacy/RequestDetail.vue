@@ -96,14 +96,14 @@
             </div>
         </FormPopup>
 
-        <FormPopup :open="dialog === 'open-file'" title="Ouvrir la fiche de la personne" description="La personne reçoit une notification et un e-mail avec ce motif. La fiche reste ouverte 48 h." confirm-label="Ouvrir la fiche" :busy="busy" :confirm-disabled="reason.trim().length < 10" @confirm="run('open-file')" @cancel="close">
+        <FormPopup :open="dialog === 'open-file'" title="Ouvrir la fiche de la personne" description="La personne reçoit une notification et un e-mail avec ce motif. La fiche reste ouverte 48 h. Votre appareil vous demandera de confirmer." confirm-label="Ouvrir la fiche" :busy="busy" :confirm-disabled="reason.trim().length < 10" @confirm="run('open-file')" @cancel="close">
             <div>
                 <label :for="`${uid}-re`" :class="UI.label">Motif (10 caractères au moins, vu par la personne)</label>
                 <textarea :id="`${uid}-re`" v-model="reason" :class="UI.input" rows="3" maxlength="500"></textarea>
             </div>
         </FormPopup>
 
-        <ConfirmDelete :show="dialog === 'export'" itemName="export" title="Préparer l’export ?" message="L’export est préparé puis livré à la personne dans son app. Vous ne le voyez ni ne le recevez." buttonText="Préparer l’export" :loading="busy" @confirm="run('export')" @cancel="close" />
+        <ConfirmDelete :show="dialog === 'export'" itemName="export" title="Préparer l’export ?" message="L’export est préparé puis livré à la personne dans son app. Vous ne le voyez ni ne le recevez. Votre appareil vous demandera de confirmer." buttonText="Préparer l’export" :loading="busy" @confirm="run('export')" @cancel="close" />
 
         <ConfirmDelete :show="dialog === 'erase'" :itemName="erasePhrase" checkbox checktext :loading="busy" :title="`Effacer le compte (${request.number}) ?`" buttonText="Effacer définitivement"
             message="Le compte et ses données sont supprimés. Cette action est irréversible. Votre appareil vous demandera ensuite de confirmer." @confirm="run('erase')" @cancel="close" />
@@ -179,11 +179,12 @@ const run = async (kind: Exclude<Dialog, null>) => {
             await call<RequestView>(base(), { method: 'PATCH', body: { extend: { reason: extension.value } } });
             message = 'Délai prolongé de 2 mois. La personne en est informée.';
         } else if (kind === 'open-file') {
-            await call<{ until: string }>(`${base()}/subject-access`, { method: 'POST', body: { reason: reason.value.trim() } });
+            // Ouvre des données personnelles et prévient la personne : confirmation de l'appareil comme les actions destructrices.
+            await guardedCall<{ until: string }>(confirmDevice, 'Confirmez l’ouverture de la fiche de la personne.', `${base()}/subject-access`, { method: 'POST', body: { reason: reason.value.trim() } });
             file.value = null;
             message = 'Fiche ouverte pour 48 h. La personne a été prévenue.';
         } else if (kind === 'export') {
-            await call<unknown>(`${base()}/export`, { method: 'POST' });
+            await guardedCall<unknown>(confirmDevice, 'Confirmez la préparation de l’export.', `${base()}/export`, { method: 'POST' });
             message = 'Export en préparation. Il sera livré à la personne dans son app.';
         } else {
             // Effacement : phrase tapée (ConfirmDelete), puis confirmation de l'appareil juste avant l'envoi.
