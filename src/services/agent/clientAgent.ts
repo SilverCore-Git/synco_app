@@ -38,6 +38,8 @@ export interface ClientAgentDeps {
     searchMessages?: (query: string) => Promise<LocalSearchHit[]>;
     /** Fenêtre de contexte du moteur, en tokens (compactage à 70 %, 15 §4.1) ; 8192 si inconnue. */
     contextTokens?: number;
+    /** Souvenirs à injecter pour ce message (memoryInjection.ts) ; `null` ou absent : aucune mémoire (15 §4.3). */
+    memoryFor?: (query: string) => Promise<{ items: readonly unknown[]; block: string } | null>;
 }
 
 export interface PendingClientTool {
@@ -139,7 +141,10 @@ async function* runLoop(deps: ClientAgentDeps): AsyncGenerator<AgentEvent> {
         return;
     }
     if (deps.allowedTools) tools = tools.filter(t => deps.allowedTools!.includes(t.name));
-    const system = buildClientAgentSystemPrompt(tools, deps.effort);
+    // Point d'injection de la mémoire : une fois par tour, d'après le dernier message de l'utilisateur.
+    const lastUser = [...deps.getMessages()].reverse().find(m => m?.role === 'user');
+    const injection = deps.memoryFor ? await deps.memoryFor(typeof lastUser?.content === 'string' ? lastUser.content : '').catch(() => null) : null;
+    const system = buildClientAgentSystemPrompt(tools, deps.effort, injection ? { count: injection.items.length, block: injection.block } : null);
     const untrustedSources = new Map(tools.flatMap(t => (t.untrusted ? [[t.name, t.untrusted] as [string, string]] : [])));
 
     for (let step = 0; step < MAX_STEPS; step++) {

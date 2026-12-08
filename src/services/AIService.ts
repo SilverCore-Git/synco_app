@@ -12,6 +12,8 @@ import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conv
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
 import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
+import { memoryForTurn, stripInjectedMemory, withServerMemory } from './agent/memoryInjection';
+import { defaultMemoryDeps } from './aiMemory/memoryDefaults';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
 export interface AIProviderConfig {
@@ -188,6 +190,9 @@ export class AIService {
      */
     public async *chatAgentTurn(orgId: string, sessionId: string | null, message: string): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
+        // Régime `server` (15 §4.4) : l'API ne peut pas déchiffrer MK ; les souvenirs retenus sont joints, en clair, au PREMIER
+        // message de la conversation (le contexte du fournisseur les garde ensuite) et retirés à l'affichage.
+        if (!sessionId) message = withServerMemory(message, await memoryForTurn(defaultMemoryDeps(), orgId, message));
 
         const response = await sfetch(`/api/orgs/${orgId}/ai/chat`, {
             method: 'POST',
@@ -530,7 +535,7 @@ export function convertStoredMessagesToChatMessages(stored: any[]): any[] {
         if (isCompactionStored(m)) continue;
         if (m.role === 'user') {
             currentTurn = null;
-            result.push({ role: 'user', content: m.content || '' });
+            result.push({ role: 'user', content: stripInjectedMemory(m.content || '') });
             continue;
         }
 
@@ -870,6 +875,8 @@ const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     allowedTools: aiService.isLocal && localLLM.selectedModel.value?.tier === 3 ? SMALL_MODEL_TOOLS : undefined,
     // Messages de l'appareil fusionnés dans `search_everything` (L15z) : index local déchiffré, rien envoyé à l'API.
     searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),
+    // Mémoire de l'agent (15 §4.3) : souvenirs déchiffrés sur l'appareil, injectés si la politique et l'interrupteur le permettent.
+    memoryFor: (query) => memoryForTurn(defaultMemoryDeps(), orgId, query),
 });
 
 /** Tour d'agent d'un moteur piloté par le navigateur. Le message de l'utilisateur est déjà dans aiSessionMessages. */
