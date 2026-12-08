@@ -8,11 +8,14 @@ import type { MemoryEnvelope } from './memoryCrypto';
 export class MemoryApiError extends Error {
     readonly code: string;
     readonly status: number;
-    constructor(code: string, status: number) {
+    /** Version attendue au prochain `POST /key` (`409 memory_key_stale`, PC158). */
+    readonly nextMkVersion?: number;
+    constructor(code: string, status: number, nextMkVersion?: number) {
         super(code);
         this.name = 'MemoryApiError';
         this.code = code;
         this.status = status;
+        if (nextMkVersion !== undefined) this.nextMkVersion = nextMkVersion;
     }
 }
 
@@ -28,8 +31,10 @@ export interface RemoteEntry {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const base = (orgId: string) => `/api/orgs/${encodeURIComponent(orgId)}/ai/memory`;
+const versionIn = (body: unknown): number | undefined =>
+    isObj(body) && typeof body.nextMkVersion === 'number' && Number.isSafeInteger(body.nextMkVersion) && body.nextMkVersion >= 1 ? body.nextMkVersion : undefined;
 const fail = (status: number, body: unknown): never => {
-    throw new MemoryApiError(isObj(body) && typeof body.error === 'string' ? body.error : 'request_failed', status);
+    throw new MemoryApiError(isObj(body) && typeof body.error === 'string' ? body.error : 'request_failed', status, versionIn(body));
 };
 
 function readEnvelope(v: unknown): MemoryEnvelope {
@@ -48,12 +53,31 @@ function readEntry(v: unknown): RemoteEntry {
     return { id: v.id, mkVersion: v.mkVersion, content: v.content, length: v.length, createdAt: v.createdAt, updatedAt: v.updatedAt, expiresAt: v.expiresAt };
 }
 
-/** `null` si aucune clé (404 : jamais de mémoire, ou « Tout effacer »). */
-export async function apiGetKey(api: ApiPort, orgId: string): Promise<MemoryEnvelope | null> {
+/**
+ * Clé servie, ou aucune (404 : jamais de mémoire, « Tout effacer », départ de l'org) avec la version que l'API attend au
+ * prochain dépôt (`nextMkVersion`, PC158 ; `null` d'une API qui ne la donne pas).
+ */
+export type KeyLookup = { env: MemoryEnvelope } | { env: null; nextMkVersion: number | null };
+
+export async function apiGetKey(api: ApiPort, orgId: string): Promise<KeyLookup> {
     const r = await api.request('GET', `${base(orgId)}/key`);
-    if (r.status === 404) return null;
+    if (r.status === 404) return { env: null, nextMkVersion: versionIn(r.body) ?? null };
     if (r.status !== 200) fail(r.status, r.body);
-    return readEnvelope(r.body);
+    return { env: readEnvelope(r.body) };
+}
+
+/** Interrupteur « Utiliser ma mémoire » du COMPTE (PC160), stocké par l'API. */
+export async function apiGetMemorySettings(api: ApiPort, orgId: string): Promise<{ enabled: boolean }> {
+    const r = await api.request('GET', `${base(orgId)}/settings`);
+    if (r.status !== 200 || !isObj(r.body) || typeof r.body.enabled !== 'boolean') return fail(r.status, r.body);
+    return { enabled: r.body.enabled };
+}
+
+/** Éteint : l'API retire aussitôt l'entrée `memory` des délégations actives et refuse la lecture au runtime. */
+export async function apiPutMemorySettings(api: ApiPort, orgId: string, enabled: boolean): Promise<{ enabled: boolean }> {
+    const r = await api.request('PUT', `${base(orgId)}/settings`, { enabled });
+    if (r.status !== 200 || !isObj(r.body) || typeof r.body.enabled !== 'boolean') return fail(r.status, r.body);
+    return { enabled: r.body.enabled };
 }
 
 export async function apiPostKey(api: ApiPort, orgId: string, env: MemoryEnvelope): Promise<void> {

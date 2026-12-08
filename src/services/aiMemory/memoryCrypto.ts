@@ -32,7 +32,8 @@ export interface MemoryPlain {
     source?: { sessionId: string };
 }
 
-export type MemoryCryptoReason = 'commitment-mismatch' | 'bad-signature' | 'bad-key' | 'decrypt-failed' | 'format';
+/** `stale-key` : enveloppe d'une version inférieure au plancher de l'appareil (rejeu d'une `MK` effacée). */
+export type MemoryCryptoReason = 'commitment-mismatch' | 'bad-signature' | 'bad-key' | 'decrypt-failed' | 'format' | 'stale-key';
 
 export class MemoryCryptoError extends Error {
     readonly reason: MemoryCryptoReason;
@@ -64,7 +65,27 @@ export interface MemoryEnvelope {
     signature: string;
 }
 
-/** Scelle `MK` pour soi et signe l'enveloppe (contexte lié à l'org et à l'utilisateur). */
+/**
+ * Copie de `raw` passée à `use`, mise à zéro dès que `use` a fini (succès ou échec) : aucune copie de `MK` ne traîne
+ * dans le tas après usage. L'appelant reste chargé de mettre `raw` lui-même à zéro.
+ */
+export async function withKeyCopy<T>(raw: Uint8Array, use: (copy: ArrayBuffer) => Promise<T>): Promise<T> {
+    const copy = raw.slice();
+    try {
+        return await use(copy.buffer);
+    } finally {
+        copy.fill(0);
+    }
+}
+
+/** Opérations du scellé, injectables pour les tests (vérification de la mise à zéro des copies). */
+export interface SealOps {
+    sign: typeof signKeyEnvelope;
+    wrap: typeof wrapAiSessionKeyForMember;
+}
+const defaultSealOps: SealOps = { sign: signKeyEnvelope, wrap: wrapAiSessionKeyForMember };
+
+/** Scelle `MK` pour soi et signe l'enveloppe (contexte lié à l'org et à l'utilisateur). Copies de `MK` mises à zéro. */
 export async function sealMemoryKey(input: {
     raw: Uint8Array;
     orgId: string;
@@ -72,11 +93,11 @@ export async function sealMemoryKey(input: {
     mkVersion: number;
     ownRsaPublicKey: string | object;
     signKey: CryptoKey;
-}): Promise<MemoryEnvelope> {
+}, ops: SealOps = defaultSealOps): Promise<MemoryEnvelope> {
     const { raw, orgId, userId, mkVersion } = input;
     if (raw.length !== 32 || !Number.isSafeInteger(mkVersion) || mkVersion < 1) throw new MemoryCryptoError('bad-key');
-    const { commitment, signature } = await signKeyEnvelope(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, memoryContext(orgId, userId), mkVersion, input.signKey);
-    const encryptedKey = await wrapAiSessionKeyForMember(raw.slice().buffer, input.ownRsaPublicKey);
+    const { commitment, signature } = await withKeyCopy(raw, copy => ops.sign(copy, memoryContext(orgId, userId), mkVersion, input.signKey));
+    const encryptedKey = await withKeyCopy(raw, copy => ops.wrap(copy, input.ownRsaPublicKey));
     return { mkVersion, encryptedKey, commitment, signature };
 }
 
@@ -85,8 +106,10 @@ export async function assertMemoryCommitment(
     raw: ArrayBuffer | Uint8Array,
     env: { ctx: KeyContext; version: number; commitment: string },
 ): Promise<void> {
-    const rawBuf = raw instanceof Uint8Array ? raw.slice().buffer : raw;
-    if ((await keyCommitment(rawBuf as ArrayBuffer, env.ctx, env.version)) !== env.commitment) throw new MemoryCryptoError('commitment-mismatch');
+    const commitment = raw instanceof Uint8Array
+        ? await withKeyCopy(raw, copy => keyCommitment(copy, env.ctx, env.version))
+        : await keyCommitment(raw, env.ctx, env.version);
+    if (commitment !== env.commitment) throw new MemoryCryptoError('commitment-mismatch');
 }
 
 /** Contrôle complet d'une enveloppe : engagement d'abord (ordre des vecteurs), puis signature par `signKeyJwk`. */

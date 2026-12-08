@@ -7,7 +7,7 @@ import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
 import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
 import { verifyWithSignKeys } from '@/assets/utils/keyTrust';
-import { pinOrCheckKey } from '@/assets/utils/keyPinning';
+import { forgetKeyPins, pinOrCheckKey } from '@/assets/utils/keyPinning';
 import type { HttpMethod, HttpResult } from '@/services/aiRuntime/ports';
 import type { MemoryDeps } from './memoryService';
 
@@ -47,5 +47,6 @@ export function defaultMemoryDeps(): MemoryDeps {
             return unwrapAiSessionKey(sealed, privateKey.value);
         },
         pin: (raw, ctx, version) => pinOrCheckKey(raw, ctx, version),
+        forgetPins: ctx => forgetKeyPins(ctx),
     };
 }

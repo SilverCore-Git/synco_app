@@ -73,6 +73,22 @@ export function useOrgMemory(orgId: Ref<string | undefined>) {
         keep: (id: string) => run(org => keepMemory(deps, org, id)),
         remove: (id: string) => run(org => deleteMemory(deps, org, id)),
         eraseAll: () => run(org => eraseAllMemories(deps, org)),
-        setEnabled: async (on: boolean) => { const org = orgId.value; if (!org) return; await setMemoryEnabled(deps, org, on); enabled.value = on; },
+        /**
+         * Interrupteur du COMPTE (PC160), enregistré par l'API : éteint, elle retire aussitôt `MK` des délégations actives.
+         * Optimiste ; revient en arrière et renvoie le message d'erreur si l'API refuse.
+         */
+        setEnabled: async (on: boolean): Promise<string | null> => {
+            const org = orgId.value;
+            if (!org) return memoryErrorText(undefined);
+            const before = enabled.value;
+            enabled.value = on;
+            try {
+                enabled.value = await setMemoryEnabled(deps, org, on);
+                return null;
+            } catch (e) {
+                enabled.value = before;
+                return memoryErrorText(errorCodeOf(e));
+            }
+        },
     };
 }

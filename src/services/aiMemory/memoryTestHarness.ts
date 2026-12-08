@@ -10,17 +10,24 @@ export class FakeApi {
     counter = 0;
     rows = new Map<string, Row>();
     allowed = true;
+    /** Interrupteur du compte (PC160), côté API. */
+    enabled = true;
     calls: string[] = [];
     served: ((env: NonNullable<FakeApi['key']>) => NonNullable<FakeApi['key']>) | null = null;
     async request(method: HttpMethod, path: string, body?: unknown): Promise<HttpResult> {
         const p = path.replace(/^\/api\/orgs\/[^/]+\/ai\/memory/, '') || '/';
         this.calls.push(`${method} ${p}`);
         const b = body as Record<string, unknown>;
-        if (method === 'GET' && p === '/key') return this.key ? { status: 200, body: this.served ? this.served(this.key) : this.key } : { status: 404, body: { error: 'not_found' } };
+        if (method === 'GET' && p === '/key') {
+            if (this.key) return { status: 200, body: this.served ? this.served(this.key) : this.key };
+            return { status: 404, body: { error: 'not_found', nextMkVersion: this.counter + 1 } };
+        }
+        if (method === 'GET' && p === '/settings') return { status: 200, body: { enabled: this.enabled } };
+        if (method === 'PUT' && p === '/settings') { this.enabled = b.enabled === true; return { status: 200, body: { enabled: this.enabled } }; }
         if (method === 'POST' && p === '/key') {
             if (!this.allowed) return { status: 403, body: { error: 'feature_not_allowed' } };
             if (this.key) return { status: 409, body: { error: 'memory_key_exists' } };
-            if (b.mkVersion !== this.counter + 1) return { status: 409, body: { error: 'memory_key_stale' } };
+            if (b.mkVersion !== this.counter + 1) return { status: 409, body: { error: 'memory_key_stale', nextMkVersion: this.counter + 1 } };
             this.key = b as never;
             this.counter = b.mkVersion as number;
             return { status: 201, body: { mkVersion: b.mkVersion } };
@@ -63,6 +70,7 @@ export async function makeDeps(api: FakeApi, over: Partial<MemoryDeps> = {}) {
             if (pins.has(slot) && pins.get(slot) !== c) throw Object.assign(new Error('changed'), { name: 'KeyChangedError' });
             pins.set(slot, c);
         },
+        forgetPins: async ctx => { for (const k of [...pins.keys()]) if (k.startsWith(`${ctx}:`)) pins.delete(k); },
         ...over,
     };
     return { deps, store, pins };

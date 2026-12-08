@@ -39,14 +39,19 @@
                 </div>
 
                 <div v-if="allowed" class="card flex items-center gap-4">
-                    <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold">Utiliser ma mémoire</p>
-                        <p class="text-xs text-(--text2) leading-relaxed">
-                            Quand c'est éteint, rien n'est transmis à l'agent et il ne vous propose plus de souvenir. Vos souvenirs restent ici.
+                    <div class="flex-1 min-w-0 space-y-1">
+                        <p class="text-sm font-semibold flex items-center gap-2 flex-wrap">
+                            Utiliser ma mémoire
+                            <span class="tag"><i class="bi bi-person-circle mr-1"></i>Tout le compte</span>
                         </p>
+                        <p class="text-xs text-(--text2) leading-relaxed">
+                            Ce réglage suit votre compte : il vaut dans toutes vos organisations et sur tous vos appareils.
+                            Éteint, l'agent ne reçoit plus aucun souvenir, ni dans ce navigateur ni sur le serveur IA de l'organisation, et ne vous en propose plus.
+                        </p>
+                        <p class="text-xs text-(--text2) leading-relaxed">Vos souvenirs restent ici : vous pouvez toujours les lire, les modifier ou les effacer.</p>
                     </div>
                     <label class="switch shrink-0">
-                        <input type="checkbox" :checked="enabled" aria-label="Utiliser ma mémoire" @change="toggle(($event.target as HTMLInputElement).checked)" />
+                        <input type="checkbox" :checked="enabled" :disabled="toggling" aria-label="Utiliser ma mémoire, pour tout le compte" @change="toggle(($event.target as HTMLInputElement).checked)" />
                         <span class="track"><span class="thumb"></span></span>
                     </label>
                 </div>
@@ -264,9 +269,14 @@ const confirmEraseAll = async () => {
     toast.show('Mémoire effacée.', 'success');
 };
 
+const toggling = ref(false);
 const toggle = async (on: boolean) => {
-    await setEnabled(on);
-    toast.show(on ? 'Mémoire activée.' : 'Mémoire désactivée : rien n\'est transmis à l\'agent.', 'success');
+    toggling.value = true;
+    actionError.value = '';
+    const err = await setEnabled(on);
+    toggling.value = false;
+    if (err) return void (actionError.value = err);
+    toast.show(on ? 'Mémoire activée sur tout votre compte.' : 'Mémoire désactivée sur tout votre compte : l\'agent n\'y a plus accès.', 'success');
 };
 
 onMounted(load);
@@ -286,6 +296,7 @@ watch(orgId, load);
 .track { width: 2.5rem; height: 1.4rem; border-radius: 999px; background: color-mix(in srgb, var(--text) 18%, transparent); transition: background-color .15s; position: relative; }
 .thumb { position: absolute; top: 0.2rem; left: 0.2rem; width: 1rem; height: 1rem; border-radius: 999px; background: var(--bg); transition: transform .15s; }
 .switch input:checked + .track { background: var(--primary); }
+.switch input:disabled + .track { opacity: .55; }
 .switch input:checked + .track .thumb { transform: translateX(1.1rem); }
 @media (prefers-reduced-motion: reduce) { .track, .thumb { transition: none; } }
 </style>

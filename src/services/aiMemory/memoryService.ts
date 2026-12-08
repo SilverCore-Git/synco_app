@@ -14,11 +14,12 @@ import { envelopeSignedBy } from '@/assets/utils/keyEnvelope';
 import type { KeyContext } from '@/assets/utils/keyPinning';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {
-    apiDeleteAll, apiDeleteEntry, apiGetKey, apiKeepEntry, apiListEntries, apiPostKey, apiPutEntry, MemoryApiError, type RemoteEntry,
+    apiDeleteAll, apiDeleteEntry, apiGetKey, apiGetMemorySettings, apiKeepEntry, apiListEntries, apiPostKey, apiPutEntry,
+    apiPutMemorySettings, MemoryApiError, type RemoteEntry,
 } from './memoryApi';
 import {
     assertMemoryCommitment, cleanMemoryText, decryptMemoryEntry, encryptMemoryEntry, importMemoryKey, MEMORY_MAX_ENTRIES, memoryContext,
-    MemoryCryptoError, newMemoryKeyBytes, sealMemoryKey, type MemoryCategory, type MemoryEnvelope, type MemoryPlain,
+    MemoryCryptoError, newMemoryKeyBytes, sealMemoryKey, withKeyCopy, type MemoryCategory, type MemoryEnvelope, type MemoryPlain,
 } from './memoryCrypto';
 
 export interface MemoryDeps {
@@ -34,6 +35,8 @@ export interface MemoryDeps {
     unwrap(sealedB64: string): Promise<ArrayBuffer>;
     /** Épinglage FC4 : lève si une autre clé était déjà épinglée pour (ctx, version). */
     pin(raw: ArrayBuffer, ctx: KeyContext, version: number): Promise<void>;
+    /** Oublie toutes les épingles de `ctx` sur cet appareil (départ de l'org, clé disparue côté API). */
+    forgetPins(ctx: KeyContext): Promise<void>;
 }
 
 export class MemoryError extends Error {
@@ -91,58 +94,120 @@ async function openEnvelope(deps: MemoryDeps, orgId: string, userId: string, env
     }
 }
 
-const hintSlot = (userId: string, orgId: string) => `ai-memory-ver:${userId}:${orgId}`;
+// --- plancher de version (indice local `ai-memory-ver`) ----------------------------------------------------------
+//
+// `min` : plus petite `mkVersion` que cet appareil accepte encore ; `seen` : plus haute qu'il a ouverte. Une enveloppe
+// servie sous `min` est REFUSÉE (`stale-key`) : une API qui ressert une `MK` effacée (par exemple la v1 après « Tout
+// effacer ») n'est pas crue, même signée par soi. « Tout effacer » et un 404 de `GET /key` montent `min` au-dessus de
+// `seen` (et de `nextMkVersion`) ; seul le départ de l'org efface l'indice. Ancien format : un nombre (= `seen` = `min`).
 
-async function rememberVersion(deps: MemoryDeps, userId: string, orgId: string, v: number): Promise<void> {
-    try { await deps.store.set(hintSlot(userId, orgId), v); } catch { /* indice seulement */ }
+interface VersionFloor { min: number; seen: number }
+
+const hintSlot = (userId: string, orgId: string) => `ai-memory-ver:${userId}:${orgId}`;
+const safeVersion = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
+
+async function readFloor(deps: MemoryDeps, userId: string, orgId: string): Promise<VersionFloor> {
+    const v = await deps.store.get(hintSlot(userId, orgId)).catch(() => null);
+    if (typeof v === 'number') return { min: safeVersion(v), seen: safeVersion(v) };
+    if (typeof v === 'object' && v !== null) {
+        const o = v as { min?: unknown; seen?: unknown };
+        return { min: safeVersion(o.min), seen: safeVersion(o.seen) };
+    }
+    return { min: 0, seen: 0 };
 }
 
-/** `MK` courante de l'org (relue au serveur si absente du cache) ou `null` si la personne n'en a pas. */
-export async function loadMemoryKey(deps: MemoryDeps, orgId: string, opts: { fresh?: boolean } = {}): Promise<LoadedKey | null> {
+async function writeFloor(deps: MemoryDeps, userId: string, orgId: string, f: VersionFloor): Promise<void> {
+    try { await deps.store.set(hintSlot(userId, orgId), { v: 2, min: f.min, seen: f.seen }); } catch { /* best effort */ }
+}
+
+async function rememberVersion(deps: MemoryDeps, userId: string, orgId: string, v: number): Promise<void> {
+    const f = await readFloor(deps, userId, orgId);
+    await writeFloor(deps, userId, orgId, { min: Math.max(f.min, v), seen: Math.max(f.seen, v) });
+}
+
+/** La clé connue a disparu (« Tout effacer », 404) : plus aucune version déjà vue n'est acceptable ; épingles oubliées. */
+async function keyGone(deps: MemoryDeps, userId: string, orgId: string, nextMkVersion: number | null): Promise<void> {
+    const f = await readFloor(deps, userId, orgId);
+    await writeFloor(deps, userId, orgId, { min: Math.max(f.min, f.seen + 1, nextMkVersion ?? 0), seen: f.seen });
+    await deps.forgetPins(memoryContext(orgId, userId)).catch(() => undefined);
+}
+
+/**
+ * Oublie la mémoire de cette org SUR L'APPAREIL (départ ou expulsion) : `MK` en cache, souvenirs en cache, indice de
+ * version et épingles `aimem:`. Une réinscription repart de la version que donne l'API (son compteur survit au départ).
+ */
+export async function forgetOrgMemoryOnDevice(deps: MemoryDeps, orgId: string): Promise<void> {
+    const userId = deps.userId();
+    if (!userId) return;
+    loaded.delete(slot(userId, orgId));
+    invalidateMemoryList(orgId);
+    try { await deps.store.set(hintSlot(userId, orgId), null); } catch { /* best effort */ }
+    await deps.forgetPins(memoryContext(orgId, userId)).catch(() => undefined);
+}
+
+interface KeyState { key: LoadedKey | null; nextMkVersion: number | null }
+
+async function lookupKey(deps: MemoryDeps, orgId: string, opts: { fresh?: boolean }): Promise<KeyState> {
     const userId = requireUser(deps);
     const cached = loaded.get(slot(userId, orgId));
-    if (cached && !opts.fresh) return cached;
-    const env = await apiGetKey(deps.api, orgId);
-    if (!env) {
+    if (cached && !opts.fresh) return { key: cached, nextMkVersion: null };
+    const found = await apiGetKey(deps.api, orgId);
+    if (!found.env) {
         loaded.delete(slot(userId, orgId));
-        return null;
+        await keyGone(deps, userId, orgId, found.nextMkVersion);
+        return { key: null, nextMkVersion: found.nextMkVersion };
     }
-    if (cached && cached.mkVersion === env.mkVersion && cached.encryptedKey === env.encryptedKey) return cached;
+    const env = found.env;
+    if (env.mkVersion < (await readFloor(deps, userId, orgId)).min) {
+        loaded.delete(slot(userId, orgId));
+        throw new MemoryCryptoError('stale-key');
+    }
+    if (cached && cached.mkVersion === env.mkVersion && cached.encryptedKey === env.encryptedKey) return { key: cached, nextMkVersion: null };
     const key = await openEnvelope(deps, orgId, userId, env);
     loaded.set(slot(userId, orgId), key);
     await rememberVersion(deps, userId, orgId, key.mkVersion);
-    return key;
+    return { key, nextMkVersion: null };
 }
 
-/** Bornes de la recherche de la `mkVersion` à déposer après un « Tout effacer » (l'API en garde le compteur, pas l'appareil). */
-const MAX_PROBES = 30;
+/**
+ * `MK` courante de l'org (relue au serveur si absente du cache) ou `null` si la personne n'en a pas. Lève
+ * `MemoryCryptoError` pour une enveloppe refusée, dont `stale-key` sous le plancher de version de l'appareil.
+ */
+export async function loadMemoryKey(deps: MemoryDeps, orgId: string, opts: { fresh?: boolean } = {}): Promise<LoadedKey | null> {
+    return (await lookupKey(deps, orgId, opts)).key;
+}
+
+/** Dépôts tentés au plus : la version donnée par l'API (PC158), puis celle de son `409 memory_key_stale`. */
+const MAX_ATTEMPTS = 3;
 
 /**
- * `MK` courante, créée si la personne n'en a pas : tirage, scellé, signature, `POST /key`. L'API n'accepte que
- * `mkVersion = dernière émise + 1` (compteur qui survit à « Tout effacer ») ; l'appareil part de son indice local + 1 et
- * monte tant que l'API répond `memory_key_stale`.
+ * `MK` courante, créée si la personne n'en a pas : tirage, scellé, signature, `POST /key`. Version = celle qu'attend
+ * l'API (`nextMkVersion` du 404, PC158), jamais sous le plancher de l'appareil ; pas de sondage version après version.
  */
 export async function ensureMemoryKey(deps: MemoryDeps, orgId: string): Promise<LoadedKey> {
     const userId = requireUser(deps);
-    const existing = await loadMemoryKey(deps, orgId);
-    if (existing) return existing;
+    const state = await lookupKey(deps, orgId, {});
+    if (state.key) return state.key;
     const rsa = await deps.ownRsaPublicKey();
     const signKey = deps.signKey();
     if (!rsa || !signKey) throw new MemoryError('locked');
-    const hint = await deps.store.get(hintSlot(userId, orgId)).catch(() => null);
-    let version = (typeof hint === 'number' && Number.isSafeInteger(hint) && hint >= 0 ? hint : 0) + 1;
-    for (let attempt = 0; attempt < MAX_PROBES; attempt++, version++) {
+    let version = Math.max(1, state.nextMkVersion ?? 1, (await readFloor(deps, userId, orgId)).min);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const raw = newMemoryKeyBytes();
         try {
             const env = await sealMemoryKey({ raw, orgId, userId, mkVersion: version, ownRsaPublicKey: rsa, signKey });
             await apiPostKey(deps.api, orgId, env);
-            await deps.pin(raw.slice().buffer, memoryContext(orgId, userId), version);
+            await withKeyCopy(raw, copy => deps.pin(copy, memoryContext(orgId, userId), version));
             const key: LoadedKey = { mkVersion: version, encryptedKey: env.encryptedKey, mk: await importMemoryKey(raw) };
             loaded.set(slot(userId, orgId), key);
             await rememberVersion(deps, userId, orgId, version);
             return key;
         } catch (e) {
-            if (e instanceof MemoryApiError && e.code === 'memory_key_stale') continue;
+            // L'API attend une autre version : on prend la sienne, seulement si elle monte (jamais sous le plancher).
+            if (e instanceof MemoryApiError && e.code === 'memory_key_stale' && e.nextMkVersion !== undefined && e.nextMkVersion > version) {
+                version = e.nextMkVersion;
+                continue;
+            }
             if (e instanceof MemoryApiError && e.code === 'memory_key_exists') {
                 // Un autre appareil l'a créée entre-temps : on adopte la sienne (vérifiée).
                 const other = await loadMemoryKey(deps, orgId, { fresh: true });
@@ -167,22 +232,40 @@ export async function openMemoryKeyBytesWith(deps: MemoryDeps, orgId: string, re
     return new Uint8Array(await deps.unwrap(key.encryptedKey));
 }
 
-// --- interrupteur « Utiliser ma mémoire » (local, par utilisateur et par org) ----------------------------------------
+// --- interrupteur « Utiliser ma mémoire » (réglage du COMPTE, stocké par l'API, PC160) ---------------------------------
+//
+// Éteint : l'API retire aussitôt l'entrée `memory` des délégations actives (le runtime est prévenu) et lui refuse la
+// lecture ; ici, rien n'est injecté, rien n'est délégué. Relu au plus toutes les 60 s ; injoignable = éteint (prudence).
 
-const enabledSlot = (userId: string, orgId: string) => `ai-memory-enabled:${userId}:${orgId}`;
+const settingsCache = new Map<string, { at: number; enabled: boolean }>();
+const SETTINGS_TTL_MS = 60_000;
+registerKeyCache(() => settingsCache.clear());
 
-/** Défaut : activé (dès le premier souvenir) ; désactivé = rien injecté, rien délégué, rien proposé. */
-export async function isMemoryEnabled(deps: MemoryDeps, orgId: string): Promise<boolean> {
+/** Défaut côté API : allumé. `orgId` sert seulement à joindre la route (le réglage vaut pour toutes les orgs). */
+export async function isMemoryEnabled(deps: MemoryDeps, orgId: string, now: number = Date.now()): Promise<boolean> {
     const userId = deps.userId();
     if (!userId) return false;
-    const v = await deps.store.get(enabledSlot(userId, orgId)).catch(() => null);
-    return !(typeof v === 'object' && v !== null && (v as { enabled?: unknown }).enabled === false);
+    const hit = settingsCache.get(userId);
+    if (hit && now - hit.at < SETTINGS_TTL_MS) return hit.enabled;
+    try {
+        const { enabled } = await apiGetMemorySettings(deps.api, orgId);
+        settingsCache.set(userId, { at: now, enabled });
+        return enabled;
+    } catch {
+        return false;
+    }
 }
 
-export async function setMemoryEnabled(deps: MemoryDeps, orgId: string, enabled: boolean): Promise<void> {
-    await deps.store.set(enabledSlot(requireUser(deps), orgId), { v: 1, enabled });
-    invalidateMemoryList(orgId);
+export async function setMemoryEnabled(deps: MemoryDeps, orgId: string, enabled: boolean): Promise<boolean> {
+    const userId = requireUser(deps);
+    const r = await apiPutMemorySettings(deps.api, orgId, enabled);
+    settingsCache.set(userId, { at: Date.now(), enabled: r.enabled });
+    invalidateMemoryList();
+    return r.enabled;
 }
+
+/** Oublie le réglage relu (tests, changement de compte). */
+export const forgetMemorySettings = (): void => settingsCache.clear();
 
 // --- souvenirs -------------------------------------------------------------------------------------------------------
 
@@ -295,6 +378,8 @@ export async function eraseAllMemories(deps: MemoryDeps, orgId: string): Promise
     const userId = requireUser(deps);
     await apiDeleteAll(deps.api, orgId);
     loaded.delete(slot(userId, orgId));
+    // L'ancienne `MK` est morte : l'appareil refusera désormais toute enveloppe de sa version ou d'une version inférieure.
+    await keyGone(deps, userId, orgId, null);
     invalidateMemoryList(orgId);
 }
 
