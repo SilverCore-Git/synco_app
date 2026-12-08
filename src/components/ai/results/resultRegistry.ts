@@ -8,6 +8,8 @@ import type { Component } from 'vue';
 export const RESULT_DOMAINS = [
     'tasks', 'agenda', 'spaces', 'threads', 'messages', 'files', 'members',
     'notifications', 'reports', 'support', 'search', 'web', 'agent',
+    // L17-mem-app : carte « Retenir » de `propose_memory`.
+    'memory',
 ] as const;
 export type ResultDomain = (typeof RESULT_DOMAINS)[number];
 

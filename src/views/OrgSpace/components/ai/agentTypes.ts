@@ -53,6 +53,7 @@ export const TOOL_LABELS: Record<string, { label: string; icon: string }> = {
     create_email_report: { label: "Création d'un rapport e-mail", icon: 'bi-envelope-paper' },
     list_email_reports: { label: 'Liste des rapports e-mail', icon: 'bi-envelope-paper' },
     update_steps: { label: 'Mise à jour des étapes', icon: 'bi-list-check' },
+    propose_memory: { label: 'Proposition de souvenir', icon: 'bi-journal-bookmark' },
     web_search: { label: 'Recherche sur internet', icon: 'bi-globe2' },
     web_fetch: { label: 'Lecture d’une page web', icon: 'bi-file-earmark-text' },
 };
