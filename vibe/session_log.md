@@ -1774,3 +1774,17 @@ Documentaire seulement : aucun code, aucun test concerné.
 
 #### **Reste ouvert**
 Porte G (D9). Mesures à faire en recette : facteur temps réel par appareil, WebGPU dans les WebView Android et Tauri Linux, qualité de Whisper `base`/`small` en français.
+
+### L20 (points 2 et 3) — documentation de clôture de la refonte Synco AI, 2026-12-08
+
+#### **Fait**
+- `doc/06-assistant-ia.md` et `doc/07-parametres-organisation.md` réécrits pour les utilisateurs et les admins : runtime de l'org, appairage, délégation, plan d'action, mode autonome, étapes, sous-agents, ressources, mémoire, fournisseurs personnels, configuration de l'org par la conversation, ce qui est fermé par défaut. En-tête `frontmatter` ajouté (convention de `doc/_meta/conventions.md`).
+- `doc/securite/runtime-synco-ai.md` (nouveau) : modèle du runtime (huit mesures, bac à sable, autorisations), tableau « ce que voit qui » (appareil, API, runtime, fournisseur d'IA), risques assumés en v1, tous repris des documents de la spécification (rien d'inventé).
+- `doc/recette-syncoai-refonte.md` (nouveau) : recette manuelle consolidée et dédoublonnée (recette cumulée du suivi, `recette-l17.md`, scénario de bout en bout de L20), groupée par fonction, avec résultats attendus, puis la liste « Avant la mise en service ».
+- La transcription des appels n'est citée que comme « prévue plus tard » (PC163).
+
+#### **Vérifications**
+Documentaire seulement : aucun code, aucun test. Libellés d'interface relus dans `AIRuntimeSettings.vue`, `AISettings.vue`, `AISecuritySettings.vue`, `AiSettings.vue`, `aiFeaturePolicies.ts`, `permissions.config.ts`.
+
+#### **Reste ouvert**
+Le déroulé de la recette par l'utilisateur ; le lien vers le nouveau chapitre de sécurité n'est pas ajouté à `doc/securite/README.md` ni à `doc/index.md`.
