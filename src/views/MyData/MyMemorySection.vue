@@ -9,7 +9,7 @@
 
         <p class="notice info">
             <i class="bi bi-cloud-arrow-up-fill" aria-hidden="true" />
-            <span>Avec un fournisseur dans le cloud (OpenAI, Mistral, Gemini), les souvenirs retenus pour une conversation sont envoyés <strong>en clair</strong> à ce fournisseur avec elle, comme le reste de la conversation. Avec le runtime de votre organisation ou un modèle local, ils restent sur ces serveurs ou sur votre appareil.</span>
+            <span>Les souvenirs retenus pour une conversation sont transmis au fournisseur d'IA qui la traite, comme le reste de la conversation : <strong>en clair</strong> avec un fournisseur dans le cloud utilisé depuis votre navigateur (OpenAI, Mistral, Gemini), lus et déchiffrés par le runtime de votre organisation s'il la traite, sur votre appareil avec un modèle local.</span>
         </p>
 
         <p v-if="usage === null && !failed" class="text-sm text-(--text2)">Chargement…</p>
@@ -36,7 +36,7 @@
             </ul>
 
             <div class="flex items-center gap-3 flex-wrap">
-                <button type="button" class="primary text-sm px-5 py-2.5 rounded-xl font-medium" :disabled="busy" @click="download">
+                <button type="button" class="primary text-sm px-5 py-2.5 rounded-xl font-medium inline-flex items-center justify-center text-center" :disabled="busy" @click="download">
                     <i class="bi bi-download mr-2" aria-hidden="true" />Télécharger ma mémoire (déchiffrée)
                 </button>
                 <span v-if="message" class="text-xs" :class="messageBad ? 'text-red-500' : 'text-(--text2)'" role="status">{{ message }}</span>

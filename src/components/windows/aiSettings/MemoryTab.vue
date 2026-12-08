@@ -30,25 +30,25 @@
                     </div>
                 </div>
 
-                <div class="card flex items-center gap-4">
+                <div v-if="count" class="card space-y-1">
+                    <p class="text-sm font-semibold">{{ summaryText(count, snapshot.totalBytes) }}<template v-if="count">, sur 100 au plus</template></p>
+                    <p v-if="nextExpiry" class="text-xs leading-relaxed" :class="nextExpiry.soon ? 'text-amber-500' : 'text-(--text2)'">
+                        Prochain effacement : {{ nextExpiry.when }}. Un souvenir s'efface un an après sa dernière modification, sauf si vous le gardez.
+                    </p>
+                    <p v-else class="text-xs text-(--text2) leading-relaxed">Un souvenir s'efface un an après sa dernière modification, sauf si vous le gardez.</p>
+                </div>
+
+                <div v-if="allowed" class="card flex items-center gap-4">
                     <div class="flex-1 min-w-0">
                         <p class="text-sm font-semibold">Utiliser ma mémoire</p>
                         <p class="text-xs text-(--text2) leading-relaxed">
-                            Éteint : rien n'est transmis à l'agent et il ne vous propose plus de souvenir. Vos souvenirs restent ici.
+                            Quand c'est éteint, rien n'est transmis à l'agent et il ne vous propose plus de souvenir. Vos souvenirs restent ici.
                         </p>
                     </div>
-                    <label class="switch shrink-0" :class="!allowed ? 'opacity-50' : ''">
-                        <input type="checkbox" :checked="enabled && allowed" :disabled="!allowed" aria-label="Utiliser ma mémoire" @change="toggle(($event.target as HTMLInputElement).checked)" />
+                    <label class="switch shrink-0">
+                        <input type="checkbox" :checked="enabled" aria-label="Utiliser ma mémoire" @change="toggle(($event.target as HTMLInputElement).checked)" />
                         <span class="track"><span class="thumb"></span></span>
                     </label>
-                </div>
-
-                <div class="card space-y-1">
-                    <p class="text-sm font-semibold">{{ summaryText(count, snapshot.totalBytes) }}<template v-if="count">, sur 100 au plus</template></p>
-                    <p v-if="nextExpiry" class="text-xs leading-relaxed" :class="nextExpiry.soon ? 'text-amber-500' : 'text-(--text2)'">
-                        Le prochain souvenir effacé : {{ nextExpiry.text.toLowerCase() }}. Un souvenir s'efface un an après sa dernière modification, sauf si vous le gardez.
-                    </p>
-                    <p v-else class="text-xs text-(--text2) leading-relaxed">Un souvenir s'efface un an après sa dernière modification, sauf si vous le gardez.</p>
                 </div>
 
                 <form v-if="allowed" class="card space-y-3" @submit.prevent="addNew">
@@ -129,12 +129,12 @@
 
                 <p v-if="actionError" class="text-xs text-red-400" role="alert">{{ actionError }}</p>
 
-                <div class="card flex items-center gap-4">
-                    <p class="flex-1 text-xs text-(--text2) leading-relaxed">
+                <div v-if="snapshot.hasKey || count" class="card flex items-center gap-x-4 gap-y-3 flex-wrap">
+                    <p class="flex-1 basis-64 text-xs text-(--text2) leading-relaxed">
                         « Tout effacer » supprime vos souvenirs et la clé qui les protège ; une copie de cette clé restée chez le runtime de l'organisation ne lit plus rien.
-                        Avec un fournisseur dans le cloud, les souvenirs retenus pour une conversation partent chez ce fournisseur avec elle.
+                        Les souvenirs retenus pour une conversation sont transmis au fournisseur d'IA qui la traite.
                     </p>
-                    <button class="default shrink-0 !text-red-400" :disabled="!snapshot.hasKey && !count" @click="showEraseAll = true">Tout effacer</button>
+                    <button class="default shrink-0 !text-red-400" @click="showEraseAll = true">Tout effacer</button>
                 </div>
 
             </template>
@@ -189,7 +189,9 @@ const now = ref(Date.now());
 const expiry = (m: MemoryItem) => expiryInfo(m.expiresAt, now.value);
 const nextExpiry = computed(() => {
     const first = [...items.value, ...unreadable.value].map(m => m.expiresAt).sort((a, b) => a.getTime() - b.getTime())[0];
-    return first ? expiryInfo(first, now.value) : null;
+    if (!first) return null;
+    const info = expiryInfo(first, now.value);
+    return { soon: info.soon, when: info.text.replace(/^Effacé /, '') };
 });
 
 const busy = ref(false);

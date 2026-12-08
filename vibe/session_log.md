@@ -1723,3 +1723,18 @@ L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) 
 - Carte de saisie sécurisée `SecretKeyCard.vue` (montée par `secretKeyHost.ts`) ; garde `secretPasteGuard.ts` en tête de l'envoi d'`OrgAI.vue` et d'`AgentDockPanel.vue`.
 - Section rouge des hausses (`powerRaise.ts`, `PowerRaiseSection.vue` dans `PlanCard.vue` et la fenêtre du graphe), état relu par l'appareil, droits recontrôlés.
 - Vérifié : vue-tsc 0, `bun test src/services src/components src/assets` 1388/0, captures Firefox headless. Recette manuelle : exécution réelle des routes, délégation du mode autonome, clé posée.
+
+### L17-mem-app — mémoire de l'agent, côté app, 2026-12-08
+
+#### **Fait**
+- `services/aiMemory/` : `memoryCrypto.ts` (enveloppe de `MK`, souvenirs `gcm1`), `memoryApi.ts` (routes utilisateur), `memoryService.ts` (clé, souvenirs, interrupteur, cache), `memoryProposal.ts`, `memoryExport.ts`, `useOrgMemory.ts`, `memoryView.ts`, `memoryDefaults.ts` / `memoryRuntimeKey.ts` (câblage réel).
+- Enveloppe : contexte FC4 `aimem:<orgId>:<userId>`, `MK` scellée RSA-OAEP pour soi, signée par soi ; ouverture = engagement recalculé sur l'org et l'utilisateur courants + signature `trusted` de soi + épinglage `aimem:` (`keyPinning.ts`). Souvenir : `gcm1` sous `MK`, AAD `aimem:<orgId>:<userId>:<entryId>:memory`, clair JCS `{ v: 1, text, category?, source? }`.
+- Kind `memory` dans les délégations (`runtimeDelegation.ts`, `delegation.ts`, `defaults.ts`) : `MK` confiée au runtime seulement si l'interrupteur est actif ; `ref` = soi.
+- Onglet « Mémoire » (`MemoryTab.vue`, `AiSettings.vue`), carte `propose_memory` (`MemoryProposalCard.vue`, domaine `memory` du registre), mention « N souvenirs utilisés » (`MemoryUsedNote.vue`), section « Ma mémoire Synco AI » de « Mes données » (export déchiffré).
+- Injection : `agent/memoryInjection.ts`, point d'injection dans `clientAgent.ts` (local) et `AIService.chatAgentTurn` (régime `server`, premier message, retiré à l'affichage).
+
+#### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). Vecteurs `memory-envelope.json` rejoués (enveloppe, souvenirs, entrée de délégation). `bun test src/services src/components src/assets` : tous réussis.
+
+#### **Reste ouvert**
+Recette Firefox avec une vraie API : première écriture, « Tout effacer » depuis un autre appareil, délégation de `MK` au runtime, clic « Retenir » depuis une conversation runtime. L'API ne publie pas le compteur de `mkVersion` (l'appareil le cherche en montant).
