@@ -29,9 +29,13 @@ export interface PrivacyRequest {
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     query?: Query;
     body?: Record<string, unknown>;
+    /** Jeton frais d'une reconnexion récente : remplace celui de la session pour cette requête et ajoute X-Synco-Reauth (PC167). */
+    reauthToken?: string;
 }
 
-export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+export type Fetcher = (url: string, init?: RequestInit & { authToken?: string }) => Promise<Response>;
+
+export const REAUTH_HEADER = 'X-Synco-Reauth';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -52,6 +56,7 @@ export async function privacyCall<T>(path: string, request: PrivacyRequest = {},
         response = await fetcher(buildUrl(path, request.query), {
             method: request.method ?? 'GET',
             cache: 'no-store',
+            ...(request.reauthToken ? { authToken: request.reauthToken, headers: { [REAUTH_HEADER]: '1' } } : {}),
             ...(request.body ? { body: JSON.stringify(request.body) } : {}),
         });
     } catch {

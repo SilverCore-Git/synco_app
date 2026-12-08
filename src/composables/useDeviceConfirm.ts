@@ -3,7 +3,10 @@ import { getLocalDevice, idbStore, VaultError, type VaultContext } from '@/asset
 import { withAccountKey } from '@/assets/e2eeV4/session';
 import { deviceContext } from '@/assets/e2eeV4/runtime';
 import { createExtensionScene, type SceneView } from '@/assets/e2eeV4/extensionScene';
-import { DeviceConfirmationError } from '@/services/adminPrivacy/guard';
+import { keycloak, reauthenticateForAction } from '@/assets/keycloak';
+import { DeviceConfirmationError, requiresRecentLogin, type DeviceConfirmation } from '@/services/adminPrivacy/guard';
+import { PendingSlot } from '@/services/adminPrivacy/pendingSlot';
+import { assertFreshSameUser } from '@/services/adminPrivacy/reauth';
 
 /**
  * Confirmation par l'appareil avant une action sensible hors des paramètres de sécurité (R11, PC166 §4.3).
@@ -19,25 +22,21 @@ import { DeviceConfirmationError } from '@/services/adminPrivacy/guard';
 export const deviceStepUp = reactive({ open: false, pin: '', reason: '' });
 export const deviceScene = ref<SceneView | null>(null);
 const sceneCtl = createExtensionScene({ onChange: (v) => { deviceScene.value = v; } });
-let resolver: { resolve: (ctx: VaultContext) => void; reject: (e: unknown) => void } | null = null;
+const pinSlot = new PendingSlot<VaultContext>();
 let abort: AbortController | null = null;
 
 const closePin = () => { deviceStepUp.open = false; deviceStepUp.pin = ''; };
 
 export function submitDevicePin() {
-    const r = resolver;
-    resolver = null;
     const pin = deviceStepUp.pin;
     closePin();
-    r?.resolve({ pin });
+    pinSlot.resolve({ pin });
 }
 
 /** Annule une saisie ou une attente en cours (bouton, fermeture, sortie de la section). */
 export function cancelDeviceConfirm() {
-    const r = resolver;
-    resolver = null;
     closePin();
-    r?.reject(new VaultError('cancelled'));
+    pinSlot.cancel(new VaultError('cancelled'));
     sceneCtl.markUserCancel();
     abort?.abort();
 }
@@ -65,22 +64,37 @@ function map(e: unknown): DeviceConfirmationError {
     return new DeviceConfirmationError('device_confirm_failed');
 }
 
-export async function confirmWithDevice(reason: string): Promise<void> {
+export async function confirmWithDevice(reason: string): Promise<DeviceConfirmation> {
+    // Une nouvelle demande remplace l'ancienne : celle-ci est rejetée (jamais laissée en attente).
+    pinSlot.cancel(new VaultError('cancelled'));
+    closePin();
+    abort?.abort();
     try {
         const dev = await deviceContext();
         const record = await getLocalDevice(idbStore, dev.userId);
         const vault = record ? dev.vaultFor(record.vaultKind) : undefined;
         if (!vault) throw new DeviceConfirmationError('device_confirm_unavailable');
+        // PC167 : un coffre sans interaction ne vaut pas confirmation. Reconnexion Keycloak récente (jeton frais,
+        // même compte), dont le serveur revérifie auth_time ; l'app de bureau seulement, sinon refus.
+        let reauthToken: string | undefined;
+        if (requiresRecentLogin(record!.vaultKind)) {
+            let token: string | null;
+            try { token = await reauthenticateForAction(); } catch { throw new DeviceConfirmationError('reauth_failed'); }
+            if (!token) throw new DeviceConfirmationError('reauth_unavailable');
+            assertFreshSameUser(token, keycloak.tokenParsed?.sub);
+            reauthToken = token;
+        }
         let ctx: VaultContext;
         if (vault.capabilities.needsPin) {
             deviceStepUp.pin = '';
             deviceStepUp.reason = reason;
             deviceStepUp.open = true;
-            ctx = await new Promise<VaultContext>((resolve, reject) => { resolver = { resolve, reject }; });
+            ctx = await pinSlot.open(new VaultError('cancelled'));
         } else {
             ctx = promptCtx(reason);
         }
         await withAccountKey(dev, ctx, async () => undefined);
+        return reauthToken ? { reauthToken } : {};
     } catch (e) {
         throw map(e);
     }
