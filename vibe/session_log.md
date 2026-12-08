@@ -1762,3 +1762,15 @@ Recette Firefox avec une vraie API : première écriture, « Tout effacer » dep
 - **D1** : `propose_memory` dans le régime client : offert seulement si `memoryOffered` (politique `agent_memory` ouverte et interrupteur allumé, `memoryInjection.ts`), répondu par l'appareil `{ status: 'proposed' }` (`proposeMemoryTool.ts`, branche de `executeClientTool`) sans rien écrire ; seule la carte « Retenir » écrit. Bloc `memory` du prompt aligné sur l'offre (`memoryOffered`, vecteurs régénérés).
 - **D3** : `countAttachments` (transcript du régime client) alimente `resources` et `dmExcerpts` du prompt. Hors régime `runtime` aucun message ne porte encore de pièce jointe (§3.6, hors périmètre) : les comptes y valent 0 pour l'instant.
 - Vérifié : vue-tsc 0 (erreur volontaire détectée), `bun test src/services src/components src/assets` 1561 réussis, 6 échecs identiques à ceux de HEAD (`clientAgent.test.ts`, pollution de `mock.module('sfetch')` quand les fichiers tournent ensemble ; chacun passe seul).
+
+### L18 — conception de la transcription des appels (D9), 2026-12-08
+
+#### **Fait**
+- `vibe/features/CALL_TRANSCRIPTION_FEATURE.md` : état actuel vérifié (clé média partagée dérivée de la `ThreadKey`, `STTService` non branché, politique `runtime_transcription` réservée, worker du runtime sans réseau), options A / B / C comparées, conception de A (moteur local transformers.js v4, repli cloud de sa propre voix fermé par défaut, `TrK` dérivée par HKDF, segments `gcm1` liés à l'orateur, consentement individuel, rotation L21, RGPD), conception de B pour plus tard, découpage de L19 (L19a API, L19b app, Sonnet ; une revue Opus), questions de la porte G (Q1-Q4).
+- Recherches web du 2026-12-08 citées avec leur date (§9).
+
+#### **Vérifications**
+Documentaire seulement : aucun code, aucun test concerné.
+
+#### **Reste ouvert**
+Porte G (D9). Mesures à faire en recette : facteur temps réel par appareil, WebGPU dans les WebView Android et Tauri Linux, qualité de Whisper `base`/`small` en français.
