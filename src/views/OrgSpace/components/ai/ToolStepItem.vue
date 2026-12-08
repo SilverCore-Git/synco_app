@@ -4,7 +4,11 @@
 
         <TimelineGutter :status="tool.status" :is-last="isLast" />
 
-        <div class="flex-1 min-w-0 pb-4">
+        <div v-if="tool.subtask" class="flex-1 min-w-0 pb-4">
+            <SubtaskCard :subtask="tool.subtask" />
+        </div>
+
+        <div v-else class="flex-1 min-w-0 pb-4">
 
             <button
                 @click="expanded = !expanded"
@@ -48,6 +52,7 @@ import type { ToolStep } from './agentTypes';
 import { toolLabel } from './agentTypes';
 import ToolResultBody from './ToolResultBody.vue';
 import TimelineGutter from './TimelineGutter.vue';
+import SubtaskCard from '@/components/ai/SubtaskCard.vue';
 
 const props = defineProps<{ tool: ToolStep; isLast?: boolean }>();
 defineEmits(['open-task']);
