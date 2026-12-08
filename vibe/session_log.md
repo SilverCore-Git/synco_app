@@ -1788,3 +1788,16 @@ Documentaire seulement : aucun code, aucun test. Libellés d'interface relus dan
 
 #### **Reste ouvert**
 Le déroulé de la recette par l'utilisateur ; le lien vers le nouveau chapitre de sécurité n'est pas ajouté à `doc/securite/README.md` ni à `doc/index.md`.
+
+### L20-fix — décision `confirm` authentifiée (revue de sécurité finale, SR1), 2026-12-08
+
+#### **Fait**
+- `services/aiRuntime/conversation/pendingSeal.ts` : attente scellée par le worker (AAD `sessionId:<toolCallId>:pending_tool_call`) ouverte sous `CK`, aléa d'attente lu dans le snapshot ou dans l'attente scellée relue par l'API ; `confirm` envoyé avec `value` (AAD `sessionId:<toolCallId>:confirm:<nonce>`).
+- `connection.confirm` : rien ne part sans attente vérifiable (`pending_unverified`) ; un envoi web sans garde scellée n'est jamais accepté (`web_guard_missing`). Motifs de garde lus dans l'attente scellée (`webGuard.ts`, `useWebGuard.ts`) ; dans `PendingActionBar.vue`, « Envoyer » est bloqué tant que l'attente n'est pas vérifiée.
+- Générateur de vecteurs : cas `pending_tool_call` et `confirm:<nonce>` (copiés dans la crate `synco-e2ee`). Commit `c78506e`.
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` 1574/0 ; `read-from-worker.ts` du runtime OK avec ce worktree.
+
+#### **Reste ouvert**
+Recette : confirmer un `web_fetch` retenu par la garde, puis un outil `ask`, sur un vrai runtime. Le message « l'envoi est bloqué » n'a pas été capturé à l'écran.
