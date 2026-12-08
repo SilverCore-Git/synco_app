@@ -10,6 +10,10 @@ const { DeviceConfirmationError, guardedCall, sendGuarded } = await import('./gu
 const { errorMessage } = await import('./messages');
 const { eraseConfirmPhrase, isOpenRequest, TRANSITIONS } = await import('./types');
 const { usePaged, useResource } = await import('./resource');
+const { PendingSlot } = await import('./pendingSlot');
+const { assertFreshSameUser, tokenClaims } = await import('./reauth');
+const { retentionShortens } = await import('./retention');
+const { requiresRecentLogin } = await import('./guard');
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -85,6 +89,69 @@ describe('garde des actions destructrices (PIN / appareil)', () => {
     });
 });
 
+describe('réauthentification récente (PC167)', () => {
+    const b64 = (o: object): string => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const jwt = (claims: object): string => `h.${b64(claims)}.s`;
+    const NOW = 1_800_000_000_000;
+
+    test('un coffre sans interaction (trousseau, inconnu) exige la reconnexion ; les coffres interactifs non', () => {
+        expect(requiresRecentLogin('os-keyring')).toBe(true);
+        expect(requiresRecentLogin('quelque-chose-de-nouveau')).toBe(true);
+        for (const kind of ['webauthn-prf', 'web-pin', 'native-biometric', 'extension']) expect(requiresRecentLogin(kind)).toBe(false);
+    });
+
+    test('guardedCall envoie le jeton frais et X-Synco-Reauth quand la confirmation en fournit un, sinon rien', async () => {
+        const seen: Array<{ authToken?: string; headers?: HeadersInit }> = [];
+        const fetcher = async (_u: string, init?: RequestInit & { authToken?: string }) => { seen.push({ authToken: init?.authToken, headers: init?.headers }); return json(200, {}); };
+        await guardedCall(async () => ({ reauthToken: 'jeton-frais' }), 'r', '/purge/execute', { method: 'POST', body: {} }, fetcher);
+        await guardedCall(async () => undefined, 'r', '/purge/execute', { method: 'POST', body: {} }, fetcher);
+        expect(seen[0]).toEqual({ authToken: 'jeton-frais', headers: { 'X-Synco-Reauth': '1' } });
+        expect(seen[1]).toEqual({ authToken: undefined, headers: undefined });
+    });
+
+    test('un jeton de reconnexion d\'un autre compte, sans auth_time ou trop ancien est refusé', () => {
+        const ok = jwt({ sub: 'u1', auth_time: NOW / 1000 - 20 });
+        expect(() => assertFreshSameUser(ok, 'u1', NOW)).not.toThrow();
+        for (const bad of [jwt({ sub: 'u2', auth_time: NOW / 1000 }), jwt({ sub: 'u1' }), jwt({ sub: 'u1', auth_time: NOW / 1000 - 301 }), 'pas-un-jeton']) {
+            expect(() => assertFreshSameUser(bad, 'u1', NOW)).toThrow(DeviceConfirmationError);
+        }
+        expect(() => assertFreshSameUser(ok, undefined, NOW)).toThrow(DeviceConfirmationError);
+        expect(tokenClaims(ok).sub).toBe('u1');
+    });
+
+    test('messages : reconnexion impossible ou trop ancienne, rien n\'a été envoyé', () => {
+        expect(errorMessage(new DeviceConfirmationError('reauth_unavailable'))).toContain('rien n’a été envoyé');
+        expect(errorMessage(new PrivacyApiError(401, 'reauth_required'))).toContain('Reconnexion');
+    });
+});
+
+describe('demande de confirmation unique', () => {
+    test('en ouvrir une nouvelle rejette la précédente au lieu de la laisser en attente', async () => {
+        const slot = new PendingSlot<string>();
+        const first = slot.open('remplacée');
+        const second = slot.open('remplacée');
+        await expect(first).rejects.toBe('remplacée');
+        slot.resolve('ok');
+        await expect(second).resolves.toBe('ok');
+        expect(slot.active).toBe(false);
+    });
+});
+
+describe('durée : raccourcit-on ?', () => {
+    test('modifier', () => {
+        expect(retentionShortens({ kind: 'set', orgId: null, newDays: 30, currentEffectiveDays: 180 })).toBe(true);
+        expect(retentionShortens({ kind: 'set', orgId: null, newDays: 180, currentEffectiveDays: 180 })).toBe(false);
+        expect(retentionShortens({ kind: 'set', orgId: 'o', newDays: 400, currentEffectiveDays: 180 })).toBe(false);
+        expect(retentionShortens({ kind: 'set', orgId: null, newDays: 30, currentEffectiveDays: null })).toBe(false);
+    });
+    test('retirer un réglage', () => {
+        expect(retentionShortens({ kind: 'reset', orgId: 'o', currentEffectiveDays: null, overrideDays: 365, globalEffectiveDays: 180 })).toBe(true);
+        expect(retentionShortens({ kind: 'reset', orgId: 'o', currentEffectiveDays: null, overrideDays: 90, globalEffectiveDays: 180 })).toBe(false);
+        expect(retentionShortens({ kind: 'reset', orgId: null, currentEffectiveDays: null, overrideDays: 365, catalogDays: 180 })).toBe(true);
+        expect(retentionShortens({ kind: 'reset', orgId: null, currentEffectiveDays: null, overrideDays: null, catalogDays: 180 })).toBe(false);
+    });
+});
+
 describe('états et chargements', () => {
     test('la phrase d\'effacement suit le numéro de demande (celle que le serveur attend)', () => {
         expect(eraseConfirmPhrase({ number: 'R-2026-0007' })).toBe('EFFACER R-2026-0007');
@@ -147,11 +214,39 @@ describe('aucune donnée admin gardée sur l\'appareil (PC166 §4.4)', () => {
         const all = sources.map(code).join('\n');
         expect(all).not.toMatch(/call<[^>]*>\(\s*'\/purge\/execute'/);
         expect(all).not.toMatch(/call<[^>]*>\(\s*`\$\{base\(\)\}\/erase`/);
-        for (const [file, marker] of [['PurgePanel.vue', '/purge/execute'], ['RetentionEditor.vue', "method: p.kind === 'set' ? 'PUT' : 'DELETE'"], ['RequestDetail.vue', '/erase`']] as const) {
+        for (const [file, marker] of [['PurgePanel.vue', '/purge/execute'], ['RetentionEditor.vue', "p.kind === 'set' ? 'PUT' : 'DELETE'"], ['RequestDetail.vue', '/erase`']] as const) {
             const text = code(sources.find((f) => f.endsWith(file)) as string);
             expect(text, file).toContain(marker);
             expect(text, file).toContain('guardedCall');
         }
+    });
+
+    test('export et ouverture de la fiche 48 h passent aussi par guardedCall (aucun envoi direct)', () => {
+        const text = code(sources.find((f) => f.endsWith('RequestDetail.vue')) as string);
+        expect(text).toMatch(/guardedCall<[^>]*>\(confirmDevice, [^)]*\)?[^`]*`\$\{base\(\)\}\/subject-access`/);
+        expect(text).toMatch(/guardedCall<[^>]*>\(confirmDevice, [^`]*`\$\{base\(\)\}\/export`/);
+        expect(text).not.toMatch(/\bcall<[^>]*>\(`\$\{base\(\)\}\/(export|subject-access)`/);
+    });
+
+    test('durée : un seul PIN, au second envoi quand l\'aperçu précède', () => {
+        const text = code(sources.find((f) => f.endsWith('RetentionEditor.vue')) as string);
+        expect(text).toContain("p.shortens && p.step === 'confirm'");
+        expect(text).toMatch(/\? await call<[^>]*>\(path, request\)\s*:\s*await guardedCall/);
+    });
+
+    test('la confirmation impose la reconnexion pour un coffre sans interaction et rejette la demande en cours', () => {
+        const text = readFileSync(join(ROOT, 'composables/useDeviceConfirm.ts'), 'utf8');
+        expect(text).toContain('requiresRecentLogin(record!.vaultKind)');
+        expect(text).toContain('reauthenticateForAction');
+        expect(text).toContain('assertFreshSameUser');
+        // la demande précédente est rejetée AVANT d'en ouvrir une nouvelle
+        expect(text.indexOf("pinSlot.cancel(new VaultError('cancelled'))")).toBeLessThan(text.indexOf('deviceContext()'));
+    });
+
+    test('sfetch accepte un jeton propre à la requête et ne le rejoue pas avec celui de la session', () => {
+        const text = readFileSync(join(ROOT, 'assets/utils/sfetch.ts'), 'utf8');
+        expect(text).toContain('authToken');
+        expect(text).toContain('keycloak.authenticated && !authToken');
     });
 
     test('la confirmation de l\'appareil ne garde ni n\'envoie le PIN', () => {
