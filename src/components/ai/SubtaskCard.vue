@@ -59,11 +59,11 @@ import {
  * Carte « Sous-tâche » (15 §2.7) : titre, profil en clair, modèle, état, durée, tokens, « a exécuté 2 actions » ; dépliée,
  * le flux en direct puis le résultat. Tout le texte vient d'un enfant (non fiable) : texte brut, borné en amont.
  */
-const props = defineProps<{ subtask: SubtaskView }>();
+const props = defineProps<{ subtask: SubtaskView; /** Dépliée dès l'affichage (aperçus, tests). */ startOpen?: boolean }>();
 
 const PROFILE_ICON: Record<SubagentProfile, string> = { synco: 'bi-diagram-2', web: 'bi-globe2', analyst: 'bi-clipboard-data' };
 
-const open = ref(false);
+const open = ref(props.startOpen === true);
 const stream = ref<HTMLElement | null>(null);
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;

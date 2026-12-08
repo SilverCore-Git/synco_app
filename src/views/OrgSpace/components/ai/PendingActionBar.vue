@@ -1,6 +1,6 @@
 <template>
 
-    <div class="action-card relative bg-(--bg2) border border-(--border-color) rounded-2xl p-4 shadow-2xl flex flex-col gap-3 overflow-hidden">
+    <div class="action-card relative bg-(--bg2) border border-(--border-color) rounded-2xl p-4 shadow-2xl flex flex-col gap-3 overflow-hidden" :class="{ 'is-bare': tool.name === 'request_model_access' }">
 
         <!-- L'IA pose une question : réponse rapide (options) ou texte libre -->
         <template v-if="tool.name === 'ask_question'">
@@ -257,6 +257,9 @@ function submitAnswer() {
     0% { transform: scale(0.8); opacity: 0.6; }
     80%, 100% { transform: scale(1.8); opacity: 0; }
 }
+
+/* La carte d'accord porte déjà son cadre : pas de carte dans la carte. */
+.action-card.is-bare { padding: 0; border: 0; background: transparent; box-shadow: none; animation: none; overflow: visible; }
 
 @media (prefers-reduced-motion: reduce) {
     .action-card { animation: none; }

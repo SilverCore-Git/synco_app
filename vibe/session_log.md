@@ -1723,3 +1723,16 @@ L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) 
 - Carte de saisie sécurisée `SecretKeyCard.vue` (montée par `secretKeyHost.ts`) ; garde `secretPasteGuard.ts` en tête de l'envoi d'`OrgAI.vue` et d'`AgentDockPanel.vue`.
 - Section rouge des hausses (`powerRaise.ts`, `PowerRaiseSection.vue` dans `PlanCard.vue` et la fenêtre du graphe), état relu par l'appareil, droits recontrôlés.
 - Vérifié : vue-tsc 0, `bun test src/services src/components src/assets` 1388/0, captures Firefox headless. Recette manuelle : exécution réelle des routes, délégation du mode autonome, clé posée.
+
+### L17-sub-app — cartes « Sous-tâche », statistiques, accord d'un autre fournisseur, 2026-12-08
+- `conversation/subagentFrames.ts` (nouveau) : trame `subagent` déchiffrée (`title` sous `subagent_title`, `delta` sous `ws:subagent:<epoch>:<seq>`, `toolCallId` comme `messageId`), énumérations fermées, texte brut borné (24 000 caractères, contrôle et invisibles écartés), états jamais « rouverts » ; carte reconstruite depuis le résultat de `spawn_subagent` après rechargement. Ajouts minimes à `events.ts`, `connection.ts`, `transcript.ts`, `useRuntimeConversation.ts`, `AIService.ts` (une ligne), `agentTypes.ts` (`ToolStep.subtask`).
+- `SubtaskCard.vue` (monté par `ToolStepItem.vue`) : titre, profil, modèle, palier, état, durée, « a exécuté 2 actions », tokens ; flux en direct puis résultat dépliables, jamais de `v-html`.
+- `aiUsageStats.ts`, `StatsTab.vue` : `model`, `tier`, `childId` de `usage` ; bloc « Sous-tâches » par palier et par modèle (mesures d'un même enfant distinguées par `epoch:seq`).
+- PC156 : `ModelAccessCard` montée dans `PendingActionBar` (`request_model_access`) ; l'appareil écrit l'accord par `POST …/model-grants`, puis dépose `answer` `{ "choice": … }`. L'appel `spawn_subagent` en attente prend le nom et les arguments de l'attente (`restoreModelAccessPending` au snapshot).
+- Vecteurs croisés : cas `subagent_title` / `ws:subagent` dans `conversation-fields.json` (généré par `scripts/e2ee-vectors/generate.ts`, rejoué côté Rust).
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1485+ réussis, 0 échec. Captures Firefox headless (clair, sombre, mobile) : ~/.cache/synco-l17subapp-preview/shots/final.
+
+### **Reste ouvert**
+Recette réelle contre un runtime : flux en direct, carte d'accord puis relance de l'enfant, repli après refus, délai de confirmation sans réponse.
