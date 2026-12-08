@@ -19,6 +19,8 @@ export interface PromptInput {
     resources: number;
     dmExcerpts: number;
     memoriesInjected: number;
+    /** `propose_memory` est offert (politique `agent_memory` ouverte et interrupteur allumé) ; absent = faux. */
+    memoryOffered?: boolean;
 }
 
 export class PromptCaseInvalid extends Error {
@@ -82,7 +84,7 @@ export function selectBlocks(i: PromptInput): string[] {
         on.add('references');
         if (i.resources > 0) on.add('resources');
         if (i.dmExcerpts > 0) on.add('dm_excerpt');
-        if (i.memoriesInjected > 0) on.add('memory');
+        if (i.memoryOffered === true || i.memoriesInjected > 0) on.add('memory');
     }
     if (i.effort === 'low') on.add('effort_low');
     if (i.effort === 'high') on.add('effort_high');

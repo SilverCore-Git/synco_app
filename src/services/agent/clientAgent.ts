@@ -6,6 +6,8 @@ import {
     DEFAULT_CONTEXT_TOKENS, applyCompaction, cleanSummary, messageChars, planCompaction, summaryRequest, thresholdTokens, tokensOf,
     type CompactionState,
 } from './clientAgentCompaction';
+import { countAttachments } from './attachmentCounts';
+import { withMemoryOffer } from './proposeMemoryTool';
 import { rememberToolDomains } from '@/components/ai/results/toolDomains';
 import { isMessagesDelegated, limitOf, mergeMessageHits, wantsMessages, type LocalSearchHit } from './searchEverythingMerge';
 
@@ -40,6 +42,8 @@ export interface ClientAgentDeps {
     contextTokens?: number;
     /** Souvenirs à injecter pour ce message (memoryInjection.ts) ; `null` ou absent : aucune mémoire (15 §4.3). */
     memoryFor?: (query: string) => Promise<{ items: readonly unknown[]; block: string } | null>;
+    /** `propose_memory` est-il offert ? (politique `agent_memory` ouverte et interrupteur allumé, PC160.) Absent : non. */
+    memoryOffered?: () => Promise<boolean>;
 }
 
 export interface PendingClientTool {
@@ -141,10 +145,13 @@ async function* runLoop(deps: ClientAgentDeps): AsyncGenerator<AgentEvent> {
         return;
     }
     if (deps.allowedTools) tools = tools.filter(t => deps.allowedTools!.includes(t.name));
+    // `propose_memory` seulement si la mémoire est utilisable : le manifeste est mis en cache par organisation, il ne suit pas l'interrupteur.
+    const memoryOn = deps.memoryOffered ? await deps.memoryOffered().catch(() => false) : false;
+    tools = withMemoryOffer(tools, memoryOn);
     // Point d'injection de la mémoire : une fois par tour, d'après le dernier message de l'utilisateur.
     const lastUser = [...deps.getMessages()].reverse().find(m => m?.role === 'user');
     const injection = deps.memoryFor ? await deps.memoryFor(typeof lastUser?.content === 'string' ? lastUser.content : '').catch(() => null) : null;
-    const system = buildClientAgentSystemPrompt(tools, deps.effort, injection ? { count: injection.items.length, block: injection.block } : null);
+    const system = buildClientAgentSystemPrompt(tools, deps.effort, injection ? { count: injection.items.length, block: injection.block } : null, countAttachments(deps.getMessages()));
     const untrustedSources = new Map(tools.flatMap(t => (t.untrusted ? [[t.name, t.untrusted] as [string, string]] : [])));
 
     for (let step = 0; step < MAX_STEPS; step++) {

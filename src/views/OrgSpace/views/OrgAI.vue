@@ -424,6 +424,7 @@ import { neverAutoTool } from '@/services/aiRuntime/planKinds/orgConfigClient';
 import { isDocumentationTool, runDocumentationTool } from '@/services/DocumentationService';
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
+import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
 
 
 // Le rendu markdown passe par MarkdownRender.vue (partagé avec le chat/les
@@ -791,6 +792,9 @@ const toLlmSearchHit = (hit: any) => {
 
 const executeClientTool = async (name: string, args: any, clientValue?: string): Promise<any> => {
   const orgId = route.params.orgId as string;
+
+  // Propose un souvenir sans rien écrire : seule la carte « Retenir », sur un clic, enregistre (PC134).
+  if (name === PROPOSE_MEMORY) return proposeMemoryResult(args);
 
   if (name === 'search_messages') {
     const query = args.query;
