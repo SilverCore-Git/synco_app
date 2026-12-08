@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { ApiPort, HttpMethod } from '@/services/aiRuntime/ports';
 import {
     addPolicyMembers, applyPolicyChange, disableWebAccess, enableWebAccess, fetchMyFeatures, webProviderLabel, listPolicies, listPolicyMembers, policyAnnouncement, PolicyApiError, setPolicyMode,
-    type PendingPolicyChange,
+    POLICY_FEATURES, SECURITY_SCREEN_FEATURES, type PendingPolicyChange,
 } from './aiFeaturePolicies';
+import { readFileSync } from 'node:fs';
 
 function fakeApi(handler: (method: HttpMethod, path: string, body?: unknown) => { status: number; body: unknown }): { api: ApiPort; calls: Array<{ method: string; path: string; body?: unknown }> } {
     const calls: Array<{ method: string; path: string; body?: unknown }> = [];
@@ -179,5 +180,14 @@ describe('accès web de l’agent (12 §11.3, PC92)', () => {
         expect(a.text).toContain('ne cherche plus sur internet');
         const one = policyAnnouncement(change({ feature: 'web_access', currentMode: 'list', nextMode: 'list', removed: [{ name: 'Inès', enabled: true }] }));
         expect(one.text).toContain("Inès utilise l'accès web de l'agent");
+    });
+
+    test("l'écran Sécurité affiche toutes les politiques, sous-agents et mémoire compris", () => {
+        expect(SECURITY_SCREEN_FEATURES).toContain('subagents');
+        expect(SECURITY_SCREEN_FEATURES).toContain('agent_memory');
+        expect([...SECURITY_SCREEN_FEATURES].sort()).toEqual([...POLICY_FEATURES].sort());
+        const view = readFileSync(new URL('../views/OrgSpace/views/settings/views/AISecuritySettings.vue', import.meta.url), 'utf8');
+        expect(view).toContain('SECURITY_SCREEN_FEATURES');
+        expect(view).not.toMatch(/FEATURES: PolicyFeature\[\] = \[/);
     });
 });

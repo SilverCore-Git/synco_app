@@ -70,7 +70,7 @@ import { useToast } from '@/composables/useToast';
 import Popup from '@/components/Popup.vue';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
-    fetchMyFeatures, listPolicies, listPolicyEvents, webProviderLabel,
+    fetchMyFeatures, listPolicies, SECURITY_SCREEN_FEATURES, listPolicyEvents, webProviderLabel,
     type PolicyAnnouncement, type WebProvider, type PolicyEvent, type PolicyFeature, type PolicySummary,
 } from '@/services/aiFeaturePolicies';
 import FeaturePolicyCard from './components/FeaturePolicyCard.vue';
@@ -80,8 +80,7 @@ const toast = useToast();
 const deps = runtimeDeps();
 const orgId = computed(() => openedOrg.value?.id ?? '');
 
-// `subagents` et `agent_memory` ont leur carte avec leur écran (L17-sub-app, L17-mem-app).
-const FEATURES: PolicyFeature[] = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'personal_ai_providers'];
+const FEATURES = SECURITY_SCREEN_FEATURES;
 const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés' };
 
 /**
