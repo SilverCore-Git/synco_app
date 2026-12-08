@@ -147,7 +147,7 @@ describe('mémoire : point d\'injection de la boucle locale', () => {
         const queries: string[] = [];
         const events: any[] = [];
         for await (const e of startClientAgentTurn({
-            orgId: 'o1', getMessages: () => [{ role: 'user', content: 'compare ces offres' }], chat, interrupt: () => {},
+            orgId: 'o-boucle-1', getMessages: () => [{ role: 'user', content: 'compare ces offres' }], chat, interrupt: () => {},
             memoryFor: async (q) => { queries.push(q); return { items, block }; },
         })) events.push(e);
         const system: string = seen[0][0].content;
@@ -160,7 +160,7 @@ describe('mémoire : point d\'injection de la boucle locale', () => {
     test('sans mémoire : ni bloc `memory` ni souvenirs', async () => {
         const seen: any[] = [];
         const chat = async function* (m: any[]) { seen.push(m); yield 'ok'; };
-        for await (const _ of startClientAgentTurn({ orgId: 'o1', getMessages: () => [{ role: 'user', content: 'yo' }], chat, interrupt: () => {}, memoryFor: async () => null })) { /* vide */ }
+        for await (const _ of startClientAgentTurn({ orgId: 'o-boucle-2', getMessages: () => [{ role: 'user', content: 'yo' }], chat, interrupt: () => {}, memoryFor: async () => null })) { /* vide */ }
         expect(seen[0][0].content).not.toContain('[MEMOIRE]');
         expect(seen[0][0].content).not.toContain("[MÉMOIRE DE L'UTILISATEUR]");
     });

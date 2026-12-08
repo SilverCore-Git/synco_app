@@ -86,6 +86,18 @@ async function memoryPolicyAllowed(deps: MemoryDeps, orgId: string, now: number)
     return allowed;
 }
 
+/**
+ * `propose_memory` offert au modèle : politique `agent_memory` ouverte pour la personne ET interrupteur du compte allumé
+ * (PC160), comme l'injection. Jamais d'exception : en cas de doute, l'outil n'est pas offert.
+ */
+export async function memoryOffered(deps: MemoryDeps, orgId: string, now: number = Date.now()): Promise<boolean> {
+    try {
+        return !!deps.userId() && (await isMemoryEnabled(deps, orgId)) && (await memoryPolicyAllowed(deps, orgId, now));
+    } catch {
+        return false;
+    }
+}
+
 export const forgetMemoryPolicy = (): void => policyCache.clear();
 
 /**

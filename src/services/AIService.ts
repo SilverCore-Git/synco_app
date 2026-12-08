@@ -13,7 +13,7 @@ import { subtaskPartsFromHistory } from './aiRuntime/conversation/subagentFrames
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
 import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
-import { memoryForTurn, serverMemoryContext, stripInjectedMemory } from './agent/memoryInjection';
+import { memoryForTurn, memoryOffered, serverMemoryContext, stripInjectedMemory } from './agent/memoryInjection';
 import { defaultMemoryDeps } from './aiMemory/memoryDefaults';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
@@ -888,6 +888,7 @@ const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),
     // Mémoire de l'agent (15 §4.3) : souvenirs déchiffrés sur l'appareil, injectés si la politique et l'interrupteur le permettent.
     memoryFor: (query) => memoryForTurn(defaultMemoryDeps(), orgId, query),
+    memoryOffered: () => memoryOffered(defaultMemoryDeps(), orgId),
 });
 
 /** Tour d'agent d'un moteur piloté par le navigateur. Le message de l'utilisateur est déjà dans aiSessionMessages. */

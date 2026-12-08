@@ -37,7 +37,8 @@
     "subagentsAllowed": "bool (parent runtime seulement)",
     "resources": "nombre de ressources épinglées",
     "dmExcerpts": "nombre d'extraits de MP",
-    "memoriesInjected": "nombre de souvenirs injectés"
+    "memoriesInjected": "nombre de souvenirs injectés",
+    "memoryOffered": "bool, facultatif (absent = faux) : l'outil propose_memory est offert (politique agent_memory ouverte et interrupteur du compte allumé)"
   },
   "cases": [
     {
@@ -136,7 +137,7 @@
         "memory",
         "effort_high"
       ],
-      "expectSha256": "f117752cc857597403c9a24877259816998782c8874886fb648579567e8555d0"
+      "expectSha256": "3372890bd98f403c2249c8da678bb8d8bef7ae21cec6f5fcb191693325fcf09d"
     },
     {
       "name": "runtime, politique subagents refusée",
@@ -197,7 +198,7 @@
         "memory",
         "effort_low"
       ],
-      "expectSha256": "11b4a2eb223c4830f6a3ef882c617408950d2042a0215aab2348989d77a96a21"
+      "expectSha256": "060f5bfe1f422b0a772075a8a5e9c3576ed46d533d72e5a5e40fd863729cd743"
     },
     {
       "name": "server, extrait de MP et ressource",
@@ -315,7 +316,7 @@
         "resources",
         "memory"
       ],
-      "expectSha256": "220e39d62da948a3ec51272925557b34e3fc5e16d5fb2e76c4f16198683e6b0f"
+      "expectSha256": "6c7584a2d8e1bf3cf4f31988bb2c51b9b50d2aa4d7bfea56685233980c1925ed"
     },
     {
       "name": "enfant synco, palier light (effort bas)",
@@ -551,7 +552,71 @@
         "memoriesInjected": 0
       },
       "expect": "prompt_case_invalid"
+    },
+    {
+      "name": "runtime, mode plan, propose_memory offert sans souvenir",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 0,
+        "dmExcerpts": 0,
+        "memoriesInjected": 0,
+        "memoryOffered": true
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "plan_mode",
+        "background",
+        "org_config",
+        "references",
+        "memory"
+      ],
+      "expectSha256": "785702faa34f6f533dd920869b0452fb84a1641dc65b49e68c32f4d1786fae39"
+    },
+    {
+      "name": "runtime, mode plan, ressources et extrait de MP",
+      "input": {
+        "role": "parent",
+        "regime": "runtime",
+        "toolFormat": "native",
+        "mode": "plan",
+        "effort": "medium",
+        "profile": null,
+        "hasDeferredTools": false,
+        "subagentsAllowed": false,
+        "resources": 2,
+        "dmExcerpts": 1,
+        "memoriesInjected": 0
+      },
+      "expect": "ok",
+      "expectBlocks": [
+        "identity",
+        "tools_native",
+        "untrusted",
+        "confidentiality",
+        "ask_question",
+        "steps",
+        "plan_mode",
+        "background",
+        "org_config",
+        "references",
+        "resources",
+        "dm_excerpt"
+      ],
+      "expectSha256": "99ac4956158ce1e535594b9fd8ba7ff5783f59e3e459c5222ac88d88a074bf59"
     }
   ],
-  "blocksSha256": "4e5471ac9f9bb04db4338162a0d64844718fa5810cd455b721a03ed68889f5b7"
+  "blocksSha256": "f372476dac8d0840b4683061b5df4fcac5a60b280ba4ef29d1a5fd1e04514a28"
 }

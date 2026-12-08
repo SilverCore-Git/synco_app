@@ -1756,3 +1756,9 @@ Recette réelle contre un runtime : flux en direct, carte d'accord puis relance 
 
 #### **Reste ouvert**
 Recette Firefox avec une vraie API : première écriture, « Tout effacer » depuis un autre appareil, délégation de `MK` au runtime, clic « Retenir » depuis une conversation runtime. L'API ne publie pas le compteur de `mkVersion` (l'appareil le cherche en montant).
+### L17-fix — corrections de la revue d'ensemble L17 (app), 2026-12-08
+
+- **D2** : l'écran « Sécurité de Synco AI » affiche toutes les politiques (`SECURITY_SCREEN_FEATURES`), dont « Sous-agents » et « Mémoire de l'agent », fermées par défaut (PC146). Captures : ~/.cache/synco-l17fix-preview/shots/final/sec-light-desktop.png, sec-dark-desktop.png (harnais Firefox headless, API simulée).
+- **D1** : `propose_memory` dans le régime client : offert seulement si `memoryOffered` (politique `agent_memory` ouverte et interrupteur allumé, `memoryInjection.ts`), répondu par l'appareil `{ status: 'proposed' }` (`proposeMemoryTool.ts`, branche de `executeClientTool`) sans rien écrire ; seule la carte « Retenir » écrit. Bloc `memory` du prompt aligné sur l'offre (`memoryOffered`, vecteurs régénérés).
+- **D3** : `countAttachments` (transcript du régime client) alimente `resources` et `dmExcerpts` du prompt. Hors régime `runtime` aucun message ne porte encore de pièce jointe (§3.6, hors périmètre) : les comptes y valent 0 pour l'instant.
+- Vérifié : vue-tsc 0 (erreur volontaire détectée), `bun test src/services src/components src/assets` 1561 réussis, 6 échecs identiques à ceux de HEAD (`clientAgent.test.ts`, pollution de `mock.module('sfetch')` quand les fichiers tournent ensemble ; chacun passe seul).

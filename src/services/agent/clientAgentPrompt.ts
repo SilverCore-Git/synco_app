@@ -1,4 +1,5 @@
 import { assemblePrompt } from "./prompt/assemble";
+import { PROPOSE_MEMORY } from "./proposeMemoryTool";
 
 /** Une entrée du manifeste GET /api/orgs/:orgId/ai/tools (source unique, partagée avec les providers serveur). */
 export interface AgentToolSpec {
@@ -62,6 +63,8 @@ export const buildClientAgentSystemPrompt = (
     effort: 'low' | 'medium' | 'high' = 'medium',
     /** Mémoire injectée (15 §4.3) : le bloc `memory` s'ajoute aux blocs, le texte des souvenirs suit hors de l'empreinte. */
     memory?: { count: number; block: string } | null,
+    /** Pièces jointes réelles du transcript (blocs `resources` et `dm_excerpt`, 15 §5.2) ; absent = aucune. */
+    attachments?: { resources: number; dmExcerpts: number },
 ): string => {
     const head = assemblePrompt({
         role: 'parent',
@@ -72,9 +75,11 @@ export const buildClientAgentSystemPrompt = (
         profile: null,
         hasDeferredTools: false,
         subagentsAllowed: false,
-        resources: 0,
-        dmExcerpts: 0,
+        resources: attachments?.resources ?? 0,
+        dmExcerpts: attachments?.dmExcerpts ?? 0,
         memoriesInjected: memory?.count ?? 0,
+        // Le bloc `memory` invite à appeler `propose_memory` : il suit l'offre réelle de l'outil.
+        memoryOffered: tools.some(t => t.name === PROPOSE_MEMORY),
     });
     return `${head}${memory ? `\n\n${memory.block}` : ''}\n\n[OUTILS DISPONIBLES]\n${tools.map(describeTool).join('\n')}`;
 };

@@ -7,6 +7,9 @@ import type { ApiPort } from '@/services/aiRuntime/ports';
 
 export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers'] as const;
 export type PolicyFeature = (typeof POLICY_FEATURES)[number];
+
+/** Politiques affichées, dans l'ordre, par l'écran « Sécurité de Synco AI » : toutes, chacune fermée par défaut (PC146). */
+export const SECURITY_SCREEN_FEATURES: readonly PolicyFeature[] = POLICY_FEATURES;
 export type PolicyMode = 'all' | 'none' | 'list';
 
 export interface PolicySummary {
