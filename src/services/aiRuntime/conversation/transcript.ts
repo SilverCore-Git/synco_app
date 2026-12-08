@@ -5,6 +5,7 @@
  */
 import type { ToolStep, TurnPart } from '@/views/OrgSpace/components/ai/agentTypes';
 import type { AgentStreamEvent } from './events';
+import { SPAWN_TOOL, applySubagentFrame, viewFromResult } from './subagentFrames';
 
 export const PLAN_TOOL = 'propose_actions';
 
@@ -99,6 +100,7 @@ export function applyAgentEvent(messages: TranscriptMessage[], st: TranscriptSta
         case 'tool_call_result': {
             const t = turn(messages, st);
             const tool = upsertTool(t.parts!, ev.toolCallId, { name: ev.name, status: ev.result && typeof ev.result === 'object' && typeof (ev.result as { error?: unknown }).error === 'string' ? 'error' : 'done', result: ev.result });
+            if (tool && ev.name === SPAWN_TOOL) tool.subtask = viewFromResult(tool.args, ev.result, tool.subtask) ?? tool.subtask;
             return tool ? null : 'plan';
         }
         case 'error': {
@@ -114,6 +116,11 @@ export function applyAgentEvent(messages: TranscriptMessage[], st: TranscriptSta
             if (!t.parts!.some(p => p.type === 'artifact' && p.artifactId === ev.artifactId)) {
                 t.parts!.push({ type: 'artifact', messageId: ev.messageId, toolCallId: ev.toolCallId, artifactId: ev.artifactId });
             }
+            return null;
+        }
+        case 'subagent': {
+            const { type: _type, ...frame } = ev;
+            applySubagentFrame(turn(messages, st).parts!, frame);
             return null;
         }
         case 'status': return null;

@@ -6,6 +6,7 @@
  */
 import { decryptAiFieldStrict, encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
 import { AttachmentsError, sealAttachments, supportsAttachments, type MessageAttachments } from './attachments';
+import { decodeSubagentFrame } from './subagentFrames';
 import type { ConversationStatus, JsonLike, RuntimeEvent, SnapshotState, UsageFrame } from './events';
 
 export type LinkState =
@@ -333,7 +334,17 @@ export class RuntimeConnection {
                 const messageId = str(f.messageId);
                 if (!messageId) return null;
                 const u: UsageFrame = { messageId, promptTokens: num(f.promptTokens), completionTokens: num(f.completionTokens), totalTokens: num(f.totalTokens), reasoningTokens: num(f.reasoningTokens) };
+                // `model`, `tier`, `childId` (05 §5.3) : listes fermées ou identifiants ; absents d'un runtime ancien.
+                const model = str(f.model);
+                if (model && model.length <= 512) u.model = model;
+                if (f.tier === 'light' || f.tier === 'main' || f.tier === 'strong') u.tier = f.tier;
+                const childId = str(f.childId);
+                if (childId && /^[a-z0-9]{1,16}$/.test(childId)) { u.childId = childId; u.epoch = epoch; u.seq = seq; }
                 return { t, ...u };
+            }
+            if (t === 'subagent') {
+                const frame = await decodeSubagentFrame(ck, sessionId, f, epoch, seq);
+                return frame ? { t, ...frame } : null;
             }
             if (t === 'error') {
                 const code = str(f.code) ?? 'internal';

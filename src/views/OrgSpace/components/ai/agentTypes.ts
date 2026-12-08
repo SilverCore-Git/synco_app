@@ -1,4 +1,5 @@
 import { planClientTool } from '@/services/aiRuntime/planKinds';
+import type { SubtaskView } from '@/services/aiRuntime/conversation/subagentFrames';
 
 export type ToolStepStatus = 'pending' | 'executing' | 'done' | 'rejected' | 'error';
 
@@ -13,6 +14,8 @@ export interface ToolStep {
     result?: any;
     /** Message assistant qui porte l'appel (identifiant stocké), pour rattacher un artefact (13 §6.2). */
     messageId?: string;
+    /** Sous-tâche portée par un appel `spawn_subagent` (15 §2.7) : état et flux en direct, texte brut. */
+    subtask?: SubtaskView;
 }
 
 /** Statuts de point affichables par TimelineGutter — ceux des tools, plus 'text'/'thinking' pour les segments sans ToolStep. */
@@ -53,6 +56,8 @@ export const TOOL_LABELS: Record<string, { label: string; icon: string }> = {
     create_email_report: { label: "Création d'un rapport e-mail", icon: 'bi-envelope-paper' },
     list_email_reports: { label: 'Liste des rapports e-mail', icon: 'bi-envelope-paper' },
     update_steps: { label: 'Mise à jour des étapes', icon: 'bi-list-check' },
+    spawn_subagent: { label: 'Sous-tâche', icon: 'bi-diagram-2' },
+    request_model_access: { label: 'Accord pour une sous-tâche', icon: 'bi-box-arrow-up-right' },
     web_search: { label: 'Recherche sur internet', icon: 'bi-globe2' },
     web_fetch: { label: 'Lecture d’une page web', icon: 'bi-file-earmark-text' },
 };

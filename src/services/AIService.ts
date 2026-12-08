@@ -9,6 +9,7 @@ import {
 import sfetch from '@/assets/utils/sfetch';
 import { encryptForPeer, decryptFromPeer, privateKey, decryptAiField, encryptAiField } from '@/assets/utils/crypto';
 import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conversation/transcript';
+import { subtaskPartsFromHistory } from './aiRuntime/conversation/subagentFrames';
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
 import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
@@ -798,7 +799,7 @@ export const loadSession = async (id: string) => {
             }
 
             // Conversation runtime : un appel `propose_actions` de l'historique redevient une carte de plan.
-            if (session.regime === 'runtime' && Array.isArray(loadedMessages)) { planPartsFromHistory(loadedMessages); artifactPartsFromHistory(loadedMessages); }
+            if (session.regime === 'runtime' && Array.isArray(loadedMessages)) { planPartsFromHistory(loadedMessages); artifactPartsFromHistory(loadedMessages); subtaskPartsFromHistory(loadedMessages); }
             aiSessionMessages.value = loadedMessages;
             alignProviderWithSession(regime);
         }
