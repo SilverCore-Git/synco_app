@@ -13,7 +13,7 @@
         </div>
 
         <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
-            <PrivacyPanel icon="bi-database" :title="`Types de données${overview.data.value ? ` (${rows.length}${rows.length !== overview.data.value.items.length ? ` sur ${overview.data.value.items.length}` : ''})` : ''}`">
+            <PrivacyPanel class="self-start" icon="bi-database" :title="`Types de données${overview.data.value ? ` (${rows.length}${rows.length !== overview.data.value.items.length ? ` sur ${overview.data.value.items.length}` : ''})` : ''}`">
                 <template #action>
                     <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                         <input v-model="text" :class="UI.input + ' sm:!w-48'" placeholder="Rechercher un type" aria-label="Rechercher un type de donnée" />

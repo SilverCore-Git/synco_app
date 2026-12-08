@@ -1,6 +1,6 @@
 <template>
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <PrivacyPanel icon="bi-inbox" title="Demandes des personnes">
+        <PrivacyPanel class="self-start" icon="bi-inbox" title="Demandes des personnes">
             <template #action>
                 <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                     <input v-model="number" :class="UI.input + ' sm:!w-44'" placeholder="N° de demande" aria-label="Filtrer par numéro de demande" />

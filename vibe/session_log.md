@@ -1774,3 +1774,17 @@ Documentaire seulement : aucun code, aucun test concerné.
 
 #### **Reste ouvert**
 Porte G (D9). Mesures à faire en recette : facteur temps réel par appareil, WebGPU dans les WebView Android et Tauri Linux, qualité de Whisper `base`/`small` en français.
+
+### R11 — écrans RGPD du panel admin dans l'app (/root/privacy), 2026-12-08
+
+#### **Fait**
+- Routes `/root/privacy`, `/root/privacy/requests`, `/root/privacy/log` (enfants de `/root`, sous la garde `isAdmin`), entrée « Données personnelles » dans `AdminPanel.vue`.
+- `services/adminPrivacy/` : types, formatage, messages (codes statiques), client `sfetch` + `pathSegment`, garde `sendGuarded`/`guardedCall`, chargements réactifs sans cache. `views/admin/privacy/` : 20 composants Vue portés de synco_admin (R5), sans React ni TanStack Query.
+- Actions destructrices (purge, effacement, changement ou retrait de durée) : aperçu, motif, case + phrase tapée (`ConfirmDelete.vue`), puis confirmation de l'appareil juste avant l'envoi (`composables/useDeviceConfirm.ts`, qui réutilise `withAccountKey` comme Paramètres › Appareils : PIN local, passkey, biométrie ou clic de l'extension selon le coffre ; échec fermé sans coffre local). Le PIN ne quitte pas l'appareil.
+- Rien n'est écrit en IndexedDB, localStorage ni cache ; l'état vit dans `PrivacyLayout` et disparaît en quittant la section.
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` : tous réussis ; tests ajoutés dans `services/adminPrivacy/adminPrivacy.test.ts`. Captures : ~/.cache/synco-r11-preview/shots/final.
+
+#### **Reste ouvert**
+Recette manuelle réelle avec un compte admin et un compte référent ; `DevicesSecurity.vue` garde sa propre copie de la logique de confirmation (à factoriser dans `useDeviceConfirm`) ; doc `runtime-synco-ai.md` et recette à mettre à jour sur leur branche.
