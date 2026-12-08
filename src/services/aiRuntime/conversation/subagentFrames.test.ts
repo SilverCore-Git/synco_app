@@ -161,7 +161,7 @@ describe('liaison : trame subagent et usage de l\'enfant', () => {
     }
     test('décodée en évènement, usage avec model, tier, childId', async () => {
         const s = new Sock(); const events: RuntimeEvent[] = [];
-        const deps: ConnectionDeps = { sessionId: SID, ck, fetchTicket: async () => ({ ticket: 't', url: 'https://rt.example.com' }), openSocket: () => s, deposit: async () => 201, setTimeout: () => 1, clearTimeout: () => {}, random: () => 0.5, uuid: () => 'u', nowIso: () => 'n' };
+        const deps: ConnectionDeps = { sessionId: SID, ck, fetchTicket: async () => ({ ticket: 't', url: 'https://rt.example.com' }), openSocket: () => s, deposit: async () => 201, fetchPending: async () => null, setTimeout: () => 1, clearTimeout: () => {}, random: () => 0.5, uuid: () => 'u', nowIso: () => 'n' };
         const c = new RuntimeConnection(deps, { onEvent: e => events.push(e), onState: () => {} });
         c.start();
         await new Promise(r => setTimeout(r, 5));

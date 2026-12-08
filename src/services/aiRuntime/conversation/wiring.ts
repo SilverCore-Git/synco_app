@@ -48,6 +48,7 @@ export function createConnectionDeps(orgId: string, sessionId: string, ck: Crypt
             const res = await sfetch(`${sessionPath(orgId, sessionId)}/inbox`, { method: 'POST', body: JSON.stringify(item) });
             return res.status;
         },
+        fetchPending: () => fetchPendingToolCall(orgId, sessionId),
         setTimeout: (fn, ms) => setTimeout(fn, ms),
         clearTimeout: h => clearTimeout(h as ReturnType<typeof setTimeout>),
         random: () => Math.random(),

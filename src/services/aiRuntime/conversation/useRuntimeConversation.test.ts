@@ -32,11 +32,13 @@ async function setup() {
     const usage: { sessionId: string; messageId: string }[] = [];
     let reloads = 0, tid = 0;
     const messages = ref<TranscriptMessage[]>([{ role: 'user', content: 'Avant' }]);
+    const pending = { value: null as unknown };
     const connDeps: ConnectionDeps = {
         sessionId: SID, ck,
         fetchTicket: async () => ({ ticket: 'srt1.t', url: 'https://rt.example.com' }),
         openSocket: () => { const s = new FakeSocket(); sockets.push(s); return s; },
         deposit: async i => { deposits.push(i); return 201; },
+        fetchPending: async () => pending.value,
         setTimeout: (fn, ms) => { const t = { fn, ms, live: true, id: ++tid }; timers.push(t); return t.id; },
         clearTimeout: h => { const t = timers.find(x => x.id === h); if (t) t.live = false; },
         random: () => 0.5, uuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', nowIso: () => '2026-11-23T10:00:00.000Z',
@@ -55,7 +57,7 @@ async function setup() {
     s.onopen?.();
     s.push({ v: 1, t: 'ready', status: 'idle', rev: 1, epoch: 2, lastSeq: 0, mode: 'idle' });
     await flush();
-    return { conv, messages, s, sockets, deposits, usage, timers, flush, reloads: () => reloads };
+    return { conv, messages, s, sockets, deposits, usage, timers, flush, reloads: () => reloads, pending };
 }
 
 describe('conversation runtime', () => {
@@ -115,7 +117,10 @@ describe('conversation runtime', () => {
 
     test('confirmation, réponse et annulation partent par le socket', async () => {
         const h = await setup();
+        const seal = (id: string) => encryptAiFieldStrict(ck, SID, id, 'pending_tool_call', JSON.stringify({ v: 2, id, name: 'create_task', args: {}, nonce: 'n-1', guard: null, accepted: false }));
+        h.pending.value = { id: 'call_1', name: 'create_task', args: await seal('call_1') };
         await h.conv.confirm('call_1', true);
+        h.pending.value = { id: 'call_2', name: 'create_task', args: await seal('call_2') };
         await h.conv.confirm('call_2', false);
         await h.conv.answer('call_3', 'Oui');
         await h.conv.cancel();
@@ -138,10 +143,10 @@ describe('conversation runtime', () => {
         expect(h.messages.value[1]!.parts![2]).toEqual({ type: 'text', text: ' suite' });
     });
 
-    test('snapshot : le pendingToolCall (avec son guard web) est conservé pour la lecture des motifs (L15z)', async () => {
+    test('snapshot : le pendingToolCall (avec son guard web et son aléa) est conservé pour la lecture des motifs (L15z, L20)', async () => {
         const h = await setup();
-        const guard = await encryptAiFieldStrict(ck, SID, 'call_w', 'web_guard', JSON.stringify({ v: 1, reasons: ['member_name'], spans: [] }));
-        const state = JSON.stringify({ messages: [{ role: 'user', content: 'Cherche' }], status: 'awaiting_confirmation', pendingToolCall: { id: 'call_w', name: 'web_search', guard } });
+        const guard = JSON.stringify({ v: 1, reasons: ['member_name'], spans: [] });
+        const state = JSON.stringify({ messages: [{ role: 'user', content: 'Cherche' }], status: 'awaiting_confirmation', pendingToolCall: { id: 'call_w', name: 'web_search', guard, nonce: 'n-1' } });
         h.s.push({ v: 1, t: 'snapshot', epoch: 3, seq: 4, state: await encryptAiFieldStrict(ck, SID, '__snapshot__', 'snapshot:3:4', state) });
         await h.flush();
         expect(h.conv.snapshotPending.value).toMatchObject({ id: 'call_w', guard });

@@ -1,11 +1,11 @@
 /**
  * Confirmation d'un appel web du runtime (synco_ai_runtime/docs/plan/10 §4.4 ; PC93). Le worker n'envoie rien
- * et attend l'accord de l'utilisateur ; le `pendingToolCall` porte un champ `guard` chiffré sous `CK`
- * (`gcm1:`, AAD `sessionId:<toolCallId>:web_guard`), clair `{ v: 1, reasons, spans }`, positions en unités
- * UTF-16 dans la chaîne affichée (requête, ou URL complète). Lecture rétrocompatible : sans `guard`, la carte
- * reste une confirmation sans motif. Texte seulement : aucun HTML, aucun lien.
+ * et attend l'accord de l'utilisateur ; la garde, clair `{ v: 1, reasons, spans }` (positions en unités UTF-16 dans
+ * la chaîne affichée : requête, ou URL complète), est scellée avec l'appel (`pendingSeal.ts`, L20 SR1) : lue dans
+ * le snapshot ou dans `pendingToolCall.args` ouvert sous `CK`, jamais dans un champ en clair que le serveur pourrait
+ * retirer. Sans garde scellée, l'envoi web n'est pas confirmable. Texte seulement : aucun HTML, aucun lien.
  */
-import { decryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
+import { resolvePendingSeal } from './pendingSeal';
 
 export const WEB_GUARD_TOOLS: readonly string[] = ['web_search', 'web_fetch'];
 export const isWebGuardTool = (name: string): boolean => WEB_GUARD_TOOLS.includes(name);
@@ -89,6 +89,8 @@ export function guardedText(name: string, args: unknown): string | null {
 }
 
 export interface GuardSources {
+    /** `pendingToolCall` du dernier snapshot (clair, authentifié par `CK`) ; `null` s'il ne porte pas l'appel. */
+    snapshotPending?(): unknown;
     /** `pendingToolCall` de la conversation, lu par l'API (chiffré). */
     fetchPending(): Promise<unknown>;
     /** Clé `CK` de la conversation. */
@@ -96,16 +98,15 @@ export interface GuardSources {
 }
 
 /**
- * Motifs de la garde de l'appel `toolCallId` : lus dans le `pendingToolCall` de l'API, déchiffrés sous `CK`.
- * `null` : pas de garde (ancien worker, appel différent) ; lève si le champ est présent mais illisible.
+ * Motifs de la garde de l'appel `toolCallId`, lus dans l'attente scellée (snapshot, sinon API ouverte sous `CK`).
+ * Lève si l'attente n'est pas vérifiable (`pending_unverified` : ancien format, forgée, autre appel) ou si elle ne
+ * porte pas de garde lisible (`web_guard_missing`, `web_guard_unreadable`).
  */
-export async function loadWebGuard(src: GuardSources, sessionId: string, toolCallId: string): Promise<WebGuard | null> {
-    const pending = await src.fetchPending();
-    if (!isRec(pending) || pending.id !== toolCallId || typeof pending.guard !== 'string') return null;
-    const clear = pending.guard.startsWith('gcm1:')
-        ? await decryptAiFieldStrict(await src.openKey(), sessionId, toolCallId, 'web_guard', pending.guard)
-        : null;
-    const g = clear === null ? null : parseGuard(clear);
+export async function loadWebGuard(src: GuardSources, sessionId: string, toolCallId: string): Promise<WebGuard> {
+    const seal = await resolvePendingSeal({ snapshotPending: () => src.snapshotPending?.() ?? null, fetchPending: src.fetchPending, openKey: src.openKey }, sessionId, toolCallId);
+    if (!seal) throw new Error('pending_unverified');
+    if (seal.guard === null) throw new Error('web_guard_missing');
+    const g = parseGuard(seal.guard);
     if (!g) throw new Error('web_guard_unreadable');
     return g;
 }
