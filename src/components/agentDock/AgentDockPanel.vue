@@ -118,6 +118,7 @@
         v-if="pendingTool"
         :tool="pendingTool"
         :org-id="entry.orgId"
+        :session-id="entry.sessionId"
         :guard="webGuard"
         :guard-state="webGuardState"
         @accept="decide(true)"
@@ -262,7 +263,7 @@ function decide(accept: boolean, value?: string): void {
   // L'envoi d'image n'est pas pris en charge avec le runtime : on ne confirme pas à l'aveugle.
   if (tool.name === 'request_image_upload') { runtime.error.value = "L'envoi d'image n'est pas encore pris en charge avec le runtime."; return; }
   tool.status = accept ? 'executing' : 'rejected';
-  if (tool.name === 'ask_question') void runtime.answer(tool.toolCallId, accept ? (value ?? '') : '');
+  if (tool.name === 'ask_question' || tool.name === 'request_model_access') void runtime.answer(tool.toolCallId, accept ? (value ?? '') : '');
   else void runtime.confirm(tool.toolCallId, accept);
 }
 

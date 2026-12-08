@@ -337,6 +337,7 @@
             <PendingActionBar
               :tool="pendingAction.tool"
               :org-id="(route.params.orgId as string)"
+              :session-id="activeSessionId"
               :guard="webGuard"
               :guard-state="webGuardState"
               @accept="acceptPendingAction()"
@@ -927,7 +928,8 @@ const { guard: webGuard, state: webGuardState } = useWebGuard({
 /** Décision sur un outil en attente d'une conversation runtime : le runtime reprend et le flux continue. */
 function decideOnRuntime(tool: ToolStep, accept: boolean, value?: string) {
   tool.status = accept ? 'executing' : 'rejected';
-  if (tool.name === 'ask_question') void runtime.answer(tool.toolCallId, accept ? (value ?? '') : '');
+  // `request_model_access` : la carte a déjà écrit l'accord (appareil), la réponse réveille le runtime (15 §6.6).
+  if (tool.name === 'ask_question' || tool.name === 'request_model_access') void runtime.answer(tool.toolCallId, accept ? (value ?? '') : '');
   else void runtime.confirm(tool.toolCallId, accept);
 }
 

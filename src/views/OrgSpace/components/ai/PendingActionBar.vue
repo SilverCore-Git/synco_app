@@ -33,6 +33,11 @@
             </form>
         </template>
 
+        <!-- Autre fournisseur ou modèle pour une sous-tâche (15 §6.6) : l'accord est écrit par l'appareil, jamais par le runtime -->
+        <ModelAccessCard v-else-if="tool.name === 'request_model_access' && modelRequest && sessionId"
+            :api="runtimeDeps().api" :org-id="orgId || openedOrg?.id || ''" :session-id="sessionId" :tool-call-id="tool.toolCallId" :request="modelRequest"
+            @decided="(choice) => $emit('answer', JSON.stringify({ choice }))" />
+
         <!-- Upload d'image (ex: logo d'un espace) -->
         <template v-else-if="tool.name === 'request_image_upload'">
             <div class="flex items-center gap-3 text-sm text-(--text) font-medium">
@@ -117,6 +122,9 @@ import { summaryModules } from '@/components/ai/summaries/summaryModules';
 import { supportPreview } from '@/components/ai/summaries/supportPreview';
 import { orgResolver } from '@/services/aiRuntime/plan/planEnv';
 import OrgConfigConfirm from '@/components/ai/OrgConfigConfirm.vue';
+import ModelAccessCard from '@/components/ai/ModelAccessCard.vue';
+import { modelAccessRequest } from '@/services/aiRuntime/conversation/subagentFrames';
+import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { CONFIG_TOOL } from '@/services/aiRuntime/planKinds/orgConfigArgs';
 import { guardedText, guardReasonText, guardSegments, isWebGuardTool, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
 
@@ -124,7 +132,7 @@ import { guardedText, guardReasonText, guardSegments, isWebGuardTool, type WebGu
  * `guard` / `guardState` : motifs de la garde web déchiffrés par la vue (runtime seulement) ; sans eux, la carte
  * web montre quand même le texte exact et les boutons « Envoyer / Ne pas envoyer ».
  */
-const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error'; /** Org de la conversation. */ orgId?: string }>();
+const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error'; /** Org de la conversation. */ orgId?: string; /** Conversation (carte d'accord d'un autre fournisseur). */ sessionId?: string | null }>();
 const emit = defineEmits<{
     accept: [];
     'always-accept': [];
@@ -183,6 +191,8 @@ const summary = computed(() => {
         default: return '';
     }
 });
+
+const modelRequest = computed(() => (props.tool.name === 'request_model_access' ? modelAccessRequest(args.value) : null));
 
 const support = computed(() => supportPreview(props.tool.name, args.value ?? {}));
 
