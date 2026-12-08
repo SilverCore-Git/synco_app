@@ -1736,3 +1736,6 @@ L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) 
 
 ### **Reste ouvert**
 Recette réelle contre un runtime : flux en direct, carte d'accord puis relance de l'enfant, repli après refus, délai de confirmation sans réponse.
+
+### L17-sub-app — revue de sécurité, 2026-12-08
+- `modelAccessRequest` : `provider` et `modelId` nettoyés (`oneLine` : contrôle et bidi retirés) ; `provider` doit satisfaire `isProviderId` et ne pas avoir été modifié par le nettoyage, sinon carte invalide. `ModelAccessCard` n'affiche plus que le nom d'un fournisseur d'org (plus de repli sur `kindMeta`, PC143). Carte invalide : branche dédiée de `PendingActionBar`, un seul bouton qui dépose `{ "choice": "refuse" }`.

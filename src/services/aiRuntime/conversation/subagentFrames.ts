@@ -10,6 +10,7 @@
  *   depuis le résultat de l'appel (`viewFromResult`), sans flux en direct.
  */
 import { decryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
+import { isProviderId, type AiProviderId } from '@/services/aiProviders';
 import type { ToolStep, TurnPart } from '@/views/OrgSpace/components/ai/agentTypes';
 
 export const SPAWN_TOOL = 'spawn_subagent';
@@ -250,13 +251,20 @@ export function restoreModelAccessPending(messages: ReadonlyArray<HistoryMessage
     }
 }
 
-/** Demande lue dans les arguments de l'attente : fournisseur, modèle, titre (texte brut, bornés). */
-export function modelAccessRequest(args: unknown): { provider: string; modelId: string; title?: string } | null {
+/**
+ * Demande lue dans les arguments de l'attente : fournisseur, modèle, titre (texte brut, bornés, caractères de contrôle et
+ * bidi retirés). Le fournisseur doit être un fournisseur d'org connu (`isProviderId`) : jamais un fournisseur personnel
+ * ni un nom libre (PC143). `null` : carte invalide, qui vaut refus.
+ */
+export function modelAccessRequest(args: unknown): { provider: AiProviderId; modelId: string; title?: string } | null {
     let a: unknown = args;
     if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return null; } }
     if (!isRec(a)) return null;
-    const provider = str(a.provider), modelId = str(a.modelId);
-    if (!provider || !modelId || provider.length > 64 || modelId.length > 512) return null;
+    const rawProvider = str(a.provider), rawModel = str(a.modelId);
+    if (!rawProvider || !rawModel || rawProvider.length > 64 || rawModel.length > 512) return null;
+    const provider = oneLine(rawProvider, 64), modelId = oneLine(rawModel, 512);
+    if (!isProviderId(provider) || provider !== rawProvider || !modelId) return null;
     const title = str(a.title);
-    return { provider, modelId, ...(title ? { title: oneLine(title, MAX_TITLE_CHARS) } : {}) };
+    const cleanTitle = title ? oneLine(title, MAX_TITLE_CHARS) : '';
+    return { provider, modelId, ...(cleanTitle ? { title: cleanTitle } : {}) };
 }

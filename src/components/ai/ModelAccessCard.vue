@@ -41,8 +41,7 @@
 import { computed, ref } from 'vue';
 import type { ApiPort } from '@/services/aiRuntime/ports';
 import { GRANT_CHOICES, GrantApiError, createModelGrant, grantErrorMessage, type GrantChoice } from '@/services/aiModelGrants';
-import { kindMeta } from '@/services/aiPersonalProviders';
-import { getProviderMeta, isProviderId } from '@/services/aiProviders';
+import { getProviderMeta, type AiProviderId } from '@/services/aiProviders';
 
 /**
  * Carte de `request_model_access` (15 §6.6). L'appareil écrit l'accord par la route utilisateur ; le parent de la carte
@@ -54,7 +53,7 @@ const props = defineProps<{
     orgId: string;
     sessionId: string;
     toolCallId: string;
-    request: { provider: string; modelId: string; title?: string };
+    request: { provider: AiProviderId; modelId: string; title?: string };
 }>();
 
 const emit = defineEmits<{ (e: 'decided', choice: GrantChoice): void }>();
@@ -64,11 +63,8 @@ const busy = ref(false);
 const error = ref('');
 const decided = ref<GrantChoice | null>(null);
 
-const providerName = computed(() => {
-    const id = props.request.provider;
-    if (isProviderId(id)) return getProviderMeta(id).name;
-    return kindMeta(id)?.name ?? id;
-});
+/** Fournisseur d'org seulement (`modelAccessRequest` a refusé tout autre nom) : jamais un fournisseur personnel (PC143). */
+const providerName = computed(() => getProviderMeta(props.request.provider).name);
 
 const decidedText = computed(() => {
     switch (decided.value) {

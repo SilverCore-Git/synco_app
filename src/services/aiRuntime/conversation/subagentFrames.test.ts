@@ -139,6 +139,19 @@ describe('carte d\'accord (PC156)', () => {
         expect(modelAccessRequest('pas du json')).toBeNull();
         expect(modelAccessRequest({ provider: 'p'.repeat(65), modelId: 'm' })).toBeNull();
     });
+
+    test('fournisseur hors liste (personnel, nom libre) ou caché par des caractères invisibles : carte invalide (PC143)', () => {
+        expect(modelAccessRequest({ provider: 'personal:ollama', modelId: 'm' })).toBeNull();
+        expect(modelAccessRequest({ provider: 'Mon serveur', modelId: 'm' })).toBeNull();
+        expect(modelAccessRequest({ provider: 'mist\u200Bral', modelId: 'm' })).toBeNull();
+        expect(modelAccessRequest({ provider: '\u202Emistral', modelId: 'm' })).toBeNull();
+        expect(modelAccessRequest({ provider: 'mistral', modelId: '\u200B\u202E' })).toBeNull();
+    });
+
+    test('modèle et titre nettoyés : contrôle et bidi retirés, une ligne', () => {
+        const r = modelAccessRequest({ provider: 'mistral', modelId: 'mistral-\u202Elarge\u0007\n', title: 'Salon\u200F\natlas' });
+        expect(r).toEqual({ provider: 'mistral', modelId: 'mistral-large', title: 'Salon atlas' });
+    });
 });
 
 describe('liaison : trame subagent et usage de l\'enfant', () => {

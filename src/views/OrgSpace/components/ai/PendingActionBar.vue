@@ -37,6 +37,18 @@
         <ModelAccessCard v-else-if="tool.name === 'request_model_access' && modelRequest && sessionId"
             :api="runtimeDeps().api" :org-id="orgId || openedOrg?.id || ''" :session-id="sessionId" :tool-call-id="tool.toolCallId" :request="modelRequest"
             @decided="(choice) => $emit('answer', JSON.stringify({ choice }))" />
+        <!-- Carte d'accord illisible (fournisseur hors liste, champs absents) : elle vaut refus, rien n'est autorisé -->
+        <template v-else-if="tool.name === 'request_model_access'">
+            <div class="flex items-start gap-3 text-sm text-(--text)">
+                <span class="icon-badge w-9 h-9 rounded-full bg-orange-500/15 flex items-center justify-center shrink-0">
+                    <i class="bi bi-slash-circle text-orange-500 text-base relative z-10" aria-hidden="true"></i>
+                </span>
+                <p class="pt-1.5">Synco AI a demandé un autre fournisseur pour une sous-tâche, mais la demande est illisible. Elle vaut refus : la sous-tâche reste chez le fournisseur de cette conversation.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" class="primary px-4 py-2 rounded-xl text-sm font-medium" @click="$emit('answer', JSON.stringify({ choice: 'refuse' }))">Continuer sans ce fournisseur</button>
+            </div>
+        </template>
 
         <!-- Upload d'image (ex: logo d'un espace) -->
         <template v-else-if="tool.name === 'request_image_upload'">
