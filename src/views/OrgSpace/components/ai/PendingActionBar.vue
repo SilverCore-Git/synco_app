@@ -1,6 +1,6 @@
 <template>
 
-    <div class="action-card relative bg-(--bg2) border border-(--border-color) rounded-2xl p-4 shadow-2xl flex flex-col gap-3 overflow-hidden">
+    <div class="action-card relative bg-(--bg2) border border-(--border-color) rounded-2xl p-4 shadow-2xl flex flex-col gap-3 overflow-hidden" :class="{ 'is-bare': tool.name === 'request_model_access' }">
 
         <!-- L'IA pose une question : réponse rapide (options) ou texte libre -->
         <template v-if="tool.name === 'ask_question'">
@@ -31,6 +31,23 @@
                 />
                 <button type="submit" :disabled="!answerText.trim()" class="primary px-4 py-2 rounded-xl text-sm font-medium disabled:opacity-40 disabled:pointer-events-none">Envoyer</button>
             </form>
+        </template>
+
+        <!-- Autre fournisseur ou modèle pour une sous-tâche (15 §6.6) : l'accord est écrit par l'appareil, jamais par le runtime -->
+        <ModelAccessCard v-else-if="tool.name === 'request_model_access' && modelRequest && sessionId"
+            :api="runtimeDeps().api" :org-id="orgId || openedOrg?.id || ''" :session-id="sessionId" :tool-call-id="tool.toolCallId" :request="modelRequest"
+            @decided="(choice) => $emit('answer', JSON.stringify({ choice }))" />
+        <!-- Carte d'accord illisible (fournisseur hors liste, champs absents) : elle vaut refus, rien n'est autorisé -->
+        <template v-else-if="tool.name === 'request_model_access'">
+            <div class="flex items-start gap-3 text-sm text-(--text)">
+                <span class="icon-badge w-9 h-9 rounded-full bg-orange-500/15 flex items-center justify-center shrink-0">
+                    <i class="bi bi-slash-circle text-orange-500 text-base relative z-10" aria-hidden="true"></i>
+                </span>
+                <p class="pt-1.5">Synco AI a demandé un autre fournisseur pour une sous-tâche, mais la demande est illisible. Elle vaut refus : la sous-tâche reste chez le fournisseur de cette conversation.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" class="primary px-4 py-2 rounded-xl text-sm font-medium" @click="$emit('answer', JSON.stringify({ choice: 'refuse' }))">Continuer sans ce fournisseur</button>
+            </div>
         </template>
 
         <!-- Upload d'image (ex: logo d'un espace) -->
@@ -117,6 +134,9 @@ import { summaryModules } from '@/components/ai/summaries/summaryModules';
 import { supportPreview } from '@/components/ai/summaries/supportPreview';
 import { orgResolver } from '@/services/aiRuntime/plan/planEnv';
 import OrgConfigConfirm from '@/components/ai/OrgConfigConfirm.vue';
+import ModelAccessCard from '@/components/ai/ModelAccessCard.vue';
+import { modelAccessRequest } from '@/services/aiRuntime/conversation/subagentFrames';
+import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { CONFIG_TOOL } from '@/services/aiRuntime/planKinds/orgConfigArgs';
 import { guardedText, guardReasonText, guardSegments, isWebGuardTool, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
 
@@ -124,7 +144,7 @@ import { guardedText, guardReasonText, guardSegments, isWebGuardTool, type WebGu
  * `guard` / `guardState` : motifs de la garde web déchiffrés par la vue (runtime seulement) ; sans eux, la carte
  * web montre quand même le texte exact et les boutons « Envoyer / Ne pas envoyer ».
  */
-const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error'; /** Org de la conversation. */ orgId?: string }>();
+const props = defineProps<{ tool: ToolStep; guard?: WebGuard | null; guardState?: 'loading' | 'ready' | 'none' | 'error'; /** Org de la conversation. */ orgId?: string; /** Conversation (carte d'accord d'un autre fournisseur). */ sessionId?: string | null }>();
 const emit = defineEmits<{
     accept: [];
     'always-accept': [];
@@ -183,6 +203,8 @@ const summary = computed(() => {
         default: return '';
     }
 });
+
+const modelRequest = computed(() => (props.tool.name === 'request_model_access' ? modelAccessRequest(args.value) : null));
 
 const support = computed(() => supportPreview(props.tool.name, args.value ?? {}));
 
@@ -247,6 +269,9 @@ function submitAnswer() {
     0% { transform: scale(0.8); opacity: 0.6; }
     80%, 100% { transform: scale(1.8); opacity: 0; }
 }
+
+/* La carte d'accord porte déjà son cadre : pas de carte dans la carte. */
+.action-card.is-bare { padding: 0; border: 0; background: transparent; box-shadow: none; animation: none; overflow: visible; }
 
 @media (prefers-reduced-motion: reduce) {
     .action-card { animation: none; }

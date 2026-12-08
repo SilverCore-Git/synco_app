@@ -6,6 +6,8 @@
 
 export type JsonLike = null | boolean | number | string | JsonLike[] | { [key: string]: JsonLike };
 
+import type { SubagentFrame } from './subagentFrames';
+
 export type ConversationStatus =
     | 'idle' | 'queued' | 'running' | 'awaiting_confirmation' | 'awaiting_input'
     | 'awaiting_upload' | 'awaiting_key' | 'failed' | 'cancelled' | string;
@@ -16,6 +18,14 @@ export interface UsageFrame {
     completionTokens?: number;
     totalTokens?: number;
     reasoningTokens?: number;
+    /** Modèle et palier de l'appel (05 §5.3) ; absents d'un runtime ancien (modèle de la conversation, `main`). */
+    model?: string;
+    tier?: 'light' | 'main' | 'strong';
+    /** Appel fait pour un enfant (ses tokens sont imputés à la conversation, 15 §6.8). */
+    childId?: string;
+    /** Position de la trame : distingue deux mesures du même enfant sur le même message. */
+    epoch?: number;
+    seq?: number;
 }
 
 export interface SnapshotState {
@@ -30,6 +40,8 @@ export type RuntimeEvent =
     | { t: 'tool_call'; messageId: string; toolCallId: string; name: string; category: 'server' | 'client'; mutating: boolean; interactive: boolean; status: string; args: unknown }
     | { t: 'tool_result'; messageId: string; toolCallId: string; name: string; result: unknown }
     | { t: 'status'; status: ConversationStatus; reason?: string }
+    /** État et flux en direct d'une sous-tâche (15 §2.7) : texte déjà déchiffré, jamais interprété. */
+    | ({ t: 'subagent' } & SubagentFrame)
     /** Artefact déposé (13 §6.1) : identifiants seulement, le contenu se lit par l'API puis se déchiffre sous `CK`. */
     | { t: 'artifact'; messageId: string; toolCallId: string; artifactId: string }
     | ({ t: 'usage' } & UsageFrame)
@@ -42,7 +54,8 @@ export type RuntimeEvent =
 export type AgentStreamEvent =
     | { type: 'text'; delta: string }
     | { type: 'thinking'; delta: string }
-    | { type: 'usage'; messageId?: string; promptTokens?: number; completionTokens?: number; totalTokens?: number; reasoningTokens?: number }
+    | { type: 'usage'; messageId?: string; promptTokens?: number; completionTokens?: number; totalTokens?: number; reasoningTokens?: number; model?: string; tier?: 'light' | 'main' | 'strong'; childId?: string; epoch?: number; seq?: number }
+    | ({ type: 'subagent' } & SubagentFrame)
     | { type: 'tool_call_pending'; toolCallId: string; name: string; args: unknown }
     /**
      * `awaiting` : la source attend une décision de l'utilisateur pour cet appel (runtime : statut `pending`,
@@ -88,7 +101,8 @@ export function toAgentEvent(ev: RuntimeEvent): AgentStreamEvent | null {
     switch (ev.t) {
         case 'text': return { type: 'text', delta: ev.delta };
         case 'thinking': return { type: 'thinking', delta: ev.delta };
-        case 'usage': return { type: 'usage', messageId: ev.messageId, promptTokens: ev.promptTokens, completionTokens: ev.completionTokens, totalTokens: ev.totalTokens, reasoningTokens: ev.reasoningTokens };
+        case 'usage': return { type: 'usage', messageId: ev.messageId, promptTokens: ev.promptTokens, completionTokens: ev.completionTokens, totalTokens: ev.totalTokens, reasoningTokens: ev.reasoningTokens, model: ev.model, tier: ev.tier, childId: ev.childId, epoch: ev.epoch, seq: ev.seq };
+        case 'subagent': { const { t: _t, ...frame } = ev; return { type: 'subagent', ...frame }; }
         case 'tool_call':
             if (ev.status === 'pending') {
                 return ev.category === 'client' || ev.interactive

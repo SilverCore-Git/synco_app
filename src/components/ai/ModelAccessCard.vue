@@ -6,10 +6,12 @@
                 <i class="bi bi-box-arrow-up-right text-lg"></i>
             </div>
             <div class="flex-1 min-w-0 space-y-2">
-                <h4 id="model-access-title" class="font-bold text-sm text-(--text) leading-snug">
+                <h4 id="model-access-title" class="font-bold text-sm text-(--text) leading-snug break-words">
                     Synco AI voudrait utiliser {{ providerName }} / <span class="font-mono">{{ request.modelId }}</span>
-                    <template v-if="request.title"> pour la sous-tâche « {{ request.title }} »</template>
+                    pour {{ request.title ? 'cette sous-tâche :' : 'une sous-tâche.' }}
                 </h4>
+                <p v-if="request.title" class="rounded-lg bg-(--bg) border border-(--text)/10 px-3 py-2 text-sm text-(--text) break-words"
+                    aria-label="Titre de la sous-tâche, écrit par l'assistant">{{ request.title }}</p>
                 <p class="text-xs text-(--text2) leading-relaxed">
                     Vos données de cette sous-tâche partiraient chez {{ providerName }}.
                     Si vous refusez, la sous-tâche reste chez le fournisseur de cette conversation.
@@ -41,8 +43,7 @@
 import { computed, ref } from 'vue';
 import type { ApiPort } from '@/services/aiRuntime/ports';
 import { GRANT_CHOICES, GrantApiError, createModelGrant, grantErrorMessage, type GrantChoice } from '@/services/aiModelGrants';
-import { kindMeta } from '@/services/aiPersonalProviders';
-import { getProviderMeta, isProviderId } from '@/services/aiProviders';
+import { getProviderMeta, type AiProviderId } from '@/services/aiProviders';
 
 /**
  * Carte de `request_model_access` (15 §6.6). L'appareil écrit l'accord par la route utilisateur ; le parent de la carte
@@ -54,7 +55,7 @@ const props = defineProps<{
     orgId: string;
     sessionId: string;
     toolCallId: string;
-    request: { provider: string; modelId: string; title?: string };
+    request: { provider: AiProviderId; modelId: string; title?: string };
 }>();
 
 const emit = defineEmits<{ (e: 'decided', choice: GrantChoice): void }>();
@@ -64,11 +65,8 @@ const busy = ref(false);
 const error = ref('');
 const decided = ref<GrantChoice | null>(null);
 
-const providerName = computed(() => {
-    const id = props.request.provider;
-    if (isProviderId(id)) return getProviderMeta(id).name;
-    return kindMeta(id)?.name ?? id;
-});
+/** Fournisseur d'org seulement (`modelAccessRequest` a refusé tout autre nom) : jamais un fournisseur personnel (PC143). */
+const providerName = computed(() => getProviderMeta(props.request.provider).name);
 
 const decidedText = computed(() => {
     switch (decided.value) {

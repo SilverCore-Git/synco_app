@@ -591,6 +591,24 @@ await addField({ ...base, name: 'valeur en clair (lecture tolérante)', value: '
     await addField({ ...base, name: 'clair non UTF-8', value: 'gcm1:' + b64(Uint8Array.from([...iv, ...ct])), plaintext: undefined, ivHex: hex(iv), expect: 'field_invalid_utf8', forged: true });
 }
 
+{
+    // Trame `subagent` (05 §5.3, 15 §2.7) : champs dédiés, `toolCallId` comme `messageId`. Les noms viennent du code de
+    // l'app (`subagentFrames.ts`) ; IV figés après tous les autres (les cas existants ne changent pas d'un octet).
+    const sub = await import('@/services/aiRuntime/conversation/subagentFrames');
+    const toolCallId = 'call_sub0000000000000001';
+    const deltaField = sub.wsSubagentField(2, 42);
+    const subTitle = await encField('ck', sessionId, toolCallId, sub.SUBAGENT_TITLE_FIELD, 'Résumer le salon atlas', 0x90);
+    const subDelta = await encField('ck', sessionId, toolCallId, deltaField, 'Lecture du salon… ✓', 0x91);
+    await addField({ name: 'titre de sous-tâche (subagent_title, ck)', keyName: 'ck', sessionId, messageId: toolCallId, fieldName: sub.SUBAGENT_TITLE_FIELD, value: subTitle, plaintext: 'Résumer le salon atlas', ivHex: hex(fill(0x90, 12)), expect: 'ok' });
+    await addField({ name: 'delta de sous-tâche (ws:subagent, ck)', keyName: 'ck', sessionId, messageId: toolCallId, fieldName: deltaField, value: subDelta, plaintext: 'Lecture du salon… ✓', ivHex: hex(fill(0x91, 12)), expect: 'ok' });
+    const subBase = fieldCases.find(c => c.name === 'delta de sous-tâche (ws:subagent, ck)')!;
+    const subTitleCase = fieldCases.find(c => c.name === 'titre de sous-tâche (subagent_title, ck)')!;
+    await addField({ ...subBase, name: 'delta de sous-tâche rejoué avec un autre seq', fieldName: sub.wsSubagentField(2, 43), expect: 'field_authentication_failed' });
+    await addField({ ...subBase, name: 'delta de sous-tâche lu comme un delta de texte', fieldName: 'ws:text:2:42', expect: 'field_authentication_failed' });
+    await addField({ ...subBase, name: 'delta de sous-tâche avec le messageId d’un message de l’historique', messageId, expect: 'field_authentication_failed' });
+    await addField({ ...subTitleCase, name: 'titre de sous-tâche lu comme le titre de la session', fieldName: 'title', expect: 'field_authentication_failed' });
+}
+
 write('conversation-fields.json', {
     description: "Champs gcm1 des conversations (03 §6.3, 05 §4), AAD sessionId:messageId:fieldName. Produits par encryptAiField (crypto.ts) à IV figés. mode absent = lecture stricte.",
     keys: { ckHex: hex(fieldKeys.ck), aiSessionKeyHex: hex(fieldKeys.aiSessionKey), gatewayKeyHex: hex(fieldKeys.gateway) },

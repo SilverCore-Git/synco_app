@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { filterUsage, groupUsage, recordRuntimeTool, recordRuntimeUsage, resetUsageStats, summarizeUsage, tokenEvents, toolUsage, topConversations, usageEvents, type UsageEvent } from './aiUsageStats';
+import { filterUsage, groupUsage, recordRuntimeTool, recordRuntimeUsage, resetUsageStats, subtaskUsage, summarizeUsage, tierUsage, tokenEvents, toolUsage, topConversations, usageEvents, type UsageEvent } from './aiUsageStats';
 
 describe('usage runtime (PC79)', () => {
     test('enregistre sessionId et régime, une seule fois par message (trame rejouée)', () => {
@@ -53,5 +53,35 @@ describe('agrégats des statistiques (tokens seulement)', () => {
         expect(usageEvents.value.length).toBe(1);
         expect(Object.keys(usageEvents.value[0]!).some(k => /cost|price|eur|amount/i.test(k))).toBe(false);
         resetUsageStats();
+    });
+});
+
+describe('sous-tâches : modèle, palier, enfant (15 §2.7)', () => {
+    test('modèle et palier de la trame ; ancien runtime : modèle « runtime », palier main', () => {
+        resetUsageStats();
+        recordRuntimeUsage('s1', { messageId: 'm1', totalTokens: 10 });
+        recordRuntimeUsage('s1', { messageId: 'm2', totalTokens: 20, model: 'gpt-mini', tier: 'light' });
+        expect(usageEvents.value.map(e => [e.model, e.tier])).toEqual([['runtime', 'main'], ['gpt-mini', 'light']]);
+    });
+
+    test('plusieurs mesures du même enfant sur le même message comptées, une trame rejouée une seule fois', () => {
+        resetUsageStats();
+        const f = { messageId: 'm1', childId: 'c1', tier: 'light' as const, model: 'gpt-mini', epoch: 2 };
+        expect(recordRuntimeUsage('s1', { ...f, seq: 3, totalTokens: 40 })).toBe(true);
+        expect(recordRuntimeUsage('s1', { ...f, seq: 4, totalTokens: 2 })).toBe(true);
+        expect(recordRuntimeUsage('s1', { ...f, seq: 4, totalTokens: 2 })).toBe(false);
+        expect(recordRuntimeUsage('s1', { messageId: 'm1', totalTokens: 100 })).toBe(true);
+    });
+
+    test('ventilation par palier et par modèle, enfants distincts', () => {
+        resetUsageStats();
+        recordRuntimeUsage('s1', { messageId: 'm1', totalTokens: 100, model: 'gpt', tier: 'main' });
+        recordRuntimeUsage('s1', { messageId: 'm1', childId: 'c1', epoch: 1, seq: 1, totalTokens: 40, model: 'gpt-mini', tier: 'light' });
+        recordRuntimeUsage('s1', { messageId: 'm1', childId: 'c1', epoch: 1, seq: 2, totalTokens: 2, model: 'gpt-mini', tier: 'light' });
+        recordRuntimeUsage('s1', { messageId: 'm1', childId: 'c2', epoch: 1, seq: 3, totalTokens: 30, model: 'gpt-big', tier: 'strong' });
+        const sub = subtaskUsage(usageEvents.value);
+        expect(sub).toMatchObject({ tokens: 72, requests: 3, children: 2 });
+        expect(sub.byTier.map(g => [g.key, g.totalTokens])).toEqual([['Léger', 42], ['Avancé', 30]]);
+        expect(tierUsage(usageEvents.value).map(g => [g.key, g.totalTokens])).toEqual([['Principal', 100], ['Léger', 42], ['Avancé', 30]]);
     });
 });

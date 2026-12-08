@@ -8,6 +8,7 @@ import { ref, shallowRef, type Ref } from 'vue';
 import type { LinkState } from './connection';
 import type { AgentStreamEvent, ConversationStatus, SnapshotState } from './events';
 import type { RuntimeEventSource } from './runtimeSource';
+import { restoreModelAccessPending, subtaskPartsFromHistory } from './subagentFrames';
 import { applyAgentEvent, artifactPartsFromHistory, newTranscriptState, planPartsFromHistory, PLAN_TOOL, type TranscriptMessage } from './transcript';
 import { isBusyStatus, messageWillQueue } from './status';
 import { AttachmentsError, composeAttachments, type MessageAttachments } from './attachments';
@@ -19,7 +20,7 @@ export interface RuntimeConversationDeps {
     connect(orgId: string, sessionId: string, hooks: ConnectHooks): Promise<RuntimeEventSource>;
     /** Appel d'outil terminé (statistiques de l'appareil, sans contenu). */
     recordTool?(sessionId: string, toolCallId: string, name: string): void;
-    recordUsage(sessionId: string, frame: { messageId: string; promptTokens?: number; completionTokens?: number; totalTokens?: number; reasoningTokens?: number }): void;
+    recordUsage(sessionId: string, frame: { messageId: string; promptTokens?: number; completionTokens?: number; totalTokens?: number; reasoningTokens?: number; model?: string; tier?: 'light' | 'main' | 'strong'; childId?: string; epoch?: number; seq?: number }): void;
     /** Relit l'historique par l'API (`ready { mode: "reload" }`). */
     reloadHistory(sessionId: string): Promise<void>;
     /** Convertit l'état d'un `snapshot` en messages affichables. */
@@ -52,6 +53,8 @@ export function useRuntimeConversation(deps: RuntimeConversationDeps) {
         const msgs = deps.fromSnapshot(snap.messages);
         planPartsFromHistory(msgs);
         artifactPartsFromHistory(msgs);
+        subtaskPartsFromHistory(msgs);
+        restoreModelAccessPending(msgs, snap.pendingToolCall);
         deps.messages.value = msgs;
         status.value = snap.status;
         const last = msgs[msgs.length - 1];
