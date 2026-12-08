@@ -15,6 +15,7 @@ import { pinOrCheckKey, type KeyContext } from '@/assets/utils/keyPinning';
 import useWSocket from '@/composables/useWSocket';
 import type { Org, Thread } from '@/types/types';
 import type { AiRuntimeDeps, HttpMethod, HttpResult, KeyRef } from './ports';
+import { openMemoryKeyBytes } from '@/services/aiMemory/memoryRuntimeKey';
 
 const DIRECT_TIMEOUT_MS = 10_000;
 const THREAD_KEY_TIMEOUT_MS = 15_000;
@@ -201,6 +202,7 @@ export function createDefaultAiRuntimeDeps(): AiRuntimeDeps {
             open(orgId: string, key: KeyRef, opts?: { inRegistry?: boolean }) {
                 if (key.kind === 'thread') return openThreadKey(key.ref, key.version);
                 if (key.kind === 'space') return openSpaceKey(key.ref, key.version);
+                if (key.kind === 'memory') return openMemoryKeyBytes(orgId, key.ref, key.version);
                 return openConversationKeyBytes(orgId, key.ref, key.version, opts?.inRegistry === true);
             },
         },
