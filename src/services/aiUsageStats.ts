@@ -18,7 +18,13 @@ export interface UsageEvent {
     messageId?: string;
     /** Appel d'outil (0 token) : nom de l'outil ; absent des évènements de tokens. */
     tool?: string;
+    /** Palier du modèle (15 §6.3) ; absent des anciens évènements (compté `main`). */
+    tier?: UsageTier;
+    /** Appel fait pour un sous-agent (15 §2.7) : ses tokens sont imputés à la conversation. Absent : appel du parent. */
+    childId?: string;
 }
+
+export type UsageTier = 'light' | 'main' | 'strong';
 
 const KEY = 'synco_ai_usage_log';
 const MAX_EVENTS = 5000;
@@ -56,13 +62,20 @@ export const recordUsage = (provider: string, model: string, usage: Partial<Reco
  * Trame `usage` d'une conversation runtime (05 §5) : comptée en tokens seulement (PC79), une seule fois
  * par `(sessionId, messageId)` même si la trame est rejouée après une reconnexion.
  */
-export const recordRuntimeUsage = (sessionId: string, frame: { messageId: string } & Partial<Record<'promptTokens' | 'completionTokens' | 'reasoningTokens' | 'totalTokens', number>>, model = 'runtime'): boolean => {
+export const recordRuntimeUsage = (
+    sessionId: string,
+    frame: { messageId: string; model?: string; tier?: UsageTier; childId?: string; epoch?: number; seq?: number } & Partial<Record<'promptTokens' | 'completionTokens' | 'reasoningTokens' | 'totalTokens', number>>,
+    model = 'runtime',
+): boolean => {
     const total = frame.totalTokens ?? ((frame.promptTokens || 0) + (frame.completionTokens || 0));
     if (total <= 0) return false;
-    if (usageEvents.value.some(e => e.sessionId === sessionId && e.messageId === frame.messageId)) return false;
+    // Un enfant signale ses tokens par incréments sur le même message : la position de la trame les distingue.
+    const key = frame.childId ? `${frame.messageId}#${frame.childId}#${frame.epoch ?? 0}:${frame.seq ?? 0}` : frame.messageId;
+    if (usageEvents.value.some(e => e.sessionId === sessionId && e.messageId === key)) return false;
     const event: UsageEvent = {
-        t: Date.now(), provider: 'runtime', model, promptTokens: frame.promptTokens || 0, completionTokens: frame.completionTokens || 0,
-        reasoningTokens: frame.reasoningTokens || 0, totalTokens: total, sessionId, regime: 'runtime', messageId: frame.messageId,
+        t: Date.now(), provider: 'runtime', model: frame.model || model, promptTokens: frame.promptTokens || 0, completionTokens: frame.completionTokens || 0,
+        reasoningTokens: frame.reasoningTokens || 0, totalTokens: total, sessionId, regime: 'runtime', messageId: key,
+        tier: frame.tier ?? 'main', ...(frame.childId ? { childId: frame.childId } : {}),
     };
     usageEvents.value = [...usageEvents.value, event].slice(-MAX_EVENTS);
     write(usageEvents.value);
@@ -184,4 +197,28 @@ export const toolUsage = (events: UsageEvent[]): Array<{ tool: string; calls: nu
     const map = new Map<string, number>();
     for (const e of toolEvents(events)) map.set(e.tool!, (map.get(e.tool!) ?? 0) + 1);
     return [...map].map(([tool, calls]) => ({ tool, calls })).sort((a, b) => b.calls - a.calls);
+};
+
+// ---------------------------------------------------------------------------
+// Paliers et sous-tâches (15 §2.7, §6.8) : tokens des enfants, ventilés par palier et par modèle
+// ---------------------------------------------------------------------------
+
+export const TIER_NAME: Record<UsageTier, string> = { light: 'Léger', main: 'Principal', strong: 'Avancé' };
+
+/** Appel fait pour un sous-agent. */
+export const isSubtask = (e: UsageEvent): boolean => !!e.childId;
+
+/** Tokens par palier (anciens évènements : `main`), tous appels. */
+export const tierUsage = (events: UsageEvent[]): UsageGroup[] => groupUsage(tokenEvents(events), e => TIER_NAME[e.tier ?? 'main']);
+
+export interface SubtaskUsage { tokens: number; requests: number; children: number; byTier: UsageGroup[]; byModel: UsageGroup[] }
+
+/** Part des sous-tâches : tokens, nombre d'enfants distincts (par conversation), ventilation par palier et par modèle. */
+export const subtaskUsage = (events: UsageEvent[]): SubtaskUsage => {
+    const subs = tokenEvents(events).filter(isSubtask);
+    const children = new Set(subs.map(e => `${e.sessionId ?? ''}/${e.childId}`));
+    return {
+        tokens: subs.reduce((n, e) => n + e.totalTokens, 0), requests: subs.length, children: children.size,
+        byTier: groupUsage(subs, e => TIER_NAME[e.tier ?? 'main']), byModel: groupUsage(subs, e => e.model),
+    };
 };

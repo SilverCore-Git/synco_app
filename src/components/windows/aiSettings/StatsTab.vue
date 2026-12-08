@@ -82,6 +82,29 @@
             </div>
 
             <div>
+                <h4 class="section-title">Sous-tâches</h4>
+                <div class="card !p-0 overflow-hidden">
+                    <p v-if="!sub.tokens" class="empty">Aucune sous-tâche sur la période.</p>
+                    <template v-else>
+                        <div class="line">
+                            <span class="flex-1 min-w-0 font-medium">{{ sub.children }} sous-tâche{{ sub.children > 1 ? 's' : '' }}</span>
+                            <span class="text-(--text2) w-12 text-right">{{ share(sub.tokens) }}</span>
+                            <span class="w-16 text-right font-bold">{{ fmt(sub.tokens) }}</span>
+                        </div>
+                        <div v-for="t in sub.byTier" :key="'t' + t.key" class="line">
+                            <span class="w-24 min-w-0 truncate text-(--text2)">Palier {{ t.key.toLowerCase() }}</span>
+                            <span class="flex-1 h-1.5 rounded-full bg-(--bg)"><span class="block h-full rounded-full bg-(--primary)" :style="{ width: Math.max(4, t.totalTokens / sub.tokens * 100) + '%' }"></span></span>
+                            <span class="w-16 text-right font-bold">{{ fmt(t.totalTokens) }}</span>
+                        </div>
+                        <div v-for="m in sub.byModel" :key="'m' + m.key" class="line">
+                            <span class="flex-1 min-w-0 truncate font-mono text-[11px]">{{ m.key }}</span>
+                            <span class="w-16 text-right font-bold">{{ fmt(m.totalTokens) }}</span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div>
                 <h4 class="section-title">Plans d'action</h4>
                 <div class="card">
                     <p v-if="!plans" class="text-sm text-(--text2)">{{ plansFailed ? 'Indisponible pour le moment.' : 'Chargement…' }}</p>
@@ -108,7 +131,7 @@ import { chatSessions } from '@/services/AIService';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { plansSummary as plans, plansSummaryFailed as plansFailed, refreshPlansSummary } from '@/services/aiPlansSummary';
 import {
-    dailyTokens, filterUsage, groupUsage, resetUsageStats, summarizeUsage, tokenEvents, toolUsage, topConversations, usageEvents, type UsageSource,
+    dailyTokens, filterUsage, groupUsage, resetUsageStats, subtaskUsage, summarizeUsage, tokenEvents, toolUsage, topConversations, usageEvents, type UsageSource,
 } from '@/services/aiUsageStats';
 
 const periods = [{ id: 7, label: '7 jours' }, { id: 30, label: '30 jours' }, { id: 0, label: 'Tout' }];
@@ -135,6 +158,7 @@ const conversations = computed(() => topConversations(events.value, 5));
 const tools = computed(() => toolUsage(events.value).slice(0, 8));
 const toolMax = computed(() => Math.max(1, ...tools.value.map(t => t.calls)));
 const models = computed(() => groupUsage(tokenEvents(events.value), e => e.model));
+const sub = computed(() => subtaskUsage(events.value));
 const share = (n: number) => summary.value.tokens ? Math.round(n / summary.value.tokens * 100) + ' %' : '0 %';
 
 const titleOf = (id: string) => {
