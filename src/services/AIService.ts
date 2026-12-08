@@ -13,6 +13,8 @@ import { subtaskPartsFromHistory } from './aiRuntime/conversation/subagentFrames
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
 import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
+import { memoryForTurn, serverMemoryContext, stripInjectedMemory } from './agent/memoryInjection';
+import { defaultMemoryDeps } from './aiMemory/memoryDefaults';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
 export interface AIProviderConfig {
@@ -189,6 +191,10 @@ export class AIService {
      */
     public async *chatAgentTurn(orgId: string, sessionId: string | null, message: string): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
+        // Régime `server` (15 §4.4) : l'API ne peut pas déchiffrer MK ; les souvenirs retenus partent à CHAQUE tour dans un
+        // champ à part, `memoryContext`, que l'API met dans le prompt système sans jamais l'écrire dans la conversation.
+        const memory = serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, message));
+        this.serverMemory = { orgId, memory };
 
         const response = await sfetch(`/api/orgs/${orgId}/ai/chat`, {
             method: 'POST',
@@ -197,6 +203,7 @@ export class AIService {
                 message,
                 provider: this.config.provider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...memory,
             }),
             signal: this.abortController.signal,
         });
@@ -212,12 +219,18 @@ export class AIService {
     public async *resumeAgentTurn(orgId: string, sessionId: string, decision: { accepted?: boolean; clientResult?: any }): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
 
+        // La reprise relance le fournisseur : mêmes souvenirs que le tour, sinon une sélection sans requête.
+        const memory = this.serverMemory?.orgId === orgId
+            ? this.serverMemory.memory
+            : serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, ''));
+
         const response = await sfetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
             method: 'POST',
             body: JSON.stringify({
                 ...decision,
                 provider: this.config.provider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...memory,
             }),
             signal: this.abortController.signal,
         });
@@ -269,6 +282,8 @@ export class AIService {
     }
 
     private abortController: AbortController | null = null;
+    /** Souvenirs du dernier tour du régime server (`memoryContext`), renvoyés à la reprise du même tour. */
+    private serverMemory: { orgId: string; memory: ReturnType<typeof serverMemoryContext> } | null = null;
 
     private async *chatOpenAICompatible(messages: any[]): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
@@ -531,7 +546,7 @@ export function convertStoredMessagesToChatMessages(stored: any[]): any[] {
         if (isCompactionStored(m)) continue;
         if (m.role === 'user') {
             currentTurn = null;
-            result.push({ role: 'user', content: m.content || '' });
+            result.push({ role: 'user', content: stripInjectedMemory(m.content || '') });
             continue;
         }
 
@@ -871,6 +886,8 @@ const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     allowedTools: aiService.isLocal && localLLM.selectedModel.value?.tier === 3 ? SMALL_MODEL_TOOLS : undefined,
     // Messages de l'appareil fusionnés dans `search_everything` (L15z) : index local déchiffré, rien envoyé à l'API.
     searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),
+    // Mémoire de l'agent (15 §4.3) : souvenirs déchiffrés sur l'appareil, injectés si la politique et l'interrupteur le permettent.
+    memoryFor: (query) => memoryForTurn(defaultMemoryDeps(), orgId, query),
 });
 
 /** Tour d'agent d'un moteur piloté par le navigateur. Le message de l'utilisateur est déjà dans aiSessionMessages. */

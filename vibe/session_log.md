@@ -1742,3 +1742,17 @@ Recette réelle contre un runtime : flux en direct, carte d'accord puis relance 
 - `ModelAccessCard` : le titre de la sous-tâche (écrit par le modèle) quitte la phrase sur le fournisseur, sans « », dans un bloc séparé. Captures : ~/.cache/synco-l17subapp-preview/shots/final/access-light-desktop.png, access-dark-mobile.png.
 - Accords « une fois » orphelins (rechargement entre l'accord et la réponse) : la carte réapparaît avec le même `toolCallId` ; `POST …/model-grants` est idempotent par `(conversation, toolCallId)` (`createGrant`, test « idempotent par toolCallId ») et rend l'accord existant : aucun second accord, pas de changement côté app. Reste : un second choix d'une autre portée (« toujours » après « une fois ») laisse l'accord « une fois » non consommé jusqu'à la fin de la conversation ; aucune route utilisateur ne liste les accords d'une conversation.
 - Vérifié : vue-tsc 0 (erreur volontaire détectée), `bun test src/services src/components src/assets` 1487/0.
+### L17-mem-app — mémoire de l'agent, côté app, 2026-12-08
+
+#### **Fait**
+- `services/aiMemory/` : `memoryCrypto.ts` (enveloppe de `MK`, souvenirs `gcm1`), `memoryApi.ts` (routes utilisateur), `memoryService.ts` (clé, souvenirs, interrupteur, cache), `memoryProposal.ts`, `memoryExport.ts`, `useOrgMemory.ts`, `memoryView.ts`, `memoryDefaults.ts` / `memoryRuntimeKey.ts` (câblage réel).
+- Enveloppe : contexte FC4 `aimem:<orgId>:<userId>`, `MK` scellée RSA-OAEP pour soi, signée par soi ; ouverture = engagement recalculé sur l'org et l'utilisateur courants + signature `trusted` de soi + épinglage `aimem:` (`keyPinning.ts`). Souvenir : `gcm1` sous `MK`, AAD `aimem:<orgId>:<userId>:<entryId>:memory`, clair JCS `{ v: 1, text, category?, source? }`.
+- Kind `memory` dans les délégations (`runtimeDelegation.ts`, `delegation.ts`, `defaults.ts`) : `MK` confiée au runtime seulement si l'interrupteur est actif ; `ref` = soi.
+- Onglet « Mémoire » (`MemoryTab.vue`, `AiSettings.vue`), carte `propose_memory` (`MemoryProposalCard.vue`, domaine `memory` du registre), mention « N souvenirs utilisés » (`MemoryUsedNote.vue`), section « Ma mémoire Synco AI » de « Mes données » (export déchiffré).
+- Injection : `agent/memoryInjection.ts`, point d'injection dans `clientAgent.ts` (local) et `AIService.chatAgentTurn` (régime `server`, premier message, retiré à l'affichage).
+
+#### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). Vecteurs `memory-envelope.json` rejoués (enveloppe, souvenirs, entrée de délégation). `bun test src/services src/components src/assets` : tous réussis.
+
+#### **Reste ouvert**
+Recette Firefox avec une vraie API : première écriture, « Tout effacer » depuis un autre appareil, délégation de `MK` au runtime, clic « Retenir » depuis une conversation runtime. L'API ne publie pas le compteur de `mkVersion` (l'appareil le cherche en montant).

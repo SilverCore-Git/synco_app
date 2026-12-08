@@ -58,6 +58,7 @@ export const TOOL_LABELS: Record<string, { label: string; icon: string }> = {
     update_steps: { label: 'Mise à jour des étapes', icon: 'bi-list-check' },
     spawn_subagent: { label: 'Sous-tâche', icon: 'bi-diagram-2' },
     request_model_access: { label: 'Accord pour une sous-tâche', icon: 'bi-box-arrow-up-right' },
+    propose_memory: { label: 'Proposition de souvenir', icon: 'bi-journal-bookmark' },
     web_search: { label: 'Recherche sur internet', icon: 'bi-globe2' },
     web_fetch: { label: 'Lecture d’une page web', icon: 'bi-file-earmark-text' },
 };

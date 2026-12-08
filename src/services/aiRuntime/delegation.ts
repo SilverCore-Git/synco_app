@@ -237,6 +237,8 @@ export function isDelegableInOrg(deps: AiRuntimeDeps, orgId: string, k: { kind: 
     // Version de la clé de salon (14 §7) : celle de la copie détenue, plus figée à 1.
     if (k.kind === 'thread') return deps.directory.hasThread(orgId, k.ref);
     if (k.kind === 'space') return deps.directory.hasSpace(orgId, k.ref);
+    // `memory` (15 §4.4) : la `MK` de SOI dans cette org, jamais celle d'un autre (`ref` = userId du délégant).
+    if (k.kind === 'memory') return k.ref === deps.identity.userId();
     return k.version >= 1;
 }
 
@@ -472,7 +474,7 @@ export async function createDelegation(deps: AiRuntimeDeps, orgId: string, optio
 
     const h: HeldDelegation = {
         delegationId: ctx.delegationId, ctx, dk, runtimeId: ctx.runtimeId, mode: options.mode,
-        delegated: { thread: new Set(), space: new Set(), conv: new Set() },
+        delegated: { thread: new Set(), space: new Set(), conv: new Set(), memory: new Set() },
     };
     held.set(slot(userId, orgId), h);
     unresolvable.delete(slot(userId, orgId));

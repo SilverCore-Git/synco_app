@@ -57,7 +57,12 @@ export const describeTool = (tool: AgentToolSpec): string =>
  * blocs communs de `prompt/prompt-blocks.json` (source unique, 15 §5), puis la liste d'outils issue du manifeste
  * (donnée dynamique, hors empreinte). Le manifeste est chargé en entier : aucun outil à la demande.
  */
-export const buildClientAgentSystemPrompt = (tools: AgentToolSpec[], effort: 'low' | 'medium' | 'high' = 'medium'): string => {
+export const buildClientAgentSystemPrompt = (
+    tools: AgentToolSpec[],
+    effort: 'low' | 'medium' | 'high' = 'medium',
+    /** Mémoire injectée (15 §4.3) : le bloc `memory` s'ajoute aux blocs, le texte des souvenirs suit hors de l'empreinte. */
+    memory?: { count: number; block: string } | null,
+): string => {
     const head = assemblePrompt({
         role: 'parent',
         regime: 'client',
@@ -69,7 +74,7 @@ export const buildClientAgentSystemPrompt = (tools: AgentToolSpec[], effort: 'lo
         subagentsAllowed: false,
         resources: 0,
         dmExcerpts: 0,
-        memoriesInjected: 0,
+        memoriesInjected: memory?.count ?? 0,
     });
-    return `${head}\n\n[OUTILS DISPONIBLES]\n${tools.map(describeTool).join('\n')}`;
+    return `${head}${memory ? `\n\n${memory.block}` : ''}\n\n[OUTILS DISPONIBLES]\n${tools.map(describeTool).join('\n')}`;
 };

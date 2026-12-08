@@ -349,6 +349,8 @@
           </div>
         </Transition>
 
+        <MemoryUsedNote />
+
         <AiComposerControls :busy="uiBusy" />
 
         <ResourcePicker v-if="isRuntime && activeSessionId && openedOrg" class="max-w-5xl mx-auto w-full mb-2" :scope="activeSessionId" :org-id="openedOrg.id" :disabled="!canType || composerLocked" />
@@ -389,6 +391,7 @@ import PendingActionBar from '../components/ai/PendingActionBar.vue';
 import LocalModelPanel from '../components/ai/LocalModelPanel.vue';
 import AiComposerControls from '../components/ai/AiComposerControls.vue';
 import ResourcePicker from '@/components/ai/ResourcePicker.vue';
+import MemoryUsedNote from '@/components/ai/MemoryUsedNote.vue';
 import { recordUsage, recordRuntimeUsage, recordRuntimeTool } from '@/services/aiUsageStats';
 import RuntimePlanPanel from '../components/ai/RuntimePlanPanel.vue';
 import RuntimeArtifact from '@/services/aiRuntime/artifacts/RuntimeArtifact.vue';

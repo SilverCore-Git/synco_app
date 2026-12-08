@@ -292,7 +292,7 @@ export function rt1Verdict(mandate: VerifiedMandate | null, envelopeValid: boole
 // ---------------------------------------------------------------------------
 
 /** Liste FERMÉE des clés délégables (03 §2). */
-export const DELEGATION_ENTRY_KINDS = ['thread', 'space', 'conv'] as const;
+export const DELEGATION_ENTRY_KINDS = ['thread', 'space', 'conv', 'memory'] as const;
 export type DelegationEntryKind = (typeof DELEGATION_ENTRY_KINDS)[number];
 
 export const isDelegationEntryKind = (kind: string): kind is DelegationEntryKind =>

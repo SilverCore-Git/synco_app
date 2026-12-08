@@ -89,6 +89,8 @@
                     </template>
                 </section>
 
+                <MyMemorySection v-if="!isBanned" />
+
                 <section aria-labelledby="md-access" class="flex flex-col gap-3">
                     <h2 id="md-access" class="text-xl font-black">Accès à mes données par l'équipe Synco</h2>
                     <p v-if="accessLog === null && !accessFailed" class="text-sm text-(--text2)">Chargement…</p>
@@ -251,6 +253,7 @@ import { saveBlob } from '@/assets/utils/downloadFile';
 import sfetch from '@/assets/utils/sfetch';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SpinLoader from '@/components/SpinLoader.vue';
+import MyMemorySection from './MyMemorySection.vue';
 import { banned as isBanned } from '@/composables/useBanStatus';
 import { disconnectSocket } from '@/composables/useWSocket';
 import { deleteMyAccount } from '@/services/accountDeletion';

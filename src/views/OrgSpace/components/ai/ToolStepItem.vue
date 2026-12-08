@@ -58,7 +58,8 @@ const props = defineProps<{ tool: ToolStep; isLast?: boolean }>();
 defineEmits(['open-task']);
 
 // Replié par défaut pour tous les tools — l'utilisateur déplie lui-même ceux qui l'intéressent.
-const expanded = ref(false);
+// Exception : la proposition de souvenir attend une décision, la carte « Retenir » est donc visible d'emblée.
+const expanded = ref(props.tool.name === 'propose_memory');
 
 const { label, icon } = toolLabel(props.tool.name);
 

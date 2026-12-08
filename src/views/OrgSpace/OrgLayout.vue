@@ -33,6 +33,7 @@ import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
 import { rotationQueue } from '@/services/keyRotationRunner';
+import { forgetOrgMemory } from '@/services/aiMemory/memoryRuntimeKey';
 
 
 const props = defineProps<{
@@ -285,6 +286,8 @@ const initSocketListener = async () => {
 
         if (me?.id == memberId)
         {
+            // Mémoire de l'agent (15 §4.6) : indice de version et épingles `aimem:` de cette org oubliés sur l'appareil.
+            if (openedOrg.value?.id) void forgetOrgMemory(openedOrg.value.id);
             openedOrg.value = null;
             toast.show('Vous avez été éxpulsé de cet organisation.', 'info');
             setTimeout(() => {
