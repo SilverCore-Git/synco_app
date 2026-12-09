@@ -156,6 +156,12 @@ Chaque point ci-dessous est écrit dans la spécification ou dans les décisions
 - Il ne relance jamais seul un outil qui modifiait quelque chose quand il a planté : le résultat est marqué « inconnu ».
 - La **transcription des appels** n'en fait pas partie. Elle est prévue plus tard, hors de cette refonte.
 
+## 5 bis. RGPD dans le panel admin de l'app
+
+Les écrans RGPD de l'équipe Synco sont dans l'app, sous `/root/privacy`. La garde du routeur n'est qu'un confort d'affichage : le serveur décide de tout (`authMiddleware`, `banMiddleware`, `adminMiddleware`, puis rôle référent pour les actions sensibles). Le jeton est celui de l'app ; il n'y a ni client ni audience dédiés.
+
+Purge, effacement, changement de durée, export et ouverture d'une fiche exigent : aperçu, motif, phrase tapée, puis confirmation de l'appareil (PIN local, passkey, biométrie ou extension) juste avant l'envoi. Cette confirmation est locale et ne prouve rien au serveur. Sur un coffre qui s'ouvre sans interaction (trousseau de l'app de bureau), une reconnexion Keycloak de moins de 5 minutes est exigée et vérifiée par le serveur (`auth_time`). Un compte sans coffre local ne peut pas faire ces actions. Aucune donnée admin n'est gardée sur l'appareil ; l'état est vidé en quittant la section.
+
 ## 6. À faire par l'organisation
 
 - Appairer le runtime **après avoir comparé l'empreinte** avec celle du terminal.

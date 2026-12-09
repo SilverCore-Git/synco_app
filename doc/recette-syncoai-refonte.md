@@ -200,6 +200,15 @@ Date : ______  Runtime (commit) : ______  API : ______  App : ______  Fournisseu
 - [ ] Reprise d'un export après redémarrage. → L'export reprend.
 - [ ] `synco-ai-runtime privacy forget-user <userId>` avec un vrai `keys.sealed`. → Effacement ; refus pendant qu'un `run` tourne ; un second `run` est refusé sur le même répertoire.
 
+## 17 bis. RGPD dans le panel admin de l'app (`/root/privacy`)
+
+- [ ] Compte non admin qui ouvre `/root/privacy` → renvoyé à l'accueil ; l'API répond 403.
+- [ ] Admin non référent → écrans visibles ; purge, effacement, durées, export et fiche refusés avec « réservée au référent ».
+- [ ] Purge, effacement, durée, export, fiche 48 h → aperçu, phrase à taper, puis confirmation de l'appareil (PIN, passkey, biométrie ou extension) ; annuler ou un PIN faux → rien ne part.
+- [ ] App de bureau (coffre du trousseau système) → une reconnexion Keycloak est demandée avant l'action ; sans elle, l'API répond `reauth_required`.
+- [ ] Admin encore en chiffrement v3 (sans coffre local) → action refusée, message vers Paramètres › Appareils.
+- [ ] Quitter la section → la fiche 48 h et les listes sont vidées (rien en stockage local).
+
 ## 18. Affichage
 
 - [ ] Firefox, 1440 px puis 400 px (Ctrl+Maj+M), thème clair puis sombre : conversation avec carte **Étapes**, deux cartes **Sous-tâche**, carte d'accord, mention de souvenirs, dock ouvert avec « étape n/m ». → Rien ne déborde ; textes lisibles.
@@ -227,7 +236,7 @@ Lecture : une note 1 avec le modèle économique indique une table trop optimist
 
 ## Avant la mise en service
 
-- [ ] **Panel d'administration, section RGPD** : client d'authentification `synco-admin-privacy` dans le realm master-dev (public, PKCE S256, redirect URI exacte `<panel>/privacy/callback`, web origin du panel, mapper d'audience si `KEYCLOAK_CLIENT_ID` est défini) ; origine du panel dans `ALLOWED_ORIGINS` de l'API ; les quatre variables `NEXT_PUBLIC_SYNCO_*` dans `synco_admin/web/.env` (fichier suivi par git).
+- [ ] **Panel d'administration, section RGPD** : les écrans sont dans l'app Synco sous `/root/privacy` (R11). Aucun client Keycloak, aucune variable ni origine dédiés : vérifier seulement que les comptes admin et référents ont une ligne `AdminGrant` (et le rôle référent pour les actions sensibles).
 - [ ] Clés de signature de la liste des comptes supprimés générées (`bun run privacy:tombstones-keygen`).
 - [ ] Jetons `PRIVACY_TOMBSTONES_TOKEN` et `KEYGUARD_TOMBSTONES_TOKEN` posés.
 - [ ] Route interne non exposée.
