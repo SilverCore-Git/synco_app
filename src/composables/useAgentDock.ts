@@ -10,6 +10,8 @@ import { MAX_PANELS, agentPanelSlots, taskPanelSlots } from './dockCapacity';
  *
  * Règles de produit :
  * - PC75 : aucun bouton permanent. Quand rien n'est ouvert, rien n'est visible (`visible`).
+ * - L23 : `openConversation` est le point d'entrée unique (accueil, outils, « Demander à Synco AI ») ; la conversation
+ *   y est complète (AgentConversation.vue, partagé avec la page), la page reste disponible.
  * - PC80 : le dock ne s'ouvre JAMAIS tout seul. Seules les fonctions d'ouverture ci-dessous
  *   (appelées sur un geste : Ctrl/Cmd+J, « Demander à Synco AI », clic sur une bulle, « détacher »)
  *   dépliant une entrée ; la synchro des conversations qui attendent ne fait que fournir des bulles.
@@ -29,6 +31,21 @@ export interface AgentDockEntry {
     context: AgentContext | null;
     /** Demande déjà écrite (suggestion cliquée) : envoyée telle quelle au premier envoi. */
     prompt: string;
+    /** Brouillon ouvert depuis un outil : le dock propose d'abord de reprendre une conversation ou d'en commencer une (L23). */
+    choose: boolean;
+}
+
+/** Point d'entrée unique du dock (L23) : accueil, outils, « Demander à Synco AI », notifications. */
+export interface OpenConversationOptions {
+    orgId: string;
+    /** Conversation existante à reprendre ; sinon une nouvelle conversation. */
+    sessionId?: string | null;
+    title?: string;
+    /** Élément de l'outil joint au prochain message (nouvelle conversation ou ajout à une existante). */
+    context?: AgentContext | null;
+    prompt?: string;
+    /** Proposer d'abord « reprendre une conversation existante » ou « en commencer une nouvelle ». */
+    choose?: boolean;
 }
 
 const STORAGE_KEY = 'synco:agentDock:v1';
@@ -105,7 +122,7 @@ function restore(orgId: string): void {
         entries.value = data.items
             .filter(i => i && typeof i.sessionId === 'string' && typeof i.title === 'string')
             .slice(-cap)
-            .map(i => ({ key: i.sessionId, sessionId: i.sessionId, orgId, title: i.title.slice(0, 120), state: 'min' as const, context: null, prompt: '' }));
+            .map(i => ({ key: i.sessionId, sessionId: i.sessionId, orgId, title: i.title.slice(0, 120), state: 'min' as const, context: null, prompt: '', choose: false }));
     } catch { /* ancien format ou stockage illisible : on repart de zéro */ }
 }
 
@@ -113,20 +130,70 @@ function restore(orgId: string): void {
 function openSession(orgId: string, sessionId: string, title = 'Conversation'): AgentDockEntry {
     rememberTrigger();
     const existing = entries.value.find(e => e.sessionId === sessionId);
-    const entry = existing ?? pushEntry({ key: sessionId, sessionId, orgId, title, state: 'min', context: null, prompt: '' });
+    const entry = existing ?? pushEntry({ key: sessionId, sessionId, orgId, title, state: 'min', context: null, prompt: '', choose: false });
     if (existing && title !== 'Conversation') existing.title = title;
     reveal(entry, entry.state === 'full' ? 'full' : 'open');
     return entry;
 }
 
-function openNew(orgId: string, opts: { context?: AgentContext | null; prompt?: string } = {}): AgentDockEntry {
+function openNew(orgId: string, opts: { context?: AgentContext | null; prompt?: string; choose?: boolean } = {}): AgentDockEntry {
     rememberTrigger();
     const stale = entries.value.find(e => !e.sessionId && e.orgId === orgId);
-    const entry = stale ?? pushEntry({ key: `new-${++draftSeq}`, sessionId: null, orgId, title: 'Nouvelle conversation', state: 'min', context: null, prompt: '' });
+    const entry = stale ?? pushEntry({ key: `new-${++draftSeq}`, sessionId: null, orgId, title: 'Nouvelle conversation', state: 'min', context: null, prompt: '', choose: false });
     entry.context = opts.context ?? null;
     entry.prompt = opts.prompt ?? '';
-    reveal(entry, 'open');
+    entry.choose = !!opts.choose;
+    reveal(entry, entry.state === 'full' ? 'full' : 'open');
     return entry;
+}
+
+/**
+ * Seule fonction publique d'ouverture (L23) : reprend `sessionId` s'il est donné (avec le contexte éventuel, pour
+ * « Ajouter à une conversation existante »), sinon ouvre une nouvelle conversation, avec ou sans le choix préalable.
+ * Toujours appelée sur un geste de l'utilisateur (PC80) ; ne navigue jamais.
+ */
+function openConversation(opts: OpenConversationOptions): AgentDockEntry {
+    if (opts.sessionId) {
+        const entry = openSession(opts.orgId, opts.sessionId, opts.title);
+        if (opts.context) entry.context = opts.context;
+        entry.choose = false;
+        return entry;
+    }
+    return openNew(opts.orgId, { context: opts.context ?? null, prompt: opts.prompt, choose: opts.choose });
+}
+
+/** Le brouillon `key` reprend une conversation existante choisie dans le sélecteur ; le contexte de l'outil suit. */
+function resumeIn(key: string, sessionId: string, title = 'Conversation'): AgentDockEntry | null {
+    const draft = entries.value.find(x => x.key === key);
+    if (!draft) return null;
+    const context = draft.context;
+    const state = draft.state === 'full' ? 'full' : 'open';
+    const existing = entries.value.find(x => x.sessionId === sessionId && x !== draft);
+    if (existing) {
+        entries.value = entries.value.filter(x => x !== draft);
+        if (context) existing.context = context;
+        if (title !== 'Conversation') existing.title = title;
+        reveal(existing, state);
+        return existing;
+    }
+    draft.sessionId = sessionId;
+    draft.title = title;
+    draft.prompt = '';
+    draft.choose = false;
+    reveal(draft, state);
+    return draft;
+}
+
+/** Brouillon : rouvre le sélecteur (« Ajouter à une conversation existante », « Reprendre une conversation »). */
+function showChooser(key: string): void {
+    const e = entries.value.find(x => x.key === key);
+    if (e && !e.sessionId) e.choose = true;
+}
+
+/** Quitte le sélecteur pour le composeur d'une nouvelle conversation. */
+function startFresh(key: string): void {
+    const e = entries.value.find(x => x.key === key);
+    if (e) e.choose = false;
 }
 
 /** Le brouillon devient une vraie conversation (créée au premier envoi). */
@@ -177,13 +244,14 @@ function closeAll(): void {
 
 /**
  * Ctrl/Cmd+J : ferme (réduit) ce qui est déplié ; sinon reprend la conversation qui attend l'utilisateur,
- * sinon en ouvre une nouvelle (avec le contexte de l'élément sélectionné s'il y en a un).
+ * sinon propose d'en reprendre une ou d'en commencer une nouvelle (avec le contexte de l'élément sélectionné s'il y en a un).
  */
 function toggleShortcut(orgId: string, waiting: { sessionId: string; title: string } | null, context: AgentContext | null = null): void {
     const shown = entries.value.find(e => e.state !== 'min');
     if (shown) { minimize(shown.key); return; }
-    if (waiting) { openSession(orgId, waiting.sessionId, waiting.title); return; }
-    openNew(orgId, { context });
+    if (waiting) { openConversation({ orgId, sessionId: waiting.sessionId, title: waiting.title }); return; }
+    // Depuis un outil : reprendre une conversation existante ou en commencer une nouvelle (L23).
+    openConversation({ orgId, context, choose: true });
 }
 
 // ── Bulles (PC80) ─────────────────────────────────────────────────────────
@@ -206,7 +274,7 @@ export function useAgentDock() {
         openIds: computed(() => new Set(entries.value.map(e => e.sessionId).filter((s): s is string => !!s))),
         dismissedNudges,
         fullPageOpen: computed(() => fullPageDepth.value > 0),
-        restore, resetForOrg, openSession, openNew, bindSession, setTitle, minimize, expand, restoreOpen, close, closeAll,
+        restore, resetForOrg, openConversation, resumeIn, startFresh, showChooser, openSession, openNew, bindSession, setTitle, minimize, expand, restoreOpen, close, closeAll,
         toggleShortcut, dismissNudge, enterFullPage, leaveFullPage, setPendingPrompt, takePendingPrompt,
     };
 }

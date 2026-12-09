@@ -68,10 +68,10 @@ const groups = computed(() => {
 });
 
 function select(s: SessionLike): void {
-  const e = dock.openSession(props.entry.orgId, s.id, (s.title || '').trim() || 'Conversation');
+  const e = dock.openConversation({ orgId: props.entry.orgId, sessionId: s.id, title: (s.title || '').trim() || 'Conversation' });
   dock.expand(e.key);
 }
-function startNew(): void { const e = dock.openNew(props.entry.orgId); dock.expand(e.key); }
+function startNew(): void { const e = dock.openConversation({ orgId: props.entry.orgId }); dock.expand(e.key); }
 
 const fmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const fmtDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'short' });
