@@ -8,7 +8,8 @@
                 <span class="icon-badge w-9 h-9 rounded-full bg-(--primary)/15 flex items-center justify-center shrink-0">
                     <i class="bi bi-question-circle text-(--primary) text-base relative z-10"></i>
                 </span>
-                <p class="font-medium pt-1.5">{{ args.question }}</p>
+                <!-- Markdown du modèle (listes, gras…), rendu comme ses réponses : même moteur, même nettoyage. -->
+                <MarkdownRender :content="String(args.question ?? '')" mode="chat" :enable-references="false" class="question-md flex-1 min-w-0 pt-1.5 font-medium" />
             </div>
             <TransitionGroup
                 v-if="args.options?.length"
@@ -124,6 +125,7 @@
 import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 
 import { ref, computed } from 'vue';
+import MarkdownRender from '@/views/OrgSpace/views/MarkdownRender.vue';
 import type { ToolStep } from './agentTypes';
 import { toolLabel } from './agentTypes';
 import IconSelector from '@/components/common/IconSelector.vue';
@@ -277,4 +279,8 @@ function submitAnswer() {
     .action-card { animation: none; }
     .icon-badge::before { animation: none; display: none; }
 }
+.question-md :deep(p) { margin: 0; }
+.question-md :deep(p + p), .question-md :deep(p + ol), .question-md :deep(p + ul), .question-md :deep(ol + p), .question-md :deep(ul + p) { margin-top: 0.4rem; }
+.question-md :deep(ol), .question-md :deep(ul) { margin: 0; padding-left: 1.25rem; }
+.question-md :deep(li + li) { margin-top: 0.15rem; }
 </style>
