@@ -1821,10 +1821,13 @@ Recette manuelle réelle avec un compte admin et un compte référent ; `Devices
 - `components/ai/AgentConversation.vue` (nouveau) : toute la conversation d'`OrgAI.vue` (trois régimes, cartes de plan et de confirmation, garde web, `ask_question`, clé, étapes, sous-tâches, accord de modèle, ressources, « Retenir », souvenirs, fichiers, modèle, effort, runtime). La page et le dock (panneau, fenêtre agrandie, feuille mobile) le montent ; `OrgAI.vue` ne garde que son en-tête et son accueil.
 - `services/agentConversation/` : `decision.ts` (seul chemin d'une décision : surface active, attente consommée une fois, rendue si l'envoi échoue), `surface.ts` (une seule surface active, la page gagne), `picker.ts` (liste paginée, recherche sur les titres déchiffrés).
 - `useAgentDock().openConversation({ orgId, sessionId?, context?, choose? })` : point d'entrée unique ; `resumeIn`, `startFresh`, `showChooser`. Ctrl/Cmd+J depuis un outil propose de reprendre ou de commencer (`ConversationPicker.vue`). « Demander à l'IA » de l'accueil ouvre le dock (`askSyncoHome`) ; `askSynco` garde la nouvelle conversation avec contexte et permet « Ajouter à une conversation existante ».
-- Une nouvelle conversation du dock suit le fournisseur choisi, comme la page (elle n'est plus créée d'office sur le runtime ; `newConversation.ts` n'est plus appelé).
+- Une nouvelle conversation du dock suit le fournisseur choisi, comme la page (décision de l'utilisateur).
 
 #### **Vérifications**
 vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` 1628/0 ; `agentConversation.test.ts` (points d'entrée, parité des cartes page/dock, décision unique ; mutations : retirer `claimDecision` ou `isActive` fait échouer un test) ; `read-from-worker.ts` du runtime OK. Captures : `~/.cache/synco-l23-preview/shots/final`.
 
 #### **Reste ouvert**
-Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la SpaceBar mène toujours à la page complète.
+Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la SpaceBar mène toujours à la page complète (décision de l'utilisateur).
+
+#### **Corrections après revue**
+Attente reposée sous le même `toolCallId` de nouveau décidable (décision réglée puis rouverte, jamais en vol) ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.
