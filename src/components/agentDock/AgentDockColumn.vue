@@ -1,8 +1,8 @@
 <template>
   <!-- Colonne bas-droite : barres réduites des conversations Synco AI, puis le panneau déplié. Rien n'est
        rendu quand aucune conversation n'est ouverte (PC75) : pas de bouton permanent. -->
-  <div v-if="!isLittleScreen && dock.visible.value" class="agent-dock" data-br-agent-dock>
-    <Transition name="close-all">
+  <div v-if="!isLittleScreen && dock.visible.value" ref="dockEl" class="agent-dock" data-br-agent-dock>
+    <Transition name="close-all" :css="animationsEnabled">
       <button v-if="entries.length >= 2" type="button" class="close-all" title="Fermer toutes les conversations Synco AI" @click="dock.closeAll()">
         <span class="text-(--text2) font-medium">{{ entries.length }} ouverts</span>
         <span class="close-all-sep"></span>
@@ -10,10 +10,13 @@
       </button>
     </Transition>
 
-    <TransitionGroup v-if="dock.bars.value.length" name="agent-bar" tag="div" class="agent-bars">
+    <!-- Ouvrir, réduire, agrandir, fermer : animés comme le dock des tâches (useDockFlip), sauf animations coupées. -->
+    <div v-if="dock.bars.value.length" class="agent-bars">
       <div
         v-for="e in dock.bars.value"
         :key="e.key"
+        :data-dock-key="e.key"
+        data-kind="bar"
         class="br-bar agent-bar touch-pan-y"
         :class="{ 'is-amber': stateOf(e).amber }"
         @pointerdown="onBarPointerDown($event, e.key)"
@@ -32,18 +35,24 @@
         </button>
         <button type="button" class="br-btn mr-1" :aria-label="`Fermer : ${e.title}`" title="Fermer" @click="dock.close(e.key)"><i class="bi bi-x-lg"></i></button>
       </div>
-    </TransitionGroup>
+    </div>
 
-    <Transition name="agent-panel">
-      <div v-if="dock.shown.value && dock.shown.value.state !== 'min'" :key="dock.shown.value.key" class="agent-card br-card" :class="{ 'is-large': dock.shown.value.state === 'full' }" role="dialog">
-        <AgentDockPanel :entry="dock.shown.value" variant="dock" />
-      </div>
-    </Transition>
+    <div
+      v-if="dock.shown.value && dock.shown.value.state !== 'min'"
+      :key="dock.shown.value.key"
+      :data-dock-key="dock.shown.value.key"
+      data-kind="panel"
+      class="agent-card br-card"
+      :class="{ 'is-large': dock.shown.value.state === 'full' }"
+      role="dialog"
+    >
+      <AgentDockPanel :entry="dock.shown.value" variant="dock" />
+    </div>
   </div>
 
   <!-- Petit écran : la conversation s'ouvre en plein écran (pas de barres, pas de mode agrandi). -->
   <Teleport to="body">
-    <Transition name="fade">
+    <Transition name="fade" :css="animationsEnabled">
       <div v-if="isLittleScreen && dock.shown.value" class="fixed inset-0 z-2000 bg-(--bg) flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" role="dialog" aria-modal="true">
         <AgentDockPanel :key="dock.shown.value.key" :entry="dock.shown.value" variant="sheet" />
       </div>
@@ -53,7 +62,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import useMotion from '@/composables/useMotion';
+import { useDockFlip } from '@/composables/useDockFlip';
 import { aiEnabled, isLittleScreen, openedOrg, user } from '@/assets/var';
 import { activeSessionId, aiSessionMessages, chatSessions, fetchSessions } from '@/services/AIService';
 import useNotifications from '@/composables/useNotifications';
@@ -65,6 +76,11 @@ import { currentTurnSteps, progressLabel } from '@/services/agent/steps';
 import { pendingNudges } from '@/services/agentDock/nudges';
 import { nudgeAllowed, readAgentNotifPrefs } from '@/services/aiAgentNotifications';
 import AgentDockPanel from './AgentDockPanel.vue';
+
+// Animations (Paramètres › Apparence) : ouvrir, réduire, agrandir et fermer se déforment comme le dock des tâches.
+const { animationsEnabled } = useMotion();
+const dockEl = ref<HTMLElement | null>(null);
+const flip = useDockFlip(dockEl);
 
 const dock = useAgentDock();
 const { entries } = dock;
@@ -179,6 +195,18 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
 }
+
+// Mesure avant le rendu (flush: 'pre' : le DOM est encore l'ancien), anime après ; quelle que soit l'origine du
+// changement (barre, en-tête du panneau, Échap, Ctrl+J, « Demander à Synco AI »).
+watch(
+  () => dock.entries.value.map(e => `${e.key}:${e.state}`).join('|'),
+  () => {
+    if (!animationsEnabled.value || isLittleScreen.value) return;
+    const before = flip.capture();
+    void nextTick(() => flip.play(before));
+  },
+  { flush: 'pre' },
+);
 </script>
 
 <style scoped>
@@ -189,7 +217,6 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 .agent-card { width: var(--br-width, 25rem); max-width: 100%; height: min(34.75rem, calc(100dvh - 7rem)); display: flex; flex-direction: column; min-height: 0; transform-origin: bottom right; }
 /* Agrandi sur place : ancré en bas à droite comme la taille normale, il gagne en largeur et en hauteur. */
 .agent-card.is-large { width: min(48rem, calc(100vw - 2rem)); height: calc(100dvh - 7rem); }
-.agent-card { transition: width 0.2s ease-out, height 0.2s ease-out; }
 .state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; font-weight: 600; white-space: nowrap; color: var(--text2); }
 .tone-attention { color: #f59e0b; }
 .tone-error { color: #ef4444; }
@@ -202,15 +229,13 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 .close-all { pointer-events: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.4rem; height: 1.9rem; padding: 0 0.8rem; border-radius: 999px; background: var(--bg); border: 1px solid var(--border-color); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); font-size: 0.75rem; font-weight: 600; color: var(--text); transition: border-color 0.15s; }
 .close-all:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
 .close-all-sep { width: 1px; height: 0.9rem; background: var(--border-color); }
-.close-all-enter-active, .close-all-leave-active, .agent-bar-enter-active, .agent-bar-leave-active, .agent-panel-enter-active, .agent-panel-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.close-all-enter-active, .close-all-leave-active { transition: opacity 0.2s, transform 0.2s; }
 .close-all-enter-from, .close-all-leave-to { opacity: 0; transform: translateY(6px) scale(0.95); }
-.agent-bar-enter-from, .agent-bar-leave-to { opacity: 0; transform: translateX(24px); }
-.agent-bar-leave-active { position: absolute; width: 100%; }
-.agent-panel-enter-from, .agent-panel-leave-to { opacity: 0; transform: translateY(14px) scale(0.96); }
 @keyframes agent-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) {
   .live-dot { animation: none; }
-  .agent-card { transition: none; }
-  .close-all-enter-active, .close-all-leave-active, .agent-bar-enter-active, .agent-bar-leave-active, .agent-panel-enter-active, .agent-panel-leave-active { transition: none; }
+  .close-all-enter-active, .close-all-leave-active { transition: none; }
 }
+/* Animations coupées dans Paramètres › Apparence (App.vue pose html.motion-off). */
+:global(html.motion-off) .live-dot { animation: none; }
 </style>

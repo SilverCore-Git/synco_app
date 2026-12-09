@@ -113,4 +113,6 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .search input::-webkit-search-cancel-button { appearance: none; }
 @keyframes pick-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+/* Animations coupées dans Paramètres › Apparence (App.vue pose html.motion-off). */
+:global(html.motion-off) .live-dot { animation: none; }
 </style>
