@@ -75,12 +75,12 @@
                         <li v-for="r in guard.reasons" :key="r" class="flex items-start gap-1.5"><i class="bi bi-exclamation-triangle-fill text-amber-500 mt-0.5" aria-hidden="true"></i>{{ capitalize(guardReasonText(r)) }}</li>
                     </ul>
                     <p v-else-if="guardState === 'loading'" class="text-xs text-(--text2)">Lecture des motifs…</p>
-                    <p v-else-if="guardState === 'error'" class="text-xs text-(--text2)">Les motifs n’ont pas pu être lus sur cet appareil ; le texte ci-dessus est celui qui partirait.</p>
+                    <p v-else-if="guardState === 'error'" class="text-xs font-semibold text-amber-600 dark:text-amber-400">Cette demande n’a pas pu être vérifiée sur cet appareil : l’envoi est bloqué. Vous pouvez la refuser.</p>
                     <p class="text-xs text-(--text2)">Rien n’est envoyé sans votre accord. Les passages surlignés viennent de vos données Synco.</p>
                 </div>
             </div>
             <div class="flex flex-wrap gap-2">
-                <button type="button" @click="$emit('accept')" class="primary px-4 py-2 rounded-xl text-sm font-medium">Envoyer</button>
+                <button type="button" :disabled="guardState === 'error' || guardState === 'loading'" @click="$emit('accept')" class="primary px-4 py-2 rounded-xl text-sm font-medium">Envoyer</button>
                 <button type="button" @click="$emit('reject')" class="danger px-4 py-2 rounded-xl text-sm font-medium">Ne pas envoyer</button>
             </div>
         </template>

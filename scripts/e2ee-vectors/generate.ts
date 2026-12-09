@@ -609,6 +609,28 @@ await addField({ ...base, name: 'valeur en clair (lecture tolérante)', value: '
     await addField({ ...subTitleCase, name: 'titre de sous-tâche lu comme le titre de la session', fieldName: 'title', expect: 'field_authentication_failed' });
 }
 
+{
+    // Attente scellée et décision `confirm` (05 §6.2, revue L20 SR1) : `toolCallId` comme `messageId`. Noms des champs
+    // et clair de la décision venus du code de l'app (`pendingSeal.ts`) ; IV figés après tous les autres.
+    const ps = await import('@/services/aiRuntime/conversation/pendingSeal');
+    const toolCallId = 'call_wait000000000000001';
+    const nonce = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+    const pendingPlain = JSON.stringify({ v: ps.PENDING_SEAL_VERSION, id: toolCallId, name: 'web_fetch', args: { url: 'https://exemple.fr/' }, nonce, guard: null, accepted: false });
+    const pendingValue = await encField('ck', sessionId, toolCallId, ps.PENDING_TOOL_CALL_FIELD, pendingPlain, 0x92);
+    queueRandom(fill(0x93, 12));
+    const confirmValue = await ps.sealConfirm(await aesFor('ck'), sessionId, toolCallId, nonce, 'accept');
+    const confirmField = ps.confirmField(nonce);
+    await addField({ name: 'attente scellée (pending_tool_call, ck)', keyName: 'ck', sessionId, messageId: toolCallId, fieldName: ps.PENDING_TOOL_CALL_FIELD, value: pendingValue, plaintext: pendingPlain, ivHex: hex(fill(0x92, 12)), expect: 'ok' });
+    await addField({ name: 'décision confirm (confirm:<nonce>, ck)', keyName: 'ck', sessionId, messageId: toolCallId, fieldName: confirmField, value: confirmValue, plaintext: JSON.stringify({ v: ps.CONFIRM_VERSION, decision: 'accept' }), ivHex: hex(fill(0x93, 12)), expect: 'ok' });
+    const pendingCase = fieldCases.find(c => c.name === 'attente scellée (pending_tool_call, ck)')!;
+    const confirmCase = fieldCases.find(c => c.name === 'décision confirm (confirm:<nonce>, ck)')!;
+    await addField({ ...pendingCase, name: 'attente scellée présentée sous un autre toolCallId', messageId: 'call_wait000000000000002', expect: 'field_authentication_failed' });
+    await addField({ ...pendingCase, name: 'attente scellée lue comme l’ancien format (__pending__)', messageId: '__pending__', fieldName: 'pending_tool_call_args', expect: 'field_authentication_failed' });
+    await addField({ ...confirmCase, name: 'décision confirm rejouée sur une autre attente (autre nonce)', fieldName: ps.confirmField('b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'), expect: 'field_authentication_failed' });
+    await addField({ ...confirmCase, name: 'décision confirm présentée pour un autre appel', messageId: 'call_wait000000000000002', expect: 'field_authentication_failed' });
+    await addField({ ...confirmCase, name: 'décision confirm lue comme une réponse answer', messageId: '__answer__', fieldName: `answer:${toolCallId}`, expect: 'field_authentication_failed' });
+}
+
 write('conversation-fields.json', {
     description: "Champs gcm1 des conversations (03 §6.3, 05 §4), AAD sessionId:messageId:fieldName. Produits par encryptAiField (crypto.ts) à IV figés. mode absent = lecture stricte.",
     keys: { ckHex: hex(fieldKeys.ck), aiSessionKeyHex: hex(fieldKeys.aiSessionKey), gatewayKeyHex: hex(fieldKeys.gateway) },

@@ -39,17 +39,21 @@ describe('garde web : motifs et passages (10 §4.4)', () => {
         expect(guardedText('web_fetch', {})).toBeNull();
     });
 
-    test('lecture depuis l’API : déchiffré sous CK avec l’AAD de l’appel', async () => {
+    test('lecture dans l’attente scellée (L20 SR1) : API ouverte sous CK, ou snapshot ; jamais un champ à part', async () => {
         const ck = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        const seal = (id: string, name: string, g: string | null) => encryptAiFieldStrict(ck, SID, id, 'pending_tool_call', JSON.stringify({ v: 2, id, name, args: {}, nonce: 'n-1', guard: g, accepted: false }));
+        const src = (pending: unknown, snap: unknown = null) => ({ snapshotPending: () => snap, fetchPending: async () => pending, openKey: async () => ck });
+        expect((await loadWebGuard(src({ id: CALL, name: 'web_fetch', args: await seal(CALL, 'web_fetch', clear) }), SID, CALL)).reasons).toEqual(['e2ee_passage', 'url_provenance']);
+        expect((await loadWebGuard(src(null, { id: CALL, name: 'web_fetch', nonce: 'n-1', guard: clear }), SID, CALL)).reasons).toEqual(['e2ee_passage', 'url_provenance']);
+        // Garde retirée par le serveur : l'attente scellée n'en porte pas, ou n'est plus lisible → refus.
+        await expect(loadWebGuard(src({ id: CALL, name: 'web_fetch', args: await seal(CALL, 'web_fetch', null) }), SID, CALL)).rejects.toThrow('web_guard_missing');
+        // Ancien format (garde à part, args sous __pending__) : plus lu pour confirmer.
         const guard = await encryptAiFieldStrict(ck, SID, CALL, 'web_guard', clear);
-        const src = (pending: unknown) => ({ fetchPending: async () => pending, openKey: async () => ck });
-        expect((await loadWebGuard(src({ id: CALL, name: 'web_fetch', guard }), SID, CALL))?.reasons).toEqual(['e2ee_passage', 'url_provenance']);
-        // Sans garde (ancien worker) ou autre appel : null.
-        expect(await loadWebGuard(src({ id: CALL, name: 'web_fetch' }), SID, CALL)).toBeNull();
-        expect(await loadWebGuard(src({ id: 'autre', guard }), SID, CALL)).toBeNull();
-        // Chiffré pour un autre appel (AAD) ou en clair : refusé.
-        const other = await encryptAiFieldStrict(ck, SID, 'call_8', 'web_guard', clear);
-        await expect(loadWebGuard(src({ id: CALL, guard: other }), SID, CALL)).rejects.toThrow();
-        await expect(loadWebGuard(src({ id: CALL, guard: clear }), SID, CALL)).rejects.toThrow('web_guard_unreadable');
+        const legacy = await encryptAiFieldStrict(ck, SID, '__pending__', 'pending_tool_call_args', '{}');
+        await expect(loadWebGuard(src({ id: CALL, name: 'web_fetch', args: legacy, guard }), SID, CALL)).rejects.toThrow('pending_unverified');
+        // Attente d'un autre appel, ou renommée : refusée.
+        await expect(loadWebGuard(src({ id: CALL, name: 'web_fetch', args: await seal('call_8', 'web_fetch', clear) }), SID, CALL)).rejects.toThrow('pending_unverified');
+        await expect(loadWebGuard(src({ id: CALL, name: 'web_search', args: await seal(CALL, 'web_fetch', clear) }), SID, CALL)).rejects.toThrow('pending_unverified');
+        await expect(loadWebGuard(src({ id: CALL, name: 'web_fetch', args: await seal(CALL, 'web_fetch', 'pas du json') }), SID, CALL)).rejects.toThrow('web_guard_unreadable');
     });
 });

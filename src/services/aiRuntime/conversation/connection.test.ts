@@ -7,6 +7,10 @@ import { toAgentEvent, type RuntimeEvent } from './events';
 const SID = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const MID = '3c2b1a09-8f7e-4d6c-9b5a-493827161504';
 const ck = new Uint8Array(32).fill(7);
+const NONCE = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+/** Attente scellée telle que le worker l'écrit (AAD `sessionId:<toolCallId>:pending_tool_call`). */
+const sealPending = (key: Uint8Array, sid: string, id: string, name: string, extra: Record<string, unknown> = {}) =>
+    encryptAiFieldStrict(key, sid, id, 'pending_tool_call', JSON.stringify({ v: 2, id, name, args: {}, nonce: NONCE, guard: '{"v":1,"reasons":[],"spans":[]}', accepted: false, ...extra }));
 
 class FakeSocket implements SocketLike {
     sent: Record<string, unknown>[] = [];
@@ -26,6 +30,7 @@ function harness() {
     const deposits: InboxItem[] = [];
     const timers: { fn: () => void; ms: number; id: number; live: boolean }[] = [];
     let tid = 0, tickets = 0, depositStatus = 201;
+    let pending: unknown = null;
     const events: RuntimeEvent[] = [];
     const states: LinkState[] = [];
     const deps: ConnectionDeps = {
@@ -33,6 +38,7 @@ function harness() {
         fetchTicket: async () => ({ ticket: `srt1.t${++tickets}`, url: 'https://rt.example.com' }),
         openSocket: () => { const s = new FakeSocket(); sockets.push(s); return s; },
         deposit: async item => { deposits.push(item); return depositStatus; },
+        fetchPending: async () => pending,
         setTimeout: (fn, ms) => { const t = { fn, ms, id: ++tid, live: true }; timers.push(t); return t.id; },
         clearTimeout: h => { const t = timers.find(x => x.id === h); if (t) t.live = false; },
         random: () => 0.5, uuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', nowIso: () => '2026-11-23T10:00:00.000Z',
@@ -41,7 +47,7 @@ function harness() {
     const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); };
     const open = async () => { conn.start(); await flush(); const s = sockets[sockets.length - 1]!; s.onopen?.(); return s; };
     const runTimer = (ms: number) => { const t = timers.find(x => x.live && x.ms === ms); if (t) { t.live = false; t.fn(); } };
-    return { conn, sockets, deposits, events, states, flush, open, runTimer, setDeposit: (n: number) => { depositStatus = n; } };
+    return { conn, sockets, deposits, events, states, flush, open, runTimer, setDeposit: (n: number) => { depositStatus = n; }, setPending: (p: unknown) => { pending = p; } };
 }
 
 const sealed = (messageId: string, field: string, v: string) => encryptAiFieldStrict(ck, SID, messageId, field, v);
@@ -172,6 +178,38 @@ describe('fermetures', () => {
     });
 });
 
+describe('décision confirm (L20 SR1)', () => {
+    test('attente non vérifiable (ancien format, forgée, absente) : rien ne part', async () => {
+        const h = harness();
+        const legacy = await encryptAiFieldStrict(ck, SID, '__pending__', 'pending_tool_call_args', '{}');
+        for (const p of [null, { id: 'call_1', name: 'create_task', args: legacy }, { id: 'call_1', name: 'delete_task', args: await sealPending(ck, SID, 'call_1', 'create_task') }]) {
+            h.setPending(p);
+            await expect(h.conn.confirm('call_1', 'accept')).rejects.toThrow('pending_unverified');
+        }
+        expect(h.deposits).toEqual([]);
+    });
+
+    test('envoi web sans garde scellée : jamais accepté ; refus possible', async () => {
+        const h = harness();
+        h.setPending({ id: 'call_w', name: 'web_fetch', args: await sealPending(ck, SID, 'call_w', 'web_fetch', { guard: null }) });
+        await expect(h.conn.confirm('call_w', 'accept')).rejects.toThrow('web_guard_missing');
+        expect(await h.conn.confirm('call_w', 'reject')).toBe('api');
+    });
+
+    test('aléa du snapshot (authentifié par CK) utilisé une fois, puis relu par l’API', async () => {
+        const h = harness();
+        const s = await h.open();
+        s.push({ v: 1, t: 'ready', status: 'awaiting_confirmation', rev: 0, epoch: 3, lastSeq: 0, mode: 'snapshot' });
+        const state = JSON.stringify({ messages: [], status: 'awaiting_confirmation', pendingToolCall: { id: 'call_1', name: 'create_task', nonce: 'nonce-du-snapshot' } });
+        s.push({ v: 1, t: 'snapshot', epoch: 3, seq: 1, state: await encryptAiFieldStrict(ck, SID, '__snapshot__', 'snapshot:3:1', state) });
+        await h.flush();
+        await h.conn.confirm('call_1', 'accept');
+        const first = s.sent.filter(f => f.t === 'confirm')[0]!;
+        expect(JSON.parse(await decryptAiFieldStrict(ck, SID, 'call_1', 'confirm:nonce-du-snapshot', first.value as string)).decision).toBe('accept');
+        await expect(h.conn.confirm('call_1', 'accept')).rejects.toThrow('pending_unverified');
+    });
+});
+
 describe('envoi', () => {
     test('message chiffré par le socket, en file (queued) ; confirmation et annulation', async () => {
         const h = harness();
@@ -185,9 +223,12 @@ describe('envoi', () => {
         s.push({ v: 1, t: 'queued', id });
         await h.flush();
         expect(h.events).toContainEqual({ t: 'queued', id });
+        h.setPending({ id: 'call_1', name: 'create_task', args: await sealPending(ck, SID, 'call_1', 'create_task', { guard: null }) });
         await h.conn.confirm('call_1', 'accept');
         await h.conn.cancel();
         expect(s.sent.map(f => f.t)).toEqual(['hello', 'message', 'confirm', 'cancel']);
+        const c = s.sent.find(f => f.t === 'confirm')!;
+        expect(JSON.parse(await decryptAiFieldStrict(ck, SID, 'call_1', `confirm:${NONCE}`, c.value as string))).toEqual({ v: 1, decision: 'accept' });
         await h.conn.answer('call_2', 'oui');
         const ans = s.sent.find(f => f.t === 'answer')!;
         expect(await decryptAiFieldStrict(ck, SID, '__answer__', 'answer:call_2', ans.value as string)).toBe('oui');
@@ -219,8 +260,9 @@ describe('envoi', () => {
 
     test('hors ligne : dépôt par l’API, erreur si refusé', async () => {
         const h = harness();
+        h.setPending({ id: 'call_1', name: 'create_task', args: await sealPending(ck, SID, 'call_1', 'create_task', { guard: null }) });
         expect(await h.conn.confirm('call_1', 'reject')).toBe('api');
-        expect(h.deposits).toEqual([{ t: 'confirm', toolCallId: 'call_1', decision: 'reject' }]);
+        expect(h.deposits).toEqual([{ t: 'confirm', toolCallId: 'call_1', decision: 'reject', value: expect.stringMatching(/^gcm1:/) }]);
         h.setDeposit(429);
         await expect(h.conn.cancel()).rejects.toThrow('deposit_429');
     });

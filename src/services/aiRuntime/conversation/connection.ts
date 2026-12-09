@@ -7,6 +7,8 @@
 import { decryptAiFieldStrict, encryptAiFieldStrict } from '@/assets/utils/aiActionPlan';
 import { AttachmentsError, sealAttachments, supportsAttachments, type MessageAttachments } from './attachments';
 import { decodeSubagentFrame } from './subagentFrames';
+import { resolvePendingSeal, sealConfirm } from './pendingSeal';
+import { isWebGuardTool } from './webGuard';
 import type { ConversationStatus, JsonLike, RuntimeEvent, SnapshotState, UsageFrame } from './events';
 
 export type LinkState =
@@ -36,6 +38,8 @@ export interface ConnectionDeps {
     openSocket(url: string): SocketLike;
     /** `POST …/inbox` (API) quand le socket n'est pas disponible ; rend le statut HTTP. */
     deposit(item: InboxItem): Promise<number>;
+    /** `pendingToolCall` relu par l'API (chiffré) : aléa de l'attente pour la décision `confirm` (L20 SR1). */
+    fetchPending(): Promise<unknown>;
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
     /** Aléa dans [0,1[ pour la gigue. */
@@ -96,6 +100,8 @@ export class RuntimeConnection {
     private idleTimer: unknown = null;
     private ticketRetried = false;
     private chain: Promise<void> = Promise.resolve();
+    /** `pendingToolCall` du dernier snapshot (clair, authentifié par `CK`) : aléa de l'attente. */
+    private snapshotPending: unknown = null;
 
     private readonly deps: ConnectionDeps;
     private readonly handlers: ConnectionHandlers;
@@ -267,6 +273,7 @@ export class RuntimeConnection {
         }
         if (!isRec(clear) || !Array.isArray(clear.messages)) return;
         const snap: SnapshotState = { messages: clear.messages, status: str(clear.status) ?? 'idle', pendingToolCall: clear.pendingToolCall ?? null };
+        this.snapshotPending = snap.pendingToolCall;
         this.handlers.onEvent({ t: 'snapshot', state: snap });
         this.last = { epoch, seq };
         this.awaitingSnapshot = false;
@@ -391,8 +398,20 @@ export class RuntimeConnection {
         return id;
     }
 
-    confirm(toolCallId: string, decision: 'accept' | 'reject'): Promise<'ws' | 'api'> {
-        return this.send({ t: 'confirm', toolCallId, decision });
+    /**
+     * Décision sur l'appel en attente (L20 SR1) : chiffrée sous `CK` pour CETTE attente (aléa lu dans le snapshot ou
+     * dans l'attente scellée de l'API, jamais dans un champ en clair). Sans attente vérifiable, rien ne part
+     * (`pending_unverified`) ; un envoi web sans garde scellée n'est jamais accepté (`web_guard_missing`).
+     */
+    async confirm(toolCallId: string, decision: 'accept' | 'reject'): Promise<'ws' | 'api'> {
+        const snapshot = this.snapshotPending;
+        // Une seule utilisation : une nouvelle tentative relit l'attente (réécrite par le worker entre-temps).
+        this.snapshotPending = null;
+        const seal = await resolvePendingSeal({ snapshotPending: () => snapshot, fetchPending: () => this.deps.fetchPending(), openKey: async () => this.deps.ck }, this.deps.sessionId, toolCallId);
+        if (!seal) throw new Error('pending_unverified');
+        if (decision === 'accept' && isWebGuardTool(seal.name) && !seal.guard) throw new Error('web_guard_missing');
+        const value = await sealConfirm(this.deps.ck, this.deps.sessionId, toolCallId, seal.nonce, decision);
+        return this.send({ t: 'confirm', toolCallId, decision, value });
     }
 
     async answer(toolCallId: string, value: string): Promise<void> {
