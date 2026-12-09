@@ -184,6 +184,15 @@ function resumeIn(key: string, sessionId: string, title = 'Conversation'): Agent
     return draft;
 }
 
+/** La conversation affichée a été quittée sur place (autre fournisseur, suppression) : l'entrée devient un brouillon. */
+function forkToDraft(key: string): AgentDockEntry | null {
+    const e = entries.value.find(x => x.key === key);
+    if (!e) return null;
+    const draft: AgentDockEntry = { key: `new-${++draftSeq}`, sessionId: null, orgId: e.orgId, title: 'Nouvelle conversation', state: e.state, context: null, prompt: '', choose: false };
+    entries.value = entries.value.map(x => (x === e ? draft : x));
+    return draft;
+}
+
 /** Brouillon : rouvre le sélecteur (« Ajouter à une conversation existante », « Reprendre une conversation »). */
 function showChooser(key: string): void {
     const e = entries.value.find(x => x.key === key);
@@ -274,7 +283,7 @@ export function useAgentDock() {
         openIds: computed(() => new Set(entries.value.map(e => e.sessionId).filter((s): s is string => !!s))),
         dismissedNudges,
         fullPageOpen: computed(() => fullPageDepth.value > 0),
-        restore, resetForOrg, openConversation, resumeIn, startFresh, showChooser, openSession, openNew, bindSession, setTitle, minimize, expand, restoreOpen, close, closeAll,
+        restore, resetForOrg, openConversation, resumeIn, startFresh, showChooser, forkToDraft, openSession, openNew, bindSession, setTitle, minimize, expand, restoreOpen, close, closeAll,
         toggleShortcut, dismissNudge, enterFullPage, leaveFullPage, setPendingPrompt, takePendingPrompt,
     };
 }

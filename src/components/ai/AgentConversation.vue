@@ -416,6 +416,8 @@ const openAiTask = (task: { id?: string } | null | undefined) => {
 };
 
 const isGenerating = ref(false);
+/** Envoi local/serveur en cours, synchro de fin de tour comprise. */
+const sending = ref(false);
 // Par outil (« ne plus demander pour cet outil »), pas global ; non persisté (décision ponctuelle).
 const autoAcceptTools = ref<Set<string>>(new Set());
 const inputMsg = ref(props.initialPrompt);
@@ -858,6 +860,7 @@ const sendMessage = async () => {
   const orgId = props.orgId;
   const clientDriven = aiIsClientDriven.value;
   const startedWithout = !activeSessionId.value;
+  sending.value = true;
   messages.value.push({ role: 'user', content: text });
   const assistantMsgIndex = messages.value.length;
   messages.value.push({ role: 'assistant', content: '', viaAgentLoop: true, parts: [] });
@@ -877,6 +880,7 @@ const sendMessage = async () => {
     // Une conversation pilotée par le navigateur est stockée (chiffrée) par l'appareil lui-même.
     if (clientDriven) await syncSession(text);
     if (startedWithout && activeSessionId.value) emit('session-created', activeSessionId.value, typed.slice(0, 30));
+    sending.value = false;
   }
 };
 
@@ -885,9 +889,10 @@ watch([aiIsLocal, aiPrefsReady], ([isLocal, ready]) => {
   if (isLocal && ready) localLLM.autoLoadIfCached();
 }, { immediate: true });
 
-// Le dock lie son brouillon dès que la conversation existe (premier évènement `session`), sans attendre la fin du tour.
+// Le dock lie son brouillon dès que la conversation existe, y compris quand l'appareil la crée en fin de tour
+// (`syncSession`) : la liaison est synchrone, le panneau ne voit jamais une conversation qui n'est pas la sienne.
 watch(activeSessionId, (id, prev) => {
-  if (id && !prev && isGenerating.value) emit('session-created', id, (messages.value.find(m => m.role === 'user')?.content || '').slice(0, 30));
+  if (id && !prev && (isGenerating.value || sending.value)) emit('session-created', id, (messages.value.find(m => m.role === 'user')?.content || '').slice(0, 30));
 }, { flush: 'sync' });
 
 watch(activeSessionId, async () => {

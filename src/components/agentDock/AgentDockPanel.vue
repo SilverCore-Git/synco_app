@@ -93,6 +93,7 @@ import ConversationPicker from './ConversationPicker.vue';
 import { activeSessionId, activeSessionIsRuntime, chatSessions, loadSession, newSession } from '@/services/AIService';
 import { contextChip, contextSuggestions, GENERIC_SUGGESTIONS } from '@/services/agentDock/context';
 import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
+import { panelReady, panelSyncAction, type PanelView } from '@/services/agentDock/panelSync';
 
 const props = defineProps<{ entry: AgentDockEntry; variant: 'dock' | 'window' | 'sheet' }>();
 
@@ -110,23 +111,20 @@ const hasSessions = computed(() => chatSessions.value.length > 0);
 
 
 const loading = ref(false);
-const draftReady = ref(false);
-/** Le panneau lit la conversation active de l'app ; il ne la touche pas tant que la page complète l'affiche. */
-const ready = computed(() => !fullPageOpen.value && !showPicker.value && !loading.value
-  && (props.entry.sessionId ? activeSessionId.value === props.entry.sessionId : draftReady.value));
+const view = (): PanelView => ({ sessionId: props.entry.sessionId, full: fullPageOpen.value, picking: showPicker.value, active: activeSessionId.value });
+/** Le panneau n'affiche que sa conversation (un brouillon : une page blanche) ; rien tant que la page complète est ouverte. */
+const ready = computed(() => panelReady({ ...view(), loading: loading.value }));
 const isRuntime = computed(() => ready.value && !!props.entry.sessionId && activeSessionIsRuntime.value);
 
 // Rend active la conversation de l'entrée (ou une page blanche pour un brouillon) quand le panneau peut l'afficher.
-watch([() => props.entry.sessionId, fullPageOpen, showPicker], async ([id, full, picking]) => {
-  if (full || picking) return;
-  if (!id) {
-    if (activeSessionId.value !== null && !draftReady.value) newSession();
-    draftReady.value = true;
-    return;
+watch([() => props.entry.sessionId, fullPageOpen, showPicker, activeSessionId], async ([sessionId, full, picking, active], old) => {
+  const action = panelSyncAction({ sessionId, full, picking, active }, old && old[1] !== undefined && old[3] !== undefined ? { active: old[3], full: old[1] } : undefined);
+  if (action === 'reset') newSession();
+  else if (action === 'fork') dock.forkToDraft(props.entry.key);
+  else if (action === 'load' && sessionId) {
+    loading.value = true;
+    try { await loadSession(sessionId); } finally { loading.value = false; }
   }
-  if (activeSessionId.value === id) return;
-  loading.value = true;
-  try { await loadSession(id); } finally { loading.value = false; }
 }, { immediate: true });
 
 const chip = computed(() => (props.entry.context ? contextChip(props.entry.context) : null));

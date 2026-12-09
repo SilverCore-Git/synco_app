@@ -315,3 +315,41 @@ describe('une même attente n\'est confirmée qu\'une fois, page et dock ouverts
         expect(calls.length).toBe(0);
     });
 });
+
+describe('un brouillon du dock ne se lie qu\'à sa propre conversation', () => {
+    test('brouillon avec contexte → page complète → autre conversation → retour : page blanche, pas la conversation de la page', async () => {
+        const { panelReady, panelSyncAction } = await import('@/services/agentDock/panelSync');
+        const d = useAgentDock();
+        askSynco(ctx, env);
+        const draft = d.shown.value!;
+        // La page complète est ouverte et y affiche la conversation S.
+        expect(panelSyncAction({ sessionId: null, full: true, picking: false, active: 'S' })).toBe('none');
+        expect(panelReady({ sessionId: null, full: true, picking: false, active: 'S', loading: false })).toBe(false);
+        // Retour au dock : le brouillon ne montre pas S (le contexte ne peut donc pas partir dans S) et repart à blanc.
+        const back = { sessionId: draft.sessionId, full: false, picking: false, active: 'S' };
+        expect(panelReady({ ...back, loading: false })).toBe(false);
+        expect(panelSyncAction(back, { active: 'S', full: true })).toBe('reset');
+        expect(panelReady({ ...back, active: null, loading: false })).toBe(true);
+        expect(draft.context).toEqual(ctx);
+        // Le panneau suit ces règles, et la liaison du brouillon est synchrone (y compris en fin de tour, syncSession).
+        const panel = src('components/agentDock/AgentDockPanel.vue');
+        expect(panel).toContain('const ready = computed(() => panelReady({ ...view(), loading: loading.value }));');
+        expect(panel).toContain("if (action === 'reset') newSession();");
+        expect(src('components/ai/AgentConversation.vue')).toContain('if (id && !prev && (isGenerating.value || sending.value)) emit(\'session-created\'');
+    });
+
+    test('entrée liée : charge sa conversation ; conversation quittée sur place (autre fournisseur) → brouillon', () => {
+        return import('@/services/agentDock/panelSync').then(({ panelSyncAction }) => {
+            expect(panelSyncAction({ sessionId: 'S', full: false, picking: false, active: null })).toBe('load');
+            expect(panelSyncAction({ sessionId: 'S', full: false, picking: false, active: 'T' }, { active: 'T', full: true })).toBe('load');
+            expect(panelSyncAction({ sessionId: 'S', full: false, picking: false, active: null }, { active: 'S', full: false })).toBe('fork');
+            expect(panelSyncAction({ sessionId: 'S', full: false, picking: false, active: 'S' })).toBe('none');
+            const d = useAgentDock();
+            const e = d.openConversation({ orgId: 'o1', sessionId: 'S', title: 'Une' });
+            const draft = d.forkToDraft(e.key)!;
+            expect(draft.sessionId).toBeNull();
+            expect(draft.state).toBe('open');
+            expect(d.entries.value.some(x => x.sessionId === 'S')).toBe(false);
+        });
+    });
+});
