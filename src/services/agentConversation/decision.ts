@@ -69,7 +69,7 @@ export function claimState(sessionId: string | null, toolCallId: string): Claim[
 }
 
 /** Refus fermé, mais jamais un clic sans effet : l'utilisateur voit pourquoi. */
-export const ALREADY_DECIDED = "Cette action a déjà été décidée. Si elle attend encore, rechargez la conversation.";
+export const ALREADY_DECIDED = "Cette action a déjà été décidée. Si elle attend encore, rechargez la page.";
 
 export function releaseDecision(sessionId: string | null, toolCallId: string): void {
     claimed.delete(claimKey(sessionId, toolCallId));
@@ -100,7 +100,11 @@ export function createDecider<T extends DecidableTool>(deps: DecisionDeps<T>) {
         const fresh = claimState(sessionId, tool.toolCallId) === 'settled';
         const nonce = runtime && !answer ? await deps.pendingNonce(tool.toolCallId, fresh).catch(() => null) : null;
         if (!deps.isActive() || tool.status !== 'pending' || deps.sessionId() !== sessionId) return false;
-        if (!claimDecision(sessionId, tool.toolCallId, nonce)) { deps.notice(ALREADY_DECIDED); return false; }
+        if (!claimDecision(sessionId, tool.toolCallId, nonce)) {
+            // Décision déjà en cours d'envoi (second clic) : rien à signaler, la première aboutit ou rend l'attente.
+            if (claimState(sessionId, tool.toolCallId) !== 'inflight') deps.notice(ALREADY_DECIDED);
+            return false;
+        }
 
         const step: DecidableTool = tool;
         if (runtime) {

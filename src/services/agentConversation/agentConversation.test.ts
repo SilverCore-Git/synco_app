@@ -494,3 +494,27 @@ describe('contre-revue : synchro figée, aléa relu, refus visible', () => {
         expect(src('components/ai/AgentConversation.vue')).toContain("notice: (message) => { toast.show(message, 'info', 6000); },");
     });
 });
+
+describe('second clic pendant l\'envoi', () => {
+    test('aucun message tant que la première décision est en vol ; message après coup seulement', async () => {
+        const notices: string[] = [];
+        let resolve: (v: boolean) => void = () => {};
+        const d = createDecider<DecidableTool>({
+            sessionId: () => 'sess', isRuntime: () => true, isActive: () => true,
+            runtime: { confirm: () => new Promise<boolean>(r => { resolve = r; }), answer: async () => true, setError: () => {} },
+            pendingNonce: async () => 'n1', notice: (m) => { notices.push(m); }, resumeLoop: async () => {}, rememberAlways: () => {},
+        });
+        const tool: DecidableTool = { toolCallId: 'tc9', name: 'web_fetch', status: 'pending' };
+        const first = d.accept(tool);
+        await new Promise(r => setTimeout(r, 0));
+        // Étape affichée encore `pending` (copie rechargée) pendant l'envoi : second clic sans toast.
+        const copy: DecidableTool = { toolCallId: 'tc9', name: 'web_fetch', status: 'pending' };
+        expect(await d.accept(copy)).toBe(false);
+        expect(notices).toEqual([]);
+        resolve(true);
+        expect(await first).toBe(true);
+        expect(await d.accept(copy)).toBe(false);
+        expect(notices).toEqual([ALREADY_DECIDED]);
+        expect(ALREADY_DECIDED).toContain('rechargez la page');
+    });
+});
