@@ -1,4 +1,5 @@
 import sfetch from '@/assets/utils/sfetch';
+import { aiFetch } from '@/services/agent/aiFetch';
 import { buildClientAgentSystemPrompt, type AgentToolSpec } from './clientAgentPrompt';
 import { buildTranscript, type EngineMessage } from './clientAgentTranscript';
 import { ThinkTagSplitter } from './thinkTagSplitter';
@@ -87,7 +88,7 @@ export const loadToolManifest = (orgId: string): Promise<AgentToolSpec[]> => {
 };
 
 export const executeServerTool = async (orgId: string, name: string, args: any): Promise<any> => {
-    const res = await sfetch(`/api/orgs/${orgId}/ai/tools/${encodeURIComponent(name)}/execute`, {
+    const res = await aiFetch(`/api/orgs/${orgId}/ai/tools/${encodeURIComponent(name)}/execute`, {
         method: 'POST',
         body: JSON.stringify({ args }),
     });

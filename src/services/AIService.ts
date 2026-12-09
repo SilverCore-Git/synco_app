@@ -1,4 +1,5 @@
 import { openedOrg, user } from '@/assets/var';
+import { aiFetch } from '@/services/agent/aiFetch';
 import { localLLM } from './LocalLLMService';
 import { computed, ref, watch } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
@@ -196,7 +197,7 @@ export class AIService {
         const memory = serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, message));
         this.serverMemory = { orgId, memory };
 
-        const response = await sfetch(`/api/orgs/${orgId}/ai/chat`, {
+        const response = await aiFetch(`/api/orgs/${orgId}/ai/chat`, {
             method: 'POST',
             body: JSON.stringify({
                 sessionId: sessionId || undefined,
@@ -224,7 +225,7 @@ export class AIService {
             ? this.serverMemory.memory
             : serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, ''));
 
-        const response = await sfetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
+        const response = await aiFetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
             method: 'POST',
             body: JSON.stringify({
                 ...decision,
@@ -293,7 +294,7 @@ export class AIService {
 
         const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}`;
 
-        const response = await sfetch(url, {
+        const response = await aiFetch(url, {
             method: 'POST',
             body: JSON.stringify({
                 model: this.config.modelId || 'gpt-4o',
@@ -335,7 +336,7 @@ export class AIService {
 
         const contents = geminiMessages.filter((m: any) => m.role !== 'system');
 
-        const response = await sfetch(url, {
+        const response = await aiFetch(url, {
             method: 'POST',
             body: JSON.stringify({
                 contents,

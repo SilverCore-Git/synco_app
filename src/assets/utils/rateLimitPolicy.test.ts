@@ -11,4 +11,10 @@ describe('sfetch : 429 et décompte global', () => {
         expect(shouldShowRateLimitOverlay(429, '/api/me/privacy/export', { localRateLimit: true })).toBe(false);
         expect(shouldShowRateLimitOverlay(429, '/api/me/privacy/export', {})).toBe(true);
     });
+    test('un 429 d\'une route Synco AI ne fige pas l\'app (la conversation l\'affiche)', () => {
+        expect(shouldShowRateLimitOverlay(429, '/api/orgs/o1/ai/tools/list_tasks/execute')).toBe(false);
+        expect(shouldShowRateLimitOverlay(429, '/api/orgs/o1/ai/proxy?provider=openai')).toBe(false);
+        expect(shouldShowRateLimitOverlay(429, '/api/orgs/o1/aircraft')).toBe(true);
+        expect(shouldShowRateLimitOverlay(429, '/api/orgs/o1/spaces')).toBe(true);
+    });
 });
