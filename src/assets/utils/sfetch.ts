@@ -36,10 +36,11 @@ const detectBan = async (response: Response): Promise<boolean> => {
 };
 
 export default async function sfetch(url: string, arg?: any, retryCount = 0): Promise<Response> {
-    const { localRateLimit: _localRateLimit, ...fetchArg } = arg ?? {};
+    // authToken : jeton à utiliser pour CETTE requête à la place de celui de la session (réauthentification récente, R11).
+    const { localRateLimit: _localRateLimit, authToken, ...fetchArg } = arg ?? {};
     const headers: Record<string, string> = { ...fetchArg.headers };
 
-    if (keycloak.authenticated) {
+    if (keycloak.authenticated && !authToken) {
         try {
             await keycloak.updateToken(60);
         } catch (error) {
@@ -51,7 +52,9 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         }
     }
 
-    if (keycloak.token) {
+    if (typeof authToken === 'string' && authToken !== '') {
+        headers['Authorization'] = `Bearer ${authToken}`;
+    } else if (keycloak.token) {
         headers['Authorization'] = `Bearer ${keycloak.token}`;
     }
 
@@ -108,7 +111,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         return response;
     }
 
-    if ((response.status === 401 || response.status === 403) && retryCount < 1 && keycloak.authenticated) {
+    if ((response.status === 401 || response.status === 403) && retryCount < 1 && keycloak.authenticated && !authToken) {
         console.log('[sfetch] Token rejected by server. Forcing token refresh...');
         try {
             await keycloak.updateToken(-1);

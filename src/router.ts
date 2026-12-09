@@ -62,7 +62,18 @@ const routes = [
         path: 'orgs',
         name: 'AdminOrgs',
         component: () => import('./views/admin/OrgsQuota.vue'),
-      }
+      },
+      // R11 : écrans RGPD (données personnelles), sous la même garde `isAdmin`. Le serveur décide de tout
+      // (admin, référent) ; la garde du routeur n'est qu'un confort d'affichage.
+      {
+        path: 'privacy',
+        component: () => import('./views/admin/privacy/PrivacyLayout.vue'),
+        children: [
+          { path: '', name: 'AdminPrivacy', component: () => import('./views/admin/privacy/PrivacyOverviewPage.vue') },
+          { path: 'requests', name: 'AdminPrivacyRequests', component: () => import('./views/admin/privacy/PrivacyRequestsPage.vue') },
+          { path: 'log', name: 'AdminPrivacyLog', component: () => import('./views/admin/privacy/PrivacyLogPage.vue') },
+        ],
+      },
     ]
   },
 

@@ -186,7 +186,7 @@ async function nativeLogin(): Promise<{ token?: string; refreshToken?: string }>
 }
 
 /** `signal` : l'utilisateur abandonne depuis l'écran de connexion ; le retour du navigateur sera alors ignoré. */
-async function tauriLogin(signal?: AbortSignal): Promise<{ token?: string; refreshToken?: string }> {
+async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string, string>): Promise<{ token?: string; refreshToken?: string }> {
   if (signal?.aborted) return {};
   const redirectUri = 'fr.silvercore.synco://callback';
   const codeVerifier = generateCodeVerifier();
@@ -215,7 +215,8 @@ async function tauriLogin(signal?: AbortSignal): Promise<{ token?: string; refre
     + `?client_id=${encodeURIComponent(KC_CLIENT_ID)}`
     + `&redirect_uri=${encodeURIComponent(redirectUri)}`
     + `&response_type=code&scope=openid&state=${state}`
-    + `&code_challenge=${codeChallenge}&code_challenge_method=S256`;
+    + `&code_challenge=${codeChallenge}&code_challenge_method=S256`
+    + Object.entries(extraAuthParams ?? {}).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
 
   await invoke('open_external_url', { url: authUrl });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -309,6 +310,18 @@ async function loginWithSystemBrowser(signal?: AbortSignal): Promise<boolean> {
     console.error("[Keycloak] Échec de la connexion via le navigateur système", error);
     return false;
   }
+}
+
+/**
+ * Reconnexion Keycloak forcée (`prompt=login`) pour une action sensible (R11, PC167) : renvoie un jeton d'accès
+ * FRAIS (auth_time récent), à utiliser pour cette seule requête. La session de l'app n'est pas modifiée.
+ * Seulement l'app de bureau (flux navigateur système) : c'est la seule plateforme au coffre sans interaction
+ * (trousseau du système). Ailleurs, `null` : l'appelant refuse l'action.
+ */
+async function reauthenticateForAction(signal?: AbortSignal): Promise<string | null> {
+  if (!isTauriPlatform()) return null;
+  const fresh = await tauriLogin(signal, { prompt: 'login' });
+  return fresh.token ?? null;
 }
 
 // Clés propres à l'utilisateur : tout ce qui révèle son activité ou permet
@@ -471,4 +484,4 @@ const initKC = async () => {
   }
 };
 
-export { initKC, setupTokenRefresh, onTokenRefresh, isTauriPlatform, loginWithSystemBrowser, logoutEverywhere };
+export { initKC, reauthenticateForAction, setupTokenRefresh, onTokenRefresh, isTauriPlatform, loginWithSystemBrowser, logoutEverywhere };
