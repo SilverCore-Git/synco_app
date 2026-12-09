@@ -1,6 +1,8 @@
 <template>
-    <!-- Même cadre que les autres pages de paramètres : un seul défilement, celui de <main>. -->
-    <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
+    <div class="flex flex-col h-full w-full overflow-clip bg-(--bg3) text-(--text)">
+        <!-- Même cadre que les autres pages de paramètres : un seul défilement, celui de <main>. Jamais de
+             commentaire à la racine du template : la vue deviendrait un fragment que la <Transition> de
+             SettingsLayout ne sait pas faire sortir. -->
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
             <div class="max-w-5xl mx-auto">
                 <AIRuntimeSettings v-if="route.name === 'OrgSettingsAIRuntime'" />

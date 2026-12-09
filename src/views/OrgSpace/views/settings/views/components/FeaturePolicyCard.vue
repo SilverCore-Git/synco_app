@@ -282,7 +282,9 @@ defineExpose({ save, reset, dirty });
 </script>
 
 <style scoped>
+/* position: relative contient le radio sr-only (absolu) : sans cela, son focus faisait défiler la page. */
 .option {
+    position: relative;
     display: flex; align-items: flex-start; gap: 0.8rem; padding: 0.9rem 1rem; cursor: pointer;
     border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg);
     transition: border-color 0.15s, background 0.15s;

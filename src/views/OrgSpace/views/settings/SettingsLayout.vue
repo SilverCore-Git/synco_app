@@ -28,8 +28,10 @@
 
         </header>
 
-        <!-- flex-1 min-h-0 (et non h-full) : sous l'en-tête, h-full dépassait de sa hauteur vers le bas -->
-        <main class="flex-1 min-h-0 w-full overflow-auto bg-(--bg3) relative">
+        <!-- flex-1 min-h-0 (et non h-full) : sous l'en-tête, h-full dépassait de sa hauteur vers le bas.
+             overflow-clip : chaque page défile dans son propre <main> ; le cadre ne défile jamais, même sous un
+             focus ou un scrollIntoView (sinon double défilement et vide sous la page). -->
+        <main class="flex-1 min-h-0 w-full overflow-clip bg-(--bg3) relative">
             <RouterView v-slot="{ Component }">
                 <Transition :name="isLittleScreen ? mobilePageTransition : 'view-swap'">
                     <component :is="Component" :key="route.name" />
