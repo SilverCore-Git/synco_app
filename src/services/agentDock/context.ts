@@ -112,6 +112,32 @@ export function composeFirstMessage(text: string, ctx: AgentContext | null): str
     return ctx ? `${t}\n\n${buildContextPreamble(ctx)}` : t;
 }
 
+/** Référence jointe par « Joindre » (même forme que `ResourceRef` du runtime). */
+export interface AttachedRef { kind: string; id: string; name?: string }
+
+const REF_LABEL: Record<string, string> = {
+    thread: 'salon', space: 'espace', file: 'fichier', folder: 'dossier', task: 'tâche', event: 'évènement', report: 'rapport',
+};
+
+/**
+ * Ligne des références jointes, pour les régimes sans canal de pièces jointes (appareil, serveur) : l'agent les lit
+ * avec ses outils, comme le contexte. Les noms sont aplatis et privés de ce qui fermerait un bloc de contexte.
+ */
+export function buildRefsLine(refs: AttachedRef[]): string {
+    const parts = refs.map(r => {
+        const label = REF_LABEL[r.kind] ?? r.kind;
+        const name = r.name ? ` « ${neutralize(oneLine(r.name))} »` : '';
+        return `${label}${name} (réf. ${r.kind}:${oneLine(r.id)})`;
+    });
+    return `Pièces jointes : ${parts.join(' ; ')}.`;
+}
+
+/** Message complet hors runtime : la demande, le contexte de l'élément, puis les références jointes. */
+export function composeOutgoing(text: string, ctx: AgentContext | null, refs: AttachedRef[]): string {
+    const base = composeFirstMessage(text, ctx);
+    return refs.length ? `${base}\n\n${buildRefsLine(refs)}` : base;
+}
+
 /** Suggestions d'une nouvelle conversation sans élément en contexte. */
 export const GENERIC_SUGGESTIONS: AgentSuggestion[] = [
     { label: 'Préparer une réunion', prompt: 'Aide-moi à préparer une réunion.' },
@@ -121,8 +147,15 @@ export const GENERIC_SUGGESTIONS: AgentSuggestion[] = [
 
 /** Sépare, à l'affichage, la demande de l'utilisateur du bloc de contexte ajouté par `composeFirstMessage`. */
 export function splitContext(content: string): { text: string; contextLine: string | null } {
-    const i = content.indexOf('\n\nContexte : ');
-    if (i < 0) return { text: content, contextLine: null };
-    const line = (content.slice(i + 2).split('\n', 1)[0] ?? '').replace(/^Contexte : /, '');
-    return { text: content.slice(0, i), contextLine: line };
+    const marks = ['\n\nContexte : ', '\n\nPièces jointes : '].map(m => content.indexOf(m)).filter(i => i >= 0);
+    if (!marks.length) return { text: content, contextLine: null };
+    const i = Math.min(...marks);
+    // Le contenu joint peut contenir n'importe quelle ligne : seules la première (contexte) et la dernière
+    // (références, toujours ajoutées en fin) sont résumées.
+    const lines = content.slice(i + 2).split('\n');
+    const first = lines[0] ?? '';
+    const last = lines.length > 1 ? (lines[lines.length - 1] ?? '') : '';
+    const shown = [first.replace(/^Contexte : /, '')];
+    if (last.startsWith('Pièces jointes : ')) shown.push(last);
+    return { text: content.slice(0, i), contextLine: shown.join(' · ') };
 }

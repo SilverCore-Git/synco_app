@@ -1,7 +1,7 @@
 <template>
-    <div ref="root" class="rp">
+    <div ref="root" class="rp" :class="`is-${mode}`">
         <!-- Pièces jointes du prochain message -->
-        <ul v-if="draft.refs.length || draft.excerpt" class="rp-chips" aria-label="Ressources jointes au prochain message">
+        <ul v-if="mode !== 'button' && (draft.refs.length || draft.excerpt)" class="rp-chips" aria-label="Ressources jointes au prochain message">
             <li v-for="r in draft.refs" :key="r.kind + r.id" class="rp-chip" :title="RESOURCE_LABEL[r.kind] + ' : ' + (r.name || r.id)">
                 <i class="bi" :class="ICON[r.kind]"></i>
                 <span class="truncate">{{ r.name || r.id }}</span>
@@ -14,12 +14,12 @@
             </li>
         </ul>
 
-        <button type="button" class="rp-open" :class="{ 'is-on': open }" :disabled="disabled" :aria-expanded="open" aria-haspopup="dialog" @click="toggle">
-            <i class="bi bi-paperclip"></i> Joindre
-            <span v-if="total" class="rp-count">{{ total }}/{{ MAX_RESOURCES }}</span>
+        <button v-if="mode !== 'chips'" type="button" class="rp-open" :class="{ 'is-on': open }" :disabled="disabled" :aria-expanded="open" aria-haspopup="dialog" :title="`Joindre un salon, un fichier ou une tâche${total ? ` (${total}/${MAX_RESOURCES})` : ''}`" aria-label="Joindre" @click="toggle">
+            <i class="bi bi-paperclip"></i><span v-if="mode === 'all'">Joindre</span>
+            <span v-if="draftCount" class="rp-count">{{ draftCount }}</span>
         </button>
 
-        <div v-if="open" class="rp-panel" :class="{ 'is-down': placement === 'down' }" role="dialog" aria-label="Joindre une ressource" @keydown.esc.stop="close">
+        <div v-if="mode !== 'chips' && open" class="rp-panel" :class="{ 'is-down': placement === 'down' }" role="dialog" aria-label="Joindre une ressource" @keydown.esc.stop="close">
             <DmExcerptWarning
                 v-if="pending"
                 :peer-name="pending.peer.name"
@@ -31,14 +31,14 @@
 
             <template v-else>
                 <div class="rp-tabs" role="tablist">
-                    <button v-for="t in TABS" :key="t.id" type="button" role="tab" class="rp-tab" :class="{ 'is-on': tab === t.id }" :aria-selected="tab === t.id" @click="selectTab(t.id)">
+                    <button v-for="t in tabs" :key="t.id" type="button" role="tab" class="rp-tab" :class="{ 'is-on': tab === t.id }" :aria-selected="tab === t.id" @click="selectTab(t.id)">
                         <i class="bi" :class="t.icon"></i> {{ t.label }}
                     </button>
                 </div>
 
                 <label class="rp-search">
                     <i class="bi bi-search"></i>
-                    <input ref="field" v-model="query" type="search" autocomplete="off" :placeholder="placeholder" :aria-label="placeholder" @input="onInput" />
+                    <input ref="field" v-model="query" type="search" autocomplete="off" :placeholder="placeholder" :aria-label="placeholder" @input="onInput" @keydown.enter.prevent />
                 </label>
 
                 <p v-if="tab === 'dm'" class="rp-note"><i class="bi bi-shield-lock"></i> Un message privé n'est jamais joint comme référence : seule une copie figée de l'extrait choisi entre dans la conversation.</p>
@@ -103,7 +103,14 @@ const props = withDefaults(defineProps<{
     placement?: 'up' | 'down';
     /** Source des MP, injectable pour les tests. */
     dmSource?: DmSource;
-}>(), { providerName: undefined, disabled: false, placement: 'up' });
+    /**
+     * `all` : puces et bouton ; `chips` : puces seules (au-dessus du champ) ; `button` : bouton et panneau seuls
+     * (barre d'outils du composeur, le panneau s'ancre alors au composeur entier).
+     */
+    mode?: 'all' | 'chips' | 'button';
+    /** Extrait de messages privés : seulement sur le runtime, qui le reçoit par son canal chiffré. */
+    allowDm?: boolean;
+}>(), { providerName: undefined, disabled: false, placement: 'up', mode: 'all', allowDm: true });
 
 type Tab = SearchTab | 'dm';
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
@@ -116,7 +123,9 @@ const ICON: Record<ResourceKind, string> = {
     thread: 'bi-chat-left-text', space: 'bi-grid', file: 'bi-file-earmark-text', folder: 'bi-folder2', task: 'bi-check2-square', event: 'bi-calendar-event', report: 'bi-graph-up',
 };
 
+const tabs = computed(() => (props.allowDm ? TABS : TABS.filter(t => t.id !== 'dm')));
 const draft = computed(() => draftOf(props.scope));
+const draftCount = computed(() => draft.value.refs.length + (draft.value.excerpt ? 1 : 0));
 const total = computed(() => totalResources(draft.value));
 const root = ref<HTMLElement | null>(null);
 const field = ref<HTMLInputElement | null>(null);
@@ -222,19 +231,25 @@ function onDocClick(ev: MouseEvent): void { if (open.value && root.value && !roo
 onMounted(() => document.addEventListener('mousedown', onDocClick));
 onBeforeUnmount(() => { document.removeEventListener('mousedown', onDocClick); if (timer) clearTimeout(timer); controller?.abort(); });
 watch(() => props.scope, () => { pending.value = null; });
+watch(() => props.allowDm, allow => { if (!allow && tab.value === 'dm') selectTab('thread'); });
 </script>
 
 <style scoped>
 .rp { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .rp-chips { display: contents; list-style: none; margin: 0; padding: 0; }
-.rp-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 14rem; padding: 0.2rem 0.25rem 0.2rem 0.6rem; border-radius: 0.8rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); }
+.rp-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 14rem; height: 1.75rem; padding: 0 0.2rem 0 0.55rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); }
 .rp-chip.is-dm { background: color-mix(in srgb, #f59e0b 12%, transparent); border-color: color-mix(in srgb, #f59e0b 40%, transparent); }
-.rp-x { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 0.5rem; color: var(--text2); flex-shrink: 0; }
+.rp-x { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 0.45rem; font-size: 0.6rem; color: var(--text2); flex-shrink: 0; }
 .rp-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
-.rp-open { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.7rem; border-radius: 0.8rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); background: color-mix(in srgb, var(--text) 6%, transparent); transition: background-color 0.15s, color 0.15s; }
-.rp-open:hover:not(:disabled), .rp-open.is-on { color: var(--text); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.rp-open { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2rem; min-width: 2rem; padding: 0 0.55rem; border-radius: 0.6rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
+.rp-open .bi { font-size: 0.95rem; }
+.rp-open:hover:not(:disabled), .rp-open.is-on { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.rp-open.is-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .rp-open:disabled { opacity: 0.45; cursor: not-allowed; }
-.rp-count { padding: 0.05rem 0.4rem; border-radius: 999px; font-size: 0.64rem; color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.rp-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; font-size: 0.66rem; font-weight: 700; line-height: 1.1rem; text-align: center; color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+/* Barre d'outils : le panneau s'ancre au composeur (positionné) et en prend la largeur, plafonnée. */
+.rp.is-button { position: static; }
+.rp.is-button .rp-panel { left: 0; right: auto; width: min(100%, 28rem); max-height: min(22rem, 60vh); }
 .rp-panel { position: absolute; z-index: 40; left: 0; bottom: calc(100% + 0.5rem); width: min(26rem, calc(100vw - 2rem)); max-height: min(30rem, 70vh); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; border-radius: 1.1rem; background: var(--bg); border: 1px solid var(--border-color); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.45); }
 .rp-panel.is-down { bottom: auto; top: calc(100% + 0.5rem); }
 .rp-tabs { display: flex; gap: 0.25rem; overflow-x: auto; }

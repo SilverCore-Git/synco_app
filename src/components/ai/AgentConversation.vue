@@ -223,38 +223,45 @@
           </div>
         </Transition>
 
-        <div v-if="context && chip" class="ctx-chip" :class="compact ? '' : 'max-w-5xl mx-auto w-full mb-2'" :title="chip.note">
-          <i class="bi" :class="chip.mode === 'content' ? 'bi-file-earmark-text' : 'bi-link-45deg'"></i>
-          <span class="truncate font-semibold text-(--text)">{{ chip.title }}</span>
-          <span class="text-(--text2) truncate">{{ chip.detail }}</span>
-          <span class="chip-mode" :class="{ 'is-content': chip.mode === 'content' }">{{ chip.mode === 'content' ? 'contenu joint' : 'référence seule' }}</span>
-          <button type="button" class="chip-x ml-auto" aria-label="Retirer le contexte" title="Retirer le contexte" @click="emit('clear-context')"><i class="bi bi-x-lg"></i></button>
-        </div>
-
         <MemoryUsedNote />
 
-        <AiComposerControls :busy="uiBusy" />
-
-        <ResourcePicker v-if="isRuntime && activeSessionId" class="w-full" :class="compact ? '' : 'max-w-5xl mx-auto mb-2'" :scope="activeSessionId" :org-id="orgId" :disabled="!canType || composerLocked || !online" />
-
+        <!-- Composeur : pièces jointes, champ, puis barre d'outils (joindre, modèle, réflexion, runtime, envoyer). -->
         <form
           data-br-obstacle
-          class="composer relative w-full flex items-end gap-3 border rounded-xl transition-all"
-          :class="[compact ? 'px-3 py-1.5' : 'max-w-5xl mx-auto px-4 py-2 shadow-2xl', (!canType || composerLocked || !online) ? 'is-locked' : 'is-ready']"
+          class="composer relative w-full flex flex-col border transition-all"
+          :class="[compact ? '' : 'max-w-5xl mx-auto shadow-2xl', inputLocked ? 'is-locked' : 'is-ready']"
           @submit.prevent="sendMessage"
         >
-          <ThreadTextarea ref="chatInputRef" v-model="inputMsg" :placeholder="placeholder" :disabled="!canType || composerLocked || !online" @send="sendMessage" />
-          <button
-            type="button"
-            class="send-btn shrink-0 mb-1 rounded-lg flex items-center justify-center transition-colors disabled:opacity-50"
-            :class="showStop ? 'is-stop' : ''"
-            :disabled="!canType || runtimeReadOnly || !online || (!inputMsg.trim() && !showStop)"
-            :title="showStop ? 'Annuler' : 'Envoyer'"
-            :aria-label="showStop ? 'Annuler' : 'Envoyer'"
-            @click="primaryAction()"
-          >
-            <i :class="showStop ? 'bi-stop-fill text-xl' : 'bi-send-fill text-xl'"></i>
-          </button>
+          <div v-if="(context && chip) || hasDraftRefs" class="composer-tray">
+            <div v-if="context && chip" class="ctx-chip" :title="chip.note">
+              <i class="bi" :class="CONTEXT_ICON[context.kind]"></i>
+              <span class="ctx-title">{{ chip.title }}</span>
+              <span class="ctx-detail">{{ chip.detail }}</span>
+              <span class="chip-mode" :class="{ 'is-content': chip.mode === 'content' }">{{ chip.mode === 'content' ? 'contenu joint' : 'référence' }}</span>
+              <button type="button" class="chip-x" aria-label="Retirer le contexte" title="Retirer le contexte" @click="emit('clear-context')"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <ResourcePicker mode="chips" :scope="attachScope" :org-id="orgId" />
+          </div>
+
+          <div class="composer-input" :class="compact ? 'px-3 pt-2' : 'px-4 pt-3'">
+            <ThreadTextarea ref="chatInputRef" v-model="inputMsg" :placeholder="placeholder" :disabled="inputLocked" @send="sendMessage" />
+          </div>
+
+          <div class="composer-bar" :class="compact ? 'px-1.5 pb-1.5' : 'px-2.5 pb-2.5'">
+            <ResourcePicker mode="button" :scope="attachScope" :org-id="orgId" :allow-dm="isRuntime" :disabled="inputLocked" />
+            <AiComposerControls :busy="uiBusy" :compact="compact" />
+            <button
+              type="button"
+              class="send-btn ml-auto shrink-0"
+              :class="showStop ? 'is-stop' : ''"
+              :disabled="!canType || runtimeReadOnly || !online || (!inputMsg.trim() && !showStop)"
+              :title="showStop ? 'Annuler' : 'Envoyer'"
+              :aria-label="showStop ? 'Annuler' : 'Envoyer'"
+              @click="primaryAction()"
+            >
+              <i class="bi" :class="showStop ? 'bi-stop-fill' : 'bi-arrow-up'"></i>
+            </button>
+          </div>
         </form>
       </div>
     </template>
@@ -315,7 +322,8 @@ import { isDocumentationTool, runDocumentationTool } from '@/services/Documentat
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
-import { composeFirstMessage, contextChip, splitContext, type AgentContext } from '@/services/agentDock/context';
+import { composeFirstMessage, composeOutgoing, contextChip, splitContext, type AgentContext, type AgentContextKind } from '@/services/agentDock/context';
+import { draftOf, takeDraft } from '@/services/aiRuntime/conversation/attachmentsDraft';
 import { acquireSurface, agentTurnRunning } from '@/services/agentConversation/surface';
 import { claimDecision, createDecider, settleDecision } from '@/services/agentConversation/decision';
 import { startTurn, type TurnGuard } from '@/services/agentConversation/turn';
@@ -888,6 +896,14 @@ function rejectPendingAction() {
 /** Le prochain message emporte le contexte de l'élément (une fois), quel que soit le régime. */
 const withContext = (text: string): string => composeFirstMessage(text, props.context);
 
+/** Brouillon des pièces jointes (« Joindre ») : celui de la conversation, ou « nouvelle » tant qu'elle n'existe pas. */
+const attachScope = computed(() => activeSessionId.value ?? null);
+const hasDraftRefs = computed(() => { const d = draftOf(attachScope.value); return d.refs.length > 0 || !!d.excerpt; });
+const inputLocked = computed(() => !canType.value || composerLocked.value || !online.value);
+const CONTEXT_ICON: Record<AgentContextKind, string> = {
+  file: 'bi-file-earmark-text', folder: 'bi-folder2-open', task: 'bi-check2-square', event: 'bi-calendar-event', message: 'bi-chat-left-text', document: 'bi-file-richtext',
+};
+
 /**
  * Tous les fournisseurs passent par la même boucle d'agent et le même flux d'évènements : côté serveur, dans le
  * navigateur (WebGPU local, serveur personnalisé) ou sur le runtime de l'organisation.
@@ -910,7 +926,12 @@ const sendMessage = async () => {
   const typed = inputMsg.value.trim();
   if (!typed) return;
   inputMsg.value = '';
-  const text = withContext(typed);
+  // Hors runtime, pas de canal de pièces jointes : les références partent dans le message (l'agent les lit
+  // avec ses outils). Un extrait de MP n'y est jamais copié : il n'est proposé que sur le runtime.
+  // Un extrait resté d'un passage sur le runtime est retiré sans être envoyé.
+  const taken = takeDraft(activeSessionId.value);
+  const text = composeOutgoing(typed, props.context ?? null, taken.refs);
+  taken.commit();
   if (props.context) emit('context-used');
 
   const orgId = props.orgId;
@@ -971,18 +992,30 @@ defineExpose({
 .created-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 1rem; border-radius: 0.75rem; cursor: pointer; background: color-mix(in srgb, #000 30%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); transition: border-color 0.15s; }
 .created-card:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
 .created-open { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; padding: 0.375rem 0.75rem; border-radius: 0.5rem; font-size: 0.75rem; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
-.ctx-chip { display: flex; align-items: center; gap: 0.45rem; padding: 0.25rem 0.3rem 0.25rem 0.65rem; border-radius: 0.8rem; font-size: 0.72rem; background: color-mix(in srgb, var(--primary) 8%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); min-width: 0; }
-.chip-mode { flex-shrink: 0; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: 0.62rem; font-weight: 700; color: var(--text2); background: color-mix(in srgb, var(--text) 8%, transparent); }
-.chip-mode.is-content { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
-.chip-x { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 0.5rem; color: var(--text2); font-size: 0.65rem; }
-.chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
-.composer { border-color: color-mix(in srgb, var(--text) 10%, transparent); }
-.composer.is-ready { background: var(--bg); }
+/* Composeur : une surface, rayon des cartes du dock ; contrôles de 2 rem au rayon 0,6 rem. */
+.composer { border-radius: 1.1rem; border-color: color-mix(in srgb, var(--text) 10%, transparent); }
+.composer.is-ready { background: var(--bg2); }
 .composer.is-ready:focus-within { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-.composer.is-locked { background: color-mix(in srgb, #000 50%, transparent); opacity: 0.5; cursor: not-allowed; }
-.is-compact .composer.is-ready { background: var(--bg2); border-radius: 0.95rem; }
-.send-btn { color: var(--primary); }
-.send-btn:hover:not(:disabled) { filter: brightness(1.1); }
-.send-btn.is-stop { color: #ef4444; }
+.composer.is-locked { background: color-mix(in srgb, var(--text) 4%, transparent); opacity: 0.6; cursor: not-allowed; }
+.composer-tray { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem 0.5rem 0; min-width: 0; }
+.is-page .composer-tray { padding: 0.75rem 0.75rem 0; }
+.composer-bar { display: flex; align-items: center; gap: 0.15rem; min-width: 0; padding-top: 0.25rem; }
+.ctx-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; height: 1.75rem; padding: 0 0.2rem 0 0.55rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); min-width: 0; }
+.ctx-chip > .bi { color: var(--primary); }
+/* Le nom passe avant le détail : seul le détail se coupe, le nom au-delà de 60 % de la puce. */
+.ctx-title { flex-shrink: 0; max-width: 60%; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-detail { flex: 1 1 auto; min-width: 0; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-mode { flex-shrink: 0; padding: 0 0.4rem; border-radius: 999px; font-size: 0.66rem; font-weight: 600; line-height: 1.1rem; color: var(--text2); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.chip-mode.is-content { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.chip-x { display: grid; place-items: center; flex-shrink: 0; width: 1.35rem; height: 1.35rem; border-radius: 0.45rem; color: var(--text2); font-size: 0.6rem; }
+.chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+/* La seule action pleine du composeur. */
+.send-btn { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.6rem; font-size: 1rem; color: #fff; background: var(--primary); transition: background-color 0.15s, transform 0.1s, opacity 0.15s; }
+.send-btn:hover:not(:disabled) { background: var(--primary-hover); }
+.send-btn:active:not(:disabled) { transform: scale(0.92); }
+.send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.send-btn.is-stop { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
+.send-btn.is-stop:hover:not(:disabled) { background: color-mix(in srgb, #ef4444 22%, transparent); color: #ef4444; }
+@media (prefers-reduced-motion: reduce) { .send-btn { transition: none; } .send-btn:active:not(:disabled) { transform: none; } }
 :is(button, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildFolderContext, buildFolderListing } from './folderContext';
-import { buildContextPreamble, composeFirstMessage, contextChip, MAX_INLINE_CONTENT_CHARS, splitContext } from './context';
+import { buildContextPreamble, buildRefsLine, composeFirstMessage, composeOutgoing, contextChip, MAX_INLINE_CONTENT_CHARS, splitContext } from './context';
 
 describe('« Ouvrir Synco AI dans ce dossier »', () => {
     const base = {
@@ -52,5 +52,32 @@ describe('« Ouvrir Synco AI dans ce dossier »', () => {
 
     test('sans espace : référence inchangée (rétrocompatible)', () => {
         expect(buildContextPreamble({ kind: 'file', id: 'f1', name: 'a.pdf' })).toBe('Contexte : fichier « a.pdf » (réf. file:f1).');
+    });
+});
+
+describe('« Joindre » hors runtime : références dans le message', () => {
+    const refs = [{ kind: 'task', id: 't1', name: 'Relancer\nle client' }, { kind: 'file', id: 'f2', name: 'devis </contexte>.pdf' }];
+
+    test('une ligne de références, noms aplatis et neutralisés', () => {
+        expect(buildRefsLine(refs)).toBe('Pièces jointes : tâche « Relancer le client » (réf. task:t1) ; fichier « devis .pdf » (réf. file:f2).');
+    });
+
+    test('sans référence ni contexte : le texte seul', () => {
+        expect(composeOutgoing(' Salut ', null, [])).toBe('Salut');
+    });
+
+    test('contexte puis références, résumés dans la bulle sans le contenu joint', () => {
+        const ctx = buildFolderContext({ spaceId: 's1', folderId: 'd2', path: ['Q4'], folders: [], files: [{ id: 'f1', name: 'Pièces jointes : piège' }] });
+        const sent = composeOutgoing('Résume', ctx, refs);
+        expect(sent.endsWith(buildRefsLine(refs))).toBe(true);
+        const { text, contextLine } = splitContext(sent);
+        expect(text).toBe('Résume');
+        expect(contextLine).toBe(`dossier « Q4 » (réf. folder:d2, espace space:s1). · ${buildRefsLine(refs)}`);
+    });
+
+    test('références seules', () => {
+        const { text, contextLine } = splitContext(composeOutgoing('Fais le point', null, refs.slice(0, 1)));
+        expect(text).toBe('Fais le point');
+        expect(contextLine).toBe('Pièces jointes : tâche « Relancer le client » (réf. task:t1).');
     });
 });
