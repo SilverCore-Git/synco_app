@@ -95,14 +95,14 @@
                 @click="openProfile(getMeta(p), $event)"
                 @contextmenu.prevent.stop="onParticipantContextMenu($event, p)"
                 class="flex items-center gap-2 py-1 px-1 rounded transition-colors cursor-pointer hover:bg-(--primary)/10"
-                :class="p.isSpeaking ? 'text-(--primary)' : 'text-(--text)'"
+                :class="isSpeaking(p) ? 'text-(--primary)' : 'text-(--text)'"
             >
 
                 <div class="relative">
                     <img
                         :src="getMeta(p).avatarUrl || defaultAvatar(getMeta(p).name)"
                         class="w-5 h-5 rounded-full object-cover transition-transform"
-                        :class="p.isSpeaking ? 'scale-110 ring-2 ring-(--primary)' : ''"
+                        :class="isSpeaking(p) ? 'scale-110 ring-2 ring-(--primary)' : ''"
                     />
                 </div>
 
@@ -189,7 +189,7 @@ const onParticipantContextMenu = (e: MouseEvent, p: any) => {
     menuRefs.get(p.identity)?.open(e);
 };
 
-const { room, isConnected, allParticipants, getWSData } = useLiveKit();
+const { room, isConnected, allParticipants, speakingIds, getWSData } = useLiveKit();
 
 const socketParticipants = ref<any[]>([]);
 
@@ -220,8 +220,13 @@ const deleteThread = async () => {
     showConfirmDelete.value = false;
 };
 
+// Dans le salon : détection locale instantanée (speakingDetector.ts). Hors
+// du salon : on n'a que l'instantané socket, calculé par le SFU.
+const isSpeaking = (p: { identity: string; isSpeaking?: boolean }) =>
+    isActiveInRoom.value ? speakingIds.value.has(p.identity) : !!p.isSpeaking;
+
 const isAnyoneSpeaking = computed(() => {
-    return currentParticipants.value.some(p => p.isSpeaking);
+    return currentParticipants.value.some(isSpeaking);
 });
 
 

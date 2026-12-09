@@ -40,7 +40,7 @@
                     
                     <div v-for="p in allParticipants" :key="p.identity" 
                          class="bg-white/5 rounded-2xl flex flex-col items-center justify-center relative w-full h-full min-h-[150px] border-2 transition-colors duration-300"
-                         :class="p.isSpeaking ? 'border-green-500 shadow-[0_0_15px_rgba(34,197,94,0.3)]' : 'border-transparent'">
+                         :class="speakingIds.has(p.identity) ? 'border-green-500 shadow-[0_0_15px_rgba(34,197,94,0.3)]' : 'border-transparent'">
                          
                         <!-- Vidéos (Caméra / Écran) -->
                         <div v-if="p.isCameraEnabled || p.isScreenShareEnabled" class="w-full h-full flex flex-col bg-black rounded-2xl overflow-hidden relative">
@@ -70,7 +70,7 @@
                             <div class="relative">
                                 <img :src="getParticipantMeta(p).avatarUrl" 
                                      class="w-20 h-20 rounded-full object-cover mb-4 border-2" 
-                                     :class="p.isSpeaking ? 'border-green-500' : 'border-transparent'" />
+                                     :class="speakingIds.has(p.identity) ? 'border-green-500' : 'border-transparent'" />
                                 <div v-if="!p.isMicrophoneEnabled" 
                                      class="absolute -bottom-2 -right-2 bg-red-500 rounded-full w-8 h-8 flex items-center justify-center">
                                     <i class="bi bi-mic-mute-fill text-xs"></i>
@@ -148,6 +148,7 @@ const {
     isConnected, 
     isCallE2EE,
     allParticipants, 
+    speakingIds,
     isMicEnabled, 
     isDeafened,
     isCameraEnabled,
