@@ -23,7 +23,7 @@
         <!-- Marge basse = hauteur de la user card (mesurée par UserCard.vue) pour que le bas des cartes ne passe pas dessous. -->
         <main
             data-reveal-list
-            class="flex-1 overflow-y-auto p-4 md:p-7 flex flex-col gap-5"
+            class="flex-1 overflow-y-auto p-4 md:p-7 flex flex-col gap-5 *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 24 + 'px' }"
         >
             <!-- Maintenant : le salut, le constat du moment et le prochain rendez-vous -->
