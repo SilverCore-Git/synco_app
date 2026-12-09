@@ -5,7 +5,7 @@
         <span class="start-plus" aria-hidden="true"><i class="bi bi-plus-lg"></i></span>
         <span class="flex-1 min-w-0 text-left">
           <span class="block text-sm font-bold">Nouvelle conversation</span>
-          <span class="block text-xs opacity-85 truncate">{{ context ? `Avec ${contextTitle}` : 'Une page blanche pour Synco AI' }}</span>
+          <span class="block text-xs opacity-85 truncate">{{ context ? `Avec « ${contextTitle} »` : 'Une page blanche pour Synco AI' }}</span>
         </span>
         <i class="bi bi-arrow-right" aria-hidden="true"></i>
       </button>

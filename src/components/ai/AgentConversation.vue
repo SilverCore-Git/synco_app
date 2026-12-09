@@ -888,7 +888,8 @@ watch(activeSessionId, async () => {
 });
 
 onMounted(async () => {
-  await nextTick();
+  // Une conversation déjà chargée (dock, passage page ⇄ dock) s'ouvre sur son dernier message.
+  await scrollToBottom();
   if (active.value) autoFocus(chatInputRef.value?.textarea);
 });
 
