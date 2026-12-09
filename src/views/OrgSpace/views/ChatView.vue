@@ -84,7 +84,7 @@
             :style="{ marginBottom: footerHeight + 'px' }"
         >
                 
-            <div v-if="recipient" class="flex flex-col justify-end min-h-full w-full">
+            <div v-if="recipient" ref="messagesContent" class="flex flex-col justify-end min-h-full w-full">
                     
                 <div class="mb-8 p-6 border-b border-(--border-color) bg-(--text)/1 rounded-2xl mx-4">
                    
@@ -158,7 +158,7 @@
 
         </main>
 
-        <footer v-if="recipient" ref="footerRef" class="absolute bottom-0 inset-x-0 z-[110] p-1 bg-transparent mt-auto">
+        <footer v-if="recipient" ref="footerRef" data-br-obstacle class="absolute bottom-0 inset-x-0 z-[110] p-1 bg-transparent mt-auto">
 
             <div v-if="isSomeoneTyping" class="h-5 flex justify-start items-center px-4 gap-2 select-none">
             
@@ -267,6 +267,7 @@
                     <ThreadTextarea
                         v-model="newMessage"
                         @send="sendMessage"
+                        :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
                         @input="handleTyping"
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
@@ -296,12 +297,17 @@
 
                 </div>
 
-                <div 
-                    v-if="showEmojiPicker && recipient"
+                <div
+                    v-if="recipient"
                     class="absolute bottom-full right-0 mb-2 z-50 emoji-picker-container"
+                    data-br-obstacle="always"
                     @click.stop
                 >
-                    <EmojiPicker @select="insertEmoji" />
+                    <EmojiPickerPopover
+                        :show="showEmojiPicker"
+                        @select="insertEmoji"
+                        @close="showEmojiPicker = false"
+                    />
                 </div>
 
             </div>
@@ -351,6 +357,7 @@
 
 <script lang="ts" setup>
 
+import { undecryptableMessageText } from '@/assets/utils/undecryptable';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
@@ -365,7 +372,7 @@ import { useToast } from '@/composables/useToast';
 import ThreadTextarea from '../components/common/ThreadTextarea.vue';
 import { useMessageDraft, selfCipher } from '@/composables/useMessageDraft';
 import DropDown from '@/components/DropDown.vue';
-import EmojiPicker from '@/components/common/EmojiPicker.vue';
+import EmojiPickerPopover from '@/components/common/EmojiPickerPopover.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import useSecurePeer from '@/composables/useSecurePeer';
 
@@ -432,6 +439,7 @@ useMessageDraft(
     },
 );
 const messagesContainer = ref<HTMLElement | null>(null);
+const messagesContent = ref<HTMLElement | null>(null);
 const footerRef = ref<HTMLElement | null>(null);
 const { footerHeight } = useFooterInset(footerRef, messagesContainer, 72);
 const loading = ref<boolean>(true);
@@ -559,6 +567,7 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     {
         const filesToAdd = newFiles.slice(0, availableSlots);
         selectedFiles.value.push(...filesToAdd);
+        TextareaRef.value?.textarea?.focus();
         
         return toast.show(
             `Seuls les ${availableSlots} premiers fichiers ont été ajoutés (max ${LIMIT}).`, 
@@ -575,6 +584,9 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     });
 
     selectedFiles.value.push(...validFiles);
+    // Retour au champ après le sélecteur de fichiers : Entrée envoie alors
+    // la pièce jointe sans qu'il faille recliquer dans la zone de saisie.
+    TextareaRef.value?.textarea?.focus();
 
 };
 
@@ -688,7 +700,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
         } 
         catch (cryptoErr) {
             console.error(`[E2EE] Échec du déchiffrement pour le message ${msg.id}:`, cryptoErr);
-            return { ...msg, content: "[⚠️ Impossible de déchiffrer ce message.]" };
+            return { ...msg, content: undecryptableMessageText() };
         }
 
 };
@@ -925,10 +937,18 @@ const initListener = () => {
             }
         }
 
+        // Mesuré avant l'ajout : un message reçu pendant qu'on relit plus haut
+        // ne doit pas nous ramener en bas, mais un message envoyé, toujours.
+        const el = messagesContainer.value;
+        const nearBottom = !el || el.scrollHeight - el.scrollTop <= el.clientHeight + 200;
+        if (nearBottom || msg.senderId === user.value?.id) stickToBottom = true;
+
         messages.value.push(decryptedMsg);
         isSomeoneTyping.value = false;
-        scrollToBottom();
-        setTimeout(() => { saveLastRead(); }, 100);
+        if (stickToBottom) {
+            scrollToBottom(true);
+            setTimeout(() => { saveLastRead(); }, 100);
+        }
     });
 
     socket.value.on('dm:delete-message', (msgId: string) => {
@@ -1239,6 +1259,21 @@ const onMediaLoaded = () => {
     if (stickToBottom) scrollToBottom(true);
 };
 
+// Un message qui vient d'arriver continue de grandir après son ajout (aperçu
+// de lien, badge d'authenticité, pièces jointes), et la disparition de
+// « est en train d'écrire » redimensionne le footer : un scroll calculé au
+// moment de l'ajout s'arrêtait au-dessus du vrai bas. Tant qu'on est collé en
+// bas, toute variation de taille du fil ou du conteneur nous y ramène.
+const pinToBottom = () => {
+    const el = messagesContainer.value;
+    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
+};
+const pinObserver = new ResizeObserver(pinToBottom);
+watch([messagesContainer, messagesContent], (els, old) => {
+    old?.forEach(el => { if (el) pinObserver.unobserve(el); });
+    els.forEach(el => { if (el) pinObserver.observe(el); });
+}, { immediate: true });
+
 const handleScroll = (e: Event) => {
     const container = e.target as HTMLElement;
     if (container.scrollTop < 100 && !isFetchingMore.value && hasMore.value) {
@@ -1333,7 +1368,13 @@ onMounted(async () => {
         const target = mostRecentUserId
             ? openedOrg.value?.members?.find(m => m.user?.id === mostRecentUserId)
             : openedOrg.value?.members?.[0];
-        if (target) router.replace({ params: { ...route.params, userId: target.id }, query: route.query });
+        // Nom de route explicite : un replace avec seulement `params` garde le
+        // nom courant (OrgChat, chemin `chat` sans :userId) — la conversation
+        // s'affichait mais la route n'était jamais OrgThreadChat, donc les
+        // garde-fous « conversation active » (isForActiveConversation dans
+        // useNotification.ts, notif:dm:new-message dans OrgLayout.vue) ne
+        // reconnaissaient pas le DM ouvert et chaque message reçu passait non lu.
+        if (target) router.replace({ name: 'OrgThreadChat', params: { ...route.params, userId: target.id }, query: route.query });
     }
 
     const wsRef = await useWSocket();
@@ -1376,6 +1417,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    pinObserver.disconnect();
     stopTyping();
     document.removeEventListener('click', closeEmojiPickerOnOutsideClick);
     window.removeEventListener('paste', handlePaste);

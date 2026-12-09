@@ -81,7 +81,7 @@
 
     </main>
 
-    <footer v-if="!unavailable" ref="footerRef" class="absolute bottom-0 inset-x-0 z-[110] p-1 bg-transparent mt-auto">
+    <footer v-if="!unavailable" ref="footerRef" data-br-obstacle class="absolute bottom-0 inset-x-0 z-[110] p-1 bg-transparent mt-auto">
 
         <div v-if="channel.typing?.label.value" class="h-5 flex justify-start items-center px-4 gap-2 select-none">
             <TypingIndicator />
@@ -192,6 +192,7 @@
                 <ThreadTextarea
                     v-model="newMessage"
                     @send="sendMessage"
+                    :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
                     @edit-last="editLastOwnMessage"
                     @input="handleTyping"
                     :placeholder="placeholder"
@@ -222,12 +223,16 @@
                 </div>
 
                 <div
-                    v-if="showEmojiPicker"
                     ref="emojiPickerRef"
                     class="absolute bottom-full right-0 mb-2 z-50 emoji-picker-container"
+                    data-br-obstacle="always"
                     @click.stop
                 >
-                    <EmojiPicker @select="insertEmoji" />
+                    <EmojiPickerPopover
+                        :show="showEmojiPicker"
+                        @select="insertEmoji"
+                        @close="showEmojiPicker = false"
+                    />
                 </div>
 
             </div>
@@ -261,7 +266,7 @@ import useWindowFileDrop from '@/composables/useWindowFileDrop';
 import { MESSAGE_CHANNEL_KEY, type MessageChannel } from '@/composables/messageChannel';
 import { MENTION_SOURCE_KEY } from '@/composables/mentionSource';
 import SpinLoader from '@/components/SpinLoader.vue';
-import EmojiPicker from '@/components/common/EmojiPicker.vue';
+import EmojiPickerPopover from '@/components/common/EmojiPickerPopover.vue';
 import TypingIndicator from '@/components/common/TypingIndicator.vue';
 import ThreadMessage from './ThreadMessage.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
@@ -400,6 +405,7 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     {
         const filesToAdd = newFiles.slice(0, availableSlots);
         selectedFiles.value.push(...filesToAdd);
+        TextareaRef.value?.textarea?.focus();
 
         return toast.show(
             `Seuls les ${availableSlots} premiers fichiers ont été ajoutés (max ${LIMIT}).`,
@@ -416,6 +422,9 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     });
 
     selectedFiles.value.push(...validFiles);
+    // Retour au champ après le sélecteur de fichiers : Entrée envoie alors
+    // la pièce jointe sans qu'il faille recliquer dans la zone de saisie.
+    TextareaRef.value?.textarea?.focus();
 
 };
 

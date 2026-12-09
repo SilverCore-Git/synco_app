@@ -234,7 +234,7 @@
     <ConfirmDelete 
         :show="showDeleteOrg"
         item-type="l'organisation"
-        :item-name="'l\'organisation ' + orgData.name"
+        :item-name="openedOrg?.name ?? ''"
         checkbox
         checktext
         @cancel="showDeleteOrg = false"

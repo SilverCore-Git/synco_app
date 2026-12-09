@@ -5,6 +5,7 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 import { fileURLToPath, URL } from 'node:url';
 import fs from 'fs';
 import path from 'path';
+import { execSync } from 'node:child_process';
 
 // https://vite.dev/config/
 // Check if HTTPS should be used based on VITE_USE_HTTPS in .env file
@@ -126,28 +127,33 @@ function firebaseSwPlugin(): Plugin {
   };
 }
 
-// Développement seulement : /l/<id> (adresse d'un lien de téléchargement) est servi par la page
-// publique, un serveur Vite à part (npm run dev:share, vite.share.config.ts). Une redirection 302 garde
-// le fragment #secret : le navigateur le reporte sur la nouvelle adresse, il n'est jamais envoyé ici.
-function shareLinkDevRedirectPlugin(): Plugin {
-  return {
-    name: 'share-link-dev-redirect',
-    apply: 'serve',
-    configureServer(server) {
-      const shareUrl = (getEnvValue('VITE_SHARE_URL', 'http://localhost:5175') || 'http://localhost:5175').replace(/\/+$/, '');
-      server.middlewares.use((req, res, next) => {
-        const match = /^\/l\/([A-Za-z0-9_-]{22})\/?$/.exec((req.url ?? '').split('?')[0] ?? '');
-        if (!match) return next();
-        res.statusCode = 302;
-        res.setHeader('Location', `${shareUrl}/l/${match[1]}`);
-        res.setHeader('Cache-Control', 'no-store');
-        res.end();
-      });
-    },
-  };
+// Identité du build, affichée dans la vue « Développeur » des paramètres (DeveloperInfo.vue).
+// Version : SYNCO_APP_VERSION (CI, image Docker), sinon src-tauri/tauri.conf.json — que
+// release-version.mjs réécrit avant les builds natifs. Commit : GIT_SHA / GITHUB_SHA, sinon git.
+function buildInfo() {
+  let version = process.env.SYNCO_APP_VERSION?.trim() || '';
+  if (!version) {
+    try {
+      version = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf-8')).version;
+    } catch {
+      version = '0.0.0';
+    }
+  }
+  let commit = (process.env.GIT_SHA || process.env.GITHUB_SHA || '').trim();
+  if (!commit) {
+    try {
+      commit = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    } catch {
+      commit = '';
+    }
+  }
+  return { version, commit: commit || null, builtAt: new Date().toISOString() };
 }
 
 export default defineConfig({
+  define: {
+    __APP_BUILD__: JSON.stringify(buildInfo()),
+  },
   plugins: [
     vue(),
     tailwindcss(),
@@ -188,6 +194,11 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1500, // Augmente la limite pour éviter les faux positifs (utile pour les app IA)
     rollupOptions: {
+      // Deux pages : l'app, et la pop-up d'appel entrant de l'app de bureau (useDesktopCallPopup.ts).
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        incomingCall: fileURLToPath(new URL('./incoming-call.html', import.meta.url)),
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {

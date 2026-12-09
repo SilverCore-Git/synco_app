@@ -73,13 +73,20 @@ patchedCsp = patchedCsp
 // dépendre de la façon dont le gestionnaire de paquets (npm/bun) a posé les shims dans .bin.
 const tauriCliEntry = createRequire(import.meta.url).resolve('@tauri-apps/cli/tauri.js');
 
-const result = spawnSync(process.execPath, [tauriCliEntry, mode, ...forwardedArgs], {
+// Passée en --config (et non plus par la variable TAURI_CONFIG) : le CLI ignore TAURI_CONFIG dès qu'un
+// --config est donné, si bien qu'un `-- --config …` ajouté par l'appelant (ex. réutiliser un serveur Vite
+// déjà lancé) faisait perdre la CSP résolue et le devUrl https — toutes les commandes Tauri étaient alors
+// refusées (« not allowed on window main, URL … »). Plusieurs --config sont fusionnés dans l'ordre.
+const runConfig = JSON.stringify({ app: { security: { csp: patchedCsp } }, ...(isProd ? {} : { build: { devUrl } }) });
+
+// Rich Presence Discord : lue par option_env! à la compilation de src-tauri (discord_presence.rs), donc
+// passée dans l'environnement de cargo — le .env n'est lu que par Vite. Vide = fonctionnalité masquée.
+const discordClientId = process.env.SYNCO_DISCORD_CLIENT_ID ?? readEnvValue(envFile, 'SYNCO_DISCORD_CLIENT_ID');
+
+const result = spawnSync(process.execPath, [tauriCliEntry, mode, '--config', runConfig, ...forwardedArgs], {
   stdio: 'inherit',
   cwd: ROOT_DIR,
-  env: {
-    ...process.env,
-    TAURI_CONFIG: JSON.stringify({ app: { security: { csp: patchedCsp } }, ...(isProd ? {} : { build: { devUrl } }) }),
-  },
+  env: { ...process.env, ...(discordClientId ? { SYNCO_DISCORD_CLIENT_ID: discordClientId } : {}) },
 });
 
 process.exit(result.status ?? 1);

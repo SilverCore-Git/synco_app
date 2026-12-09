@@ -4,6 +4,7 @@ import SpaceBarBTN from '../common/SpaceBarBTN.vue';
 import DropDown from '@/components/DropDown.vue';
 import { useNotificationMutes } from '@/composables/useNotificationMutes';
 import MuteMenuItems from '@/components/common/MuteMenuItems.vue';
+import OpenInTabMenuItem from '@/components/common/OpenInTabMenuItem.vue';
 import { useRoute, useRouter } from 'vue-router';
 import CreateNewSpace from '../popup/CreateNewSpace.vue';
 import { openedOrg, todoEnabled, aiEnabled, agendaEnabled, user, userCardHeight } from '@/assets/var';
@@ -22,7 +23,9 @@ const orgId = computed(() => openedOrg.value?.id);
 const { canOpenSettings } = useSettingsAccess(orgId);
 const { getUnreadCountBySpaceId, getUnreadCountForTasks, getUnreadCountForDMs } = useNotification();
 const { refreshForOrg, spaceHasVoiceActivity } = useVoicePresence();
-const { isSpaceMuted } = useNotificationMutes();
+// Salons/espaces muets : pas de pastille pour les simples messages, les
+// mentions passent via getUnreadCountBySpaceId (cf. Category.vue).
+const { isSpaceMuted, isThreadMuted } = useNotificationMutes();
 
 const localSpaces = ref<WorkSpace[]>([]);
 
@@ -81,7 +84,7 @@ const onSpaceOrderChange = async () => {
     >
 
         <ul data-reveal-list
-            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto"
+            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 16 + 'px' }"
         >
 
@@ -111,7 +114,7 @@ const onSpaceOrderChange = async () => {
                     label="Général"
                     iconFillOnActive
                     :active="route.name === 'OrgHome' || route.name === 'OrgThreadHome'"
-                    :hasUnread="openedOrg?.home?.threads?.some((t: any) => t.hasUnread)"
+                    :hasUnread="openedOrg?.home?.threads?.some((t: any) => t.hasUnread && !isThreadMuted(t.id))"
                 />
             </RouterLink>
 
@@ -173,12 +176,13 @@ const onSpaceOrderChange = async () => {
                                     :icon="space.logo!"
                                     :label="space.name"
                                     :active="route.path.includes(space.id)"
-                                    :hasUnread="getUnreadCountBySpaceId(space.id).value > 0 || space.threads?.some((t: any) => t.hasUnread)"
+                                    :hasUnread="getUnreadCountBySpaceId(space.id).value > 0 || (!isSpaceMuted(space.id) && space.threads?.some((t: any) => t.hasUnread && !isThreadMuted(t.id)))"
                                     :inVoice="spaceHasVoiceActivity(space.id)"
                                     :muted="isSpaceMuted(space.id)"
                                 />
                             </template>
                             <template #content>
+                                <OpenInTabMenuItem :to="`/${openedOrg.id}/${space.id}?showView=0`" separator />
                                 <MuteMenuItems kind="space" :id="space.id" />
                             </template>
                         </DropDown>
@@ -207,7 +211,7 @@ const onSpaceOrderChange = async () => {
     >
 
         <ul data-reveal-list
-            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto"
+            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 16 + 'px' }"
         >
 

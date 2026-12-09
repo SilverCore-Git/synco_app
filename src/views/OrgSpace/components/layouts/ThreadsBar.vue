@@ -37,7 +37,7 @@
                         <ul data-reveal-list
                             class="
                                 flex justify-start items-start flex-col flex-1 min-h-0
-                                gap-3 w-full px-3 py-5 overflow-scroll
+                                gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                             "
                             :style="{ paddingBottom: userCardHeight + 'px' }"
                         >
@@ -87,7 +87,7 @@
                 <ul data-reveal-list
                     class="
                         flex justify-start items-start flex-col flex-1 min-h-0
-                        gap-3 w-full px-3 py-5 overflow-scroll
+                        gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                     "
                     :style="{ paddingBottom: userCardHeight + 'px' }"
                 >
@@ -154,7 +154,7 @@
                 <ul data-reveal-list
                     class="
                         flex justify-start items-start flex-col flex-1 min-h-0
-                        gap-3 w-full px-3 py-5 overflow-y-auto
+                        gap-3 w-full px-3 py-5 overflow-y-auto *:shrink-0
                     "
                     :style="{ paddingBottom: userCardHeight + 'px' }"
                 >
@@ -290,7 +290,7 @@
                         <ul data-reveal-list
                             class="
                                 flex justify-start items-start flex-col flex-1 min-h-0
-                                gap-3 w-full px-3 py-5 overflow-scroll
+                                gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                             "
                             :style="{ paddingBottom: userCardHeight + 'px' }"
                         >
@@ -308,6 +308,7 @@
                                 name="Fichiers"
                                 icon="bi-file-earmark"
                                 :active="route.name == 'SpaceFiles'"
+                                :data-tab-href="router.resolve({ name: 'SpaceFiles', query: { showView: '1' } }).fullPath"
                                 @click="router.push({ name: 'SpaceFiles', query: { showView: '1' } })"
                             />
 
@@ -317,6 +318,7 @@
                                 icon="bi-check2-square"
                                 :active="route.name == 'TasksSpace' || route.name == 'TasksSpaceArchived'"
                                 :hasUnread="unreadSpaceTasks > 0"
+                                :data-tab-href="router.resolve({ name: 'TasksSpace', query: { showView: '1' } }).fullPath"
                                 @click="router.push({ name: 'TasksSpace', query: { showView: '1' } })"
                             />
 
