@@ -21,7 +21,8 @@ describe('position de l\'utilisateur pour Synco AI', () => {
     });
 
     test('paramètres de l\'organisation et leur section', () => {
-        expect(at('OrgSettingsAI')).toEqual(['Organisation « Acme »', "Paramètres de l'organisation", 'Synco AI']);
+        expect(at('OrgSettingsAI')).toEqual(['Organisation « Acme »', "Paramètres de l'organisation", 'Synco AI › Fournisseurs']);
+        expect(at('OrgSettingsAIRuntime').at(-1)).toBe('Synco AI › Runtime');
         expect(at('OrgSettingsMembers').at(-1)).toBe('Membres');
     });
 

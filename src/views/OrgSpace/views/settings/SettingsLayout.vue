@@ -46,7 +46,7 @@
 import { computed, inject, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from './settings';
+import { settingOfRoute, settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from './settings';
 import { useSettingsAccess, ORG_SETTINGS_PERMISSIONS } from '@/composables/useSettingsAccess';
 import { usePermissions } from '@/composables/usePermissions';
 import { openedOrg, isLittleScreen } from '@/assets/var';
@@ -64,8 +64,11 @@ const { canOpenSettings, canSeeStats, statsScopes } = useSettingsAccess(orgId);
 const canSeeView = (view: settingsView) => (view.route === STATS_SETTINGS_ROUTE ? canSeeStats.value : can(view.permission));
 
 
+// Une sous-page (Synco AI › Runtime) garde l'icône de son entrée et ajoute son nom au titre.
 const setting = computed(() => {
-    return settingsViews.find(view => view.route == route.name);
+    const found = settingOfRoute(route.name);
+    if (!found) return undefined;
+    return { ...found.view, route: String(route.name), name: found.child ? `${found.view.name} · ${found.child.name}` : found.view.name };
 })
 
 // Rejoué à chaque onglet : SettingsLayout n'est plus recréé en changeant d'onglet (clé de vue d'OrgLayout).

@@ -86,7 +86,7 @@
             <section class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-6">
                 <div>
                     <h4 class="text-lg font-black text-(--text)">Politique du runtime</h4>
-                    <p class="text-sm text-(--text2) mt-1">Qui peut s'en servir se règle dans l'onglet Sécurité.</p>
+                    <p class="text-sm text-(--text2) mt-1">Qui peut s'en servir se règle dans la page Sécurité de Synco AI.</p>
                 </div>
 
                 <label class="flex items-center gap-4 cursor-pointer">

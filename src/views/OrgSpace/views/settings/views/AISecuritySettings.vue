@@ -1,5 +1,5 @@
 <template>
-    <div class="space-y-6 pb-28">
+    <div class="space-y-6">
 
         <div>
             <h3 class="text-2xl font-black text-(--text) mb-2">Sécurité de Synco AI</h3>
@@ -28,7 +28,7 @@
         </template>
 
         <Transition name="fade-bottom">
-            <div v-if="dirtyFeatures.length" class="fixed bottom-0 inset-x-0 z-30 bg-(--bg2) border-t border-(--border-color) px-4 sm:px-8 py-4 flex flex-col sm:flex-row sm:items-center gap-3 pb-[max(1rem,env(safe-area-inset-bottom))]" role="status" aria-live="polite">
+            <div v-if="dirtyFeatures.length" class="sticky bottom-4 z-30 bg-(--bg2) border border-(--border-color) rounded-2xl shadow-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3" role="status" aria-live="polite">
                 <i class="bi shrink-0 text-xl" :class="totalAffected !== 0 ? 'bi-exclamation-triangle-fill text-amber-500' : 'bi-info-circle-fill text-(--text2)'"></i>
                 <div class="flex-1 min-w-0 text-sm text-(--text) leading-snug space-y-1">
                     <p v-for="a in announcements" :key="a.feature">{{ a.text }}</p>

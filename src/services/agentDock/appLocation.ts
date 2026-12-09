@@ -32,7 +32,8 @@ const param = (r: RouteLike, k: string): string => {
 
 const ORG_SETTINGS: Record<string, string> = {
     OrgSettingsGeneral: 'Général', OrgSettingsMembers: 'Membres', OrgSettingsWebhooks: 'Webhooks', OrgSettingsRoles: 'Rôles',
-    OrgSettingsAI: 'Synco AI', OrgSettingsStorage: 'Stockage', OrgSettingsStats: 'Statistiques',
+    OrgSettingsAI: 'Synco AI › Fournisseurs', OrgSettingsAIMembers: 'Synco AI › Fournisseurs des membres',
+    OrgSettingsAIRuntime: 'Synco AI › Runtime', OrgSettingsAISecurity: 'Synco AI › Sécurité', OrgSettingsStorage: 'Stockage', OrgSettingsStats: 'Statistiques',
 };
 
 const ADMIN: Record<string, string> = {

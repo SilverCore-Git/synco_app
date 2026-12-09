@@ -1,10 +1,17 @@
 import type { Permission } from '@/config/permissions.config';
 
+/** Sous-page d'une entrée (même permission que son parent), affichée en retrait sous lui dans la barre. */
+interface settingsSubView {
+    name: string;
+    route: string;
+}
+
 interface settingsView {
     name: string;
     icon: string; // bi 
     route: string; // /settings/{{ route }}
     permission: Permission;
+    children?: settingsSubView[];
 }
 
 
@@ -45,7 +52,13 @@ const settingsViews: settingsView[] = [
         name: 'Synco AI',
         icon: 'bi-robot',
         route: 'OrgSettingsAI',
-        permission: 'ORG_AI'
+        permission: 'ORG_AI',
+        children: [
+            { name: 'Fournisseurs', route: 'OrgSettingsAI' },
+            { name: 'Fournisseurs des membres', route: 'OrgSettingsAIMembers' },
+            { name: 'Runtime', route: 'OrgSettingsAIRuntime' },
+            { name: 'Sécurité', route: 'OrgSettingsAISecurity' },
+        ],
     },
     {
         // Ouvert aussi par SPACE_STATS sur un seul space : voir useSettingsAccess.
@@ -57,11 +70,22 @@ const settingsViews: settingsView[] = [
 ]
 
 
+/** L'entrée d'une route, et sa sous-page s'il y en a une (ex. « Synco AI » › « Runtime »). */
+function settingOfRoute(routeName: unknown): { view: settingsView; child: settingsSubView | null } | null {
+    for (const view of settingsViews) {
+        const child = view.children?.find(c => c.route === routeName) ?? null;
+        if (child || view.route === routeName) return { view, child };
+    }
+    return null;
+}
+
 export {
     settingsViews,
+    settingOfRoute,
     STATS_SETTINGS_ROUTE
 }
 
 export type {
-    settingsView
+    settingsView,
+    settingsSubView
 }

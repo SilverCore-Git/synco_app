@@ -93,17 +93,28 @@
                 >
 
                     <template v-for="view in settingsViews" :key="'settings-' + view.name + '-link'">
-                        <RouterLink
-                            v-if="(view.route === STATS_SETTINGS_ROUTE ? canSeeStats && (todoEnabled || filesEnabled) : can(view.permission)) && (view.route !== 'OrgSettingsStorage' || filesEnabled)"
-                            :to="{ name: view.route, query: { ...route.query, showView: '1' } }"
-                            class="w-full"
-                        >
-                            <SettingsViewBtn
-                                :name="view.name"
-                                :icon="view.icon"
-                                :active="route.name === view.route"
-                            />
-                        </RouterLink>
+                        <template v-if="(view.route === STATS_SETTINGS_ROUTE ? canSeeStats && (todoEnabled || filesEnabled) : can(view.permission)) && (view.route !== 'OrgSettingsStorage' || filesEnabled)">
+                            <RouterLink
+                                :to="{ name: view.route, query: { ...route.query, showView: '1' } }"
+                                class="w-full"
+                            >
+                                <SettingsViewBtn
+                                    :name="view.name"
+                                    :icon="view.icon"
+                                    :active="route.name === view.route || !!view.children?.some(c => c.route === route.name)"
+                                />
+                            </RouterLink>
+                            <!-- Sous-pages (Synco AI : fournisseurs, fournisseurs des membres, runtime, sécurité) -->
+                            <div v-if="view.children" class="w-full flex flex-col gap-0.5 -mt-1.5 pl-7">
+                                <RouterLink
+                                    v-for="child in view.children"
+                                    :key="child.route"
+                                    :to="{ name: child.route, query: { ...route.query, showView: '1' } }"
+                                    class="settings-sub"
+                                    :class="route.name === child.route ? 'is-active' : ''"
+                                >{{ child.name }}</RouterLink>
+                            </div>
+                        </template>
                     </template>
 
                 </ul>
@@ -591,3 +602,8 @@ const onCategoriesChange = async () => {
 };
 
 </script>
+<style scoped>
+.settings-sub { display: block; width: 100%; padding: 0.3rem 0.5rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 500; text-transform: lowercase; letter-spacing: 0.025em; color: var(--text2); transition: background-color 0.2s, color 0.2s; }
+.settings-sub:hover { color: var(--text); background: color-mix(in srgb, var(--primary) 5%, transparent); }
+.settings-sub.is-active { color: var(--primary); }
+</style>

@@ -217,6 +217,22 @@ const routes = [
             props: true,
             component: () => import('./views/OrgSpace/views/settings/views/AISettings.vue'),
           },
+          // Sous-pages de Synco AI (anciens onglets) : une entrée chacune sous « Synco AI » dans la barre.
+          {
+            path: 'ai/members',
+            name: 'OrgSettingsAIMembers',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/runtime',
+            name: 'OrgSettingsAIRuntime',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/security',
+            name: 'OrgSettingsAISecurity',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
           {
             path: 'storage',
             name: 'OrgSettingsStorage',

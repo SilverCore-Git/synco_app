@@ -6,23 +6,8 @@
 
             <div class="max-w-5xl mx-auto space-y-12">
 
-                <nav class="flex gap-2 overflow-x-auto hide-scrollbar" role="tablist" aria-label="Sections de Synco AI">
-                    <button v-for="t in tabs" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id"
-                        class="px-5 py-2.5 rounded-full text-sm font-semibold whitespace-nowrap transition-colors border"
-                        :class="tab === t.id ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2) hover:text-(--text)'"
-                        @click="tab = t.id">
-                        <i class="bi mr-2" :class="t.icon"></i>{{ t.label }}
-                    </button>
-                </nav>
-
-                <AIRuntimeSettings v-if="tab === 'runtime'" />
-                <AISecuritySettings v-else-if="tab === 'security'" />
-                <PersonalProvidersAdmin v-else-if="tab === 'personal'" />
-
-                <template v-else>
-
                 <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Configuration de Synco AI</h3>
+                    <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs</h3>
                     <p class="text-sm text-(--text2)">Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.</p>
                 </div>
 
@@ -68,8 +53,8 @@
                     <section class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Si vous autorisez les fournisseurs privés (onglet Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
-                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans l'onglet « Fournisseurs privés ».
+                            Si vous autorisez les fournisseurs privés (page Sécurité de Synco AI), les membres peuvent brancher leur propre clé ou leur propre serveur,
+                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans la page « Fournisseurs des membres ».
                         </p>
                         <div class="flex flex-wrap gap-2">
                             <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
@@ -112,14 +97,12 @@
 
                 </div>
 
-                </template>
-
             </div>
         </main>
 
         <Transition name="fade-bottom">
             <footer 
-                v-if="hasChanges && tab === 'providers'" 
+                v-if="hasChanges" 
                 class="p-4 bg-(--bg2)/80 backdrop-blur-xl border-t border-(--border-color) flex justify-end gap-3 z-20"
             >
                 <button @click="resetChanges" class="default px-6 py-2.5 rounded-xl text-sm font-medium">Annuler</button>
@@ -160,14 +143,10 @@
 <script lang="ts" setup>
 
 import { ref, reactive, computed, watch } from 'vue';
-import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Popup from '@/components/Popup.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
-import AIRuntimeSettings from './AIRuntimeSettings.vue';
-import AISecuritySettings from './AISecuritySettings.vue';
-import PersonalProvidersAdmin from './components/PersonalProvidersAdmin.vue';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import {
     AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
@@ -176,14 +155,6 @@ import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
 const toast = useToast();
 
-type Tab = 'providers' | 'personal' | 'runtime' | 'security';
-const tabs: Array<{ id: Tab; label: string; icon: string }> = [
-    { id: 'providers', label: 'Fournisseurs', icon: 'bi-cpu' },
-    { id: 'personal', label: 'Fournisseurs privés', icon: 'bi-key' },
-    { id: 'runtime', label: 'Runtime', icon: 'bi-hdd-network' },
-    { id: 'security', label: 'Sécurité', icon: 'bi-shield-check' },
-];
-const tab = ref<Tab>('providers');
 
 const saving = ref<boolean>(false);
 const showLearnMorePopup = ref<boolean>(false);
@@ -340,8 +311,6 @@ const saveSettings = async () => {
 
 watch(() => openedOrg.value?.id, () => resetChanges());
 
-// Onglet des paramètres Synco AI de l'organisation, précisé à Synco AI (information seulement).
-useLocationLayer('org-ai-settings-tab', () => `Onglet « ${tabs.find(t => t.id === tab.value)?.label ?? tab.value} » des paramètres Synco AI`);
 </script>
 
 <style scoped>

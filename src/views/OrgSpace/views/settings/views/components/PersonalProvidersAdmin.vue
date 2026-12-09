@@ -2,11 +2,11 @@
     <section class="space-y-5">
 
         <div>
-            <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés ajoutés par les membres</h4>
-            <p class="text-xs text-(--text2) leading-relaxed mt-2 max-w-2xl">
+            <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs des membres</h3>
+            <p class="text-sm text-(--text2) max-w-2xl">
                 Vous voyez qui a ajouté quoi, jamais la clé ni l'usage. Bloquer un fournisseur l'interdit aussitôt et efface sa clé ;
                 le membre voit seulement qu'il est interdit par l'administrateur, et peut le supprimer.
-                Qui peut en ajouter se règle dans l'onglet Sécurité.
+                Qui peut en ajouter se règle dans la page Sécurité de Synco AI.
             </p>
         </div>
 
