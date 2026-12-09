@@ -981,18 +981,45 @@ const isClearSessionTitle = (title: unknown): title is string =>
 const sealSessionTitle = async (orgId: string, sessionId: string, title: string): Promise<string> =>
     encryptAiField(await ensureAiSessionKey(orgId), sessionId, '__session_title__', 'title', title);
 
+/**
+ * Conversation à synchroniser, figée au moment de l'appel (L23) : la synchro ne relit JAMAIS la conversation affichée
+ * après un `await`. Un PATCH vise toujours `sessionId` ; une création n'affiche son identifiant que par `onCreated`.
+ */
+export interface SyncTarget {
+    orgId: string;
+    sessionId: string | null;
+    messages: unknown[];
+    isConv: boolean;
+    readOnly: boolean;
+    /** Identifiant rendu par la création. Par défaut : affiché seulement si la même conversation l'est encore. */
+    onCreated?: (sessionId: string) => void;
+}
+
+/** La conversation affichée, figée maintenant. */
+export const activeSyncTarget = (): SyncTarget | null => (openedOrg.value ? {
+    orgId: openedOrg.value.id,
+    sessionId: activeSessionId.value,
+    messages: aiSessionMessages.value,
+    isConv: activeSessionIsConv.value,
+    readOnly: activeSessionReadOnly.value,
+} : null);
+
 export const syncSession = async (lastPrompt: string) => {
-    if (!openedOrg.value) return;
+    const target = activeSyncTarget();
+    if (target) await syncConversation(target, lastPrompt);
+};
+
+export const syncConversation = async (target: SyncTarget, lastPrompt: string) => {
     // Conversation illisible ici : ce qui s'affiche n'est pas l'historique, l'écrire l'écraserait.
-    if (activeSessionReadOnly.value) return;
+    if (target.readOnly) return;
     try {
-        let payloadMessages: unknown = aiSessionMessages.value;
+        let payloadMessages: unknown = target.messages;
         let encryptedPayload = false;
 
-        if (activeSessionIsConv.value && activeSessionId.value) {
+        if (target.isConv && target.sessionId) {
             // `conv-gcm1-v1` : l'API n'accepte que des champs `gcm1:` sous `CK` (jamais le blob E2EE).
             try {
-                payloadMessages = await convHistoryIo.seal(openedOrg.value.id, activeSessionId.value, aiSessionMessages.value);
+                payloadMessages = await convHistoryIo.seal(target.orgId, target.sessionId, target.messages);
                 encryptedPayload = true;
             } catch (e) {
                 console.error("Erreur de chiffrement de la conversation (conv-gcm1-v1)", e);
@@ -1000,7 +1027,7 @@ export const syncSession = async (lastPrompt: string) => {
         } else if (user.value?.publicKey && privateKey.value) {
             try {
                 const encrypted = await encryptForPeer(
-                    JSON.stringify(aiSessionMessages.value), 
+                    JSON.stringify(target.messages), 
                     user.value.publicKey,
                     user.value.publicKey
                 );
@@ -1019,12 +1046,12 @@ export const syncSession = async (lastPrompt: string) => {
         // Refus d'écrire en clair : sans clé ou en cas d'échec de chiffrement, rien ne part vers le serveur.
         if (!encryptedPayload) return;
 
-        if (!activeSessionId.value) {
+        if (!target.sessionId) {
             // Create session
             // L'identifiant (AAD du titre) n'existe qu'après la création : on crée avec un titre neutre,
             // puis le vrai titre part chiffré (PATCH) ; sans clé il reste local, jamais envoyé en clair.
             const title = lastPrompt.substring(0, 30) + (lastPrompt.length > 30 ? '...' : '');
-            const orgId = openedOrg.value.id;
+            const orgId = target.orgId;
             const res = await sfetch(`/api/orgs/${orgId}/ai/sessions`, {
                 method: 'POST',
                 body: JSON.stringify({
@@ -1034,7 +1061,8 @@ export const syncSession = async (lastPrompt: string) => {
             });
             if (res.ok) {
                 const data = await res.json();
-                activeSessionId.value = data.id;
+                if (target.onCreated) target.onCreated(data.id);
+                else if (aiSessionMessages.value === target.messages && activeSessionId.value === null) activeSessionId.value = data.id;
                 try {
                     await sfetch(`/api/orgs/${orgId}/ai/sessions/${data.id}`, {
                         method: 'PATCH',
@@ -1047,8 +1075,8 @@ export const syncSession = async (lastPrompt: string) => {
             }
         } else {
             // Update session
-            const orgId = openedOrg.value.id;
-            const sessionId = activeSessionId.value;
+            const orgId = target.orgId;
+            const sessionId = target.sessionId;
             const body: { messages: unknown; title?: string } = { messages: payloadMessages };
             const clearTitle = clearTitleSessions.get(sessionId);
             if (clearTitle !== undefined) {

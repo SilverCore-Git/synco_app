@@ -170,6 +170,24 @@ Date : ______  Runtime (commit) : ______  API : ______  App : ______  Fournisseu
 - [ ] **Statistiques** (réglages IA) : après les sous-tâches. → Bloc **Sous-tâches** par palier et par modèle ; pas de contenu.
 - [ ] **Suppression de compte** d'un membre de test. → Délégations, autorisations, mémoire, fournisseurs personnels et accords effacés ; les données du runtime ne contiennent plus ses identifiants après `forget-user`.
 
+## 14 bis. Conversation complète dans le dock (L23)
+
+- [ ] **Accueil** : cliquer **Demander à l'IA**. → Le dock s'ouvre sur une nouvelle conversation ; l'URL et la page d'accueil ne changent pas.
+- [ ] **Depuis un outil** (tâches, agenda, fichiers, salon) : **Ctrl+J** sans conversation en attente. → Le dock propose **Nouvelle conversation** ou la liste des conversations récentes ; l'outil reste affiché. **Voir plus** charge 8 conversations de plus ; la recherche trouve un titre sans tenir compte des accents ; un titre non déchiffrable n'est jamais trouvé.
+- [ ] **Demander à Synco AI** sur une tâche, un message, un évènement. → Nouvelle conversation avec la puce de contexte ; **Ajouter à une conversation existante** ouvre la liste, la conversation choisie reçoit le contexte avec le prochain message (une ligne trombone sous la bulle).
+- [ ] **Parité, trois régimes** (local WebGPU, fournisseur serveur, runtime) : envoyer, suivre le flux, reprendre une conversation de l'historique. → Même rendu que la page : étapes, sous-tâches, carte de plan, `ask_question`, accord de modèle, clé collée masquée, carte de clé sécurisée, « Retenir », souvenirs utilisés, fichiers et références cliquables, modèle et effort, bascule vers le runtime, ressources jointes.
+- [ ] **Garde web dans le dock** : faire retenir un `web_fetch` par la garde. → Même carte que la page ; **Envoyer** bloqué tant que l'attente n'est pas vérifiée ; décision `confirm` chiffrée acceptée par le runtime.
+- [ ] **Page et dock ensemble** : ouvrir une conversation qui attend une décision dans le dock, puis la page complète. → Le dock affiche « Synco AI est ouvert dans la page complète » ; seule la page décide ; un double clic ne produit qu'une décision (journal du runtime : une seule `confirm`).
+- [ ] **Garde web relancée** : refuser puis laisser l'agent reposer la même lecture web (ou couper le réseau pendant l'attente, puis revenir). → La carte revient et se décide à nouveau, une seule fois.
+- [ ] **Brouillon puis page** : **Demander à Synco AI** sur une tâche, ouvrir la page complète sur une autre conversation, revenir au dock. → Le dock montre toujours une nouvelle conversation avec la puce de la tâche ; rien n'est envoyé dans la conversation de la page.
+- [ ] **Réponse et reconnexion** : répondre à un `ask_question`, couper le réseau avant le résultat, revenir. → La question réapparaît sans pouvoir être répondue une seconde fois ; un outil client (créer un dossier) n'est jamais exécuté deux fois.
+- [ ] **Changer de conversation pendant un tour local** (liste de la page) : → le tour s'arrête ; la conversation ouverte n'est ni modifiée ni renvoyée au modèle.
+- [ ] **Tour local dans le dock, puis page** : lancer une demande en local ou chez un fournisseur serveur dans le dock, ouvrir la page pendant le tour. → Le tour se termine (outils de lecture compris), la page le montre en cours et peut l'annuler.
+- [ ] **Changer de fournisseur dans le dock** vers une autre famille. → L'entrée devient une nouvelle conversation (reprise de l'historique si le fournisseur est piloté par l'appareil).
+- [ ] **Passage page ⇄ dock** : **Détacher dans le dock**, puis **Agrandir** › **Ouvrir la page complète**. → La même conversation à chaque fois, le texte en cours suit.
+- [ ] **Rechargement** : recharger avec deux conversations dans le dock. → Barres réduites seulement ; aucun contenu de conversation dans le `localStorage` (clé `synco:agentDock:v1` : identifiants et titres).
+- [ ] **Mobile** : même parcours sur téléphone. → Feuille plein écran, liste et conversation lisibles, clavier non ouvert d'office.
+
 ## 15. Rotation des clés (interrupteur activé sur l'instance de test)
 
 - [ ] Retirer un membre d'un salon pendant une rotation. → Le retrait aboutit ; la clé du salon est renouvelée ; l'ex-membre ne lit pas le contenu écrit après.

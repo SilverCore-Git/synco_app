@@ -1814,3 +1814,20 @@ vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/com
 
 #### **Reste ouvert**
 Recette manuelle réelle avec un compte admin et un compte référent ; `DevicesSecurity.vue` garde sa propre copie de la logique de confirmation (à factoriser dans `useDeviceConfirm`) ; doc `runtime-synco-ai.md` et recette à mettre à jour sur leur branche.
+
+### L23 — conversation complète dans le dock en bas à droite, 2026-12-09
+
+#### **Fait**
+- `components/ai/AgentConversation.vue` (nouveau) : toute la conversation d'`OrgAI.vue` (trois régimes, cartes de plan et de confirmation, garde web, `ask_question`, clé, étapes, sous-tâches, accord de modèle, ressources, « Retenir », souvenirs, fichiers, modèle, effort, runtime). La page et le dock (panneau, fenêtre agrandie, feuille mobile) le montent ; `OrgAI.vue` ne garde que son en-tête et son accueil.
+- `services/agentConversation/` : `decision.ts` (seul chemin d'une décision : surface active, attente consommée une fois, rendue si l'envoi échoue), `surface.ts` (une seule surface active, la page gagne), `picker.ts` (liste paginée, recherche sur les titres déchiffrés).
+- `useAgentDock().openConversation({ orgId, sessionId?, context?, choose? })` : point d'entrée unique ; `resumeIn`, `startFresh`, `showChooser`. Ctrl/Cmd+J depuis un outil propose de reprendre ou de commencer (`ConversationPicker.vue`). « Demander à l'IA » de l'accueil ouvre le dock (`askSyncoHome`) ; `askSynco` garde la nouvelle conversation avec contexte et permet « Ajouter à une conversation existante ».
+- Une nouvelle conversation du dock suit le fournisseur choisi, comme la page (décision de l'utilisateur).
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` 1628/0 ; `agentConversation.test.ts` (points d'entrée, parité des cartes page/dock, décision unique ; mutations : retirer `claimDecision` ou `isActive` fait échouer un test) ; `read-from-worker.ts` du runtime OK. Captures : `~/.cache/synco-l23-preview/shots/final`.
+
+#### **Reste ouvert**
+Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la SpaceBar mène toujours à la page complète (décision de l'utilisateur).
+
+#### **Corrections après revue**
+Attente redécidable seulement si le runtime la repose avec un nouvel aléa (jamais au rechargement, jamais pour `answer`, jamais hors runtime) ; tour local/serveur attaché à sa conversation (`turn.ts`), abandonné si une autre est chargée ; seul le tour d'un brouillon le lie ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.
