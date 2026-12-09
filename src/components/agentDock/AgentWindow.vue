@@ -6,7 +6,7 @@
         <aside class="flex flex-col min-h-0 border-r border-(--border-color) bg-(--bg2)/40">
           <div class="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
             <h2 class="text-lg font-extrabold tracking-tight text-(--text)">Synco AI</h2>
-            <button type="button" class="new-btn" @click="startNew"><i class="bi bi-plus-lg"></i> Nouvelle</button>
+            <button type="button" class="primary gap-2 text-xs! py-1.5! px-3!" @click="startNew"><i class="bi bi-plus-lg"></i> Nouvelle</button>
           </div>
           <div class="px-4 pb-2">
             <label class="search">
@@ -87,8 +87,6 @@ onMounted(() => { win.value?.querySelector<HTMLElement>('textarea, input')?.focu
 .agent-window-scrim { position: fixed; inset: 0; z-index: 1900; display: grid; place-items: center; padding: 3.2rem 2rem 2rem; background: color-mix(in srgb, #000 38%, transparent); }
 .agent-window { width: min(78rem, 100%); height: min(46rem, 100%); display: grid; grid-template-columns: 21rem minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-color); border-radius: 1.4rem; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5); overflow: hidden; animation: win-in 0.22s ease-out; }
 @media (max-width: 960px) { .agent-window { grid-template-columns: 15rem minmax(0, 1fr); } .agent-window-scrim { padding: 1rem; } }
-.new-btn { display: inline-flex; align-items: center; gap: 0.4rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.6rem; font-size: 0.8rem; font-weight: 700; color: #fff; background: var(--primary); transition: filter 0.15s; }
-.new-btn:hover { background: var(--primary-hover); }
 .search { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.8rem; background: var(--bg); border: 1px solid var(--border-color); }
 .search:focus-within { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
 .row { width: 100%; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.55rem 0.7rem; border-radius: 0.85rem; text-align: left; border: 1px solid transparent; border-left: 3px solid transparent; transition: background-color 0.15s; }

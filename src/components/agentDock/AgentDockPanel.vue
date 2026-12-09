@@ -7,8 +7,8 @@
   >
     <!-- En-tête : titre, régime, état, puis agrandir / réduire / fermer -->
     <header class="flex items-center gap-1.5 pl-4 pr-2 py-2 border-b border-(--border-color) shrink-0">
-      <span class="agent-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
-      <h2 class="flex-1 min-w-0 truncate text-sm font-bold text-(--text)" :title="title">{{ title }}</h2>
+      <i class="bi bi-robot text-(--primary)" aria-hidden="true"></i>
+      <h2 class="flex-1 min-w-0 truncate text-xs font-semibold text-(--text)" :title="title">{{ title }}</h2>
       <span v-if="entry.sessionId" class="regime-pill" :class="{ 'is-runtime': isRuntime }" :title="isRuntime ? 'Cette conversation tourne sur le runtime de votre organisation' : 'Cette conversation tourne avec le moteur de cet appareil'">
         <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
       </span>
@@ -59,21 +59,15 @@
       @clear-context="entry.context = null"
     >
       <template #empty="{ send, disabled }">
-        <div class="dock-welcome flex-1 flex flex-col justify-end gap-4">
-          <div>
-            <span class="welcome-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
-            <h3 class="mt-3 text-xl font-extrabold tracking-tight text-(--text) leading-tight">Que puis-je faire pour vous ?</h3>
-            <p v-if="entry.context && chip" class="mt-1 text-xs text-(--text2)">{{ chip.note }}</p>
-          </div>
-          <ul class="flex flex-col gap-2">
-            <li v-for="(s, i) in suggestions" :key="s.label" class="sugg-wrap" :style="{ '--i': i }">
-              <button type="button" class="suggestion" :disabled="disabled" @click="send(s.prompt)">
-                <span>{{ s.label }}</span><i class="bi bi-arrow-right sugg-go" aria-hidden="true"></i>
-              </button>
+        <div class="flex-1 flex flex-col justify-end gap-3">
+          <p class="text-sm font-semibold text-(--text)">Que puis-je faire pour vous ?</p>
+          <ul class="flex flex-col">
+            <li v-for="s in suggestions" :key="s.label">
+              <button type="button" class="suggestion" :disabled="disabled" @click="send(s.prompt)">{{ s.label }}</button>
             </li>
           </ul>
           <button v-if="!entry.sessionId && hasSessions" type="button" class="resume-link" @click="dock.showChooser(entry.key)">
-            <i class="bi bi-clock-history"></i>{{ entry.context ? 'Ajouter à une conversation existante' : 'Reprendre une conversation' }}
+            {{ entry.context ? 'Ajouter à une conversation existante' : 'Reprendre une conversation' }}
           </button>
         </div>
       </template>
@@ -91,7 +85,7 @@ import { useRouter } from 'vue-router';
 import AgentConversation from '@/components/ai/AgentConversation.vue';
 import ConversationPicker from './ConversationPicker.vue';
 import { activeSessionId, activeSessionIsRuntime, chatSessions, loadSession, newSession } from '@/services/AIService';
-import { contextChip, contextSuggestions, GENERIC_SUGGESTIONS } from '@/services/agentDock/context';
+import { contextSuggestions, GENERIC_SUGGESTIONS } from '@/services/agentDock/context';
 import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
 import { panelReady, panelSyncAction, type PanelView } from '@/services/agentDock/panelSync';
 
@@ -127,7 +121,6 @@ watch([() => props.entry.sessionId, fullPageOpen, showPicker, activeSessionId], 
   }
 }, { immediate: true });
 
-const chip = computed(() => (props.entry.context ? contextChip(props.entry.context) : null));
 const suggestions = computed(() => (props.entry.context ? contextSuggestions(props.entry.context.kind) : GENERIC_SUGGESTIONS));
 
 /** Seul le tour lancé par ce panneau lie le brouillon (appelé même si le panneau a été démonté entre-temps). */
@@ -145,22 +138,12 @@ function openFullPage(): void {
 </script>
 
 <style scoped>
-.agent-mark { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 0.6rem; background: var(--primary); color: #fff; font-size: 0.85rem; flex-shrink: 0; transform: rotate(-6deg); }
-.regime-pill { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.4rem; padding: 0 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
+.regime-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
 .regime-pill.is-runtime { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
-/* Suggestions : lignes de liste au rayon des cartes (0,8 rem), la flèche avance au survol. */
-.suggestion { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border-radius: 0.8rem; text-align: left; font-size: 0.8rem; font-weight: 600; color: var(--text); background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s, background-color 0.15s; }
-.suggestion > span { flex: 1; min-width: 0; }
-.sugg-go { color: var(--text2); font-size: 0.8rem; transition: transform 0.15s, color 0.15s; }
-.suggestion:hover:not(:disabled) { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 7%, transparent); }
-.suggestion:hover:not(:disabled) .sugg-go { color: var(--primary); transform: translateX(3px); }
+.suggestion { width: 100%; padding: 0.5rem 0.6rem; border-radius: 0.5rem; text-align: left; font-size: 0.8rem; color: var(--text); transition: background-color 0.15s; }
+.suggestion:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
-.welcome-mark { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 0.9rem; font-size: 1.15rem; color: #fff; background: var(--primary); box-shadow: 0 10px 24px color-mix(in srgb, var(--primary) 30%, transparent); transform: rotate(-6deg); }
-.sugg-wrap { animation: sugg-in 0.26s ease-out both; animation-delay: calc(var(--i) * 60ms); }
-/* Même gabarit que les contrôles du composeur (2 rem, rayon 0,6 rem). */
-.resume-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.45rem; height: 2rem; padding: 0 0.65rem; border-radius: 0.6rem; font-size: 0.78rem; font-weight: 600; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
-.resume-link:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
-@keyframes sugg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .sugg-wrap { animation: none; } .sugg-go { transition: none; } .suggestion:hover:not(:disabled) .sugg-go { transform: none; } }
+.resume-link { align-self: flex-start; padding: 0 0.6rem; font-size: 0.75rem; color: var(--text2); transition: color 0.15s; }
+.resume-link:hover { color: var(--primary); }
 :is(button, textarea, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

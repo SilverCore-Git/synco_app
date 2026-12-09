@@ -237,7 +237,6 @@
               <i class="bi" :class="CONTEXT_ICON[context.kind]"></i>
               <span class="ctx-title">{{ chip.title }}</span>
               <span class="ctx-detail">{{ chip.detail }}</span>
-              <span class="chip-mode" :class="{ 'is-content': chip.mode === 'content' }">{{ chip.mode === 'content' ? 'contenu joint' : 'référence' }}</span>
               <button type="button" class="chip-x" aria-label="Retirer le contexte" title="Retirer le contexte" @click="emit('clear-context')"><i class="bi bi-x-lg"></i></button>
             </div>
             <ResourcePicker mode="chips" :scope="attachScope" :org-id="orgId" />
@@ -259,7 +258,7 @@
               :aria-label="showStop ? 'Annuler' : 'Envoyer'"
               @click="primaryAction()"
             >
-              <i class="bi" :class="showStop ? 'bi-stop-fill' : 'bi-arrow-up'"></i>
+              <i class="bi" :class="showStop ? 'bi-stop-fill' : 'bi-send-fill'"></i>
             </button>
           </div>
         </form>
@@ -992,30 +991,24 @@ defineExpose({
 .created-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 1rem; border-radius: 0.75rem; cursor: pointer; background: color-mix(in srgb, #000 30%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); transition: border-color 0.15s; }
 .created-card:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
 .created-open { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; padding: 0.375rem 0.75rem; border-radius: 0.5rem; font-size: 0.75rem; font-weight: 700; color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
-/* Composeur : une surface, rayon des cartes du dock ; contrôles de 2 rem au rayon 0,6 rem. */
-.composer { border-radius: 1.1rem; border-color: color-mix(in srgb, var(--text) 10%, transparent); }
-.composer.is-ready { background: var(--bg2); }
+/* Composeur : même surface et mêmes boutons que celui des salons (ChatView). */
+.composer { border-radius: 0.75rem; border-color: color-mix(in srgb, var(--text) 10%, transparent); }
+.composer.is-ready { background: var(--bg); }
+.is-compact .composer.is-ready { background: var(--bg2); }
 .composer.is-ready:focus-within { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
 .composer.is-locked { background: color-mix(in srgb, var(--text) 4%, transparent); opacity: 0.6; cursor: not-allowed; }
 .composer-tray { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem 0.5rem 0; min-width: 0; }
 .is-page .composer-tray { padding: 0.75rem 0.75rem 0; }
-.composer-bar { display: flex; align-items: center; gap: 0.15rem; min-width: 0; padding-top: 0.25rem; }
-.ctx-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; height: 1.75rem; padding: 0 0.2rem 0 0.55rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); min-width: 0; }
-.ctx-chip > .bi { color: var(--primary); }
+.composer-bar { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
+.ctx-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.15rem 0.2rem 0.15rem 0.5rem; border-radius: 0.5rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); min-width: 0; }
+.ctx-chip > .bi { color: var(--text2); }
 /* Le nom passe avant le détail : seul le détail se coupe, le nom au-delà de 60 % de la puce. */
-.ctx-title { flex-shrink: 0; max-width: 60%; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-title { flex-shrink: 0; max-width: 60%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctx-detail { flex: 1 1 auto; min-width: 0; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chip-mode { flex-shrink: 0; padding: 0 0.4rem; border-radius: 999px; font-size: 0.66rem; font-weight: 600; line-height: 1.1rem; color: var(--text2); background: color-mix(in srgb, var(--text) 8%, transparent); }
-.chip-mode.is-content { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
-.chip-x { display: grid; place-items: center; flex-shrink: 0; width: 1.35rem; height: 1.35rem; border-radius: 0.45rem; color: var(--text2); font-size: 0.6rem; }
-.chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
-/* La seule action pleine du composeur. */
-.send-btn { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.6rem; font-size: 1rem; color: #fff; background: var(--primary); transition: background-color 0.15s, transform 0.1s, opacity 0.15s; }
-.send-btn:hover:not(:disabled) { background: var(--primary-hover); }
-.send-btn:active:not(:disabled) { transform: scale(0.92); }
-.send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.send-btn.is-stop { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); }
-.send-btn.is-stop:hover:not(:disabled) { background: color-mix(in srgb, #ef4444 22%, transparent); color: #ef4444; }
-@media (prefers-reduced-motion: reduce) { .send-btn { transition: none; } .send-btn:active:not(:disabled) { transform: none; } }
+.chip-x { display: grid; place-items: center; flex-shrink: 0; width: 1.25rem; height: 1.25rem; border-radius: 0.35rem; color: var(--text2); font-size: 0.6rem; }
+.chip-x:hover { color: var(--text); }
+.send-btn { display: grid; place-items: center; width: 2rem; height: 2rem; font-size: 1.1rem; color: var(--primary); transition: color 0.15s, opacity 0.15s; }
+.send-btn:disabled { color: var(--text2); opacity: 0.5; cursor: not-allowed; }
+.send-btn.is-stop { color: #ef4444; }
 :is(button, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

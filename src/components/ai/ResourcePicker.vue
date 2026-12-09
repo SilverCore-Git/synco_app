@@ -15,7 +15,7 @@
         </ul>
 
         <button v-if="mode !== 'chips'" type="button" class="rp-open" :class="{ 'is-on': open }" :disabled="disabled" :aria-expanded="open" aria-haspopup="dialog" :title="`Joindre un salon, un fichier ou une tâche${total ? ` (${total}/${MAX_RESOURCES})` : ''}`" aria-label="Joindre" @click="toggle">
-            <i class="bi bi-paperclip"></i><span v-if="mode === 'all'">Joindre</span>
+            <i class="bi bi-plus-circle-fill"></i><span v-if="mode === 'all'">Joindre</span>
             <span v-if="draftCount" class="rp-count">{{ draftCount }}</span>
         </button>
 
@@ -237,35 +237,35 @@ watch(() => props.allowDm, allow => { if (!allow && tab.value === 'dm') selectTa
 <style scoped>
 .rp { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .rp-chips { display: contents; list-style: none; margin: 0; padding: 0; }
-.rp-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 14rem; height: 1.75rem; padding: 0 0.2rem 0 0.55rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--primary) 9%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); }
-.rp-chip.is-dm { background: color-mix(in srgb, #f59e0b 12%, transparent); border-color: color-mix(in srgb, #f59e0b 40%, transparent); }
-.rp-x { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 0.45rem; font-size: 0.6rem; color: var(--text2); flex-shrink: 0; }
+.rp-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 14rem; padding: 0.15rem 0.2rem 0.15rem 0.5rem; border-radius: 0.5rem; font-size: 0.72rem; color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.rp-chip > .bi { color: var(--text2); }
+.rp-chip.is-dm { background: color-mix(in srgb, #f59e0b 12%, transparent); }
+.rp-x { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 0.35rem; font-size: 0.6rem; color: var(--text2); flex-shrink: 0; }
 .rp-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
-.rp-open { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2rem; min-width: 2rem; padding: 0 0.55rem; border-radius: 0.6rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
-.rp-open .bi { font-size: 0.95rem; }
-.rp-open:hover:not(:disabled), .rp-open.is-on { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
-.rp-open.is-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.rp-open { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; height: 2rem; min-width: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); transition: color 0.15s; }
+.rp-open .bi { font-size: 1.2rem; }
+.rp-open:hover:not(:disabled), .rp-open.is-on { color: var(--primary); }
 .rp-open:disabled { opacity: 0.45; cursor: not-allowed; }
-.rp-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; font-size: 0.66rem; font-weight: 700; line-height: 1.1rem; text-align: center; color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.rp-count { font-size: 0.7rem; font-weight: 700; color: var(--primary); }
 /* Barre d'outils : le panneau s'ancre au composeur (positionné) et en prend la largeur, plafonnée. */
 .rp.is-button { position: static; }
 .rp.is-button .rp-panel { left: 0; right: auto; width: min(100%, 28rem); max-height: min(22rem, 60vh); }
-.rp-panel { position: absolute; z-index: 40; left: 0; bottom: calc(100% + 0.5rem); width: min(26rem, calc(100vw - 2rem)); max-height: min(30rem, 70vh); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem; border-radius: 1.1rem; background: var(--bg); border: 1px solid var(--border-color); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.45); }
+.rp-panel { position: absolute; z-index: 40; left: 0; bottom: calc(100% + 0.5rem); width: min(26rem, calc(100vw - 2rem)); max-height: min(30rem, 70vh); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.375rem; border-radius: 0.75rem; background: var(--bg); border: 1px solid var(--border-color); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.25); }
 .rp-panel.is-down { bottom: auto; top: calc(100% + 0.5rem); }
 .rp-tabs { display: flex; gap: 0.25rem; overflow-x: auto; }
-.rp-tab { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.65rem; border-radius: 0.7rem; font-size: 0.74rem; font-weight: 600; white-space: nowrap; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
+.rp-tab { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.65rem; border-radius: 0.5rem; font-size: 0.74rem; font-weight: 600; white-space: nowrap; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
 .rp-tab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .rp-tab.is-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
-.rp-search { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 0.85rem; background: var(--bg2); border: 1px solid var(--border-color); color: var(--text2); transition: border-color 0.15s; }
+.rp-search { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 0.5rem; background: var(--bg2); border: 1px solid var(--border-color); color: var(--text2); transition: border-color 0.15s; }
 .rp-search:focus-within { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
 .rp-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 0.85rem; color: var(--text); }
 .rp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
-.rp-row { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; border-radius: 0.8rem; text-align: left; font-size: 0.8rem; color: var(--text); transition: background-color 0.15s, transform 0.15s; }
-.rp-row:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 9%, transparent); transform: translateX(2px); }
+.rp-row { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; border-radius: 0.5rem; text-align: left; font-size: 0.8rem; color: var(--text); transition: background-color 0.15s, transform 0.15s; }
+.rp-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .rp-row:disabled { opacity: 0.6; cursor: default; }
 .rp-msg { padding: 0.4rem 0.65rem; font-size: 0.74rem; color: var(--text2); list-style: none; }
 .rp-msg.is-error { color: #ef4444; }
-.rp-note { display: flex; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 0.8rem; font-size: 0.72rem; line-height: 1.45; color: var(--text2); background: color-mix(in srgb, #f59e0b 9%, transparent); }
+.rp-note { display: flex; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 0.5rem; font-size: 0.72rem; line-height: 1.45; color: var(--text2); background: color-mix(in srgb, #f59e0b 9%, transparent); }
 :is(button, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .rp-row, .rp-tab, .rp-open { transition: none; } .rp-row:hover:not(:disabled) { transform: none; } }
 </style>
