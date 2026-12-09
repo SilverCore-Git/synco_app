@@ -1,7 +1,7 @@
 <template>
     <div class="space-y-6">
 
-        <div>
+        <div v-if="!embedded">
             <h3 class="text-2xl font-black text-(--text) mb-2">Sécurité de Synco AI</h3>
             <p class="text-sm text-(--text2) max-w-2xl">Des réglages pratiques mais moins sûrs. Choisissez qui peut les utiliser ; chaque personne les active ensuite elle-même, après un avertissement.</p>
         </div>
@@ -48,7 +48,7 @@
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
-            <div class="flex gap-1 mb-3 flex-wrap">
+            <div v-if="FEATURES.length > 1" class="flex gap-1 mb-3 flex-wrap">
                 <button v-for="f in FEATURES" :key="f" class="px-3 py-1.5 rounded-full text-xs font-semibold border" :class="journalFeature === f ? 'border-(--primary) text-(--primary) bg-(--primary)/10' : 'border-(--border-color) text-(--text2)'" @click="selectJournal(f)">{{ LABELS[f] }}</button>
             </div>
             <p v-if="journalError" class="text-sm text-red-500">Le journal n'a pas pu être chargé.</p>
@@ -85,7 +85,12 @@ const toast = useToast();
 const deps = runtimeDeps();
 const orgId = computed(() => openedOrg.value?.id ?? '');
 
-const FEATURES = SECURITY_SCREEN_FEATURES;
+/**
+ * Par défaut, toutes les politiques (page Sécurité). Avec `features`, seulement celles-là, sans le titre de la page
+ * (`embedded`) : la page « Fournisseurs des membres » y montre la politique `personal_ai_providers`.
+ */
+const props = withDefaults(defineProps<{ features?: readonly PolicyFeature[]; embedded?: boolean }>(), { features: undefined, embedded: false });
+const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés' };
 
 /**
@@ -166,7 +171,7 @@ const saveAll = async () => {
 };
 
 const journalOpen = ref(false);
-const journalFeature = ref<PolicyFeature>('autonomous_mode');
+const journalFeature = ref<PolicyFeature>(FEATURES[0] ?? 'autonomous_mode');
 const events = ref<PolicyEvent[]>([]);
 const journalNext = ref<string | null>(null);
 const journalLoading = ref(false);

@@ -53,7 +53,7 @@
                     <section class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Si vous autorisez les fournisseurs privés (page Sécurité de Synco AI), les membres peuvent brancher leur propre clé ou leur propre serveur,
+                            Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
                             parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans la page « Fournisseurs des membres ».
                         </p>
                         <div class="flex flex-wrap gap-2">

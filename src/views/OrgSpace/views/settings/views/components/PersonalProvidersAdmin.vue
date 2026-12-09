@@ -1,14 +1,7 @@
 <template>
     <section class="space-y-5">
 
-        <div>
-            <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs des membres</h3>
-            <p class="text-sm text-(--text2) max-w-2xl">
-                Vous voyez qui a ajouté quoi, jamais la clé ni l'usage. Bloquer un fournisseur l'interdit aussitôt et efface sa clé ;
-                le membre voit seulement qu'il est interdit par l'administrateur, et peut le supprimer.
-                Qui peut en ajouter se règle dans la page Sécurité de Synco AI.
-            </p>
-        </div>
+        <h4 class="text-sm font-bold text-(--text)">Fournisseurs ajoutés</h4>
 
         <div class="flex flex-wrap gap-3 items-start">
             <select v-model="kindFilter" class="field !w-auto" aria-label="Filtrer par type" @change="reload">
