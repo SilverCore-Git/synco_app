@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { __resetAgentDock, useAgentDock } from '@/composables/useAgentDock';
+import { __resetAgentDock, RESTORED_TITLE, useAgentDock } from '@/composables/useAgentDock';
 import { askSynco, askSyncoHome, type AskSyncoEnv } from '@/composables/useAskSynco';
 import { taskPanelSlots } from '@/composables/dockCapacity';
 import { composeFirstMessage, type AgentContext } from '@/services/agentDock/context';
@@ -93,7 +93,7 @@ describe('points d\'entrée : une seule fonction, openConversation', () => {
         expect(src('composables/useAskSynco.ts')).toContain('useAgentDock().openConversation({ orgId, context });');
     });
 
-    test('rien de nouveau n\'est persisté : au rechargement, seuls les identifiants et titres restent', () => {
+    test('rien de déchiffré n\'est persisté : au rechargement, seuls les identifiants restent (pas le titre)', () => {
         const store: Record<string, string> = {};
         (globalThis as { localStorage?: unknown }).localStorage = {
             getItem: (k: string) => store[k] ?? null,
@@ -106,6 +106,33 @@ describe('points d\'entrée : une seule fonction, openConversation', () => {
         expect(raw).toContain('s1');
         expect(raw).not.toContain('secret du document');
         expect(raw).not.toContain('Relancer');
+        // Le titre est chiffré de bout en bout : jamais sur le disque (il s'affichait avant le code PIN).
+        expect(raw).not.toContain('Une');
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+    });
+
+    test('ancien format avec titres : relu sans titre, et réécrit sans titre dès le chargement', () => {
+        const store: Record<string, string> = {};
+        (globalThis as { localStorage?: unknown }).localStorage = {
+            getItem: (k: string) => store[k] ?? null,
+            setItem: (k: string, v: string) => { store[k] = v; },
+            removeItem: (k: string) => { delete store[k]; },
+        };
+        const d = useAgentDock();
+        // Vider le dock vide aussi son stockage : l'ancien format est posé ensuite, comme au démarrage de l'app.
+        d.closeAll();
+        store['synco:agentDock:v1'] = JSON.stringify({ orgId: 'o2', items: [{ sessionId: 's7', title: 'Licenciement de X' }] });
+        d.restore('o2');
+        expect(Object.values(store).join('')).not.toContain('Licenciement');
+        const e = d.entries.value.find(x => x.sessionId === 's7')!;
+        expect(e.title).toBe(RESTORED_TITLE);
+        expect(e.state).toBe('min');
+        // Autre organisation : rien n'est restauré, mais le titre est quand même effacé du disque.
+        d.closeAll();
+        store['synco:agentDock:v1'] = JSON.stringify({ orgId: 'o3', items: [{ sessionId: 's8', title: 'Secret' }] });
+        d.restore('o2');
+        expect(d.entries.value).toEqual([]);
+        expect(store['synco:agentDock:v1']).not.toContain('Secret');
         delete (globalThis as { localStorage?: unknown }).localStorage;
     });
 });

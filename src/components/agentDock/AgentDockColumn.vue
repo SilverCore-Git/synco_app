@@ -88,6 +88,19 @@ const { notifications, notify, remove } = useNotifications();
 
 const orgId = computed(() => openedOrg.value?.id ?? null);
 const sessionOf = (e: AgentDockEntry) => chatSessions.value.find((s: { id: string }) => s.id === e.sessionId);
+
+/** Titre déchiffré utilisable : ni chiffré (`gcm1:`…), ni le repli d'un échec de déchiffrement. */
+const readableTitle = (t: unknown): string | null =>
+  (typeof t === 'string' && t.trim() && !/^[a-z0-9]+:[A-Za-z0-9+/=_-]{16,}$/.test(t) && !t.startsWith('🔒') ? t : null);
+
+// Les barres restaurées n'ont aucun titre stocké (useAgentDock) : elles prennent le vrai titre une fois les
+// conversations déchiffrées, c'est-à-dire après le code PIN.
+watch(chatSessions, () => {
+  for (const e of entries.value) {
+    const t = e.sessionId ? readableTitle(sessionOf(e)?.title) : null;
+    if (t) dock.setTitle(e.key, t);
+  }
+}, { immediate: true });
 const stateOf = (e: AgentDockEntry) => barState(sessionOf(e)?.status, undefined);
 /** « étape 3/7 » (15 §1.4) : lu de la liste déjà déchiffrée de la conversation ouverte, jamais de l'API. */
 const stepsLabelOf = (e: AgentDockEntry) => (stateOf(e).live ? progressLabel(stepsProgressOf(e.sessionId)) : '');

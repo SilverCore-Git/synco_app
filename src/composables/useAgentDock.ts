@@ -56,14 +56,22 @@ let draftSeq = 0;
 let pendingPrompt = '';
 let triggerEl: HTMLElement | null = null;
 
-interface Stored { orgId: string; items: { sessionId: string; title: string }[] }
+/**
+ * Ce que le dock garde d'un chargement à l'autre : l'organisation et les identifiants des conversations, RIEN de
+ * déchiffré. Le titre d'une conversation est chiffré de bout en bout : l'écrire ici le laissait lisible sur le disque
+ * et l'affichait avant le code PIN. L'ancien format (avec `title`) est encore lu, sans son titre, puis réécrit.
+ */
+interface Stored { orgId: string; items: { sessionId: string }[] }
+
+/** Libellé d'une barre restaurée tant que les conversations ne sont pas déchiffrées (après le PIN). */
+export const RESTORED_TITLE = 'Conversation';
 
 function persist(): void {
     try {
         const first = entries.value.find(e => e.sessionId);
         if (!first) { localStorage.removeItem(STORAGE_KEY); return; }
         const orgId = first.orgId;
-        const data: Stored = { orgId, items: entries.value.filter(e => e.sessionId && e.orgId === orgId).map(e => ({ sessionId: e.sessionId!, title: e.title })) };
+        const data: Stored = { orgId, items: entries.value.filter(e => e.sessionId && e.orgId === orgId).map(e => ({ sessionId: e.sessionId! })) };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch { /* stockage indisponible : le dock ne se souvient simplement pas */ }
 }
@@ -117,12 +125,15 @@ function restore(orgId: string): void {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
         const data = JSON.parse(raw) as Partial<Stored>;
-        if (data.orgId !== orgId || !Array.isArray(data.items)) return;
+        if (!Array.isArray(data.items)) { localStorage.removeItem(STORAGE_KEY); return; }
+        const ids = data.items.map(i => (i && typeof i.sessionId === 'string' ? i.sessionId : null)).filter((id): id is string => !!id);
+        // Ancien format : les titres en clair sont effacés du disque tout de suite, quelle que soit l'organisation.
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ orgId: data.orgId, items: ids.map(sessionId => ({ sessionId })) }));
+        if (data.orgId !== orgId) return;
         const cap = Math.max(1, MAX_PANELS - taskPanelSlots.value);
-        entries.value = data.items
-            .filter(i => i && typeof i.sessionId === 'string' && typeof i.title === 'string')
+        entries.value = ids
             .slice(-cap)
-            .map(i => ({ key: i.sessionId, sessionId: i.sessionId, orgId, title: i.title.slice(0, 120), state: 'min' as const, context: null, prompt: '', choose: false }));
+            .map(id => ({ key: id, sessionId: id, orgId, title: RESTORED_TITLE, state: 'min' as const, context: null, prompt: '', choose: false }));
     } catch { /* ancien format ou stockage illisible : on repart de zéro */ }
 }
 
