@@ -12,6 +12,8 @@
       <span v-if="entry.sessionId" class="regime-pill" :class="{ 'is-runtime': isRuntime }" :title="isRuntime ? 'Cette conversation tourne sur le runtime de votre organisation' : 'Cette conversation tourne avec le moteur de cet appareil'">
         <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
       </span>
+      <!-- Nouvelle conversation : la courante passe en barre réduite, un brouillon s'ouvre à sa place. -->
+      <button v-if="entry.sessionId || entry.choose" type="button" class="br-btn" title="Nouvelle conversation" aria-label="Nouvelle conversation" @click="dock.openNew(entry.orgId)"><i class="bi bi-plus-lg"></i></button>
       <template v-if="variant === 'dock'">
         <!-- Agrandi : le même panneau, à la même place, plus large et plus haut (pas de fenêtre par-dessus l'écran). -->
         <template v-if="large">
