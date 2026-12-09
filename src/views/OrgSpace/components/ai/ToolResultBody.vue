@@ -95,7 +95,7 @@
             v-for="member in namedListItems" :key="member.id"
             :avatar-url="member.avatarUrl"
             :title="member.name"
-            @click="router.push(`/${orgId}/chat/${member.id}`)"
+            @click="router.push(dmRouteForUser(member.id))"
         />
         <p v-if="namedListItems.length === 0" class="text-xs text-(--text2) col-span-2">Aucun membre.</p>
     </div>
@@ -191,6 +191,7 @@ import MarkdownDocumentPreview from '../popup/MarkdownDocumentPreview.vue';
 import { readDocumentation, type DocSection } from '@/services/DocumentationService';
 import { useToast } from '@/composables/useToast';
 import { openedOrg } from '@/assets/var';
+import { dmRouteForUser } from '@/assets/utils/dmRoute';
 
 const props = defineProps<{ tool: ToolStep }>();
 defineEmits(['open-task']);
