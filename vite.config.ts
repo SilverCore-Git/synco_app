@@ -160,6 +160,7 @@ export default defineConfig({
     useHttps && !devTls ? basicSsl() : undefined,
     devLanCspPlugin(),
     firebaseSwPlugin(),
+    shareLinkDevRedirectPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {

@@ -81,6 +81,16 @@ const routes = [
     meta: { overlay: true },
   },
 
+  // Liens de téléchargement reçus (destinataires d'un lien « utilisateurs »).
+  // Cible des notifications : /shared/<linkId>.
+  {
+    path: '/shared/:linkId?',
+    name: 'SharedWithMe',
+    component: () => import('./views/Shared/SharedWithMe.vue'),
+    props: true,
+    meta: { overlay: true },
+  },
+
   {
     path: '/support-panel',
     name: 'SupportPanel',
@@ -201,6 +211,12 @@ const routes = [
             name: 'OrgSettingsStorage',
             props: true,
             component: () => import('./views/OrgSpace/views/settings/views/StorageSettings.vue'),
+          },
+          {
+            path: 'links',
+            name: 'OrgSettingsLinks',
+            props: true,
+            component: () => import('./views/OrgSpace/views/settings/views/LinksSettings.vue'),
           },
           {
             path: 'stats',
