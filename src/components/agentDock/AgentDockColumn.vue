@@ -35,7 +35,7 @@
     </TransitionGroup>
 
     <Transition name="agent-panel">
-      <div v-if="dock.shown.value && dock.shown.value.state === 'open'" :key="dock.shown.value.key" class="agent-card br-card" role="dialog">
+      <div v-if="dock.shown.value && dock.shown.value.state !== 'min'" :key="dock.shown.value.key" class="agent-card br-card" :class="{ 'is-large': dock.shown.value.state === 'full' }" role="dialog">
         <AgentDockPanel :entry="dock.shown.value" variant="dock" />
       </div>
     </Transition>
@@ -50,7 +50,6 @@
     </Transition>
   </Teleport>
 
-  <AgentWindow v-if="!isLittleScreen && dock.shown.value && dock.shown.value.state === 'full'" :entry="dock.shown.value" />
 </template>
 
 <script setup lang="ts">
@@ -66,7 +65,6 @@ import { currentTurnSteps, progressLabel } from '@/services/agent/steps';
 import { pendingNudges } from '@/services/agentDock/nudges';
 import { nudgeAllowed, readAgentNotifPrefs } from '@/services/aiAgentNotifications';
 import AgentDockPanel from './AgentDockPanel.vue';
-import AgentWindow from './AgentWindow.vue';
 
 const dock = useAgentDock();
 const { entries } = dock;
@@ -189,6 +187,9 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 .agent-bar { position: relative; }
 .agent-bar.is-amber { border-color: #f59e0b; box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 35%, transparent), 0 8px 24px rgba(0, 0, 0, 0.22); }
 .agent-card { width: var(--br-width, 25rem); max-width: 100%; height: min(34.75rem, calc(100dvh - 7rem)); display: flex; flex-direction: column; min-height: 0; transform-origin: bottom right; }
+/* Agrandi sur place : ancré en bas à droite comme la taille normale, il gagne en largeur et en hauteur. */
+.agent-card.is-large { width: min(48rem, calc(100vw - 2rem)); height: calc(100dvh - 7rem); }
+.agent-card { transition: width 0.2s ease-out, height 0.2s ease-out; }
 .state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; font-weight: 600; white-space: nowrap; color: var(--text2); }
 .tone-attention { color: #f59e0b; }
 .tone-error { color: #ef4444; }
@@ -209,6 +210,7 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 @keyframes agent-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) {
   .live-dot { animation: none; }
+  .agent-card { transition: none; }
   .close-all-enter-active, .close-all-leave-active, .agent-bar-enter-active, .agent-bar-leave-active, .agent-panel-enter-active, .agent-panel-leave-active { transition: none; }
 }
 </style>

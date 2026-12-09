@@ -208,7 +208,7 @@ describe('parité : chaque carte envoie la même décision dans le dock et dans 
         const conv = src('components/ai/AgentConversation.vue');
         for (const tag of ['<PendingActionBar', '<AgentTurn', '<RuntimePlanPanel', '<RuntimeArtifact', '<MemoryUsedNote', '<AiComposerControls', '<ResourcePicker', '<ThreadTextarea']) {
             expect(conv).toContain(tag);
-            for (const f of ['views/OrgSpace/views/OrgAI.vue', 'components/agentDock/AgentDockPanel.vue', 'components/agentDock/AgentWindow.vue', 'components/agentDock/AgentDockColumn.vue']) expect(src(f)).not.toContain(tag);
+            for (const f of ['views/OrgSpace/views/OrgAI.vue', 'components/agentDock/AgentDockPanel.vue', 'components/agentDock/AgentDockColumn.vue']) expect(src(f)).not.toContain(tag);
         }
         expect(src('views/OrgSpace/views/OrgAI.vue')).toContain('<AgentConversation :org-id="orgId" variant="page"');
         expect(src('components/agentDock/AgentDockPanel.vue')).toContain('<AgentConversation');

@@ -13,13 +13,13 @@
         <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
       </span>
       <template v-if="variant === 'dock'">
-        <button type="button" class="br-btn" title="Agrandir" aria-label="Agrandir" @click="dock.expand(entry.key)"><i class="bi bi-arrows-angle-expand"></i></button>
+        <!-- Agrandi : le même panneau, à la même place, plus large et plus haut (pas de fenêtre par-dessus l'écran). -->
+        <template v-if="large">
+          <button type="button" class="br-btn" title="Ouvrir la page complète" aria-label="Ouvrir la page complète" @click="openFullPage"><i class="bi bi-box-arrow-up-right"></i></button>
+          <button type="button" class="br-btn" title="Taille normale" aria-label="Taille normale" @click="dock.restoreOpen(entry.key)"><i class="bi bi-arrows-angle-contract"></i></button>
+        </template>
+        <button v-else type="button" class="br-btn" title="Agrandir" aria-label="Agrandir" @click="dock.expand(entry.key)"><i class="bi bi-arrows-angle-expand"></i></button>
         <button type="button" class="br-btn" title="Réduire (Échap)" aria-label="Réduire" @click="dock.minimize(entry.key)"><i class="bi bi-dash-lg"></i></button>
-        <button type="button" class="br-btn" title="Fermer" aria-label="Fermer" @click="dock.close(entry.key)"><i class="bi bi-x-lg"></i></button>
-      </template>
-      <template v-else-if="variant === 'window'">
-        <button type="button" class="br-btn" title="Ouvrir la page complète" aria-label="Ouvrir la page complète" @click="openFullPage"><i class="bi bi-box-arrow-up-right"></i></button>
-        <button type="button" class="br-btn" title="Réduire dans le dock" aria-label="Réduire dans le dock" @click="dock.restoreOpen(entry.key)"><i class="bi bi-arrows-angle-contract"></i></button>
         <button type="button" class="br-btn" title="Fermer" aria-label="Fermer" @click="dock.close(entry.key)"><i class="bi bi-x-lg"></i></button>
       </template>
       <template v-else>
@@ -61,13 +61,23 @@
       <template #empty="{ send, disabled }">
         <div class="flex-1 flex flex-col justify-end gap-3">
           <p class="text-sm font-semibold text-(--text)">Que puis-je faire pour vous ?</p>
-          <ul class="flex flex-col">
-            <li v-for="s in suggestions" :key="s.label">
-              <button type="button" class="suggestion" :disabled="disabled" @click="send(s.prompt)">{{ s.label }}</button>
-            </li>
-          </ul>
-          <button v-if="!entry.sessionId && hasSessions" type="button" class="resume-link" @click="dock.showChooser(entry.key)">
-            {{ entry.context ? 'Ajouter à une conversation existante' : 'Reprendre une conversation' }}
+          <!-- Mêmes cartes que les suggestions de la page Synco AI, en liste dans le dock. -->
+          <div class="flex flex-col gap-2">
+            <button
+              v-for="s in suggestions"
+              :key="s.label"
+              type="button"
+              class="flex items-center gap-3 p-3 rounded-xl text-left bg-(--bg2) border border-(--border-color) hover:border-(--primary)/50 hover:bg-(--primary)/5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              :disabled="disabled"
+              @click="send(s.prompt)"
+            >
+              <i class="bi text-base text-(--primary)" :class="s.icon"></i>
+              <span class="text-xs font-medium text-(--text) leading-snug">{{ s.label }}</span>
+            </button>
+          </div>
+          <button v-if="!entry.sessionId && hasSessions" type="button" class="default w-full flex items-center justify-start! gap-2 text-sm!" @click="dock.showChooser(entry.key)">
+            <i class="bi bi-clock-history"></i>
+            <span>{{ entry.context ? 'Ajouter à une conversation existante' : 'Reprendre une conversation' }}</span>
           </button>
         </div>
       </template>
@@ -89,15 +99,16 @@ import { contextSuggestions, GENERIC_SUGGESTIONS } from '@/services/agentDock/co
 import { useAgentDock, type AgentDockEntry } from '@/composables/useAgentDock';
 import { panelReady, panelSyncAction, type PanelView } from '@/services/agentDock/panelSync';
 
-const props = defineProps<{ entry: AgentDockEntry; variant: 'dock' | 'window' | 'sheet' }>();
+const props = defineProps<{ entry: AgentDockEntry; variant: 'dock' | 'sheet' }>();
 
 const dock = useAgentDock();
 const { fullPageOpen } = dock;
 const router = useRouter();
 const conv = ref<InstanceType<typeof AgentConversation> | null>(null);
 
-/** La fenêtre agrandie a déjà sa liste à gauche : le choix n'y est pas répété. */
-const showPicker = computed(() => !props.entry.sessionId && props.entry.choose && props.variant !== 'window');
+const showPicker = computed(() => !props.entry.sessionId && props.entry.choose);
+/** État « full » du dock : le panneau agrandi sur place. */
+const large = computed(() => props.variant === 'dock' && props.entry.state === 'full');
 const session = computed(() => chatSessions.value.find((s: { id: string }) => s.id === props.entry.sessionId));
 const title = computed(() => (showPicker.value ? 'Synco AI' : (session.value?.title as string | undefined) || props.entry.title));
 watch(() => session.value?.title as string | undefined, t => { if (t) dock.setTitle(props.entry.key, t); });
@@ -140,10 +151,5 @@ function openFullPage(): void {
 <style scoped>
 .regime-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
 .regime-pill.is-runtime { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
-.suggestion { width: 100%; padding: 0.5rem 0.6rem; border-radius: 0.5rem; text-align: left; font-size: 0.8rem; color: var(--text); transition: background-color 0.15s; }
-.suggestion:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
-.resume-link { align-self: flex-start; padding: 0 0.6rem; font-size: 0.75rem; color: var(--text2); transition: color 0.15s; }
-.resume-link:hover { color: var(--primary); }
 :is(button, textarea, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

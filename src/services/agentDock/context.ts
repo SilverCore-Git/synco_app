@@ -24,7 +24,7 @@ export interface AgentContext {
 /** Identifiant de la racine des fichiers d'un espace (dossier virtuel du File Manager). */
 export const ROOT_FOLDER_ID = 'root';
 
-export interface AgentSuggestion { label: string; prompt: string }
+export interface AgentSuggestion { label: string; prompt: string; /** Icône Bootstrap, comme les suggestions de la page Synco AI. */ icon: string }
 
 /** Au-delà, le contenu n'est pas joint : référence seule (la conversation le lira par ses outils). */
 export const MAX_INLINE_CONTENT_CHARS = 20_000;
@@ -35,34 +35,34 @@ export const KIND_LABEL: Record<AgentContextKind, string> = {
 
 const SUGGESTIONS: Record<AgentContextKind, AgentSuggestion[]> = {
     file: [
-        { label: 'Résumer ce fichier', prompt: 'Résume ce fichier.' },
-        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce fichier.' },
-        { label: "Rédiger un message à l'équipe", prompt: "Rédige un message à l'équipe à propos de ce fichier." },
+        { label: 'Résumer ce fichier', prompt: 'Résume ce fichier.', icon: 'bi-card-text' },
+        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce fichier.', icon: 'bi-check2-square' },
+        { label: "Rédiger un message à l'équipe", prompt: "Rédige un message à l'équipe à propos de ce fichier.", icon: 'bi-pencil' },
     ],
     folder: [
-        { label: 'Résumer ce dossier', prompt: 'Résume le contenu de ce dossier.' },
-        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce dossier.' },
-        { label: "Rédiger un message à l'équipe", prompt: "Rédige un message à l'équipe à propos de ce dossier." },
+        { label: 'Résumer ce dossier', prompt: 'Résume le contenu de ce dossier.', icon: 'bi-card-text' },
+        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce dossier.', icon: 'bi-check2-square' },
+        { label: "Rédiger un message à l'équipe", prompt: "Rédige un message à l'équipe à propos de ce dossier.", icon: 'bi-pencil' },
     ],
     task: [
-        { label: 'Découper cette tâche', prompt: 'Découpe cette tâche en sous-tâches.' },
-        { label: 'Rédiger le compte rendu', prompt: 'Rédige le compte rendu de cette tâche.' },
-        { label: 'Trouver les tâches liées', prompt: 'Trouve les tâches liées à celle-ci.' },
+        { label: 'Découper cette tâche', prompt: 'Découpe cette tâche en sous-tâches.', icon: 'bi-diagram-3' },
+        { label: 'Rédiger le compte rendu', prompt: 'Rédige le compte rendu de cette tâche.', icon: 'bi-pencil' },
+        { label: 'Trouver les tâches liées', prompt: 'Trouve les tâches liées à celle-ci.', icon: 'bi-search' },
     ],
     event: [
-        { label: "Préparer l'ordre du jour", prompt: "Prépare l'ordre du jour de cet évènement." },
-        { label: 'Résumer les échanges liés', prompt: 'Résume les échanges liés à cet évènement.' },
-        { label: 'Proposer un créneau', prompt: 'Propose un créneau pour cet évènement.' },
+        { label: "Préparer l'ordre du jour", prompt: "Prépare l'ordre du jour de cet évènement.", icon: 'bi-list-check' },
+        { label: 'Résumer les échanges liés', prompt: 'Résume les échanges liés à cet évènement.', icon: 'bi-chat-left-text' },
+        { label: 'Proposer un créneau', prompt: 'Propose un créneau pour cet évènement.', icon: 'bi-calendar-event' },
     ],
     message: [
-        { label: 'Résumer la discussion', prompt: 'Résume la discussion autour de ce message.' },
-        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce message.' },
-        { label: 'Rédiger une réponse', prompt: 'Rédige une réponse à ce message.' },
+        { label: 'Résumer la discussion', prompt: 'Résume la discussion autour de ce message.', icon: 'bi-card-text' },
+        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce message.', icon: 'bi-check2-square' },
+        { label: 'Rédiger une réponse', prompt: 'Rédige une réponse à ce message.', icon: 'bi-pencil' },
     ],
     document: [
-        { label: 'Résumer', prompt: 'Résume ce document.' },
-        { label: 'Relire', prompt: 'Relis ce document et signale les fautes et les passages peu clairs.' },
-        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce document.' },
+        { label: 'Résumer', prompt: 'Résume ce document.', icon: 'bi-card-text' },
+        { label: 'Relire', prompt: 'Relis ce document et signale les fautes et les passages peu clairs.', icon: 'bi-spellcheck' },
+        { label: 'En tirer des tâches', prompt: 'Propose les tâches à créer à partir de ce document.', icon: 'bi-check2-square' },
     ],
 };
 
@@ -140,9 +140,9 @@ export function composeOutgoing(text: string, ctx: AgentContext | null, refs: At
 
 /** Suggestions d'une nouvelle conversation sans élément en contexte. */
 export const GENERIC_SUGGESTIONS: AgentSuggestion[] = [
-    { label: 'Préparer une réunion', prompt: 'Aide-moi à préparer une réunion.' },
-    { label: 'Résumer mes messages non lus', prompt: 'Résume mes messages non lus.' },
-    { label: 'Rédiger un message', prompt: 'Aide-moi à rédiger un message.' },
+    { label: 'Préparer une réunion', prompt: 'Aide-moi à préparer une réunion.', icon: 'bi-calendar-event' },
+    { label: 'Résumer mes messages non lus', prompt: 'Résume mes messages non lus.', icon: 'bi-envelope' },
+    { label: 'Rédiger un message', prompt: 'Aide-moi à rédiger un message.', icon: 'bi-pencil' },
 ];
 
 /** Sépare, à l'affichage, la demande de l'utilisateur du bloc de contexte ajouté par `composeFirstMessage`. */

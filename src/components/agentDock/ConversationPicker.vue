@@ -1,8 +1,10 @@
 <template>
   <div class="picker flex-1 min-h-0 flex flex-col">
     <div class="px-4 pt-4 pb-3 flex flex-col gap-3 shrink-0">
-      <button type="button" class="primary w-full gap-2 text-sm! py-2!" :disabled="disabled" @click="emit('new')">
-        <i class="bi bi-plus-lg" aria-hidden="true"></i> Nouvelle conversation
+      <!-- Mêmes boutons que la liste de la page Synco AI (ThreadsBar) : « default » puis « tab ». -->
+      <button type="button" class="default w-full flex items-center justify-start! gap-2" :disabled="disabled" @click="emit('new')">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        <span>Nouvelle conversation</span>
       </button>
 
       <p v-if="waitingCount" class="text-xs font-semibold text-amber-500" role="status">
@@ -25,16 +27,14 @@
         <div v-for="n in 4" :key="n" class="h-11 rounded-xl bg-(--text)/7 animate-pulse"></div>
       </div>
 
-      <ul v-else-if="page.items.length" class="flex flex-col gap-0.5">
+      <ul v-else-if="page.items.length" class="space-y-1">
         <li v-for="s in page.items" :key="s.id">
-          <button type="button" class="row" :class="{ 'is-waiting': stateOf(s).amber }" @click="emit('pick', s.id, titleOf(s))">
-            <span class="flex-1 min-w-0">
-              <span class="block truncate text-sm text-(--text)">{{ titleOf(s) }}</span>
-              <span class="status" :class="`tone-${stateOf(s).tone}`">
-                <span v-if="stateOf(s).live" class="live-dot" aria-hidden="true"></span>{{ stateOf(s).label }}
-              </span>
+          <button type="button" class="tab w-full flex items-center justify-between" @click="emit('pick', s.id, titleOf(s))">
+            <span class="truncate pr-2 flex-1 text-sm">{{ titleOf(s) }}</span>
+            <span v-if="stateOf(s).amber || stateOf(s).live" class="status" :class="`tone-${stateOf(s).tone}`">
+              <span v-if="stateOf(s).live" class="live-dot" aria-hidden="true"></span>{{ stateOf(s).label }}
             </span>
-            <time v-if="when(s)" class="shrink-0 text-[11px] text-(--text2) tabular-nums">{{ when(s) }}</time>
+            <time v-else-if="when(s)" class="shrink-0 text-[11px] text-(--text2) tabular-nums">{{ when(s) }}</time>
           </button>
         </li>
       </ul>
@@ -100,10 +100,7 @@ onMounted(async () => {
 <style scoped>
 .search { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.75rem; border-radius: 0.75rem; background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s; }
 .search:focus-within { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-.row { width: 100%; display: flex; align-items: center; gap: 0.65rem; padding: 0.5rem 0.6rem; border-radius: 0.5rem; text-align: left; transition: background-color 0.15s; }
-.row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.row.is-waiting .status { color: #d97706; }
-.status { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: var(--text2); }
+.status { display: inline-flex; align-items: center; gap: 0.35rem; flex-shrink: 0; font-size: 0.72rem; color: var(--text2); }
 .tone-attention { color: #d97706; }
 .tone-error { color: #ef4444; }
 .tone-busy { color: var(--primary); }
