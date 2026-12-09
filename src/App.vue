@@ -877,8 +877,10 @@ onMounted(async () => {
       ref="brDockEl"
       class="fixed bottom-[calc(1rem+var(--br-lift,0px))] right-4 z-[1500] flex flex-col items-end gap-3 max-h-[calc(100dvh-5rem-var(--br-lift,0px))] pointer-events-none transition-[bottom] duration-300 ease-out"
     >
-      <TaskPanelDock v-if="authenticated && user" />
-      <AgentDockColumn v-if="authenticated && user" />
+      <!-- Seulement après le code PIN (E2EEUnloked) : avant, le dock montrait déjà les conversations et les tâches
+           (titres, bulles « en attente »), et sa synchro tournait sur une session verrouillée. -->
+      <TaskPanelDock v-if="authenticated && user && E2EEUnloked" />
+      <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
       <TransfersPanel />
     </div>
     <ConnectionStatusBanner />
