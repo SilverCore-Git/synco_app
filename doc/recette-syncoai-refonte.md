@@ -170,6 +170,18 @@ Date : ______  Runtime (commit) : ______  API : ______  App : ______  Fournisseu
 - [ ] **Statistiques** (réglages IA) : après les sous-tâches. → Bloc **Sous-tâches** par palier et par modèle ; pas de contenu.
 - [ ] **Suppression de compte** d'un membre de test. → Délégations, autorisations, mémoire, fournisseurs personnels et accords effacés ; les données du runtime ne contiennent plus ses identifiants après `forget-user`.
 
+## 14 bis. Conversation complète dans le dock (L23)
+
+- [ ] **Accueil** : cliquer **Demander à l'IA**. → Le dock s'ouvre sur une nouvelle conversation ; l'URL et la page d'accueil ne changent pas.
+- [ ] **Depuis un outil** (tâches, agenda, fichiers, salon) : **Ctrl+J** sans conversation en attente. → Le dock propose **Nouvelle conversation** ou la liste des conversations récentes ; l'outil reste affiché. **Voir plus** charge 8 conversations de plus ; la recherche trouve un titre sans tenir compte des accents ; un titre non déchiffrable n'est jamais trouvé.
+- [ ] **Demander à Synco AI** sur une tâche, un message, un évènement. → Nouvelle conversation avec la puce de contexte ; **Ajouter à une conversation existante** ouvre la liste, la conversation choisie reçoit le contexte avec le prochain message (une ligne trombone sous la bulle).
+- [ ] **Parité, trois régimes** (local WebGPU, fournisseur serveur, runtime) : envoyer, suivre le flux, reprendre une conversation de l'historique. → Même rendu que la page : étapes, sous-tâches, carte de plan, `ask_question`, accord de modèle, clé collée masquée, carte de clé sécurisée, « Retenir », souvenirs utilisés, fichiers et références cliquables, modèle et effort, bascule vers le runtime, ressources jointes.
+- [ ] **Garde web dans le dock** : faire retenir un `web_fetch` par la garde. → Même carte que la page ; **Envoyer** bloqué tant que l'attente n'est pas vérifiée ; décision `confirm` chiffrée acceptée par le runtime.
+- [ ] **Page et dock ensemble** : ouvrir une conversation qui attend une décision dans le dock, puis la page complète. → Le dock affiche « Synco AI est ouvert dans la page complète » ; seule la page décide ; un double clic ne produit qu'une décision (journal du runtime : une seule `confirm`).
+- [ ] **Passage page ⇄ dock** : **Détacher dans le dock**, puis **Agrandir** › **Ouvrir la page complète**. → La même conversation à chaque fois, le texte en cours suit.
+- [ ] **Rechargement** : recharger avec deux conversations dans le dock. → Barres réduites seulement ; aucun contenu de conversation dans le `localStorage` (clé `synco:agentDock:v1` : identifiants et titres).
+- [ ] **Mobile** : même parcours sur téléphone. → Feuille plein écran, liste et conversation lisibles, clavier non ouvert d'office.
+
 ## 15. Rotation des clés (interrupteur activé sur l'instance de test)
 
 - [ ] Retirer un membre d'un salon pendant une rotation. → Le retrait aboutit ; la clé du salon est renouvelée ; l'ex-membre ne lit pas le contenu écrit après.
