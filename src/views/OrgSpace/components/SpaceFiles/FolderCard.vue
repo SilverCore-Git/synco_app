@@ -120,7 +120,7 @@
                         <i class="bi bi-send" />
                         Transférer
                     </button>
-                    <AskSyncoMenuItem :context="{ kind: 'folder', id: folder.id, name: folder.name }" />
+                    <AskSyncoMenuItem :context="{ kind: 'folder', id: folder.id, name: folder.name, spaceId: folder.workspaceId ?? undefined }" />
                     <button
                         @click="$emit('request-delete', folder.id)"
                         class="dropdown-item-annimate dropdown-item-style gap-2 text-red-500! hover:bg-red-500/5!"

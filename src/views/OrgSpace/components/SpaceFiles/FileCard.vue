@@ -127,7 +127,7 @@
                         <i class="bi bi-send" />
                         Transférer
                     </button>
-                    <AskSyncoMenuItem :context="{ kind: 'file', id: file.id, name: file.originalName, detail: file.mimeType }" />
+                    <AskSyncoMenuItem :context="{ kind: 'file', id: file.id, name: file.originalName, detail: file.mimeType, spaceId: file.workspaceId ?? undefined }" />
                     <button
                         @click="deleteFile(file)"
                         class="dropdown-item-annimate dropdown-item-style gap-2 text-red-500! hover:bg-red-500/5!"

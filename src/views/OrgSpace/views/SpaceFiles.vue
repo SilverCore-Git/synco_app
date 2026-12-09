@@ -446,6 +446,7 @@
                 <i class="bi bi-plus-circle" />
                 Ajouter des fichiers
             </button>
+            <AskSyncoMenuItem :context="currentFolderAgentContext" label="Ouvrir Synco AI dans ce dossier" />
         </template>
     </DropDown>
 
@@ -650,6 +651,8 @@ import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { uploadFiles } from '@/assets/uploadFile';
 import { isAbortError } from '@/services/transfers/transferManager';
 import FolderCard from '../components/SpaceFiles/FolderCard.vue';
+import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
+import { buildFolderContext } from '@/services/agentDock/folderContext';
 import FileCard from '../components/SpaceFiles/FileCard.vue';
 import FileViewer from '../components/popup/FileViewer.vue';
 import type { StoredFile, Folder } from '@/types/types';
@@ -1421,6 +1424,19 @@ let externalDragDepth = 0;
 const currentFolderName = computed(() => {
     if (currentFolderId.value === 'root') return 'Racine';
     return allFolders.value.find(f => f.id === currentFolderId.value)?.name || 'Racine';
+});
+
+// « Ouvrir Synco AI dans ce dossier » : le dossier courant (ou la racine) et son contenu direct, tel qu'affiché hors recherche.
+const currentFolderAgentContext = computed(() => {
+    const folderId = currentFolderId.value;
+    const inFolder = (parent: string | null | undefined) => (folderId === 'root' ? !parent : parent === folderId);
+    return buildFolderContext({
+        spaceId: String(route.params.spaceId),
+        folderId,
+        path: breadcrumbs.value.map(f => f.name),
+        folders: allFolders.value.filter(f => inFolder(f.parentId)).map(f => ({ id: f.id, name: f.name })),
+        files: allFiles.value.filter(f => inFolder(f.folderId)).map(f => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size })),
+    });
 });
 
 // Un drag interne (fichier/dossier déjà stocké) n'expose pas de type 'Files'.
