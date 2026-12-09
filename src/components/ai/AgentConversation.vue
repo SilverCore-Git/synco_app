@@ -494,8 +494,16 @@ const chatContainer = ref<HTMLElement | null>(null);
 const temporaryImages = ref<Record<string, string>>({});
 const showScrollToBottom = ref(false);
 
+/**
+ * Suivi du bas : tant que l'utilisateur est en bas du fil, tout ce qui s'y ajoute (texte qui s'écrit, étapes,
+ * cartes) le garde en bas. Remonter pour relire coupe le suivi ; revenir en bas (ou la flèche) le relance.
+ */
+const STICK_PX = 80;
+let followBottom = true;
+let followFrame = 0;
 const scrollToBottom = async () => {
   await nextTick();
+  followBottom = true;
   if (chatContainer.value) chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
   showScrollToBottom.value = false;
 };
@@ -504,8 +512,25 @@ watch(() => messages.value.length, () => { void scrollToBottom(); });
 const onChatScroll = () => {
   const el = chatContainer.value;
   if (!el) return;
-  showScrollToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight > 200;
+  const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+  followBottom = gap <= STICK_PX;
+  showScrollToBottom.value = gap > 200;
 };
+
+const followObserver = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+  if (!followBottom || followFrame) return;
+  followFrame = requestAnimationFrame(() => {
+    followFrame = 0;
+    const el = chatContainer.value;
+    if (el && followBottom) el.scrollTop = el.scrollHeight;
+  });
+});
+watch(chatContainer, (el, _old, onCleanup) => {
+  if (!el || !followObserver) return;
+  followObserver.observe(el, { childList: true, subtree: true, characterData: true });
+  onCleanup(() => followObserver.disconnect());
+}, { immediate: true });
+onBeforeUnmount(() => { followObserver?.disconnect(); if (followFrame) cancelAnimationFrame(followFrame); });
 
 // Pendant le téléchargement/chargement on laisse écrire : localLLM.chat() attend que le modèle soit prêt.
 const canType = computed(() => active.value && (!aiIsLocal.value || ['ready', 'loading', 'downloading'].includes(localLLM.status.value)));
