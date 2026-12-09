@@ -1,11 +1,12 @@
 <template>
 
     <Teleport to="body" :disabled="!teleport">
-        <Transition name="fade-bottom" :css="animationsEnabled">
+        <!-- Apparition : monte depuis le bas de la fenêtre ; disparition : redescend. Rien si les animations sont
+             coupées (Paramètres › Apparence) ou que le système demande moins de mouvement. -->
+        <Transition name="save-slide" :css="animationsEnabled">
 
             <div
                 v-if="show"
-                :key="'save-overlay'"
                 class="save-overlay"
                 :class="[{ 'is-nudged': nudged }, teleport ? 'is-page' : '']"
                 role="status"
@@ -98,6 +99,10 @@ watch(() => props.show, s => { if (!s) nudged.value = false; });
     60% { transform: translateX(-5px); }
     80% { transform: translateX(3px); }
 }
+.save-slide-enter-active { transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.24s ease-out; }
+.save-slide-leave-active { transition: transform 0.26s cubic-bezier(0.4, 0, 1, 1), opacity 0.2s ease-in; }
+/* Hors de l'écran par le bas : sa hauteur plus l'écart au bord. */
+.save-slide-enter-from, .save-slide-leave-to { transform: translateY(calc(100% + 4rem)); opacity: 0; }
 :global(html.motion-off) .save-overlay.is-nudged { animation: none; }
 @media (prefers-reduced-motion: reduce) { .save-overlay.is-nudged { animation: none; } }
 </style>
