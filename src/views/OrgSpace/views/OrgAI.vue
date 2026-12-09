@@ -73,8 +73,8 @@
  * Page complète de Synco AI : grand écran et liste complète (ThreadsBar). Toute la conversation est dans
  * `AgentConversation.vue`, partagé avec le dock (L23) ; la page n'ajoute que son en-tête et son accueil.
  */
-import { computed, onBeforeUnmount, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, watch } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { aiIsLocal, activeSessionId, chatSessions, fetchSessions } from '@/services/AIService';
 import AgentConversation from '@/components/ai/AgentConversation.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
@@ -113,6 +113,23 @@ const detachToDock = () => {
   const title = (chatSessions.value.find((s: { id: string }) => s.id === id)?.title as string | undefined) || 'Conversation';
   void router.push({ name: 'OrgHome', params: { orgId: org } }).then(() => agentDock.openConversation({ orgId: org, sessionId: id, title }));
 };
+
+/**
+ * Quitter la page pendant une conversation : elle continue dans le dock, en bas à droite (même geste que
+ * « Détacher dans le dock »). Pas sur petit écran (le dock y prendrait tout l'écran), ni en changeant d'organisation.
+ */
+onBeforeRouteLeave((to) => {
+  const id = activeSessionId.value;
+  const org = openedOrg.value?.id;
+  if (!id || !org || isLittleScreen.value || to.name === 'OrgAI' || to.params.orgId !== org) return true;
+  const title = (chatSessions.value.find((s: { id: string }) => s.id === id)?.title as string | undefined) || 'Conversation';
+  // Après la navigation : la page complète s'est retirée, le dock peut afficher la conversation.
+  const stop = router.afterEach((_to, _from, failure) => {
+    stop();
+    if (!failure) void nextTick(() => agentDock.openConversation({ orgId: org, sessionId: id, title }));
+  });
+  return true;
+});
 
 watch(() => openedOrg.value, async (org) => {
   if (org) await fetchSessions();
