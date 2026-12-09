@@ -8,6 +8,8 @@
                 <PersonalProvidersAdmin v-else />
             </div>
         </main>
+        <!-- Barre de confirmation d'une sous-page (Sécurité), téléportée ici : elle ne défile pas avec la page. -->
+        <div id="ai-settings-footer" class="shrink-0"></div>
     </div>
 </template>
 

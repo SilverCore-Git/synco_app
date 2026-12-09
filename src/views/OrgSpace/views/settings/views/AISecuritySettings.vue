@@ -27,19 +27,24 @@
             </p>
         </template>
 
-        <Transition name="fade-bottom">
-            <div v-if="dirtyFeatures.length" class="sticky bottom-4 z-30 bg-(--bg2) border border-(--border-color) rounded-2xl shadow-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3" role="status" aria-live="polite">
-                <i class="bi shrink-0 text-xl" :class="totalAffected !== 0 ? 'bi-exclamation-triangle-fill text-amber-500' : 'bi-info-circle-fill text-(--text2)'"></i>
-                <div class="flex-1 min-w-0 text-sm text-(--text) leading-snug space-y-1">
-                    <p v-for="a in announcements" :key="a.feature">{{ a.text }}</p>
-                    <p v-if="!announcements.length">Les modifications prendront effet à l'enregistrement.</p>
-                </div>
-                <div class="flex gap-3 justify-end shrink-0">
-                    <button class="default px-6 py-2.5 rounded-xl text-sm font-medium" :disabled="saving" @click="cancel">Annuler</button>
-                    <button class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="saving ? 'loader' : ''" :disabled="saving" @click="saveAll">Enregistrer</button>
-                </div>
-            </div>
-        </Transition>
+        <!-- Pied du cadre (AISettingsSection) : comme les autres pages de paramètres, hors de la zone qui défile. -->
+        <Teleport defer to="#ai-settings-footer">
+            <Transition name="fade-bottom">
+                <footer v-if="dirtyFeatures.length" class="p-4 bg-(--bg2)/80 backdrop-blur-xl border-t border-(--border-color) flex flex-col sm:flex-row sm:items-center gap-3 z-20" role="status" aria-live="polite">
+                    <div class="flex-1 min-w-0 flex items-start gap-2 text-sm text-(--text) leading-snug">
+                        <i class="bi shrink-0" :class="totalAffected !== 0 ? 'bi-exclamation-triangle-fill text-amber-500' : 'bi-info-circle text-(--text2)'"></i>
+                        <div class="space-y-1">
+                            <p v-for="a in announcements" :key="a.feature">{{ a.text }}</p>
+                            <p v-if="!announcements.length" class="text-(--text2)">Les modifications prendront effet à l'enregistrement.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-3 justify-end shrink-0">
+                        <button class="default px-6 py-2.5 rounded-xl text-sm font-medium" :disabled="saving" @click="cancel">Annuler</button>
+                        <button class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="saving ? 'loader' : ''" :disabled="saving" @click="saveAll">Enregistrer les modifications</button>
+                    </div>
+                </footer>
+            </Transition>
+        </Teleport>
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
