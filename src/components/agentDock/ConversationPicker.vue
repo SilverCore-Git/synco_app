@@ -107,7 +107,10 @@ onMounted(async () => {
 .live-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: var(--primary); animation: pick-pulse 1.2s ease-in-out infinite; }
 .more { display: block; margin: 0.5rem auto 0; padding: 0.25rem 0.6rem; font-size: 0.75rem; color: var(--text2); transition: color 0.15s; }
 .more:hover { color: var(--primary); }
-:is(button, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* Le champ n'a ni bordure ni contour propres : le focus se voit seulement sur le cadre (.search:focus-within). */
+.search input { appearance: none; border: 0; outline: none; box-shadow: none; }
+.search input::-webkit-search-cancel-button { appearance: none; }
 @keyframes pick-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 </style>

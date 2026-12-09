@@ -258,7 +258,9 @@ watch(() => props.allowDm, allow => { if (!allow && tab.value === 'dm') selectTa
 .rp-tab.is-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .rp-search { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 0.5rem; background: var(--bg2); border: 1px solid var(--border-color); color: var(--text2); transition: border-color 0.15s; }
 .rp-search:focus-within { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
-.rp-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 0.85rem; color: var(--text); }
+/* Le champ n'a ni bordure ni contour propres : le focus se voit seulement sur le cadre (.rp-search:focus-within). */
+.rp-search input { flex: 1; min-width: 0; appearance: none; border: 0; background: transparent; outline: none; box-shadow: none; font-size: 0.85rem; color: var(--text); }
+.rp-search input::-webkit-search-cancel-button { appearance: none; }
 .rp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
 .rp-row { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; border-radius: 0.5rem; text-align: left; font-size: 0.8rem; color: var(--text); transition: background-color 0.15s, transform 0.15s; }
 .rp-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -266,6 +268,6 @@ watch(() => props.allowDm, allow => { if (!allow && tab.value === 'dm') selectTa
 .rp-msg { padding: 0.4rem 0.65rem; font-size: 0.74rem; color: var(--text2); list-style: none; }
 .rp-msg.is-error { color: #ef4444; }
 .rp-note { display: flex; gap: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 0.5rem; font-size: 0.72rem; line-height: 1.45; color: var(--text2); background: color-mix(in srgb, #f59e0b 9%, transparent); }
-:is(button, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .rp-row, .rp-tab, .rp-open { transition: none; } .rp-row:hover:not(:disabled) { transform: none; } }
 </style>
