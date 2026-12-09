@@ -276,7 +276,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } 
 import { useRouter } from 'vue-router';
 import { localLLM } from '@/services/LocalLLMService';
 import {
-  aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncSession, fetchSessions,
+  aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncConversation, activeSyncTarget, fetchSessions,
   activeSessionId, clientAgentTurn, resumeClientAgent, activeSessionIsRuntime, loadSession, convertStoredMessagesToChatMessages,
 } from '@/services/AIService';
 import ThreadTextarea from '@/views/OrgSpace/components/common/ThreadTextarea.vue';
@@ -292,6 +292,7 @@ import ResourcePicker from '@/components/ai/ResourcePicker.vue';
 import MemoryUsedNote from '@/components/ai/MemoryUsedNote.vue';
 import RuntimeArtifact from '@/services/aiRuntime/artifacts/RuntimeArtifact.vue';
 import { useTaskPanels } from '@/composables/useTaskPanels';
+import { useToast } from '@/composables/useToast';
 import { recordUsage, recordRuntimeUsage, recordRuntimeTool } from '@/services/aiUsageStats';
 import { useRuntimeConversation } from '@/services/aiRuntime/conversation/useRuntimeConversation';
 import { connectRuntimeConversation } from '@/services/aiRuntime/conversation/connect';
@@ -342,6 +343,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const toast = useToast();
 const compact = computed(() => props.variant !== 'page');
 
 // Une seule surface active (page > dock) : elle seule ouvre le flux, écrit et décide.
@@ -605,11 +607,25 @@ function beginTurn(title: string): TurnGuard<ChatMessage> {
   });
 }
 
-/** Synchro de fin de tour (moteur du navigateur) : seulement si le tour a encore sa conversation. */
+/**
+ * Synchro de fin de tour (moteur du navigateur) : vise la conversation du TOUR (identifiant et messages figés), jamais
+ * celle affichée après un `await`. La conversation créée n'est affichée (et le brouillon lié) que si le tour a encore
+ * sa conversation à l'écran ; sinon elle reste enregistrée sous son propre identifiant.
+ */
 async function syncTurn(turn: TurnGuard<ChatMessage>, lastPrompt: string): Promise<void> {
   if (turn.aborted) return;
-  turn.adopting = 'create';
-  try { await syncSession(lastPrompt); } finally { turn.adopting = false; }
+  const shown = activeSyncTarget();
+  if (!shown) return;
+  await syncConversation({
+    ...shown,
+    sessionId: turn.sessionId,
+    messages: turn.thread,
+    onCreated: (id) => {
+      if (turn.aborted || messages.value !== turn.thread || activeSessionId.value !== null) return;
+      turn.adopting = 'any';
+      try { activeSessionId.value = id; } finally { turn.adopting = false; }
+    },
+  }, lastPrompt);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- évènements du flux SSE de la boucle d'agent (AIService)
@@ -833,16 +849,18 @@ const decider = createDecider<ToolStep>({
     setError: (message) => { runtime.error.value = message; },
   },
   // Aléa de l'attente authentifiée (snapshot, sinon attente scellée relue par l'API) : preuve d'une attente reposée.
-  pendingNonce: async (toolCallId) => {
+  pendingNonce: async (toolCallId, fresh) => {
     const sid = activeSessionId.value;
     if (!sid) return null;
     const seal = await resolvePendingSeal({
-      snapshotPending: () => runtime.snapshotPending.value,
+      // Le snapshot n'est mis à jour qu'à la reconnexion : après une décision, seule l'attente relue fait foi.
+      snapshotPending: () => (fresh ? null : runtime.snapshotPending.value),
       fetchPending: () => fetchPendingToolCall(props.orgId, sid),
       openKey: () => openConversationKey(runtimeDeps(), props.orgId, sid),
     }, sid, toolCallId);
     return seal?.nonce ?? null;
   },
+  notice: (message) => { toast.show(message, 'info', 6000); },
   resumeLoop: async (tool, accept, value) => {
     const idx = messages.value.findIndex(m => (m.parts || []).some(p => p.type === 'tool' && p.tool === tool));
     if (idx >= 0) await handleAgentToolDecision(tool, accept, idx, value);

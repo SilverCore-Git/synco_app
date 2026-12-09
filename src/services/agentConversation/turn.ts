@@ -5,11 +5,10 @@ import { effectScope, watch, type Ref } from 'vue';
  * tableau de messages) : si la conversation affichée change (une autre est chargée, une nouvelle est ouverte), le tour
  * est abandonné aussitôt, avant de lire, d'écrire ou de synchroniser l'autre conversation.
  *
- * Seul le tour lui-même peut faire adopter un identifiant à la conversation :
- * - `any` : évènement `session` du flux (synchrone, rien ne peut s'intercaler) ;
- * - `create` : synchro de fin de tour qui crée la conversation (seulement si elle n'avait pas encore d'identifiant).
+ * Un tour n'adopte JAMAIS un identifiant observé dans l'état : seulement celui que SA création lui rend (évènement
+ * `session` du flux, réponse de sa synchro), posé par le tour lui-même sous `adopting = 'any'`, de façon synchrone.
  * `onAdopt` n'est appelé que pour la création de la conversation de CE tour : un brouillon du dock ne se lie jamais
- * au tour d'une autre surface.
+ * au tour d'une autre surface, ni à une conversation ouverte pendant la synchro.
  */
 
 export interface TurnHooks {
@@ -21,7 +20,7 @@ export interface TurnGuard<M> {
     readonly thread: M[];
     readonly sessionId: string | null;
     readonly aborted: boolean;
-    adopting: false | 'any' | 'create';
+    adopting: false | 'any';
     end(): void;
 }
 
@@ -38,8 +37,7 @@ export function startTurn<M>(messages: Ref<M[]>, activeId: Ref<string | null>, h
     };
     scope.run(() => watch([messages, activeId] as const, ([arr, id]) => {
         if (state.aborted || (arr === state.thread && id === state.sessionId)) return;
-        const adoptable = arr === state.thread && !!id
-            && (state.adopting === 'any' || (state.adopting === 'create' && state.sessionId === null));
+        const adoptable = arr === state.thread && !!id && state.adopting === 'any';
         if (adoptable) {
             const created = state.sessionId === null;
             state.sessionId = id;

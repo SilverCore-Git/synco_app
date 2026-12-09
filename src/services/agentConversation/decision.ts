@@ -24,8 +24,13 @@ export interface DecisionDeps<T extends DecidableTool> {
     isRuntime(): boolean;
     isActive(): boolean;
     runtime: RuntimeDecisionPort;
-    /** Aléa de l'attente runtime `toolCallId`, lu dans l'attente authentifiée ; `null` si elle n'est pas vérifiable. */
-    pendingNonce(toolCallId: string): Promise<string | null>;
+    /**
+     * Aléa de l'attente runtime `toolCallId`, lu dans l'attente authentifiée ; `null` si elle n'est pas vérifiable.
+     * `fresh` : ne pas se fier au dernier snapshot (déjà consommé par une décision) et relire l'attente scellée par l'API.
+     */
+    pendingNonce(toolCallId: string, fresh: boolean): Promise<string | null>;
+    /** Message visible quand un clic sur une étape affichée en attente ne peut rien décider. */
+    notice(message: string): void;
     /** Régimes local et serveur : exécute l'outil client ou transmet l'accord, puis reprend le flux. */
     resumeLoop(tool: T, accept: boolean, value?: string): Promise<void>;
     /** « Toujours accepter » pour cet outil, le temps de la session (jamais pour `change_org_settings`). */
@@ -58,6 +63,14 @@ export function claimDecision(sessionId: string | null, toolCallId: string, nonc
     return true;
 }
 
+/** État de la réservation d'une attente (`null` : jamais décidée dans cet onglet). */
+export function claimState(sessionId: string | null, toolCallId: string): Claim['state'] | null {
+    return claimed.get(claimKey(sessionId, toolCallId))?.state ?? null;
+}
+
+/** Refus fermé, mais jamais un clic sans effet : l'utilisateur voit pourquoi. */
+export const ALREADY_DECIDED = "Cette action a déjà été décidée. Si elle attend encore, rechargez la conversation.";
+
 export function releaseDecision(sessionId: string | null, toolCallId: string): void {
     claimed.delete(claimKey(sessionId, toolCallId));
 }
@@ -83,9 +96,11 @@ export function createDecider<T extends DecidableTool>(deps: DecisionDeps<T>) {
         const answer = ANSWER_TOOLS.has(tool.name);
         // `confirm` : la réservation porte l'aléa de l'attente (preuve d'une attente reposée). Relu avant de réserver ;
         // la vérification et la réservation qui suivent sont synchrones (deux clics : un seul passe).
-        const nonce = runtime && !answer ? await deps.pendingNonce(tool.toolCallId).catch(() => null) : null;
+        // Déjà décidée ici : le snapshot peut porter l'ancien aléa, on relit l'attente scellée (attente reposée ?).
+        const fresh = claimState(sessionId, tool.toolCallId) === 'settled';
+        const nonce = runtime && !answer ? await deps.pendingNonce(tool.toolCallId, fresh).catch(() => null) : null;
         if (!deps.isActive() || tool.status !== 'pending' || deps.sessionId() !== sessionId) return false;
-        if (!claimDecision(sessionId, tool.toolCallId, nonce)) return false;
+        if (!claimDecision(sessionId, tool.toolCallId, nonce)) { deps.notice(ALREADY_DECIDED); return false; }
 
         const step: DecidableTool = tool;
         if (runtime) {
