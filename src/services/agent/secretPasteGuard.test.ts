@@ -55,8 +55,8 @@ describe('garde des composeurs', () => {
 
     // Le garde doit être la PREMIÈRE instruction de la fonction d'envoi de chaque composeur (avant toute copie du texte).
     for (const [file, fn, field] of [
-        ['../../views/OrgSpace/views/OrgAI.vue', 'const sendMessage = async () => {', 'inputMsg.value'],
-        ['../../components/agentDock/AgentDockPanel.vue', 'async function submit(): Promise<void> {', 'draft.value'],
+        // Composeur unique de la page et du dock (L23).
+        ['../../components/ai/AgentConversation.vue', 'const sendMessage = async () => {', 'inputMsg.value'],
         // Réponse libre à `ask_question` (OrgAI et dock) : même garde (relecture I1).
         ['../../views/OrgSpace/components/ai/PendingActionBar.vue', 'function submitAnswer() {', 'answerText.value'],
     ] as const) {
