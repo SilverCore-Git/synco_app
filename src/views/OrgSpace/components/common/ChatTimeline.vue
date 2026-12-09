@@ -192,6 +192,7 @@
                 <ThreadTextarea
                     v-model="newMessage"
                     @send="sendMessage"
+                    :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
                     @edit-last="editLastOwnMessage"
                     @input="handleTyping"
                     :placeholder="placeholder"
@@ -404,6 +405,7 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     {
         const filesToAdd = newFiles.slice(0, availableSlots);
         selectedFiles.value.push(...filesToAdd);
+        TextareaRef.value?.textarea?.focus();
 
         return toast.show(
             `Seuls les ${availableSlots} premiers fichiers ont été ajoutés (max ${LIMIT}).`,
@@ -420,6 +422,9 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     });
 
     selectedFiles.value.push(...validFiles);
+    // Retour au champ après le sélecteur de fichiers : Entrée envoie alors
+    // la pièce jointe sans qu'il faille recliquer dans la zone de saisie.
+    TextareaRef.value?.textarea?.focus();
 
 };
 
