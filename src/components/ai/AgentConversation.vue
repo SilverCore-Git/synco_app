@@ -315,7 +315,7 @@ import { autoFocus } from '@/assets/utils/autoFocus';
 import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
 import { composeFirstMessage, contextChip, splitContext, type AgentContext } from '@/services/agentDock/context';
-import { acquireSurface } from '@/services/agentConversation/surface';
+import { acquireSurface, agentTurnRunning } from '@/services/agentConversation/surface';
 import { claimDecision, createDecider, reopenSettled, settleDecision } from '@/services/agentConversation/decision';
 
 const props = withDefaults(defineProps<{
@@ -415,7 +415,8 @@ const openAiTask = (task: { id?: string } | null | undefined) => {
   if (task?.id) openTaskById(props.orgId, task as Parameters<typeof openTaskById>[1]);
 };
 
-const isGenerating = ref(false);
+/** Partagé (surface.ts) : un tour lancé ici se termine même si une autre surface prend la main. */
+const isGenerating = agentTurnRunning;
 /** Envoi local/serveur en cours, synchro de fin de tour comprise. */
 const sending = ref(false);
 // Par outil (« ne plus demander pour cet outil »), pas global ; non persisté (décision ponctuelle).
@@ -583,8 +584,9 @@ const findTool = (idx: number, toolCallId: string): ToolStep =>
 
 /** Auto-exécution (outil non mutant, ou « Toujours accepter ») : la décision reste consommée une seule fois. */
 const autoDecide = async (idx: number, toolCallId: string) => {
+  // Pas de condition de surface : le tour se termine là où il a commencé, l'attente reste consommée une fois.
   const sessionId = activeSessionId.value;
-  if (!active.value || !claimDecision(sessionId, toolCallId)) return;
+  if (!claimDecision(sessionId, toolCallId)) return;
   const tool = findTool(idx, toolCallId);
   try { await handleAgentToolDecision(tool, true, idx); }
   finally { settleDecision(sessionId, toolCallId, tool.status); }
@@ -598,8 +600,10 @@ type AgentEvent = any;
  * pointe toujours vers LE MÊME tour : texte, outils et texte restent dans un seul message.
  */
 const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, unknown>, getIndex: () => number) => {
+  // Fil de ce tour : si une autre conversation est chargée entre-temps, le tour n'écrit pas dans son fil.
+  const thread = messages.value;
   for await (const ev of generator) {
-    if (!isGenerating.value) break;
+    if (!isGenerating.value || messages.value !== thread) break;
     const idx = getIndex();
     if (!messages.value[idx]) break;
 

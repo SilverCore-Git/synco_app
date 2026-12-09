@@ -39,5 +39,12 @@ export function acquireSurface(kind: SurfaceKind): SurfaceHandle {
     };
 }
 
+/**
+ * Tour local ou serveur en cours (boucle d'agent de cet onglet). Partagé entre les surfaces : quand la page prend la
+ * main pendant un tour lancé dans le dock, la surface qui l'a lancé le termine (auto-exécutions comprises), et la page
+ * le montre en cours avec son bouton « Annuler ».
+ */
+export const agentTurnRunning = ref(false);
+
 /** Pour les tests. */
-export function __resetSurfaces(): void { holders.value = []; seq = 0; }
+export function __resetSurfaces(): void { holders.value = []; seq = 0; agentTurnRunning.value = false; }

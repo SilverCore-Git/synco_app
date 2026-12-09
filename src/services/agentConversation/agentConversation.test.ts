@@ -353,3 +353,24 @@ describe('un brouillon du dock ne se lie qu\'à sa propre conversation', () => {
         });
     });
 });
+
+describe('surface qui perd la main pendant un tour local ou serveur', () => {
+    test('le tour se termine là où il a commencé, et la nouvelle surface le voit en cours', async () => {
+        const { agentTurnRunning } = await import('./surface');
+        const conv = src('components/ai/AgentConversation.vue');
+        // Drapeau de tour partagé entre les surfaces (bouton « Annuler » visible sur la page qui prend la main).
+        expect(conv).toContain('const isGenerating = agentTurnRunning;');
+        // L'auto-exécution d'un outil non mutant ne dépend plus de la surface active : pas d'étape bloquée en `executing`.
+        expect(conv).not.toContain('!active.value || !claimDecision');
+        expect(conv).toContain('if (!claimDecision(sessionId, toolCallId)) return;');
+        // Une autre conversation chargée entre-temps n'est jamais écrite par ce tour.
+        expect(conv).toContain('if (!isGenerating.value || messages.value !== thread) break;');
+        const dockSurface = acquireSurface('dock');
+        agentTurnRunning.value = true;
+        const pageSurface = acquireSurface('page');
+        expect(dockSurface.active.value).toBe(false);
+        expect(agentTurnRunning.value).toBe(true);
+        pageSurface.release();
+        dockSurface.release();
+    });
+});
