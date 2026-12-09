@@ -316,7 +316,7 @@ import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
 import { composeFirstMessage, contextChip, splitContext, type AgentContext } from '@/services/agentDock/context';
 import { acquireSurface } from '@/services/agentConversation/surface';
-import { claimDecision, createDecider } from '@/services/agentConversation/decision';
+import { claimDecision, createDecider, reopenSettled, settleDecision } from '@/services/agentConversation/decision';
 
 const props = withDefaults(defineProps<{
   orgId: string;
@@ -581,8 +581,11 @@ const findTool = (idx: number, toolCallId: string): ToolStep =>
 
 /** Auto-exécution (outil non mutant, ou « Toujours accepter ») : la décision reste consommée une seule fois. */
 const autoDecide = async (idx: number, toolCallId: string) => {
-  if (!active.value || !claimDecision(activeSessionId.value, toolCallId)) return;
-  await handleAgentToolDecision(findTool(idx, toolCallId), true, idx);
+  const sessionId = activeSessionId.value;
+  if (!active.value || !claimDecision(sessionId, toolCallId)) return;
+  const tool = findTool(idx, toolCallId);
+  try { await handleAgentToolDecision(tool, true, idx); }
+  finally { settleDecision(sessionId, toolCallId, tool.status); }
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- évènements du flux SSE de la boucle d'agent (AIService)
@@ -784,6 +787,11 @@ const { guard: webGuard, state: webGuardState } = useWebGuard({
   fetchPending: async () => (activeSessionId.value ? fetchPendingToolCall(props.orgId, activeSessionId.value) : null),
   openKey: () => openConversationKey(runtimeDeps(), props.orgId, activeSessionId.value!),
 });
+
+// Attente reposée par le runtime sous le même identifiant (garde web relancée, reprise) : redevient décidable.
+watch(() => (pendingAction.value ? `${activeSessionId.value}:${pendingAction.value.tool.toolCallId}` : null), (key) => {
+  if (key && pendingAction.value) reopenSettled(activeSessionId.value, pendingAction.value.tool.toolCallId);
+}, { flush: 'sync' });
 
 /** Seul chemin d'une décision (page et dock) : surface active, attente consommée une fois (decision.ts). */
 const decider = createDecider<ToolStep>({

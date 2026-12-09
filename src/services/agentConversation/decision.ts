@@ -31,20 +31,42 @@ export interface DecisionDeps<T extends DecidableTool> {
 }
 
 const MAX_CLAIMS = 1000;
-const claimed = new Set<string>();
+/**
+ * `inflight` : décision en cours d'envoi, personne d'autre ne décide. `settled` : décision transmise. Le runtime peut
+ * reposer une attente sous le même `toolCallId` (garde web relancée, reprise après coupure ; nouvel aléa) : l'étape
+ * redevient `pending` et `reopenSettled` rend l'attente décidable, une fois de plus. Une attente en vol n'est jamais
+ * rouverte ; une attente rejouée à tort porte l'ancien aléa, que le runtime refuse (SR1).
+ */
+const claimed = new Map<string, 'inflight' | 'settled'>();
 const claimKey = (sessionId: string | null, toolCallId: string) => `${sessionId ?? 'draft'}:${toolCallId}`;
 
 /** Réserve la décision d'une attente. Faux si elle a déjà été prise (par cette surface ou une autre). */
 export function claimDecision(sessionId: string | null, toolCallId: string): boolean {
     const k = claimKey(sessionId, toolCallId);
     if (claimed.has(k)) return false;
-    claimed.add(k);
-    if (claimed.size > MAX_CLAIMS) claimed.delete(claimed.values().next().value as string);
+    claimed.set(k, 'inflight');
+    if (claimed.size > MAX_CLAIMS) claimed.delete(claimed.keys().next().value as string);
     return true;
 }
 
 export function releaseDecision(sessionId: string | null, toolCallId: string): void {
     claimed.delete(claimKey(sessionId, toolCallId));
+}
+
+/** La décision est partie. Si l'étape est déjà redevenue `pending` (attente reposée entre-temps), elle est rouverte. */
+export function settleDecision(sessionId: string | null, toolCallId: string, status: string): void {
+    const k = claimKey(sessionId, toolCallId);
+    if (!claimed.has(k)) return;
+    if (status === 'pending') claimed.delete(k);
+    else claimed.set(k, 'settled');
+}
+
+/** L'attente `toolCallId` est de nouveau affichée `pending` : si sa décision précédente est partie, on peut redécider. */
+export function reopenSettled(sessionId: string | null, toolCallId: string): boolean {
+    const k = claimKey(sessionId, toolCallId);
+    if (claimed.get(k) !== 'settled') return false;
+    claimed.delete(k);
+    return true;
 }
 
 /** Outils dont la décision est une réponse (et non un accord) : `answer` côté runtime. */
@@ -69,11 +91,13 @@ export function createDecider<T extends DecidableTool>(deps: DecisionDeps<T>) {
                 ? await deps.runtime.answer(tool.toolCallId, accept ? (opts.value ?? '') : '')
                 : await deps.runtime.confirm(tool.toolCallId, accept);
             if (!ok) { releaseDecision(sessionId, tool.toolCallId); step.status = 'pending'; }
+            else settleDecision(sessionId, tool.toolCallId, step.status);
             return ok;
         }
 
         if (accept && opts.always && !neverAutoTool(tool.name)) deps.rememberAlways(tool.name);
-        await deps.resumeLoop(tool, accept, opts.value);
+        try { await deps.resumeLoop(tool, accept, opts.value); }
+        finally { settleDecision(sessionId, tool.toolCallId, step.status); }
         return true;
     }
     return {

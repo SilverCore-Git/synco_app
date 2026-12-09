@@ -5,7 +5,7 @@ import { __resetAgentDock, useAgentDock } from '@/composables/useAgentDock';
 import { askSynco, askSyncoHome, type AskSyncoEnv } from '@/composables/useAskSynco';
 import { taskPanelSlots } from '@/composables/dockCapacity';
 import { composeFirstMessage, type AgentContext } from '@/services/agentDock/context';
-import { __resetDecisions, ANSWER_TOOLS, claimDecision, createDecider, IMAGE_ON_RUNTIME_ERROR, type DecidableTool } from './decision';
+import { __resetDecisions, ANSWER_TOOLS, claimDecision, createDecider, reopenSettled, IMAGE_ON_RUNTIME_ERROR, type DecidableTool } from './decision';
 import { __resetSurfaces, acquireSurface, pageSurfaceOpen } from './surface';
 import { LOCKED_TITLE, PICKER_PAGE_SIZE, pickConversations } from './picker';
 
@@ -144,7 +144,8 @@ function surfaceDecider(opts: { runtime: boolean; active: () => boolean; ok?: bo
             answer: async (id, value) => { opts.calls.push({ kind: 'answer', args: [id, value] }); return opts.ok ?? true; },
             setError: (m) => { opts.calls.push({ kind: 'error', args: [m] }); },
         },
-        resumeLoop: async (tool, accept, value) => { opts.calls.push({ kind: 'resume', args: [tool.toolCallId, tool.name, accept, value] }); },
+        // Comme handleAgentToolDecision : l'étape passe en `executing` dès la reprise.
+        resumeLoop: async (tool, accept, value) => { tool.status = 'executing'; opts.calls.push({ kind: 'resume', args: [tool.toolCallId, tool.name, accept, value] }); },
         rememberAlways: (name) => { opts.calls.push({ kind: 'remember', args: [name] }); },
     });
 }
@@ -275,5 +276,42 @@ describe('une même attente n\'est confirmée qu\'une fois, page et dock ouverts
         expect(tool.status).toBe('executing');
         expect(await d.accept(tool)).toBe(false);
         expect(calls.length).toBe(2);
+    });
+
+    test('attente reposée par le runtime sous le même toolCallId : de nouveau décidable, une fois', async () => {
+        const calls: Call[] = [];
+        const page = surfaceDecider({ runtime: true, active: () => true, calls });
+        const dock = surfaceDecider({ runtime: true, active: () => true, calls });
+        const tool: DecidableTool = { toolCallId: 'tc5', name: 'web_fetch', status: 'pending' };
+        expect(await page.accept(tool)).toBe(true);
+        // La garde web relance l'appel (nouvel aléa) : l'étape redevient `pending` sous le même id.
+        tool.status = 'pending';
+        expect(await page.accept(tool)).toBe(false);
+        expect(reopenSettled('sess', 'tc5')).toBe(true);
+        const results = await Promise.all([page.accept(tool), dock.reject(tool)]);
+        expect(results.filter(Boolean).length).toBe(1);
+        expect(calls.filter(c => c.kind === 'confirm').length).toBe(2);
+        // Le composant rouvre l'attente quand elle réapparaît.
+        expect(src('components/ai/AgentConversation.vue')).toContain('reopenSettled(activeSessionId.value, pendingAction.value.tool.toolCallId)');
+    });
+
+    test('une attente en vol n\'est jamais rouverte', async () => {
+        const calls: Call[] = [];
+        let resolve: (v: boolean) => void = () => {};
+        const d = createDecider<DecidableTool>({
+            sessionId: () => 'sess', isRuntime: () => true, isActive: () => true,
+            runtime: { confirm: () => new Promise<boolean>(r => { resolve = r; }), answer: async () => true, setError: () => {} },
+            resumeLoop: async () => {}, rememberAlways: () => {},
+        });
+        const tool: DecidableTool = { toolCallId: 'tc6', name: 'create_task', status: 'pending' };
+        const first = d.accept(tool);
+        expect(reopenSettled('sess', 'tc6')).toBe(false);
+        tool.status = 'pending';
+        expect(await d.accept(tool)).toBe(false);
+        // Reposée pendant l'envoi : rouverte dès que la décision est partie.
+        resolve(true);
+        expect(await first).toBe(true);
+        expect(claimDecision('sess', 'tc6')).toBe(true);
+        expect(calls.length).toBe(0);
     });
 });
