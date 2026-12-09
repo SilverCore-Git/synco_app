@@ -84,7 +84,7 @@
             :style="{ marginBottom: footerHeight + 'px' }"
         >
                 
-            <div v-if="recipient" class="flex flex-col justify-end min-h-full w-full">
+            <div v-if="recipient" ref="messagesContent" class="flex flex-col justify-end min-h-full w-full">
                     
                 <div class="mb-8 p-6 border-b border-(--border-color) bg-(--text)/1 rounded-2xl mx-4">
                    
@@ -438,6 +438,7 @@ useMessageDraft(
     },
 );
 const messagesContainer = ref<HTMLElement | null>(null);
+const messagesContent = ref<HTMLElement | null>(null);
 const footerRef = ref<HTMLElement | null>(null);
 const { footerHeight } = useFooterInset(footerRef, messagesContainer, 72);
 const loading = ref<boolean>(true);
@@ -931,10 +932,18 @@ const initListener = () => {
             }
         }
 
+        // Mesuré avant l'ajout : un message reçu pendant qu'on relit plus haut
+        // ne doit pas nous ramener en bas, mais un message envoyé, toujours.
+        const el = messagesContainer.value;
+        const nearBottom = !el || el.scrollHeight - el.scrollTop <= el.clientHeight + 200;
+        if (nearBottom || msg.senderId === user.value?.id) stickToBottom = true;
+
         messages.value.push(decryptedMsg);
         isSomeoneTyping.value = false;
-        scrollToBottom();
-        setTimeout(() => { saveLastRead(); }, 100);
+        if (stickToBottom) {
+            scrollToBottom(true);
+            setTimeout(() => { saveLastRead(); }, 100);
+        }
     });
 
     socket.value.on('dm:delete-message', (msgId: string) => {
@@ -1245,6 +1254,21 @@ const onMediaLoaded = () => {
     if (stickToBottom) scrollToBottom(true);
 };
 
+// Un message qui vient d'arriver continue de grandir après son ajout (aperçu
+// de lien, badge d'authenticité, pièces jointes), et la disparition de
+// « est en train d'écrire » redimensionne le footer : un scroll calculé au
+// moment de l'ajout s'arrêtait au-dessus du vrai bas. Tant qu'on est collé en
+// bas, toute variation de taille du fil ou du conteneur nous y ramène.
+const pinToBottom = () => {
+    const el = messagesContainer.value;
+    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
+};
+const pinObserver = new ResizeObserver(pinToBottom);
+watch([messagesContainer, messagesContent], (els, old) => {
+    old?.forEach(el => { if (el) pinObserver.unobserve(el); });
+    els.forEach(el => { if (el) pinObserver.observe(el); });
+}, { immediate: true });
+
 const handleScroll = (e: Event) => {
     const container = e.target as HTMLElement;
     if (container.scrollTop < 100 && !isFetchingMore.value && hasMore.value) {
@@ -1388,6 +1412,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    pinObserver.disconnect();
     stopTyping();
     document.removeEventListener('click', closeEmojiPickerOnOutsideClick);
     window.removeEventListener('paste', handlePaste);
