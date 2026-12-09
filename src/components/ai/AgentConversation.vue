@@ -316,7 +316,9 @@ import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
 import { composeFirstMessage, contextChip, splitContext, type AgentContext } from '@/services/agentDock/context';
 import { acquireSurface, agentTurnRunning } from '@/services/agentConversation/surface';
-import { claimDecision, createDecider, reopenSettled, settleDecision } from '@/services/agentConversation/decision';
+import { claimDecision, createDecider, settleDecision } from '@/services/agentConversation/decision';
+import { startTurn, type TurnGuard } from '@/services/agentConversation/turn';
+import { resolvePendingSeal } from '@/services/aiRuntime/conversation/pendingSeal';
 
 const props = withDefaults(defineProps<{
   orgId: string;
@@ -326,11 +328,14 @@ const props = withDefaults(defineProps<{
   context?: AgentContext | null;
   /** Demande déjà écrite, reprise dans le composeur au montage. */
   initialPrompt?: string;
-}>(), { variant: 'page', context: null, initialPrompt: '' });
+  /**
+   * Le tour lancé ici vient de créer la conversation (liaison synchrone d'un brouillon du dock). Une fonction plutôt
+   * qu'un évènement : elle est appelée même si la surface a été démontée pendant le tour.
+   */
+  bindSession?: ((sessionId: string, title: string) => void) | null;
+}>(), { variant: 'page', context: null, initialPrompt: '', bindSession: null });
 
 const emit = defineEmits<{
-  /** Une nouvelle conversation vient d'être créée par le premier envoi. */
-  'session-created': [sessionId: string, title: string];
   /** Le contexte joint est parti avec un message. */
   'context-used': [];
   'clear-context': [];
@@ -417,8 +422,6 @@ const openAiTask = (task: { id?: string } | null | undefined) => {
 
 /** Partagé (surface.ts) : un tour lancé ici se termine même si une autre surface prend la main. */
 const isGenerating = agentTurnRunning;
-/** Envoi local/serveur en cours, synchro de fin de tour comprise. */
-const sending = ref(false);
 // Par outil (« ne plus demander pour cet outil »), pas global ; non persisté (décision ponctuelle).
 const autoAcceptTools = ref<Set<string>>(new Set());
 const inputMsg = ref(props.initialPrompt);
@@ -583,14 +586,31 @@ const findTool = (idx: number, toolCallId: string): ToolStep =>
   (messages.value[idx]!.parts!.find((p) => p.type === 'tool' && p.tool.toolCallId === toolCallId) as { type: 'tool'; tool: ToolStep }).tool;
 
 /** Auto-exécution (outil non mutant, ou « Toujours accepter ») : la décision reste consommée une seule fois. */
-const autoDecide = async (idx: number, toolCallId: string) => {
-  // Pas de condition de surface : le tour se termine là où il a commencé, l'attente reste consommée une fois.
+const autoDecide = async (idx: number, toolCallId: string, turn: TurnGuard<ChatMessage>) => {
+  // Pas de condition de surface : le tour se termine là où il a commencé (tant que sa conversation est affichée).
   const sessionId = activeSessionId.value;
-  if (!claimDecision(sessionId, toolCallId)) return;
-  const tool = findTool(idx, toolCallId);
-  try { await handleAgentToolDecision(tool, true, idx); }
-  finally { settleDecision(sessionId, toolCallId, tool.status); }
+  if (turn.aborted || !claimDecision(sessionId, toolCallId)) return;
+  try { await handleAgentToolDecision(findTool(idx, toolCallId), true, idx, undefined, turn); }
+  finally { settleDecision(sessionId, toolCallId); }
 };
+
+/** Le tour a perdu sa conversation (une autre a été chargée) : il s'arrête sans rien lire ni écrire d'autre. */
+const TURN_LEFT = 'Tour interrompu : une autre conversation a été ouverte.';
+
+/** Démarre un tour lancé par CETTE surface : il garde sa conversation (turn.ts), et seul lui peut lier un brouillon. */
+function beginTurn(title: string): TurnGuard<ChatMessage> {
+  return startTurn(messages, activeSessionId, {
+    onAdopt: (id) => props.bindSession?.(id, title),
+    onAbort: () => { aiService.interrupt(); isGenerating.value = false; },
+  });
+}
+
+/** Synchro de fin de tour (moteur du navigateur) : seulement si le tour a encore sa conversation. */
+async function syncTurn(turn: TurnGuard<ChatMessage>, lastPrompt: string): Promise<void> {
+  if (turn.aborted) return;
+  turn.adopting = 'create';
+  try { await syncSession(lastPrompt); } finally { turn.adopting = false; }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- évènements du flux SSE de la boucle d'agent (AIService)
 type AgentEvent = any;
@@ -599,17 +619,17 @@ type AgentEvent = any;
  * Consomme le flux de la boucle d'agent (serveur ou navigateur) et alimente les parts du tour en cours. `getIndex`
  * pointe toujours vers LE MÊME tour : texte, outils et texte restent dans un seul message.
  */
-const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, unknown>, getIndex: () => number) => {
-  // Fil de ce tour : si une autre conversation est chargée entre-temps, le tour n'écrit pas dans son fil.
-  const thread = messages.value;
+const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, unknown>, getIndex: () => number, turn: TurnGuard<ChatMessage>) => {
   for await (const ev of generator) {
-    if (!isGenerating.value || messages.value !== thread) break;
+    // Le tour n'écrit que dans sa propre conversation (abandonné dès qu'une autre est chargée).
+    if (!isGenerating.value || turn.aborted) break;
     const idx = getIndex();
     if (!messages.value[idx]) break;
 
     if (ev.type === 'session') {
       if (activeSessionId.value !== ev.sessionId) {
-        activeSessionId.value = ev.sessionId;
+        turn.adopting = 'any';
+        try { activeSessionId.value = ev.sessionId; } finally { turn.adopting = false; }
         void fetchSessions();
       }
     } else if (ev.type === 'text') {
@@ -634,7 +654,7 @@ const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, un
       if (ev.name === 'create_space' && ev.result?.id && spaces && !spaces.some(s => s.id === ev.result.id)) spaces.push(ev.result);
     } else if (ev.type === 'tool_call_pending') {
       upsertToolPart(idx, ev.toolCallId, { name: ev.name, args: ev.args, status: 'pending', category: 'server', mutating: true });
-      if (autoAcceptTools.value.has(ev.name) && !neverAutoTool(ev.name)) { await autoDecide(idx, ev.toolCallId); return; }
+      if (autoAcceptTools.value.has(ev.name) && !neverAutoTool(ev.name)) { await autoDecide(idx, ev.toolCallId, turn); return; }
     } else if (ev.type === 'tool_call_client_required') {
       upsertToolPart(idx, ev.toolCallId, {
         name: ev.name, args: ev.args,
@@ -645,7 +665,7 @@ const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, un
       // (ask_question, image) jamais : aucune valeur à fournir à la place de l'utilisateur. `change_org_settings` :
       // jamais sans le clic sur sa confirmation (PC149, relecture I2).
       if (!neverAutoTool(ev.name) && ((!ev.mutating && !ev.interactive) || (ev.mutating && !ev.interactive && autoAcceptTools.value.has(ev.name)))) {
-        await autoDecide(idx, ev.toolCallId);
+        await autoDecide(idx, ev.toolCallId, turn);
         return;
       }
     } else if (ev.type === 'done') {
@@ -732,7 +752,13 @@ const executeClientTool = async (name: string, args: ToolArgs, clientValue?: str
 };
 
 /** Régimes local et serveur : accepte/refuse l'outil posé par la boucle d'agent, puis reprend le flux. */
-const handleAgentToolDecision = async (toolCall: ToolStep, accept: boolean, assistantMsgIndex: number, clientValue?: string) => {
+const handleAgentToolDecision = async (toolCall: ToolStep, accept: boolean, assistantMsgIndex: number, clientValue?: string, parent?: TurnGuard<ChatMessage>) => {
+  const turn = parent ?? beginTurn('');
+  try { await decideInTurn(toolCall, accept, assistantMsgIndex, clientValue, turn); }
+  finally { if (!parent) turn.end(); }
+};
+
+const decideInTurn = async (toolCall: ToolStep, accept: boolean, assistantMsgIndex: number, clientValue: string | undefined, turn: TurnGuard<ChatMessage>) => {
   const orgId = props.orgId;
   const sessionId = activeSessionId.value;
   const clientDriven = aiIsClientDriven.value;
@@ -756,6 +782,8 @@ const handleAgentToolDecision = async (toolCall: ToolStep, accept: boolean, assi
     decision = { accepted: accept };
   }
 
+  // Une autre conversation a été chargée pendant l'exécution : rien n'est envoyé au modèle avec son historique.
+  if (turn.aborted) { toolCall.status = 'error'; toolCall.result = { error: TURN_LEFT }; return; }
   isGenerating.value = true;
   await scrollToBottom();
   try {
@@ -763,12 +791,12 @@ const handleAgentToolDecision = async (toolCall: ToolStep, accept: boolean, assi
     const generator = clientDriven
       ? resumeClientAgent(orgId, { toolCallId: toolCall.toolCallId, name: toolCall.name, args: toolCall.args, category: toolCall.category }, decision as Parameters<typeof resumeClientAgent>[2])
       : aiService.resumeAgentTurn(orgId, sessionId!, decision as Parameters<typeof aiService.resumeAgentTurn>[2]);
-    await consumeAgentStream(generator, () => idx);
+    await consumeAgentStream(generator, () => idx, turn);
   } catch (e) {
-    if (messages.value[assistantMsgIndex]) appendTextPart(assistantMsgIndex, `\n\n**Erreur:** ${(e as Error).message}`);
+    if (!turn.aborted && messages.value[assistantMsgIndex]) appendTextPart(assistantMsgIndex, `\n\n**Erreur:** ${(e as Error).message}`);
   } finally {
-    isGenerating.value = false;
-    if (clientDriven) await syncSession('');
+    if (!turn.aborted) isGenerating.value = false;
+    if (clientDriven) await syncTurn(turn, '');
   }
 };
 
@@ -794,11 +822,6 @@ const { guard: webGuard, state: webGuardState } = useWebGuard({
   openKey: () => openConversationKey(runtimeDeps(), props.orgId, activeSessionId.value!),
 });
 
-// Attente reposée par le runtime sous le même identifiant (garde web relancée, reprise) : redevient décidable.
-watch(() => (pendingAction.value ? `${activeSessionId.value}:${pendingAction.value.tool.toolCallId}` : null), (key) => {
-  if (key && pendingAction.value) reopenSettled(activeSessionId.value, pendingAction.value.tool.toolCallId);
-}, { flush: 'sync' });
-
 /** Seul chemin d'une décision (page et dock) : surface active, attente consommée une fois (decision.ts). */
 const decider = createDecider<ToolStep>({
   sessionId: () => activeSessionId.value,
@@ -808,6 +831,17 @@ const decider = createDecider<ToolStep>({
     confirm: (id, accept) => runtime.confirm(id, accept),
     answer: (id, value) => runtime.answer(id, value),
     setError: (message) => { runtime.error.value = message; },
+  },
+  // Aléa de l'attente authentifiée (snapshot, sinon attente scellée relue par l'API) : preuve d'une attente reposée.
+  pendingNonce: async (toolCallId) => {
+    const sid = activeSessionId.value;
+    if (!sid) return null;
+    const seal = await resolvePendingSeal({
+      snapshotPending: () => runtime.snapshotPending.value,
+      fetchPending: () => fetchPendingToolCall(props.orgId, sid),
+      openKey: () => openConversationKey(runtimeDeps(), props.orgId, sid),
+    }, sid, toolCallId);
+    return seal?.nonce ?? null;
   },
   resumeLoop: async (tool, accept, value) => {
     const idx = messages.value.findIndex(m => (m.parts || []).some(p => p.type === 'tool' && p.tool === tool));
@@ -863,8 +897,7 @@ const sendMessage = async () => {
 
   const orgId = props.orgId;
   const clientDriven = aiIsClientDriven.value;
-  const startedWithout = !activeSessionId.value;
-  sending.value = true;
+  const turn = beginTurn(typed.slice(0, 30));
   messages.value.push({ role: 'user', content: text });
   const assistantMsgIndex = messages.value.length;
   messages.value.push({ role: 'assistant', content: '', viaAgentLoop: true, parts: [] });
@@ -875,16 +908,15 @@ const sendMessage = async () => {
   try {
     const idx = assistantMsgIndex;
     const generator = clientDriven ? clientAgentTurn(orgId) : aiService.chatAgentTurn(orgId, activeSessionId.value, text);
-    await consumeAgentStream(generator, () => idx);
+    await consumeAgentStream(generator, () => idx, turn);
   } catch (error) {
     const message = (error as Error)?.message ?? String(error);
-    if (message !== 'USER_STOPPED' && !String(error).includes('USER_STOPPED')) appendTextPart(assistantMsgIndex, `\n\n**Erreur:** ${message}`);
+    if (!turn.aborted && message !== 'USER_STOPPED' && !String(error).includes('USER_STOPPED')) appendTextPart(assistantMsgIndex, `\n\n**Erreur:** ${message}`);
   } finally {
-    isGenerating.value = false;
+    if (!turn.aborted) isGenerating.value = false;
     // Une conversation pilotée par le navigateur est stockée (chiffrée) par l'appareil lui-même.
-    if (clientDriven) await syncSession(text);
-    if (startedWithout && activeSessionId.value) emit('session-created', activeSessionId.value, typed.slice(0, 30));
-    sending.value = false;
+    if (clientDriven) await syncTurn(turn, text);
+    turn.end();
   }
 };
 
@@ -892,12 +924,6 @@ const sendMessage = async () => {
 watch([aiIsLocal, aiPrefsReady], ([isLocal, ready]) => {
   if (isLocal && ready) localLLM.autoLoadIfCached();
 }, { immediate: true });
-
-// Le dock lie son brouillon dès que la conversation existe, y compris quand l'appareil la crée en fin de tour
-// (`syncSession`) : la liaison est synchrone, le panneau ne voit jamais une conversation qui n'est pas la sienne.
-watch(activeSessionId, (id, prev) => {
-  if (id && !prev && (isGenerating.value || sending.value)) emit('session-created', id, (messages.value.find(m => m.role === 'user')?.content || '').slice(0, 30));
-}, { flush: 'sync' });
 
 watch(activeSessionId, async () => {
   await nextTick();

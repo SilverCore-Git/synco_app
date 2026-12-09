@@ -5,7 +5,7 @@ import { __resetAgentDock, useAgentDock } from '@/composables/useAgentDock';
 import { askSynco, askSyncoHome, type AskSyncoEnv } from '@/composables/useAskSynco';
 import { taskPanelSlots } from '@/composables/dockCapacity';
 import { composeFirstMessage, type AgentContext } from '@/services/agentDock/context';
-import { __resetDecisions, ANSWER_TOOLS, claimDecision, createDecider, reopenSettled, IMAGE_ON_RUNTIME_ERROR, type DecidableTool } from './decision';
+import { __resetDecisions, ANSWER_TOOLS, claimDecision, createDecider, IMAGE_ON_RUNTIME_ERROR, type DecidableTool } from './decision';
 import { __resetSurfaces, acquireSurface, pageSurfaceOpen } from './surface';
 import { LOCKED_TITLE, PICKER_PAGE_SIZE, pickConversations } from './picker';
 
@@ -134,7 +134,7 @@ describe('sélecteur : liste paginée, recherche sur le titre déchiffré', () =
 
 interface Call { kind: 'confirm' | 'answer' | 'resume' | 'remember' | 'error'; args: unknown[] }
 
-function surfaceDecider(opts: { runtime: boolean; active: () => boolean; ok?: boolean; calls: Call[] }) {
+function surfaceDecider(opts: { runtime: boolean; active: () => boolean; ok?: boolean; calls: Call[]; nonce?: () => string | null }) {
     return createDecider<DecidableTool>({
         sessionId: () => 'sess',
         isRuntime: () => opts.runtime,
@@ -144,6 +144,7 @@ function surfaceDecider(opts: { runtime: boolean; active: () => boolean; ok?: bo
             answer: async (id, value) => { opts.calls.push({ kind: 'answer', args: [id, value] }); return opts.ok ?? true; },
             setError: (m) => { opts.calls.push({ kind: 'error', args: [m] }); },
         },
+        pendingNonce: async () => (opts.nonce ? opts.nonce() : 'n1'),
         // Comme handleAgentToolDecision : l'étape passe en `executing` dès la reprise.
         resumeLoop: async (tool, accept, value) => { tool.status = 'executing'; opts.calls.push({ kind: 'resume', args: [tool.toolCallId, tool.name, accept, value] }); },
         rememberAlways: (name) => { opts.calls.push({ kind: 'remember', args: [name] }); },
@@ -266,7 +267,7 @@ describe('une même attente n\'est confirmée qu\'une fois, page et dock ouverts
                 confirm: async (id, accept) => { calls.push({ kind: 'confirm', args: [id, accept] }); return ok; },
                 answer: async () => ok, setError: () => {},
             },
-            resumeLoop: async () => {}, rememberAlways: () => {},
+            pendingNonce: async () => 'n1', resumeLoop: async () => {}, rememberAlways: () => {},
         });
         const tool: DecidableTool = { toolCallId: 'tc4', name: 'web_fetch', status: 'pending' };
         expect(await d.accept(tool)).toBe(false);
@@ -278,41 +279,73 @@ describe('une même attente n\'est confirmée qu\'une fois, page et dock ouverts
         expect(calls.length).toBe(2);
     });
 
-    test('attente reposée par le runtime sous le même toolCallId : de nouveau décidable, une fois', async () => {
+    test('attente reposée par le runtime avec un NOUVEL aléa : décidable une fois de plus ; même aléa (rechargement) : non', async () => {
         const calls: Call[] = [];
-        const page = surfaceDecider({ runtime: true, active: () => true, calls });
-        const dock = surfaceDecider({ runtime: true, active: () => true, calls });
+        let nonce: string | null = 'n1';
+        const page = surfaceDecider({ runtime: true, active: () => true, calls, nonce: () => nonce });
+        const dock = surfaceDecider({ runtime: true, active: () => true, calls, nonce: () => nonce });
         const tool: DecidableTool = { toolCallId: 'tc5', name: 'web_fetch', status: 'pending' };
         expect(await page.accept(tool)).toBe(true);
-        // La garde web relance l'appel (nouvel aléa) : l'étape redevient `pending` sous le même id.
+        // Rechargement de l'historique avant le résultat : l'étape revient `pending`, même attente, même aléa.
         tool.status = 'pending';
         expect(await page.accept(tool)).toBe(false);
-        expect(reopenSettled('sess', 'tc5')).toBe(true);
+        nonce = null;
+        expect(await page.accept(tool)).toBe(false);
+        // La garde web relance l'appel : nouvel aléa, une seule décision entre page et dock.
+        nonce = 'n2';
         const results = await Promise.all([page.accept(tool), dock.reject(tool)]);
         expect(results.filter(Boolean).length).toBe(1);
         expect(calls.filter(c => c.kind === 'confirm').length).toBe(2);
-        // Le composant rouvre l'attente quand elle réapparaît.
-        expect(src('components/ai/AgentConversation.vue')).toContain('reopenSettled(activeSessionId.value, pendingAction.value.tool.toolCallId)');
+        expect(src('components/ai/AgentConversation.vue')).not.toContain('reopenSettled');
     });
 
-    test('une attente en vol n\'est jamais rouverte', async () => {
+    test('answer (ask_question, accord de modèle) : jamais une seconde réponse, quel que soit l\'aléa', async () => {
+        for (const name of ['ask_question', 'request_model_access']) {
+            const calls: Call[] = [];
+            let nonce = 'n1';
+            const d = surfaceDecider({ runtime: true, active: () => true, calls, nonce: () => nonce });
+            const tool: DecidableTool = { toolCallId: `a-${name}`, name, status: 'pending' };
+            expect(await d.accept(tool, false, 'Mardi')).toBe(true);
+            tool.status = 'pending';
+            nonce = 'n2';
+            expect(await d.accept(tool, false, 'Mercredi')).toBe(false);
+            expect(calls.filter(c => c.kind === 'answer').length).toBe(1);
+        }
+    });
+
+    test('hors runtime : un outil client décidé ne s\'exécute pas deux fois, même revenu pending au rechargement', async () => {
         const calls: Call[] = [];
-        let resolve: (v: boolean) => void = () => {};
-        const d = createDecider<DecidableTool>({
-            sessionId: () => 'sess', isRuntime: () => true, isActive: () => true,
-            runtime: { confirm: () => new Promise<boolean>(r => { resolve = r; }), answer: async () => true, setError: () => {} },
-            resumeLoop: async () => {}, rememberAlways: () => {},
-        });
-        const tool: DecidableTool = { toolCallId: 'tc6', name: 'create_task', status: 'pending' };
-        const first = d.accept(tool);
-        expect(reopenSettled('sess', 'tc6')).toBe(false);
+        let nonce = 'n1';
+        const d = surfaceDecider({ runtime: false, active: () => true, calls, nonce: () => nonce });
+        const tool: DecidableTool = { toolCallId: 'f1', name: 'create_folder', status: 'pending' };
+        expect(await d.accept(tool)).toBe(true);
         tool.status = 'pending';
+        nonce = 'n2';
         expect(await d.accept(tool)).toBe(false);
-        // Reposée pendant l'envoi : rouverte dès que la décision est partie.
-        resolve(true);
-        expect(await first).toBe(true);
-        expect(claimDecision('sess', 'tc6')).toBe(true);
-        expect(calls.length).toBe(0);
+        expect(calls.filter(c => c.kind === 'resume').length).toBe(1);
+    });
+
+    test('étape remplacée par un rechargement pendant l\'envoi : réglée d\'après le résultat, pas d\'après l\'objet', async () => {
+        for (const sent of [true, false]) {
+            __resetDecisions();
+            let resolve: (v: boolean) => void = () => {};
+            let confirms = 0;
+            const d = createDecider<DecidableTool>({
+                sessionId: () => 'sess', isRuntime: () => true, isActive: () => true,
+                runtime: { confirm: () => { confirms++; return confirms === 1 ? new Promise<boolean>(r => { resolve = r; }) : Promise.resolve(true); }, answer: async () => true, setError: () => {} },
+                pendingNonce: async () => 'n1', resumeLoop: async () => {}, rememberAlways: () => {},
+            });
+            const first = d.accept({ toolCallId: 'tc6', name: 'create_task', status: 'pending' });
+            await new Promise(r => setTimeout(r, 0));
+            // Le rechargement remplace l'étape : nouvel objet `pending`, même attente.
+            const replaced: DecidableTool = { toolCallId: 'tc6', name: 'create_task', status: 'pending' };
+            expect(await d.accept(replaced)).toBe(false);
+            resolve(sent);
+            expect(await first).toBe(sent);
+            // Envoyée : la même attente (même aléa) reste décidée. Échouée : elle redevient décidable.
+            expect(await d.accept(replaced)).toBe(!sent);
+        }
+        expect(claimDecision('sess', 'tc6', 'n2')).toBe(true);
     });
 });
 
@@ -335,7 +368,7 @@ describe('un brouillon du dock ne se lie qu\'à sa propre conversation', () => {
         const panel = src('components/agentDock/AgentDockPanel.vue');
         expect(panel).toContain('const ready = computed(() => panelReady({ ...view(), loading: loading.value }));');
         expect(panel).toContain("if (action === 'reset') newSession();");
-        expect(src('components/ai/AgentConversation.vue')).toContain('if (id && !prev && (isGenerating.value || sending.value)) emit(\'session-created\'');
+        expect(src('components/ai/AgentConversation.vue')).toContain('onAdopt: (id) => props.bindSession?.(id, title),');
     });
 
     test('entrée liée : charge sa conversation ; conversation quittée sur place (autre fournisseur) → brouillon', () => {
@@ -362,9 +395,9 @@ describe('surface qui perd la main pendant un tour local ou serveur', () => {
         expect(conv).toContain('const isGenerating = agentTurnRunning;');
         // L'auto-exécution d'un outil non mutant ne dépend plus de la surface active : pas d'étape bloquée en `executing`.
         expect(conv).not.toContain('!active.value || !claimDecision');
-        expect(conv).toContain('if (!claimDecision(sessionId, toolCallId)) return;');
+        expect(conv).toContain('if (turn.aborted || !claimDecision(sessionId, toolCallId)) return;');
         // Une autre conversation chargée entre-temps n'est jamais écrite par ce tour.
-        expect(conv).toContain('if (!isGenerating.value || messages.value !== thread) break;');
+        expect(conv).toContain('if (!isGenerating.value || turn.aborted) break;');
         const dockSurface = acquireSurface('dock');
         agentTurnRunning.value = true;
         const pageSurface = acquireSurface('page');
@@ -372,5 +405,59 @@ describe('surface qui perd la main pendant un tour local ou serveur', () => {
         expect(agentTurnRunning.value).toBe(true);
         pageSurface.release();
         dockSurface.release();
+    });
+});
+
+describe('un tour garde sa conversation (id et messages) et ne lie que son propre brouillon', () => {
+    test('une autre conversation chargée pendant le tour : abandon immédiat, rien lu ni écrit ni synchronisé', async () => {
+        const { ref } = await import('vue');
+        const { startTurn } = await import('./turn');
+        const a = [{ role: 'user' }];
+        const messages = ref<{ role: string }[]>(a);
+        const active = ref<string | null>('A');
+        const events: string[] = [];
+        const turn = startTurn(messages, active, { onAdopt: id => events.push(`adopt:${id}`), onAbort: () => events.push('abort') });
+        const before = messages.value;
+        // loadSession(B) : l'identifiant change d'abord (abandon synchrone, avant que B ne soit lisible), puis le fil.
+        active.value = 'B';
+        expect(turn.aborted).toBe(true);
+        expect(events).toEqual(['abort']);
+        messages.value = [{ role: 'assistant' }];
+        expect(events).toEqual(['abort']);
+        expect(turn.thread).toBe(before);
+        expect(turn.thread[0]).toEqual(a[0]!);
+        // Le composant n'appelle ni la reprise ni la synchro d'un tour abandonné.
+        const conv = src('components/ai/AgentConversation.vue');
+        expect(conv).toContain("if (turn.aborted) { toolCall.status = 'error'; toolCall.result = { error: TURN_LEFT }; return; }");
+        expect(conv).toContain('if (turn.aborted) return;\n  turn.adopting = \'create\';');
+        expect(conv).not.toMatch(/await syncSession\((text|'')\)/);
+    });
+
+    test('nouvelle conversation : seul le tour lui-même fait adopter l\'identifiant et lie le brouillon', async () => {
+        const { ref } = await import('vue');
+        const { startTurn } = await import('./turn');
+        const messages = ref<{ role: string }[]>([]);
+        const active = ref<string | null>(null);
+        const adopted: string[] = [];
+        let aborted = 0;
+        const turn = startTurn(messages, active, { onAdopt: id => adopted.push(id), onAbort: () => { aborted++; } });
+        turn.adopting = 'any';
+        active.value = 'X';
+        turn.adopting = false;
+        expect(adopted).toEqual(['X']);
+        expect(turn.sessionId).toBe('X');
+        // Une synchro « create » ne réassigne pas une conversation déjà créée.
+        turn.adopting = 'create';
+        active.value = 'Y';
+        expect(aborted).toBe(1);
+        expect(adopted).toEqual(['X']);
+        turn.end();
+        // Tour d'une autre surface (page) : identifiant posé sans adoption de CE tour → pas de liaison, abandon.
+        const other = ref<string | null>(null);
+        const mine = startTurn(ref<{ role: string }[]>([]), other, { onAdopt: id => adopted.push(`mine:${id}`), onAbort: () => {} });
+        other.value = 'P';
+        expect(adopted).toEqual(['X']);
+        expect(mine.aborted).toBe(true);
+        expect(src('components/ai/AgentConversation.vue')).not.toContain("'session-created'");
     });
 });

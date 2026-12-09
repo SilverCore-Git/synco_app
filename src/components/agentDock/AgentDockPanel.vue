@@ -54,7 +54,7 @@
       :variant="variant"
       :context="entry.context"
       :initial-prompt="entry.prompt"
-      @session-created="(id, t) => dock.bindSession(entry.key, id, t || undefined)"
+      :bind-session="bindDraft"
       @context-used="entry.context = null"
       @clear-context="entry.context = null"
     >
@@ -129,6 +129,10 @@ watch([() => props.entry.sessionId, fullPageOpen, showPicker, activeSessionId], 
 
 const chip = computed(() => (props.entry.context ? contextChip(props.entry.context) : null));
 const suggestions = computed(() => (props.entry.context ? contextSuggestions(props.entry.context.kind) : GENERIC_SUGGESTIONS));
+
+/** Seul le tour lancé par ce panneau lie le brouillon (appelé même si le panneau a été démonté entre-temps). */
+const entryKey = props.entry.key;
+const bindDraft = (id: string, t: string) => dock.bindSession(entryKey, id, t || undefined);
 
 /** « Ouvrir la page complète » : la conversation active devient celle de la page, le dock se replie. */
 function openFullPage(): void {

@@ -24,6 +24,8 @@ export interface DecisionDeps<T extends DecidableTool> {
     isRuntime(): boolean;
     isActive(): boolean;
     runtime: RuntimeDecisionPort;
+    /** Aléa de l'attente runtime `toolCallId`, lu dans l'attente authentifiée ; `null` si elle n'est pas vérifiable. */
+    pendingNonce(toolCallId: string): Promise<string | null>;
     /** Régimes local et serveur : exécute l'outil client ou transmet l'accord, puis reprend le flux. */
     resumeLoop(tool: T, accept: boolean, value?: string): Promise<void>;
     /** « Toujours accepter » pour cet outil, le temps de la session (jamais pour `change_org_settings`). */
@@ -32,19 +34,26 @@ export interface DecisionDeps<T extends DecidableTool> {
 
 const MAX_CLAIMS = 1000;
 /**
- * `inflight` : décision en cours d'envoi, personne d'autre ne décide. `settled` : décision transmise. Le runtime peut
- * reposer une attente sous le même `toolCallId` (garde web relancée, reprise après coupure ; nouvel aléa) : l'étape
- * redevient `pending` et `reopenSettled` rend l'attente décidable, une fois de plus. Une attente en vol n'est jamais
- * rouverte ; une attente rejouée à tort porte l'ancien aléa, que le runtime refuse (SR1).
+ * Une attente (`sessionId` + `toolCallId`) n'est décidée qu'une fois dans tout l'onglet. `inflight` : envoi en cours ;
+ * `settled` : décision transmise. Le runtime peut reposer une attente `confirm` sous le même `toolCallId` (garde web
+ * relancée, reprise) : elle porte alors un NOUVEL aléa, lu dans l'attente authentifiée (snapshot ou attente scellée
+ * relue par l'API). Seule cette preuve la rend décidable à nouveau. Jamais au rechargement de l'historique (même
+ * aléa), jamais pour `answer` (aucun aléa), jamais hors runtime.
  */
-const claimed = new Map<string, 'inflight' | 'settled'>();
+interface Claim { state: 'inflight' | 'settled'; nonce: string | null }
+const claimed = new Map<string, Claim>();
 const claimKey = (sessionId: string | null, toolCallId: string) => `${sessionId ?? 'draft'}:${toolCallId}`;
 
-/** Réserve la décision d'une attente. Faux si elle a déjà été prise (par cette surface ou une autre). */
-export function claimDecision(sessionId: string | null, toolCallId: string): boolean {
+/**
+ * Réserve la décision d'une attente. Faux si elle a déjà été prise, sauf attente `confirm` réglée et reposée avec un
+ * autre aléa (`nonce` connu et différent).
+ */
+export function claimDecision(sessionId: string | null, toolCallId: string, nonce: string | null = null): boolean {
     const k = claimKey(sessionId, toolCallId);
-    if (claimed.has(k)) return false;
-    claimed.set(k, 'inflight');
+    const prev = claimed.get(k);
+    if (prev && !(prev.state === 'settled' && nonce && prev.nonce && nonce !== prev.nonce)) return false;
+    claimed.delete(k);
+    claimed.set(k, { state: 'inflight', nonce });
     if (claimed.size > MAX_CLAIMS) claimed.delete(claimed.keys().next().value as string);
     return true;
 }
@@ -53,20 +62,10 @@ export function releaseDecision(sessionId: string | null, toolCallId: string): v
     claimed.delete(claimKey(sessionId, toolCallId));
 }
 
-/** La décision est partie. Si l'étape est déjà redevenue `pending` (attente reposée entre-temps), elle est rouverte. */
-export function settleDecision(sessionId: string | null, toolCallId: string, status: string): void {
-    const k = claimKey(sessionId, toolCallId);
-    if (!claimed.has(k)) return;
-    if (status === 'pending') claimed.delete(k);
-    else claimed.set(k, 'settled');
-}
-
-/** L'attente `toolCallId` est de nouveau affichée `pending` : si sa décision précédente est partie, on peut redécider. */
-export function reopenSettled(sessionId: string | null, toolCallId: string): boolean {
-    const k = claimKey(sessionId, toolCallId);
-    if (claimed.get(k) !== 'settled') return false;
-    claimed.delete(k);
-    return true;
+/** La décision est partie (d'après le résultat de l'envoi, jamais d'après l'objet affiché, qui peut être remplacé). */
+export function settleDecision(sessionId: string | null, toolCallId: string): void {
+    const c = claimed.get(claimKey(sessionId, toolCallId));
+    if (c) c.state = 'settled';
 }
 
 /** Outils dont la décision est une réponse (et non un accord) : `answer` côté runtime. */
@@ -81,23 +80,30 @@ export function createDecider<T extends DecidableTool>(deps: DecisionDeps<T>) {
         // L'envoi d'image vers le runtime n'est pas pris en charge : on ne confirme pas à l'aveugle.
         if (runtime && accept && tool.name === 'request_image_upload') { deps.runtime.setError(IMAGE_ON_RUNTIME_ERROR); return false; }
         const sessionId = deps.sessionId();
-        if (!claimDecision(sessionId, tool.toolCallId)) return false;
+        const answer = ANSWER_TOOLS.has(tool.name);
+        // `confirm` : la réservation porte l'aléa de l'attente (preuve d'une attente reposée). Relu avant de réserver ;
+        // la vérification et la réservation qui suivent sont synchrones (deux clics : un seul passe).
+        const nonce = runtime && !answer ? await deps.pendingNonce(tool.toolCallId).catch(() => null) : null;
+        if (!deps.isActive() || tool.status !== 'pending' || deps.sessionId() !== sessionId) return false;
+        if (!claimDecision(sessionId, tool.toolCallId, nonce)) return false;
 
         const step: DecidableTool = tool;
         if (runtime) {
             step.status = accept ? 'executing' : 'rejected';
             // `request_model_access` : la carte a déjà écrit l'accord (appareil), la réponse réveille le runtime (15 §6.6).
-            const ok = ANSWER_TOOLS.has(tool.name)
+            const ok = answer
                 ? await deps.runtime.answer(tool.toolCallId, accept ? (opts.value ?? '') : '')
                 : await deps.runtime.confirm(tool.toolCallId, accept);
-            if (!ok) { releaseDecision(sessionId, tool.toolCallId); step.status = 'pending'; }
-            else settleDecision(sessionId, tool.toolCallId, step.status);
+            if (ok) settleDecision(sessionId, tool.toolCallId);
+            else { releaseDecision(sessionId, tool.toolCallId); step.status = 'pending'; }
             return ok;
         }
 
+        // Hors runtime : décidée une fois pour toutes dans cet onglet (une reprise échouée revenue `pending` au
+        // rechargement n'exécute pas une seconde fois un outil client).
         if (accept && opts.always && !neverAutoTool(tool.name)) deps.rememberAlways(tool.name);
         try { await deps.resumeLoop(tool, accept, opts.value); }
-        finally { settleDecision(sessionId, tool.toolCallId, step.status); }
+        finally { settleDecision(sessionId, tool.toolCallId); }
         return true;
     }
     return {
