@@ -1830,4 +1830,4 @@ vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/com
 Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la SpaceBar mène toujours à la page complète (décision de l'utilisateur).
 
 #### **Corrections après revue**
-Attente reposée sous le même `toolCallId` de nouveau décidable (décision réglée puis rouverte, jamais en vol) ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.
+Attente redécidable seulement si le runtime la repose avec un nouvel aléa (jamais au rechargement, jamais pour `answer`, jamais hors runtime) ; tour local/serveur attaché à sa conversation (`turn.ts`), abandonné si une autre est chargée ; seul le tour d'un brouillon le lie ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.
