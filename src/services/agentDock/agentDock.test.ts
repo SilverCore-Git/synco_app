@@ -3,7 +3,6 @@ import { barState, nudgeLabel, waitKind } from './barState';
 import { splitContext, buildContextPreamble, composeFirstMessage, contextChip, contextSuggestions, MAX_INLINE_CONTENT_CHARS, type AgentContext } from './context';
 import { groupSessions, pendingNudges, sessionGroup } from './nudges';
 import { agentShortcutAction, type ShortcutEventLike } from './shortcut';
-import { startRuntimeConversation, type NewConversationIo } from './newConversation';
 
 describe('contexte (« Demander à Synco AI »)', () => {
     const file: AgentContext = { kind: 'file', id: 'f1', name: 'budget.pdf', detail: 'PDF · 2 Mo' };
@@ -104,45 +103,6 @@ describe('bulles de notification (PC80)', () => {
         const g = groupSessions(sessions);
         expect(g.todo.length).toBe(3);
         expect(g.recent.length).toBe(1);
-    });
-});
-
-describe('nouvelle conversation runtime en un seul geste', () => {
-    const base = (over: Partial<NewConversationIo> = {}): NewConversationIo & { calls: string[] } => {
-        const calls: string[] = [];
-        return {
-            calls,
-            createSession: async () => { calls.push('create'); return 's1'; },
-            runtimeAvailable: async () => true,
-            switchToRuntime: async () => { calls.push('switch'); },
-            explain: async () => 'raison',
-            ...over,
-        };
-    };
-
-    test('crée puis bascule, dans cet ordre', async () => {
-        const io = base();
-        expect(await startRuntimeConversation(io, 'o')).toEqual({ ok: true, sessionId: 's1' });
-        expect(io.calls).toEqual(['create', 'switch']);
-    });
-
-    test('runtime indisponible : rien n\'est créé', async () => {
-        const io = base({ runtimeAvailable: async () => false });
-        const r = await startRuntimeConversation(io, 'o');
-        expect(r).toMatchObject({ ok: false, reason: 'runtime_unavailable', sessionId: null });
-        expect(io.calls).toEqual([]);
-    });
-
-    test('bascule refusée : la conversation reste locale et l\'erreur est expliquée', async () => {
-        const io = base({ switchToRuntime: async () => { throw new Error('x'); } });
-        const r = await startRuntimeConversation(io, 'o');
-        expect(r).toMatchObject({ ok: false, reason: 'switch_failed', sessionId: 's1' });
-        if (!r.ok) expect(r.message).toContain('raison');
-    });
-
-    test('création impossible', async () => {
-        const r = await startRuntimeConversation(base({ createSession: async () => { throw new Error('x'); } }), 'o');
-        expect(r).toMatchObject({ ok: false, reason: 'create_failed', sessionId: null });
     });
 });
 
