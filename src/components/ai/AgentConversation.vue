@@ -279,7 +279,7 @@
  * est active à la fois (surface.ts), la page gagnant sur le dock.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { localLLM } from '@/services/LocalLLMService';
 import {
   aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncConversation, activeSyncTarget, fetchSessions,
@@ -321,8 +321,9 @@ import { isDocumentationTool, runDocumentationTool } from '@/services/Documentat
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { guardSecretPaste } from '@/services/agent/secretPasteGuard';
 import { PROPOSE_MEMORY, proposeMemoryResult } from '@/services/agent/proposeMemoryTool';
-import { composeFirstMessage, composeOutgoing, contextChip, splitContext, type AgentContext, type AgentContextKind } from '@/services/agentDock/context';
+import { composeOutgoing, contextChip, splitContext, type AgentContext, type AgentContextKind } from '@/services/agentDock/context';
 import { draftOf, takeDraft } from '@/services/aiRuntime/conversation/attachmentsDraft';
+import { buildLocationLine, describeRoute, openLayers, type LocationLookup } from '@/services/agentDock/appLocation';
 import { acquireSurface, agentTurnRunning } from '@/services/agentConversation/surface';
 import { claimDecision, createDecider, settleDecision } from '@/services/agentConversation/decision';
 import { startTurn, type TurnGuard } from '@/services/agentConversation/turn';
@@ -350,6 +351,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const route = useRoute();
 const toast = useToast();
 const compact = computed(() => props.variant !== 'page');
 
@@ -892,8 +894,20 @@ function rejectPendingAction() {
   if (pending) void decider.reject(pending.tool);
 }
 
-/** Le prochain message emporte le contexte de l'élément (une fois), quel que soit le régime. */
-const withContext = (text: string): string => composeFirstMessage(text, props.context);
+
+/** Noms de la position, lus dans l'organisation ouverte (déjà déchiffrés sur l'appareil). */
+const locationLookup: LocationLookup = {
+  orgName: () => openedOrg.value?.name,
+  spaceName: id => openedOrg.value?.spaces?.find(sp => sp.id === id)?.name,
+  thread: (spaceId, threadId) => {
+    const pool = spaceId ? openedOrg.value?.spaces?.find(sp => sp.id === spaceId)?.threads : openedOrg.value?.home?.threads;
+    const t = (pool as Array<{ id: string; name: string; type?: string }> | undefined)?.find(th => th.id === threadId);
+    return t ? { name: t.name, vocal: t.type === 'vocal' } : undefined;
+  },
+  memberName: id => (openedOrg.value?.members?.find(m => m.id === id)?.user as { name?: string } | undefined)?.name,
+};
+/** Où est l'utilisateur au moment de l'envoi : la page derrière le dock, et ce qui est ouvert par-dessus. */
+const locationLine = (): string => buildLocationLine(describeRoute(route, locationLookup), openLayers());
 
 /** Brouillon des pièces jointes (« Joindre ») : celui de la conversation, ou « nouvelle » tant qu'elle n'existe pas. */
 const attachScope = computed(() => activeSessionId.value ?? null);
@@ -914,7 +928,7 @@ const sendMessage = async () => {
     const text = inputMsg.value.trim();
     if (!text) return;
     inputMsg.value = '';
-    if (!(await runtime.send(withContext(text)))) inputMsg.value = text;
+    if (!(await runtime.send(composeOutgoing(text, props.context ?? null, [], locationLine())))) inputMsg.value = text;
     else if (props.context) emit('context-used');
     await scrollToBottom();
     return;
@@ -929,7 +943,7 @@ const sendMessage = async () => {
   // avec ses outils). Un extrait de MP n'y est jamais copié : il n'est proposé que sur le runtime.
   // Un extrait resté d'un passage sur le runtime est retiré sans être envoyé.
   const taken = takeDraft(activeSessionId.value);
-  const text = composeOutgoing(typed, props.context ?? null, taken.refs);
+  const text = composeOutgoing(typed, props.context ?? null, taken.refs, locationLine());
   taken.commit();
   if (props.context) emit('context-used');
 

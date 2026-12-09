@@ -653,6 +653,7 @@ import { isAbortError } from '@/services/transfers/transferManager';
 import FolderCard from '../components/SpaceFiles/FolderCard.vue';
 import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
 import { buildFolderContext } from '@/services/agentDock/folderContext';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import FileCard from '../components/SpaceFiles/FileCard.vue';
 import FileViewer from '../components/popup/FileViewer.vue';
 import type { StoredFile, Folder } from '@/types/types';
@@ -1937,4 +1938,8 @@ const formatDate = (date: string | Date) => {
     });
 };
 
+
+// Synco AI sait dans quel dossier on est, et quel fichier est ouvert (information seulement).
+useLocationLayer('space-files-folder', () => `Dossier « ${['Racine', ...breadcrumbs.value.map(f => f.name)].join(' / ')} »`);
+useLocationLayer('space-files-viewer', () => (selectedFileForViewer.value ? `Fichier ouvert « ${selectedFileForViewer.value.originalName} » (réf. file:${selectedFileForViewer.value.id})` : null));
 </script>

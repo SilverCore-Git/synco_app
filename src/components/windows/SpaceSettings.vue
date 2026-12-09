@@ -140,6 +140,7 @@
 import { getWorkspaceKey, shareWorkspaceKeyWithMissingMembers } from '@/assets/utils/workspaceCrypto';
 
 import { ref, reactive, computed, watch } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import type { OrgMember, WorkSpace } from '@/types/types';
 import SaveUpdateOverlay from '../overlay/SaveUpdateOverlay.vue';
@@ -394,6 +395,10 @@ const removeMember = async (id: string) => {
 
 };
 
+// Synco AI sait quelle fenêtre est ouverte, et sur quel onglet (information seulement).
+useLocationLayer('space-settings', () => (props.isOpen
+    ? `Paramètres de l'espace « ${props.space.name} » › ${tabs.find(t => t.id === activeTab.value)?.label ?? activeTab.value}`
+    : null));
 </script>
 
 <style scoped>

@@ -160,6 +160,7 @@
 <script lang="ts" setup>
 
 import { ref, reactive, computed, watch } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Popup from '@/components/Popup.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
@@ -339,6 +340,8 @@ const saveSettings = async () => {
 
 watch(() => openedOrg.value?.id, () => resetChanges());
 
+// Onglet des paramètres Synco AI de l'organisation, précisé à Synco AI (information seulement).
+useLocationLayer('org-ai-settings-tab', () => `Onglet « ${tabs.find(t => t.id === tab.value)?.label ?? tab.value} » des paramètres Synco AI`);
 </script>
 
 <style scoped>

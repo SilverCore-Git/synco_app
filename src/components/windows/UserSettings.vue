@@ -437,6 +437,7 @@
 <script setup lang="ts">
 
 import { ref, reactive, watch, computed } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import ProfileUploader from '../common/ProfileUploader.vue';
 import ConfirmDelete from '../common/ConfirmDelete.vue';
@@ -789,6 +790,10 @@ const closeDeveloperView = () => {
     activeTab.value = 'account';
 };
 
+// Synco AI sait quelle fenêtre est ouverte, et sur quel onglet (information seulement).
+useLocationLayer('user-settings', () => (props.isOpen
+    ? `Paramètres du compte › ${activeTab.value === 'developer' ? 'Développeur' : (baseTabs.find(t => t.id === activeTab.value)?.label ?? activeTab.value)}`
+    : null));
 </script>
 
 <style scoped>

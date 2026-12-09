@@ -133,9 +133,16 @@ export function buildRefsLine(refs: AttachedRef[]): string {
 }
 
 /** Message complet hors runtime : la demande, le contexte de l'élément, puis les références jointes. */
-export function composeOutgoing(text: string, ctx: AgentContext | null, refs: AttachedRef[]): string {
+export function composeOutgoing(text: string, ctx: AgentContext | null, refs: AttachedRef[], location?: string): string {
     const base = composeFirstMessage(text, ctx);
-    return refs.length ? `${base}\n\n${buildRefsLine(refs)}` : base;
+    const withRefs = refs.length ? `${base}\n\n${buildRefsLine(refs)}` : base;
+    return location ? `${withRefs}\n\n${location}` : withRefs;
+}
+
+/** La ligne de position (`buildLocationLine`) n'est jamais montrée : elle termine le message, sur une seule ligne. */
+function stripLocation(content: string): string {
+    const i = content.lastIndexOf('\n\nPosition : ');
+    return i >= 0 && !content.slice(i + 2).includes('\n') ? content.slice(0, i) : content;
 }
 
 /** Suggestions d'une nouvelle conversation sans élément en contexte. */
@@ -146,7 +153,8 @@ export const GENERIC_SUGGESTIONS: AgentSuggestion[] = [
 ];
 
 /** Sépare, à l'affichage, la demande de l'utilisateur du bloc de contexte ajouté par `composeFirstMessage`. */
-export function splitContext(content: string): { text: string; contextLine: string | null } {
+export function splitContext(raw: string): { text: string; contextLine: string | null } {
+    const content = stripLocation(raw);
     const marks = ['\n\nContexte : ', '\n\nPièces jointes : '].map(m => content.indexOf(m)).filter(i => i >= 0);
     if (!marks.length) return { text: content, contextLine: null };
     const i = Math.min(...marks);

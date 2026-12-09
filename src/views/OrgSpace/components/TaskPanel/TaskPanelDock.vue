@@ -168,6 +168,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Popup from '@/components/Popup.vue';
 import TaskDetails from './TaskDetails.vue';
 import TaskCreateForm from './TaskCreateForm.vue';
@@ -603,6 +604,12 @@ const barDue = (task: Task) => {
     if (days === 1) return 'Demain';
     return due.toLocaleDateString('fr-FR', days < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' });
 };
+
+// Synco AI sait quelles tâches ou quels évènements sont ouverts dans le panneau (information seulement).
+useLocationLayer('task-panels', () => {
+    const open = expandedPanels.value.map(p => `${p.event ? 'Évènement' : 'Tâche'} « ${panelTitle(p)} »${p.task?.id ? ` (réf. task:${p.task.id})` : ''}`);
+    return open.length ? `Panneau ouvert : ${open.join(', ')}` : null;
+});
 </script>
 
 <style scoped>

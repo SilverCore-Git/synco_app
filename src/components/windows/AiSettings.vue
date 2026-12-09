@@ -145,6 +145,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import AgentTab from './aiSettings/AgentTab.vue';
 import StatsTab from './aiSettings/StatsTab.vue';
@@ -279,6 +280,8 @@ const copyDiagnostic = async () => {
 watch(() => props.show, open => {
     if (open) { tab.value = 'stats'; localLLM.prepare(); refreshDisk(); }
 });
+// Synco AI sait quelle fenêtre est ouverte, et sur quel onglet (information seulement).
+useLocationLayer('ai-settings', () => (props.show ? `Réglages personnels de Synco AI › ${tabs.find(t => t.id === tab.value)?.label ?? tab.value}` : null));
 </script>
 
 <style scoped>
