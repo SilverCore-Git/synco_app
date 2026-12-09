@@ -27,24 +27,9 @@
             </p>
         </template>
 
-        <!-- Pied du cadre (AISettingsSection) : comme les autres pages de paramètres, hors de la zone qui défile. -->
-        <Teleport defer to="#ai-settings-footer">
-            <Transition name="fade-bottom">
-                <footer v-if="dirtyFeatures.length" class="p-4 bg-(--bg2)/80 backdrop-blur-xl border-t border-(--border-color) flex flex-col sm:flex-row sm:items-center gap-3 z-20" role="status" aria-live="polite">
-                    <div class="flex-1 min-w-0 flex items-start gap-2 text-sm text-(--text) leading-snug">
-                        <i class="bi shrink-0" :class="totalAffected !== 0 ? 'bi-exclamation-triangle-fill text-amber-500' : 'bi-info-circle text-(--text2)'"></i>
-                        <div class="space-y-1">
-                            <p v-for="a in announcements" :key="a.feature">{{ a.text }}</p>
-                            <p v-if="!announcements.length" class="text-(--text2)">Les modifications prendront effet à l'enregistrement.</p>
-                        </div>
-                    </div>
-                    <div class="flex gap-3 justify-end shrink-0">
-                        <button class="default px-6 py-2.5 rounded-xl text-sm font-medium" :disabled="saving" @click="cancel">Annuler</button>
-                        <button class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="saving ? 'loader' : ''" :disabled="saving" @click="saveAll">Enregistrer les modifications</button>
-                    </div>
-                </footer>
-            </Transition>
-        </Teleport>
+        <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. Le message dit
+             ce que le changement implique (personnes qui perdent l'accès…). -->
+        <SaveUpdateOverlay teleport :show="dirtyFeatures.length > 0" :saving="saving" :message="overlayMessage" :attention="unsaved.attention.value" @close="cancel" @save="saveAll" />
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
@@ -79,6 +64,8 @@ import {
     type PolicyAnnouncement, type WebProvider, type PolicyEvent, type PolicyFeature, type PolicySummary,
 } from '@/services/aiFeaturePolicies';
 import FeaturePolicyCard from './components/FeaturePolicyCard.vue';
+import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import { personOf } from './components/policyMembers';
 
 const toast = useToast();
@@ -143,13 +130,11 @@ const dirtyFeatures = computed(() => FEATURES.filter(f => cardStates.value[f]?.d
 const announcements = computed(() => dirtyFeatures.value
     .map(feature => ({ feature, text: cardStates.value[feature]?.announcement.text ?? null }))
     .filter((a): a is { feature: PolicyFeature; text: string } => !!a.text));
-/** `null` (inconnu d'avance) compte comme une perte possible. */
-const totalAffected = computed(() => dirtyFeatures.value.reduce((n, f) => {
-    const a = cardStates.value[f]?.announcement.affected;
-    return n + (a === null || a === undefined ? 1 : a);
-}, 0));
 
 const saving = ref(false);
+const unsaved = useUnsavedChanges(() => dirtyFeatures.value.length > 0);
+/** Ce que l'enregistrement implique, en une ligne ; sinon le message par défaut de la barre. */
+const overlayMessage = computed(() => (announcements.value.length ? announcements.value.map(a => a.text).join(' ') : null));
 const cancel = () => { for (const f of dirtyFeatures.value) cards.get(f)?.reset(); };
 const saveAll = async () => {
     saving.value = true;

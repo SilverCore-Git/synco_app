@@ -128,10 +128,8 @@
 
                 <div v-if="policyProblem" class="text-sm text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5"></i><span>{{ policyProblem }}</span></div>
 
-                <div class="flex justify-end gap-3" v-if="policyDirty">
-                    <button class="default px-5 py-2.5 rounded-xl text-sm font-medium" :disabled="savingPolicy" @click="resetDraft">Annuler</button>
-                    <button class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="savingPolicy ? 'loader' : ''" :disabled="savingPolicy" @click="savePolicy">Enregistrer</button>
-                </div>
+                <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
+                <SaveUpdateOverlay teleport :show="policyDirty" :saving="savingPolicy" :attention="unsaved.attention.value" @close="resetDraft" @save="savePolicy" />
             </section>
 
         </template>
@@ -147,6 +145,8 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -266,6 +266,7 @@ const runUnpair = async () => {
 
 // Politique
 const savingPolicy = ref(false);
+const unsaved = useUnsavedChanges(policyDirty);
 const policyProblem = ref('');
 const savePolicy = async () => {
     const org = openedOrg.value;
