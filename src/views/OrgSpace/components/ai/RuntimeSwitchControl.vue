@@ -1,9 +1,20 @@
 <template>
     <div v-if="visible" class="inline-flex items-center">
-        <button type="button" class="chip" :disabled="busy || switching" :title="onRuntime ? 'Reprendre cette conversation sur cet appareil' : 'Laisser le runtime de l\'organisation continuer cette conversation'" @click="onClick">
-            <i class="bi text-(--primary)" :class="onRuntime ? 'bi-laptop' : 'bi-hdd-network'"></i>
-            <span class="font-semibold">{{ onRuntime ? 'Revenir en local' : 'Faire tourner sur le runtime' }}</span>
-            <span v-if="onRuntime" class="state" :class="online ? 'state-on' : 'state-off'"><span class="dot"></span>{{ online ? 'En ligne' : 'Hors ligne' }}</span>
+        <button
+            type="button"
+            class="chip"
+            :class="{ 'is-compact': compact, 'is-runtime': onRuntime }"
+            :disabled="busy || switching"
+            :title="onRuntime ? `Sur le runtime (${online ? 'en ligne' : 'hors ligne'}) : reprendre cette conversation sur cet appareil` : 'Laisser le runtime de l\'organisation continuer cette conversation'"
+            :aria-label="onRuntime ? 'Revenir en local' : 'Faire tourner sur le runtime'"
+            @click="onClick"
+        >
+            <i class="bi" :class="onRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>
+            <template v-if="!compact">
+                <span class="font-semibold">{{ onRuntime ? 'Revenir en local' : 'Faire tourner sur le runtime' }}</span>
+                <span v-if="onRuntime" class="state" :class="online ? 'state-on' : 'state-off'"><span class="dot"></span>{{ online ? 'En ligne' : 'Hors ligne' }}</span>
+            </template>
+            <span v-else-if="onRuntime" class="dot dot-badge" :class="online ? 'state-on' : 'state-off'" aria-hidden="true"></span>
         </button>
 
         <Popup :is-open="notice !== null" @close="notice = null">
@@ -42,7 +53,7 @@ import { installSwitchBodyBuilder } from '@/services/aiRuntimeSwitch';
 
 installSwitchBodyBuilder();
 
-const props = defineProps<{ busy?: boolean }>();
+const props = defineProps<{ busy?: boolean; /** Barre d'outils du composeur : icône seule, l'état en pastille. */ compact?: boolean }>();
 const toast = useToast();
 const deps = runtimeDeps();
 
@@ -116,12 +127,24 @@ const onClick = () => {
 
 <style scoped>
 .chip {
-    display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.7rem; border-radius: 0.75rem;
-    font-size: 0.75rem; color: var(--text); background: var(--bg2); border: 1px solid var(--border-color);
-    transition: border-color 0.15s;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2rem;
+    padding: 0 0.55rem;
+    border-radius: 0.6rem;
+    font-size: 0.75rem;
+    color: var(--text2);
+    transition: background-color 0.15s, color 0.15s;
 }
-.chip:hover:not(:disabled) { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-.chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.chip > .bi { font-size: 0.95rem; }
+.chip.is-compact { width: 2rem; justify-content: center; padding: 0; }
+.chip.is-runtime { color: var(--primary); }
+.chip:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dot-badge { position: absolute; top: 0.3rem; right: 0.3rem; width: 0.45rem; height: 0.45rem; box-shadow: 0 0 0 2px var(--bg2); }
 .state { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 10px; font-weight: 700; }
 .state-on { color: var(--primary); }
 .state-off { color: var(--text2); }

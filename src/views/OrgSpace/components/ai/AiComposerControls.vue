@@ -1,67 +1,64 @@
 <template>
-    <div class="w-full max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
-
-        <div class="flex items-center gap-2 min-w-0">
-        <DropDown align="top" contentInerTW="!w-80">
+    <div class="ctl-row">
+        <!-- Menus téléportés dans <body> : au-dessus du dock (colonne 1500, fenêtre 1900, feuille mobile 2000). -->
+        <DropDown align="top" contentInerTW="!w-80" :z-index="MENU_Z">
             <template #trigger>
-                <button type="button" class="chip" :disabled="locked" :title="busy ? 'Impossible de changer pendant une réponse' : 'Choisir le fournisseur et le modèle'">
-                    <i class="bi text-(--primary)" :class="activeMeta.icon"></i>
-                    <span class="font-semibold truncate max-w-48">{{ activeMeta.name }}</span>
-                    <span v-if="activeModelLabel" class="text-(--text2) truncate max-w-40 hidden sm:inline">· {{ activeModelLabel }}</span>
-                    <i class="bi bi-chevron-up text-[10px] text-(--text2)"></i>
+                <button type="button" class="ctl" :disabled="locked" :title="busy ? 'Impossible de changer pendant une réponse' : `Modèle : ${activeMeta.name}${activeModelLabel ? ' · ' + activeModelLabel : ''}`" aria-label="Choisir le fournisseur et le modèle">
+                    <i class="bi" :class="activeMeta.icon"></i>
+                    <span class="ctl-label">{{ activeMeta.name }}</span>
+                    <span v-if="activeModelLabel && !compact" class="ctl-sub">{{ activeModelLabel }}</span>
+                    <i class="bi bi-chevron-down ctl-caret"></i>
                 </button>
             </template>
             <template #content>
-                <div class="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-(--text2)">Fournisseur</div>
+                <p class="menu-title">Fournisseur et modèle</p>
 
                 <template v-for="id in enabledProviders" :key="id">
                     <button type="button" class="row" :class="activeProvider === id ? 'row-active' : ''" @click="pickProvider(id)">
-                        <i class="bi text-base w-5 text-center" :class="metaOf(id).icon"></i>
+                        <i class="bi text-base w-5 text-center text-(--text2)" :class="metaOf(id).icon"></i>
                         <span class="flex-1 min-w-0 text-left">
-                            <span class="block text-xs font-medium truncate">{{ metaOf(id).name }}</span>
-                            <span class="block text-[10px] text-(--text2) truncate">{{ subtitleOf(id) }}</span>
+                            <span class="block text-xs font-semibold truncate">{{ metaOf(id).name }}</span>
+                            <span class="block text-[11px] text-(--text2) truncate">{{ subtitleOf(id) }}</span>
                         </span>
                         <span v-if="id === defaultProvider" class="badge">Défaut</span>
-                        <i v-if="activeProvider === id" class="bi bi-check2 text-(--primary)"></i>
+                        <i v-if="activeProvider === id" class="bi bi-check-lg text-(--primary)"></i>
                     </button>
 
                     <div v-if="id === 'local'" class="ml-5 pl-3 border-l border-(--border-color) mb-1">
                         <button v-for="m in availableModels" :key="m.id" type="button" class="row" :class="activeProvider === 'local' && localLLM.selectedModelId.value === m.id ? 'row-active' : ''" @click="pickLocalModel(m.id)">
                             <span class="flex-1 min-w-0 text-left">
-                                <span class="block text-xs font-medium truncate">{{ m.name }}</span>
-                                <span class="block text-[10px] text-(--text2)">Tier {{ m.tier }} · {{ m.params }}</span>
+                                <span class="block text-xs font-semibold truncate">{{ m.name }}</span>
+                                <span class="block text-[11px] text-(--text2)">Tier {{ m.tier }} · {{ m.params }}</span>
                             </span>
                             <span v-if="localLLM.recommendation.value?.model.id === m.id" class="badge">Recommandé</span>
-                            <i v-if="activeProvider === 'local' && localLLM.selectedModelId.value === m.id" class="bi bi-check2 text-(--primary)"></i>
+                            <i v-if="activeProvider === 'local' && localLLM.selectedModelId.value === m.id" class="bi bi-check-lg text-(--primary)"></i>
                         </button>
                     </div>
                 </template>
             </template>
         </DropDown>
-        <RuntimeSwitchControl :busy="busy" />
-        </div>
 
-        <DropDown align="top" contentInerTW="!w-72">
+        <DropDown align="top" contentInerTW="!w-72" :z-index="MENU_Z">
             <template #trigger>
-                <button type="button" class="chip" :disabled="locked" title="Profondeur de réflexion">
-                    <i class="bi bi-lightbulb text-(--primary)"></i>
-                    <span class="text-(--text2) hidden sm:inline">Réflexion</span>
-                    <span class="font-semibold">{{ currentLevel.name }}</span>
-                    <i class="bi bi-chevron-up text-[10px] text-(--text2)"></i>
+                <button type="button" class="ctl" :disabled="locked" :title="`Profondeur de réflexion : ${currentLevel.name}`" aria-label="Profondeur de réflexion">
+                    <i class="bi bi-lightbulb"></i>
+                    <span class="ctl-label">{{ currentLevel.name }}</span>
+                    <i class="bi bi-chevron-down ctl-caret"></i>
                 </button>
             </template>
             <template #content>
-                <div class="px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-(--text2)">Profondeur de réflexion</div>
+                <p class="menu-title">Profondeur de réflexion</p>
                 <button v-for="level in levels" :key="level.id" type="button" class="row" :class="effort === level.id ? 'row-active' : ''" @click="setReasoningEffort(level.id)">
                     <span class="flex-1 min-w-0 text-left">
-                        <span class="block text-xs font-medium">{{ level.name }}</span>
-                        <span class="block text-[10px] text-(--text2) leading-snug">{{ level.desc }}</span>
+                        <span class="block text-xs font-semibold">{{ level.name }}</span>
+                        <span class="block text-[11px] text-(--text2) leading-snug">{{ level.desc }}</span>
                     </span>
-                    <i v-if="effort === level.id" class="bi bi-check2 text-(--primary)"></i>
+                    <i v-if="effort === level.id" class="bi bi-check-lg text-(--primary)"></i>
                 </button>
             </template>
         </DropDown>
 
+        <RuntimeSwitchControl :busy="busy" compact />
     </div>
 </template>
 
@@ -77,7 +74,9 @@ import {
 } from '@/services/AIService';
 import { getProviderMeta, type AiProviderId, type ReasoningEffort } from '@/services/aiProviders';
 
-const props = defineProps<{ busy?: boolean }>();
+const props = defineProps<{ busy?: boolean; /** Panneau étroit (dock) : le modèle sans son sous-titre. */ compact?: boolean }>();
+/** Au-dessus du dock (fenêtre agrandie 1900, feuille mobile 2000) et des Popup (2000). */
+const MENU_Z = 2100;
 // Tant que le choix de l'utilisateur n'est pas lu, un clic serait écrasé par la valeur du compte.
 const locked = computed(() => props.busy || !aiPrefsReady.value);
 
@@ -132,20 +131,29 @@ const pickLocalModel = (modelId: string) => {
 </script>
 
 <style scoped>
-.chip {
+.ctl-row { display: flex; align-items: center; gap: 0.15rem; min-width: 0; }
+/* Contrôle de la barre d'outils du composeur : même gabarit que « Joindre » et la bascule runtime. */
+.ctl {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0.7rem;
-    border-radius: 0.75rem;
+    gap: 0.4rem;
+    height: 2rem;
+    min-width: 0;
+    padding: 0 0.55rem;
+    border-radius: 0.6rem;
     font-size: 0.75rem;
-    color: var(--text);
-    background: var(--bg2);
-    border: 1px solid var(--border-color);
-    transition: border-color 0.15s, background 0.15s;
+    font-weight: 600;
+    color: var(--text2);
+    transition: background-color 0.15s, color 0.15s;
 }
-.chip:hover:not(:disabled) { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-.chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.ctl > .bi:first-child { font-size: 0.95rem; }
+.ctl:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.ctl:disabled { opacity: 0.45; cursor: not-allowed; }
+.ctl-label { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 8rem; }
+.ctl-sub { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 10rem; }
+.ctl-caret { font-size: 0.6rem; opacity: 0.7; }
+
+.menu-title { padding: 0.4rem 0.6rem 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); }
 
 .row {
     display: flex;
@@ -158,16 +166,15 @@ const pickLocalModel = (modelId: string) => {
     transition: background 0.15s;
 }
 .row:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.row-active { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.row-active { background: color-mix(in srgb, var(--primary) 12%, transparent); }
 
 .badge {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 1px 6px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 0.05rem 0.45rem;
     border-radius: 999px;
     color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
 }
+:is(button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

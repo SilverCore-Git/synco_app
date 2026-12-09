@@ -21,7 +21,6 @@
                 <li v-for="s in g.items" :key="s.id">
                   <button type="button" class="row" :class="{ 'is-current': s.id === entry.sessionId }" :aria-current="s.id === entry.sessionId ? 'true' : undefined" @click="select(s)">
                     <span class="flex items-center gap-2 min-w-0">
-                      <i class="bi bi-robot text-(--primary)"></i>
                       <span class="flex-1 truncate text-sm font-semibold text-(--text)">{{ s.title || 'Nouvelle conversation' }}</span>
                       <time v-if="s.statusChangedAt" class="text-[11px] text-(--text2) shrink-0">{{ when(s.statusChangedAt) }}</time>
                     </span>
@@ -88,8 +87,8 @@ onMounted(() => { win.value?.querySelector<HTMLElement>('textarea, input')?.focu
 .agent-window-scrim { position: fixed; inset: 0; z-index: 1900; display: grid; place-items: center; padding: 3.2rem 2rem 2rem; background: color-mix(in srgb, #000 38%, transparent); }
 .agent-window { width: min(78rem, 100%); height: min(46rem, 100%); display: grid; grid-template-columns: 21rem minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border-color); border-radius: 1.4rem; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5); overflow: hidden; animation: win-in 0.22s ease-out; }
 @media (max-width: 960px) { .agent-window { grid-template-columns: 15rem minmax(0, 1fr); } .agent-window-scrim { padding: 1rem; } }
-.new-btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.85rem; border-radius: 0.8rem; font-size: 0.8rem; font-weight: 700; color: #fff; background: var(--primary); transition: filter 0.15s; }
-.new-btn:hover { filter: brightness(1.1); }
+.new-btn { display: inline-flex; align-items: center; gap: 0.4rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.6rem; font-size: 0.8rem; font-weight: 700; color: #fff; background: var(--primary); transition: filter 0.15s; }
+.new-btn:hover { background: var(--primary-hover); }
 .search { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0.8rem; background: var(--bg); border: 1px solid var(--border-color); }
 .search:focus-within { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
 .row { width: 100%; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.55rem 0.7rem; border-radius: 0.85rem; text-align: left; border: 1px solid transparent; border-left: 3px solid transparent; transition: background-color 0.15s; }

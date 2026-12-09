@@ -7,10 +7,10 @@
   >
     <!-- En-tête : titre, régime, état, puis agrandir / réduire / fermer -->
     <header class="flex items-center gap-1.5 pl-4 pr-2 py-2 border-b border-(--border-color) shrink-0">
-      <span class="agent-mark" aria-hidden="true"><i class="bi bi-robot"></i></span>
+      <span class="agent-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
       <h2 class="flex-1 min-w-0 truncate text-sm font-bold text-(--text)" :title="title">{{ title }}</h2>
       <span v-if="entry.sessionId" class="regime-pill" :class="{ 'is-runtime': isRuntime }" :title="isRuntime ? 'Cette conversation tourne sur le runtime de votre organisation' : 'Cette conversation tourne avec le moteur de cet appareil'">
-        <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-pc-display'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
+        <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
       </span>
       <template v-if="variant === 'dock'">
         <button type="button" class="br-btn" title="Agrandir" aria-label="Agrandir" @click="dock.expand(entry.key)"><i class="bi bi-arrows-angle-expand"></i></button>
@@ -18,8 +18,8 @@
         <button type="button" class="br-btn" title="Fermer" aria-label="Fermer" @click="dock.close(entry.key)"><i class="bi bi-x-lg"></i></button>
       </template>
       <template v-else-if="variant === 'window'">
-        <button type="button" class="win-btn" @click="openFullPage"><i class="bi bi-box-arrow-up-right"></i> Ouvrir la page complète</button>
-        <button type="button" class="win-btn" @click="dock.restoreOpen(entry.key)"><i class="bi bi-arrows-angle-contract"></i> Réduire dans le dock</button>
+        <button type="button" class="br-btn" title="Ouvrir la page complète" aria-label="Ouvrir la page complète" @click="openFullPage"><i class="bi bi-box-arrow-up-right"></i></button>
+        <button type="button" class="br-btn" title="Réduire dans le dock" aria-label="Réduire dans le dock" @click="dock.restoreOpen(entry.key)"><i class="bi bi-arrows-angle-contract"></i></button>
         <button type="button" class="br-btn" title="Fermer" aria-label="Fermer" @click="dock.close(entry.key)"><i class="bi bi-x-lg"></i></button>
       </template>
       <template v-else>
@@ -68,7 +68,7 @@
           <ul class="flex flex-col gap-2">
             <li v-for="(s, i) in suggestions" :key="s.label" class="sugg-wrap" :style="{ '--i': i }">
               <button type="button" class="suggestion" :disabled="disabled" @click="send(s.prompt)">
-                <i class="bi bi-stars text-(--primary)"></i><span>{{ s.label }}</span>
+                <span>{{ s.label }}</span><i class="bi bi-arrow-right sugg-go" aria-hidden="true"></i>
               </button>
             </li>
           </ul>
@@ -145,19 +145,22 @@ function openFullPage(): void {
 </script>
 
 <style scoped>
-.agent-mark { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 0.6rem; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: 0.85rem; flex-shrink: 0; }
-.regime-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
+.agent-mark { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 0.6rem; background: var(--primary); color: #fff; font-size: 0.85rem; flex-shrink: 0; transform: rotate(-6deg); }
+.regime-pill { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.4rem; padding: 0 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; color: var(--text2); background: color-mix(in srgb, var(--text) 7%, transparent); white-space: nowrap; }
 .regime-pill.is-runtime { color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
-.win-btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.7rem; border-radius: 0.7rem; font-size: 0.78rem; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); white-space: nowrap; transition: background-color 0.15s; }
-.win-btn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
-.suggestion { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border-radius: 0.9rem; text-align: left; font-size: 0.8rem; font-weight: 600; color: var(--text); background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s, background-color 0.15s, transform 0.15s; }
-.suggestion:hover:not(:disabled) { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 7%, transparent); transform: translateX(2px); }
+/* Suggestions : lignes de liste au rayon des cartes (0,8 rem), la flèche avance au survol. */
+.suggestion { width: 100%; display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border-radius: 0.8rem; text-align: left; font-size: 0.8rem; font-weight: 600; color: var(--text); background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s, background-color 0.15s; }
+.suggestion > span { flex: 1; min-width: 0; }
+.sugg-go { color: var(--text2); font-size: 0.8rem; transition: transform 0.15s, color 0.15s; }
+.suggestion:hover:not(:disabled) { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.suggestion:hover:not(:disabled) .sugg-go { color: var(--primary); transform: translateX(3px); }
 .suggestion:disabled { opacity: 0.5; cursor: not-allowed; }
 .welcome-mark { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 0.9rem; font-size: 1.15rem; color: #fff; background: var(--primary); box-shadow: 0 10px 24px color-mix(in srgb, var(--primary) 30%, transparent); transform: rotate(-6deg); }
 .sugg-wrap { animation: sugg-in 0.26s ease-out both; animation-delay: calc(var(--i) * 60ms); }
-.resume-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.75rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); transition: background-color 0.15s, transform 0.15s; }
-.resume-link:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); transform: translateX(2px); }
+/* Même gabarit que les contrôles du composeur (2 rem, rayon 0,6 rem). */
+.resume-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.45rem; height: 2rem; padding: 0 0.65rem; border-radius: 0.6rem; font-size: 0.78rem; font-weight: 600; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
+.resume-link:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
 @keyframes sugg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .sugg-wrap { animation: none; } .welcome-mark { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sugg-wrap { animation: none; } .sugg-go { transition: none; } .suggestion:hover:not(:disabled) .sugg-go { transform: none; } }
 :is(button, textarea, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 </style>

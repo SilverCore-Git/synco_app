@@ -34,7 +34,7 @@
         <li v-for="(s, i) in page.items" :key="s.id" class="row-wrap" :style="{ '--i': Math.min(i, 8) }">
           <button type="button" class="row" :class="{ 'is-waiting': stateOf(s).amber }" @click="emit('pick', s.id, titleOf(s))">
             <span class="regime" :class="{ 'is-runtime': s.regime === 'runtime' }" :title="s.regime === 'runtime' ? 'Runtime' : 'Appareil'">
-              <i class="bi" :class="s.regime === 'runtime' ? 'bi-hdd-network' : 'bi-pc-display'"></i>
+              <i class="bi" :class="s.regime === 'runtime' ? 'bi-hdd-network' : 'bi-laptop'"></i>
             </span>
             <span class="flex-1 min-w-0">
               <span class="block truncate text-sm font-semibold text-(--text)">{{ titleOf(s) }}</span>
@@ -108,14 +108,14 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.start { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.75rem 0.9rem; border-radius: 1rem; color: #fff; background: var(--primary); box-shadow: 0 10px 26px color-mix(in srgb, var(--primary) 32%, transparent); transition: transform 0.18s ease-out, filter 0.15s; }
+.start { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.75rem 0.9rem; border-radius: 0.8rem; color: #fff; background: var(--primary); box-shadow: 0 10px 26px color-mix(in srgb, var(--primary) 32%, transparent); transition: transform 0.18s ease-out, filter 0.15s; }
 .start:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
 .start:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
 .start:disabled { opacity: 0.5; cursor: not-allowed; }
-.start-plus { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.7rem; background: color-mix(in srgb, #fff 20%, transparent); font-size: 1rem; flex-shrink: 0; }
+.start-plus { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 0.6rem; background: color-mix(in srgb, #fff 20%, transparent); font-size: 1rem; flex-shrink: 0; }
 .finding { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; font-weight: 700; color: #d97706; }
 .finding-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: #f59e0b; box-shadow: 0 0 0 3px color-mix(in srgb, #f59e0b 25%, transparent); }
-.search { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.8rem; border-radius: 0.9rem; background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s; }
+.search { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.8rem; border-radius: 0.8rem; background: var(--bg2); border: 1px solid var(--border-color); transition: border-color 0.15s; }
 .search:focus-within { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
 .row-wrap { animation: row-in 0.24s ease-out both; animation-delay: calc(var(--i) * 30ms); }
 .row { width: 100%; display: flex; align-items: center; gap: 0.65rem; padding: 0.55rem 0.6rem; border-radius: 0.85rem; text-align: left; border-left: 3px solid transparent; transition: background-color 0.15s, transform 0.15s; }
@@ -130,8 +130,8 @@ onMounted(async () => {
 .tone-error { color: #ef4444; }
 .tone-busy { color: var(--primary); }
 .live-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: var(--primary); animation: pick-pulse 1.2s ease-in-out infinite; }
-.more { display: block; margin: 0.5rem auto 0; padding: 0.45rem 0.9rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); transition: background-color 0.15s; }
-.more:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.more { display: block; margin: 0.5rem auto 0; height: 2rem; padding: 0 0.75rem; border-radius: 0.6rem; font-size: 0.78rem; font-weight: 600; color: var(--text2); transition: background-color 0.15s, color 0.15s; }
+.more:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
 :is(button, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @keyframes row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes pick-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }

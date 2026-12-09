@@ -19,7 +19,7 @@
         @pointerdown="onBarPointerDown($event, e.key)"
       >
         <button type="button" class="flex-1 min-w-0 h-full flex items-center gap-2 pl-3 text-left" :title="`Déplier : ${e.title}`" @click="dock.restoreOpen(e.key)">
-          <span class="agent-mark" aria-hidden="true"><i class="bi bi-robot"></i></span>
+          <span class="agent-mark" aria-hidden="true"><i class="bi bi-stars"></i></span>
           <span class="flex-1 min-w-0 truncate text-sm font-semibold text-(--text)">{{ e.title }}</span>
           <span v-if="stepsLabelOf(e)" class="steps-line" :title="`Avancement : ${stepsLabelOf(e)}`">{{ stepsLabelOf(e) }}</span>
           <span class="state" :class="`tone-${stateOf(e).tone}`">
@@ -27,7 +27,7 @@
             {{ stateOf(e).label }}
           </span>
           <span class="regime" :class="{ 'is-runtime': regimeOf(e) === 'runtime' }" :title="regimeOf(e) === 'runtime' ? 'Runtime' : 'Appareil'">
-            <i class="bi" :class="regimeOf(e) === 'runtime' ? 'bi-hdd-network' : 'bi-pc-display'"></i>
+            <i class="bi" :class="regimeOf(e) === 'runtime' ? 'bi-hdd-network' : 'bi-laptop'"></i>
           </span>
         </button>
         <button type="button" class="br-btn mr-1" :aria-label="`Fermer : ${e.title}`" title="Fermer" @click="dock.close(e.key)"><i class="bi bi-x-lg"></i></button>
@@ -189,7 +189,7 @@ function onBarPointerDown(ev: PointerEvent, key: string): void {
 .agent-bar { position: relative; }
 .agent-bar.is-amber { border-color: #f59e0b; box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 35%, transparent), 0 8px 24px rgba(0, 0, 0, 0.22); }
 .agent-card { width: var(--br-width, 25rem); max-width: 100%; height: min(34.75rem, calc(100dvh - 7rem)); display: flex; flex-direction: column; min-height: 0; transform-origin: bottom right; }
-.agent-mark { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 0.6rem; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: 0.85rem; flex-shrink: 0; }
+.agent-mark { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 0.6rem; background: var(--primary); color: #fff; font-size: 0.85rem; flex-shrink: 0; transform: rotate(-6deg); }
 .state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.7rem; font-weight: 600; white-space: nowrap; color: var(--text2); }
 .tone-attention { color: #f59e0b; }
 .tone-error { color: #ef4444; }
