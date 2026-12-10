@@ -12,8 +12,10 @@ import type { User } from '@/types/types';
 import Notifications from './components/overlay/Notifications.vue';
 import TransfersPanel from './components/overlay/TransfersPanel.vue';
 import TaskPanelDock from './views/OrgSpace/components/TaskPanel/TaskPanelDock.vue';
+import AgentDockColumn from './components/agentDock/AgentDockColumn.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
+import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
 import V4MigrationDialog from './components/e2ee/V4MigrationDialog.vue';
 import ConnectionStatusBanner from './components/overlay/ConnectionStatusBanner.vue';
 import RateLimitOverlay from './components/overlay/RateLimitOverlay.vue';
@@ -93,6 +95,7 @@ const pinLoading = ref<boolean>(false);
 const { initPeer, answerFromNotification: answerCallFromNotification } = useSecurePeer();
 
 import router from '@/router';
+import { bannedMayShowRoute } from '@/services/myData';
 import { openedOrg } from '@/assets/var';
 import { dmRouteForUser } from '@/assets/utils/dmRoute';
 import { SoundService } from '@/services/SoundService';
@@ -117,6 +120,9 @@ watch(() => E2EEUnloked.value, (isUnlocked) => {
     discardV3Migration();
   }
 });
+
+// Compte banni : l'écran de bannissement, sauf sur la route « Mes données » (PC123).
+const bannedShowsRoute = computed(() => bannedMayShowRoute(router.currentRoute.value.name));
 
 const authenticated = ref<boolean>(false);
 // Vrai une fois que Keycloak a répondu (session restaurée ou non) : avant, on ne sait pas encore s'il faut
@@ -872,7 +878,10 @@ onMounted(async () => {
       ref="brDockEl"
       class="fixed bottom-[calc(1rem+var(--br-lift,0px))] right-4 z-[1500] flex flex-col items-end gap-3 max-h-[calc(100dvh-5rem-var(--br-lift,0px))] pointer-events-none transition-[bottom] duration-300 ease-out"
     >
-      <TaskPanelDock v-if="authenticated && user" />
+      <!-- Seulement après le code PIN (E2EEUnloked) : avant, le dock montrait déjà les conversations et les tâches
+           (titres, bulles « en attente »), et sa synchro tournait sur une session verrouillée. -->
+      <TaskPanelDock v-if="authenticated && user && E2EEUnloked" />
+      <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
       <TransfersPanel />
     </div>
     <ConnectionStatusBanner />
@@ -886,7 +895,9 @@ onMounted(async () => {
          est banni en cours de session, cet écran remplace immédiatement
          l'app. Il arrive donc bien avant l'écran de code PIN. -->
     <div v-if="banned" class="flex-1 min-h-0 w-full">
-      <BannedScreen />
+      <!-- PC123 : la seule page qu'un compte banni peut ouvrir est « Mes données » (droit d'accès, d'export et d'effacement). -->
+      <RouterView v-if="bannedShowsRoute" />
+      <BannedScreen v-else />
     </div>
 
     <!-- Écran de connexion Tauri (bureau) : authenticated est déjà à false
@@ -967,6 +978,9 @@ onMounted(async () => {
 
           <!-- Mise à jour de l'app desktop (tauri-plugin-updater), inerte hors Tauri -->
           <UpdateAvailable v-if="isLoaded" />
+
+          <!-- Version minimale de l'app publiée par l'API (PC107) : bandeau non bloquant -->
+          <MinVersionBanner v-if="isLoaded" />
 
           <!-- Migration v3 → v4 acceptée sur l'écran de déverrouillage : reprend avec les clés déjà ouvertes -->
           <V4MigrationDialog v-if="isLoaded" takes-handoff />

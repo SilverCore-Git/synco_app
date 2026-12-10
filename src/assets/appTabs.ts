@@ -92,6 +92,9 @@ const SETTINGS_TITLES: Record<string, string> = {
     OrgSettingsWebhooks: 'Paramètres · Webhooks',
     OrgSettingsRoles: 'Paramètres · Rôles',
     OrgSettingsAI: 'Paramètres · IA',
+    OrgSettingsAIMembers: 'Paramètres · IA · Membres',
+    OrgSettingsAIRuntime: 'Paramètres · IA · Runtime',
+    OrgSettingsAISecurity: 'Paramètres · IA · Sécurité',
     OrgSettingsStorage: 'Paramètres · Stockage',
     OrgSettingsStats: 'Paramètres · Statistiques',
 };

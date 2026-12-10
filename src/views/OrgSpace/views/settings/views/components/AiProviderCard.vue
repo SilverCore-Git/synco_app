@@ -23,8 +23,10 @@
         <div v-if="form.enabled" class="px-5 pb-5 pt-1 space-y-5 border-t border-(--border-color)/60">
 
             <div v-if="meta.needsKey" class="space-y-2 pt-4">
-                <label class="text-xs font-semibold text-(--text)">Clé API</label>
-                <div class="relative group">
+                <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''"
+                    :placeholder="form.hasApiKey && !form.removeKey ? '•••••••••••• (clé configurée, collez pour remplacer)' : 'Collez votre clé'" />
+                <label v-else class="text-xs font-semibold text-(--text)">Clé API</label>
+                <div v-if="!connectKind" class="relative group">
                     <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2) group-focus-within:text-(--primary) transition-colors">
                         <i class="bi bi-key-fill"></i>
                     </div>
@@ -74,6 +76,21 @@
                 </select>
                 <input v-if="!modelOptions.length || modelSelection === '__manual__'" v-model="form.modelId" type="text" :placeholder="meta.defaultModel || 'Ex: llama3.1:8b'"
                     class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                <div class="pt-3 space-y-2">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label class="space-y-1.5 block">
+                            <span class="text-xs font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Modèle économique <span class="font-normal text-(--text2)">(facultatif)</span></span>
+                            <input v-model="form.lightModelId" type="text" placeholder="Ex : un modèle « mini »"
+                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                        </label>
+                        <label class="space-y-1.5 block">
+                            <span class="text-xs font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Modèle puissant <span class="font-normal text-(--text2)">(facultatif)</span></span>
+                            <input v-model="form.strongModelId" type="text" placeholder="Ex : le plus capable du fournisseur"
+                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                        </label>
+                    </div>
+                    <p class="text-[11px] text-(--text2) leading-relaxed">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
+                </div>
                 <p v-if="meta.id === 'gateway' && loadingModels" class="text-xs text-(--text2)">
                     <i class="bi bi-arrow-repeat animate-spin mr-1"></i> Récupération des modèles disponibles sur Ollama...
                 </p>
@@ -107,11 +124,14 @@
 import { computed, ref, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';
-import type { AiProviderMeta } from '@/services/aiProviders';
+import { isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
+import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
 
 export interface ProviderForm {
     enabled: boolean;
     modelId: string;
+    lightModelId: string;
+    strongModelId: string;
     endpointUrl: string;
     gatewayUrl: string;
     apiKey: string;
@@ -129,6 +149,7 @@ const props = defineProps<{
 defineEmits<{ (e: 'learn-more'): void }>();
 
 const showKey = ref(false);
+const connectKind = computed<ConnectableKind | null>(() => (isConnectableKind(props.meta.id) ? props.meta.id : null));
 const gatewayModels = ref<string[]>([]);
 const loadingModels = ref(false);
 const modelsError = ref('');

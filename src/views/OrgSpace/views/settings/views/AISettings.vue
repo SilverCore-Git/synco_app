@@ -1,13 +1,13 @@
 <template>
 
-    <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
+    <div class="flex flex-col h-full w-full overflow-clip bg-(--bg3) text-(--text)">
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
             <div class="max-w-5xl mx-auto space-y-12">
 
                 <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Configuration de Synco AI</h3>
+                    <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs</h3>
                     <p class="text-sm text-(--text2)">Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.</p>
                 </div>
 
@@ -50,6 +50,22 @@
                         <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
                     </section>
 
+                    <section class="space-y-4">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
+                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
+                            Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
+                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans la page « Fournisseurs des membres ».
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
+                                class="relative flex items-center gap-2 px-4 py-2 rounded-full border text-sm cursor-pointer transition-colors"
+                                :class="personalKinds.includes(k) ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2)'">
+                                <input type="checkbox" class="sr-only" :checked="personalKinds.includes(k)" @change="togglePersonalKind(k)" />
+                                <i class="bi" :class="personalKinds.includes(k) ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ PERSONAL_KIND_META[k].name }}
+                            </label>
+                        </div>
+                    </section>
+
                     <section class="space-y-6">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
@@ -84,21 +100,8 @@
             </div>
         </main>
 
-        <Transition name="fade-bottom">
-            <footer 
-                v-if="hasChanges" 
-                class="p-4 bg-(--bg2)/80 backdrop-blur-xl border-t border-(--border-color) flex justify-end gap-3 z-20"
-            >
-                <button @click="resetChanges" class="default px-6 py-2.5 rounded-xl text-sm font-medium">Annuler</button>
-                <button
-                    @click="saveSettings"
-                    class="primary px-6 py-2.5 rounded-xl text-sm font-medium"
-                    :class="saving ? 'loader' : ''"
-                >
-                    Enregistrer les modifications
-                </button>
-            </footer>
-        </Transition>
+        <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
+        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
 
 
     <Popup :is-open="showLearnMorePopup" @close="showLearnMorePopup = false">
@@ -127,17 +130,20 @@
 <script lang="ts" setup>
 
 import { ref, reactive, computed, watch } from 'vue';
+import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
-import { ensureAiSessionKey } from '@/services/AiSessionKeyService';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import {
-    AI_PROVIDERS, normalizeAiConfig, type AiProviderId, type ReasoningEffort,
+    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
+import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
 const toast = useToast();
+
 
 const saving = ref<boolean>(false);
 const showLearnMorePopup = ref<boolean>(false);
@@ -158,6 +164,8 @@ const buildForms = (): Record<AiProviderId, ProviderForm> => {
         return [meta.id, {
             enabled: !!entry?.enabled,
             modelId: entry?.modelId || '',
+            lightModelId: entry?.lightModelId || '',
+            strongModelId: entry?.strongModelId || '',
             endpointUrl: entry?.endpointUrl || '',
             gatewayUrl: entry?.gatewayUrl || '',
             apiKey: '',
@@ -172,17 +180,22 @@ const forms = reactive<Record<AiProviderId, ProviderForm>>(buildForms());
 const initialConfig = () => normalizeAiConfig(openedOrg.value?.activeModules?.aiConfig);
 const defaultProvider = ref<AiProviderId>(initialConfig().defaultProvider);
 const reasoningEffort = ref<ReasoningEffort>(initialConfig().reasoningEffort);
+// Types de fournisseur que les membres peuvent ajouter eux-mêmes (15 §12.2) ; absent côté serveur = tous.
+const personalKinds = ref<PersonalProviderKind[]>([...allowedPersonalKinds(initialConfig())]);
+const togglePersonalKind = (k: PersonalProviderKind) => {
+    personalKinds.value = personalKinds.value.includes(k) ? personalKinds.value.filter(x => x !== k) : [...personalKinds.value, k];
+};
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
 // Un défaut désactivé ou jamais choisi retombe sur le premier fournisseur activé.
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
 
-type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'endpointUrl' | 'gatewayUrl'>;
+type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
 
-const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort) => JSON.stringify({
-    def, effort,
-    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
+const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort, kinds: readonly string[]) => JSON.stringify({
+    def, effort, kinds: [...kinds].sort(),
+    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
 });
 
 const hasChanges = computed(() => {
@@ -190,18 +203,19 @@ const hasChanges = computed(() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
             const e = cfg.providers[p.id];
-            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
+            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
         })) as Record<AiProviderId, SnapForm>;
     })();
     const initial = initialConfig();
     const keysTouched = AI_PROVIDERS.some(p => forms[p.id].apiKey !== '' || forms[p.id].removeKey);
-    return keysTouched || snapshot(forms, effectiveDefault.value, reasoningEffort.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort);
+    return keysTouched || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
 });
 
 const resetChanges = () => {
     Object.assign(forms, buildForms());
     defaultProvider.value = initialConfig().defaultProvider;
     reasoningEffort.value = initialConfig().reasoningEffort;
+    personalKinds.value = [...allowedPersonalKinds(initialConfig())];
 };
 
 const validate = (): string | null => {
@@ -232,25 +246,15 @@ const saveSettings = async () => {
 
     saving.value = true;
 
-    // Provisionne (ou récupère) la clé de session IA chiffrée AVANT d'activer le provider 'gateway' —
-    // sans ça, un membre pourrait se retrouver avec la passerelle choisie mais aucune clé, et son premier
-    // chat échouerait silencieusement (cf. E2EE_PLAN.md §6). Idempotent.
-    if (forms.gateway.enabled) {
-        try {
-            await ensureAiSessionKey(openedOrg.value!.id);
-        } catch (keyErr: any) {
-            toast.show(keyErr?.message || "Impossible de provisionner la clé de session IA chiffrée pour cette organisation.", 'error');
-            saving.value = false;
-            return;
-        }
-    }
-
     try {
         const providers = Object.fromEntries(AI_PROVIDERS.map(meta => {
             const f = forms[meta.id];
             return [meta.id, {
                 enabled: f.enabled,
                 modelId: f.modelId,
+                // Vide = palier absent (retombe sur le modèle habituel).
+                lightModelId: f.lightModelId,
+                strongModelId: f.strongModelId,
                 endpointUrl: f.endpointUrl,
                 gatewayUrl: f.gatewayUrl,
                 // undefined = clé inchangée, null = suppression explicite.
@@ -258,7 +262,10 @@ const saveSettings = async () => {
             }];
         }));
 
-        const aiConfig = { defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers };
+        const aiConfig = {
+            defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers,
+            personalProviders: { allowedKinds: personalKinds.value },
+        };
         const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
 
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}`, {
@@ -293,6 +300,8 @@ const saveSettings = async () => {
 
 watch(() => openedOrg.value?.id, () => resetChanges());
 
+
+const unsaved = useUnsavedChanges(hasChanges);
 </script>
 
 <style scoped>

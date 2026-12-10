@@ -28,8 +28,10 @@
 
         </header>
 
-        <!-- flex-1 min-h-0 (et non h-full) : sous l'en-tête, h-full dépassait de sa hauteur vers le bas -->
-        <main class="flex-1 min-h-0 w-full overflow-auto bg-(--bg3) relative">
+        <!-- flex-1 min-h-0 (et non h-full) : sous l'en-tête, h-full dépassait de sa hauteur vers le bas.
+             overflow-clip : chaque page défile dans son propre <main> ; le cadre ne défile jamais, même sous un
+             focus ou un scrollIntoView (sinon double défilement et vide sous la page). -->
+        <main class="flex-1 min-h-0 w-full overflow-clip bg-(--bg3) relative">
             <RouterView v-slot="{ Component }">
                 <Transition :name="isLittleScreen ? mobilePageTransition : 'view-swap'">
                     <component :is="Component" :key="route.name" />
@@ -46,7 +48,7 @@
 import { computed, inject, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from './settings';
+import { settingOfRoute, settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from './settings';
 import { useSettingsAccess, ORG_SETTINGS_PERMISSIONS } from '@/composables/useSettingsAccess';
 import { usePermissions } from '@/composables/usePermissions';
 import { openedOrg, isLittleScreen } from '@/assets/var';
@@ -64,8 +66,11 @@ const { canOpenSettings, canSeeStats, statsScopes } = useSettingsAccess(orgId);
 const canSeeView = (view: settingsView) => (view.route === STATS_SETTINGS_ROUTE ? canSeeStats.value : can(view.permission));
 
 
+// Une sous-page (Synco AI › Runtime) garde l'icône de son entrée et ajoute son nom au titre.
 const setting = computed(() => {
-    return settingsViews.find(view => view.route == route.name);
+    const found = settingOfRoute(route.name);
+    if (!found) return undefined;
+    return { ...found.view, route: String(route.name), name: found.child ? `${found.view.name} · ${found.child.name}` : found.view.name };
 })
 
 // Rejoué à chaque onglet : SettingsLayout n'est plus recréé en changeant d'onglet (clé de vue d'OrgLayout).

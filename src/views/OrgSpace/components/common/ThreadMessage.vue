@@ -63,6 +63,12 @@
                         <div class="max-w-md opacity-70 pointer-events-none text-[11px] truncate">
                             {{ messagePreview(msg.replyMessage?.content) }}
                         </div>
+                        <i
+                            v-if="replyAgentMark"
+                            class="bi shrink-0 text-[10px]"
+                            :class="replyAgentMark.warning ? 'bi-exclamation-triangle-fill text-amber-500' : 'bi-stars text-(--primary)/70'"
+                            :title="replyAgentMark.title"
+                        />
 
                     </div>
 
@@ -238,6 +244,14 @@
                                 <LinkPreview v-else :content="forwarded ? forwarded.note : msg.content" />
                                 <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                 <MessageAuthBadge v-if="!msg.isWebhook && channel.authenticatedMessages" :state="msg.authState" />
+                                <AgentMessageMark v-if="!msg.isWebhook" :mark="msg.agentMark" :auth-state="msg.authState" :sender-name="msg.sender?.name" />
+                                <p
+                                    v-if="staleKey"
+                                    class="mt-0.5 flex items-center gap-1 text-[11px] text-(--text2)/80"
+                                    title="Ce message a été écrit après un renouvellement de la clé du salon, avec une clé antérieure. Le serveur aurait dû le refuser : il peut venir d'un ancien membre."
+                                >
+                                    <i class="bi bi-key" /> Chiffré avec une ancienne clé du salon
+                                </p>
                             </div>
                             
                             <!-- Message reactions -->
@@ -300,6 +314,7 @@ import getColorByStatus from '@/assets/utils/getColorByStatus';
 import { computed, nextTick, ref, watch } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import useResponse from '@/composables/useResponse';
+import { askSynco, canAskSynco } from '@/composables/useAskSynco';
 import MessageReactions from '@/components/common/MessageReactions.vue';
 import MessageActionSheet, { type SheetAction } from '@/components/common/MessageActionSheet.vue';
 import { useLongPress } from '@/composables/useLongPress';
@@ -307,7 +322,10 @@ import type { Message } from '@/types/types';
 import MessageAttachments from './MessageAttachments.vue';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
-import { clientMsgIdOf, encryptThreadMessageV2, revisionOf } from '@/assets/utils/messageAuth';
+import AgentMessageMark from './AgentMessageMark.vue';
+import { agentPreviewMark } from './agentMessageMark';
+import { clientMsgIdOf, encryptThreadMessageV2, encryptThreadMessageV3, revisionOf } from '@/assets/utils/messageAuth';
+import { isM3Iv } from '@/assets/utils/agentMessage';
 import MarkdownRender from '../../views/MarkdownRender.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import { user } from '@/assets/var';
@@ -343,7 +361,15 @@ const props = defineProps<{
     isReadOnly?: boolean;
     isStacked?: boolean;
     isEditing?: boolean;
+    /** Écrit sous une clé plus ancienne qu'un message antérieur (docs/plan/14 §6) : ligne d'avertissement discrète. */
+    staleKey?: boolean;
 }>();
+
+/** Marque « avec Synco AI » du message cité (aperçu, 12 §4.3). */
+const replyAgentMark = computed(() => {
+    const r = props.msg.replyMessage;
+    return r ? agentPreviewMark({ mark: r.agentMark, authState: r.authState, senderName: r.sender?.name }) : null;
+});
 
 const emit = defineEmits<{
     (e: 'edit-start'): void;
@@ -417,6 +443,13 @@ const dropdownBtns: DropdownBtn[] = [
         label: "Répondre",
         func: (msg: Message) => setMessageWillBeResponded(msg),
         show: () => true
+    },
+    {
+        icon: "bi-stars",
+        tooltip: "demander à Synco AI",
+        label: "Demander à Synco AI",
+        func: (msg: Message) => { askSynco({ kind: 'message', id: String(msg.id), name: 'Message de ' + (msg.sender?.name ?? 'un membre'), detail: 'Salon', content: msg.content }); },
+        show: (msg: Message) => canAskSynco() && !msg.isWebhook && !!msg.content
     },
     {
         icon: "bi-send-fill",
@@ -634,7 +667,8 @@ const saveEdit = async () => {
     const threadId = channel.id.value;
     const originalId = clientMsgIdOf(props.msg.iv);
     const { ciphertext, iv } = channel.authenticatedMessages && threadId && user.value?.id && originalId
-        ? await encryptThreadMessageV2(content, key, { threadId, senderId: user.value.id }, originalId, revisionOf(props.msg.iv) + 1)
+        // Révision d'un message de l'agent (m3) : reste m3 d'auteur `ai`, la mention ne disparaît pas (12 §4.3).
+        ? await (isM3Iv(props.msg.iv) ? encryptThreadMessageV3 : encryptThreadMessageV2)(content, key, { threadId, senderId: user.value.id }, originalId, revisionOf(props.msg.iv) + 1)
         : await encryptMessageWithContentKey(content, key);
 
     channel.edit(props.msg.id, ciphertext, iv, extractReferenceTokens(content));

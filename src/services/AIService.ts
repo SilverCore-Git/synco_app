@@ -1,4 +1,5 @@
 import { openedOrg, user } from '@/assets/var';
+import { aiFetch } from '@/services/agent/aiFetch';
 import { localLLM } from './LocalLLMService';
 import { computed, ref, watch } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
@@ -7,15 +8,18 @@ import {
     type AiProviderId, type AiUserPrefs, type ReasoningEffort, type SessionRegime,
 } from './aiProviders';
 import sfetch from '@/assets/utils/sfetch';
-import { keycloak } from '@/assets/keycloak';
-import { encryptForPeer, decryptFromPeer, privateKey, encryptAiField, decryptAiField } from '@/assets/utils/crypto';
-import { ensureAiSessionKey, getAiSessionKeyRawBase64, AiSessionKeyUnavailableError } from './AiSessionKeyService';
-import { assertAllowedGateway } from './aiGatewayPolicy';
+import { encryptForPeer, decryptFromPeer, privateKey, decryptAiField, encryptAiField } from '@/assets/utils/crypto';
+import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conversation/transcript';
+import { subtaskPartsFromHistory } from './aiRuntime/conversation/subagentFrames';
+import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
+import { assertAllowedGateway, parseGatewayUrl } from './aiGatewayPolicy';
 import { ToolCallStreamParser, type ParsedEvent } from './agent/toolCallParser';
+import { memoryForTurn, memoryOffered, serverMemoryContext, stripInjectedMemory } from './agent/memoryInjection';
+import { defaultMemoryDeps } from './aiMemory/memoryDefaults';
 import { startClientAgentTurn, resumeClientAgentTurn, type ClientAgentDeps, type ClientDecision, type PendingClientTool } from './agent/clientAgent';
 
 export interface AIProviderConfig {
-    provider: 'local' | 'openai' | 'gemini' | 'mistral' | 'custom' | 'gateway';
+    provider: 'local' | 'openai' | 'gemini' | 'mistral' | 'anthropic' | 'custom' | 'gateway';
     apiKey?: string;
     endpointUrl?: string;
     /** URL de la Synco AI Gateway auto-hébergée (provider 'gateway' uniquement). */
@@ -52,6 +56,12 @@ const sessionProviderOverride = ref<AiProviderId | null>(null);
 const activeSessionRegime = ref<SessionRegime | null>(null);
 /** La conversation ouverte a été enregistrée en clair (ancien format, sans enveloppe E2EE) — audit FC7. */
 const activeSessionLegacyPlain = ref(false);
+/**
+ * Conversation affichée mais illisible ici (clé manquante, déchiffrement en échec, format inconnu) : ce qui
+ * s'affiche est un message de remplacement, jamais l'historique. Toute écriture est refusée (`syncSession`),
+ * sinon la synchro écraserait l'historique réel.
+ */
+export const activeSessionReadOnly = ref(false);
 
 /** Convertit les événements du parseur en ce que consomment les appelants de chat() : du texte ou un `tool_call`. */
 function* toolStream(events: ParsedEvent[]): Generator<any> {
@@ -118,6 +128,10 @@ export class AIService {
             return localLLM.chat(messages);
         }
 
+        if (conf.provider === 'gateway') {
+            return this.chatGateway(messages);
+        }
+
         if (conf.provider === 'gemini') {
             return this.chatGemini(messages);
         }
@@ -126,42 +140,48 @@ export class AIService {
     }
 
     /**
-     * Appel direct navigateur → passerelle, sans passer par sfetch (qui cible toujours
-     * VITE_API_URL) : on attache le même token Keycloak à la main, exactement comme sfetch le
-     * ferait, mais vers une origine arbitraire (l'URL de la Synco AI Gateway auto-hébergée).
-     * Porte aussi la clé de session IA de l'org (X-Session-Key) — la passerelle en a besoin pour
-     * déchiffrer/chiffrer les champs sensibles avant/après son propre appel à synco_api, cf.
-     * E2EE_PLAN.md §3-4. `synco_api` ne voit jamais cette clé (appel direct navigateur→gateway).
+     * Appel du modèle de la passerelle auto-hébergée par la BOUCLE LOCALE (comme `custom`, L11) : la
+     * passerelle n'est plus qu'un proxy LLM. L'API émet un ticket `sgt1` court lié à l'utilisateur et à
+     * l'org (`POST /ai/gateway-ticket`) ; le navigateur le présente en `Authorization: Bearer` sur
+     * `/v1/chat/completions`. Ni jeton Keycloak ni clé de session IA ne partent vers la passerelle.
      *
-     * `gatewayUrl` vient d'activeModules.aiConfig, lu tel quel depuis la réponse de l'API : un
-     * détenteur de ORG_AI (ou l'opérateur/un intrus côté synco_api, sans toucher la base) peut la
-     * pointer vers un serveur arbitraire, qui recevrait alors le jeton Keycloak complet de chaque
-     * membre et la clé de session IA en clair. `assertAllowedGateway` valide la forme de l'URL et,
-     * si l'origine n'est pas déjà fiable (liste blanche au build ou déjà acceptée), bloque tant que
-     * l'utilisateur n'a pas explicitement autorisé cette origine précise (audit FC5).
+     * `assertAllowedGateway` (audit FC5) valide la forme de l'URL et exige l'accord de l'utilisateur pour
+     * une origine inconnue, AVANT d'envoyer le ticket : l'URL vient de la config de l'org, qu'un détenteur
+     * de ORG_AI peut pointer vers un serveur arbitraire.
      */
-    private async gatewayFetch(orgId: string, path: string, body: any, signal: AbortSignal): Promise<Response> {
+    private async *chatGateway(messages: any[]): AsyncGenerator<any, void, unknown> {
+        this.abortController = new AbortController();
+        const orgId = openedOrg.value?.id;
         const userId = user.value?.id;
-        if (!userId) throw new Error('Utilisateur non identifié.');
-        const base = await assertAllowedGateway(this.config.gatewayUrl, userId, orgId);
+        if (!orgId || !userId) throw new Error('Aucune organisation ouverte');
 
-        // Indépendants l'un de l'autre (rafraîchir le token Keycloak / récupérer la clé de session
-        // IA) — en parallèle plutôt qu'en séquence, ça évite d'empiler deux aller-retours réseau
-        // quand ni l'un ni l'autre n'est déjà en cache (ex: tout premier message d'une session).
-        const [, sessionKeyB64] = await Promise.all([
-            keycloak.authenticated ? keycloak.updateToken(60).catch(() => {}) : Promise.resolve(),
-            getAiSessionKeyRawBase64(orgId),
-        ]);
-        return fetch(`${base}${path}`, {
+        const ticketRes = await sfetch(`/api/orgs/${orgId}/ai/gateway-ticket`, { method: 'POST', signal: this.abortController.signal });
+        if (!ticketRes.ok) {
+            const body = await ticketRes.json().catch(() => ({} as { error?: string }));
+            throw new Error(body.error === 'gateway_not_configured'
+                ? "La passerelle n'est pas configurée pour cette organisation."
+                : `Impossible d'obtenir l'accès à la passerelle (${ticketRes.status}).`);
+        }
+        const { ticket, url } = await ticketRes.json() as { ticket: string; url: string };
+        const base = await assertAllowedGateway(url, userId, orgId);
+
+        const response = await fetch(`${base}/v1/chat/completions`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(keycloak.token ? { Authorization: `Bearer ${keycloak.token}` } : {}),
-                'X-Session-Key': sessionKeyB64,
-            },
-            body: JSON.stringify(body),
-            signal,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ticket}` },
+            body: JSON.stringify({
+                model: this.config.modelId,
+                messages,
+                stream: true,
+                stream_options: { include_usage: true },
+                temperature: 0.7,
+            }),
+            signal: this.abortController.signal,
         });
+        if (!response.ok) {
+            const err = await response.text().catch(() => '');
+            throw new Error(`Erreur passerelle (${response.status}): ${err}`);
+        }
+        yield* this.parseSSEStream(response.body);
     }
 
     /**
@@ -172,30 +192,22 @@ export class AIService {
      */
     public async *chatAgentTurn(orgId: string, sessionId: string | null, message: string): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
+        // Régime `server` (15 §4.4) : l'API ne peut pas déchiffrer MK ; les souvenirs retenus partent à CHAQUE tour dans un
+        // champ à part, `memoryContext`, que l'API met dans le prompt système sans jamais l'écrire dans la conversation.
+        const memory = serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, message));
+        this.serverMemory = { orgId, memory };
 
-        let response: Response;
-
-        if (this.config.provider === 'gateway') {
-            response = await this.gatewayFetch(orgId, '/chat', {
-                orgId,
+        const response = await aiFetch(`/api/orgs/${orgId}/ai/chat`, {
+            method: 'POST',
+            body: JSON.stringify({
                 sessionId: sessionId || undefined,
                 message,
-                syncoApiUrl: import.meta.env.VITE_API_URL,
-                modelId: this.config.modelId,
+                provider: this.config.provider,
                 reasoningEffort: this.config.reasoningEffort,
-            }, this.abortController.signal);
-        } else {
-            response = await sfetch(`/api/orgs/${orgId}/ai/chat`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    sessionId: sessionId || undefined,
-                    message,
-                    provider: this.config.provider,
-                    reasoningEffort: this.config.reasoningEffort,
-                }),
-                signal: this.abortController.signal,
-            });
-        }
+                ...memory,
+            }),
+            signal: this.abortController.signal,
+        });
 
         if (!response.ok) {
             const err = await response.text().catch(() => '');
@@ -208,27 +220,21 @@ export class AIService {
     public async *resumeAgentTurn(orgId: string, sessionId: string, decision: { accepted?: boolean; clientResult?: any }): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
 
-        let response: Response;
+        // La reprise relance le fournisseur : mêmes souvenirs que le tour, sinon une sélection sans requête.
+        const memory = this.serverMemory?.orgId === orgId
+            ? this.serverMemory.memory
+            : serverMemoryContext(await memoryForTurn(defaultMemoryDeps(), orgId, ''));
 
-        if (this.config.provider === 'gateway') {
-            response = await this.gatewayFetch(orgId, `/chat/${sessionId}/tool-result`, {
-                orgId,
-                syncoApiUrl: import.meta.env.VITE_API_URL,
-                modelId: this.config.modelId,
-                reasoningEffort: this.config.reasoningEffort,
+        const response = await aiFetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
+            method: 'POST',
+            body: JSON.stringify({
                 ...decision,
-            }, this.abortController.signal);
-        } else {
-            response = await sfetch(`/api/orgs/${orgId}/ai/chat/${sessionId}/tool-result`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    ...decision,
-                    provider: this.config.provider,
-                    reasoningEffort: this.config.reasoningEffort,
-                }),
-                signal: this.abortController.signal,
-            });
-        }
+                provider: this.config.provider,
+                reasoningEffort: this.config.reasoningEffort,
+                ...memory,
+            }),
+            signal: this.abortController.signal,
+        });
 
         if (!response.ok) {
             const err = await response.text().catch(() => '');
@@ -277,6 +283,8 @@ export class AIService {
     }
 
     private abortController: AbortController | null = null;
+    /** Souvenirs du dernier tour du régime server (`memoryContext`), renvoyés à la reprise du même tour. */
+    private serverMemory: { orgId: string; memory: ReturnType<typeof serverMemoryContext> } | null = null;
 
     private async *chatOpenAICompatible(messages: any[]): AsyncGenerator<any, void, unknown> {
         this.abortController = new AbortController();
@@ -286,7 +294,7 @@ export class AIService {
 
         const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}`;
 
-        const response = await sfetch(url, {
+        const response = await aiFetch(url, {
             method: 'POST',
             body: JSON.stringify({
                 model: this.config.modelId || 'gpt-4o',
@@ -328,7 +336,7 @@ export class AIService {
 
         const contents = geminiMessages.filter((m: any) => m.role !== 'system');
 
-        const response = await sfetch(url, {
+        const response = await aiFetch(url, {
             method: 'POST',
             body: JSON.stringify({
                 contents,
@@ -447,17 +455,24 @@ export async function listGatewayModels(gatewayUrl: string, orgId: string): Prom
     if (!userId) throw new Error('Utilisateur non identifié.');
     const base = await assertAllowedGateway(gatewayUrl, userId, orgId);
 
-    if (keycloak.authenticated) {
-        await keycloak.updateToken(60).catch(() => {});
+    // Ticket `sgt1` court de l'API (comme `chatGateway`) : jamais le jeton Keycloak vers la passerelle.
+    const ticketRes = await sfetch(`/api/orgs/${orgId}/ai/gateway-ticket`, { method: 'POST' });
+    if (!ticketRes.ok) {
+        const body = await ticketRes.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error === 'gateway_not_configured'
+            ? "Enregistrez d'abord l'URL de la passerelle pour lister ses modèles."
+            : `Impossible d'obtenir l'accès à la passerelle (${ticketRes.status}).`);
     }
-    const url = `${base}/models`;
+    const { ticket, url: configuredUrl } = await ticketRes.json() as { ticket: string; url: string };
+    // Le ticket n'est présenté qu'à l'origine enregistrée par l'org, jamais à une URL en cours de saisie.
+    if (parseGatewayUrl(configuredUrl).origin !== parseGatewayUrl(gatewayUrl).origin) {
+        throw new Error("Enregistrez d'abord l'URL de la passerelle pour lister ses modèles.");
+    }
 
-    const res = await fetch(url, {
-        headers: keycloak.token ? { Authorization: `Bearer ${keycloak.token}` } : {},
-    });
+    const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${ticket}` } });
 
     if (!res.ok) {
-        const body = await res.json().catch(() => ({} as any));
+        const body = await res.json().catch(() => ({} as { error?: string }));
         throw new Error(body.error || `Erreur ${res.status} lors de la récupération des modèles.`);
     }
 
@@ -484,7 +499,10 @@ export const fetchSessions = async () => {
             const sessions: any[] = await res.json();
 
             await Promise.all(sessions.map(async (session) => {
-                // Titre chiffré côté client (provider 'gateway' uniquement, cf. setEncryptedSessionTitle).
+                // Migration douce : un titre encore en clair (ancien format) est réécrit chiffré à la prochaine synchro.
+                if (isClearSessionTitle(session.title)) clearTitleSessions.set(session.id, session.title);
+                else clearTitleSessions.delete(session.id);
+                // Titre chiffré des anciennes conversations du régime `gateway` (on ne l'écrit plus, on le lit).
                 // Détecté par le préfixe "gcm1:" du champ lui-même, PAS par session.encryptionScheme : la
                 // passerelle Synco AI Gateway ne pose jamais ce marqueur (elle chiffre/déchiffre chaque
                 // champ selon son propre préfixe, sans jamais lire/écrire encryptionScheme — voir
@@ -517,14 +535,19 @@ export const fetchSessions = async () => {
  * une réponse peut en effet être composée de plusieurs StoredMessage successifs (texte, tool,
  * texte, tool...) qui forment visuellement un seul tour assistant continu.
  */
-function convertStoredMessagesToChatMessages(stored: any[]): any[] {
+/** Résumé de compactage du runtime (15 §4.1) : texte écrit par un modèle, jamais affiché comme une réponse de Synco AI. */
+export const isCompactionStored = (m: any): boolean =>
+    m?.role === 'assistant' && typeof m.id === 'string' && m.id.startsWith('cmp-') && !(m.toolCalls?.length);
+
+export function convertStoredMessagesToChatMessages(stored: any[]): any[] {
     const result: any[] = [];
     let currentTurn: any = null;
 
     for (const m of stored) {
+        if (isCompactionStored(m)) continue;
         if (m.role === 'user') {
             currentTurn = null;
-            result.push({ role: 'user', content: m.content || '' });
+            result.push({ role: 'user', content: stripInjectedMemory(m.content || '') });
             continue;
         }
 
@@ -563,6 +586,7 @@ function convertStoredMessagesToChatMessages(stored: any[]): any[] {
                         status: tc.status === 'error' ? 'error' : 'pending',
                         category: tc.category,
                         mutating: tc.mutating,
+                        messageId: m.id,
                     },
                 });
             }
@@ -579,7 +603,7 @@ function convertStoredMessagesToChatMessages(stored: any[]): any[] {
 }
 
 /** true si ces messages viennent de la nouvelle boucle d'agent serveur (présence d'un rôle 'tool' ou de toolCalls structurés). */
-function isStructuredAgentTranscript(messages: any[]): boolean {
+export function isStructuredAgentTranscript(messages: any[]): boolean {
     return messages.some((m) => m.role === 'tool' || (Array.isArray(m.toolCalls) && m.toolCalls.length > 0));
 }
 
@@ -676,6 +700,31 @@ const alignProviderWithSession = (regime: SessionRegime | null) => {
     sessionProviderOverride.value = providerForRegime(aiService.orgConfig, regime, aiService.orgConfig.defaultProvider);
 };
 
+/** Enregistrement des conversations runtime ouvertes (PC81) ; remplaçable dans les tests. */
+export const runtimeConversationRegistrar = {
+    async register(orgId: string, sessionId: string): Promise<void> {
+        const ui = await import('./aiRuntimeUi');
+        await ui.registerOpenedRuntimeConversation(ui.runtimeDeps(), orgId, sessionId);
+    },
+};
+
+/** Conversations `conv-gcm1-v1` (retour en local, runtime) : lecture/écriture sous la clé `CK` ; remplaçable dans les tests. */
+export const convHistoryIo = {
+    async open(orgId: string, sessionId: string, raw: unknown): Promise<any[]> {
+        const ui = await import('./aiRuntimeUi');
+        return ui.conversationHistory.open(orgId, sessionId, raw);
+    },
+    async seal(orgId: string, sessionId: string, display: readonly unknown[]): Promise<unknown[]> {
+        const ui = await import('./aiRuntimeUi');
+        return ui.conversationHistory.seal(orgId, sessionId, display);
+    },
+};
+/** La conversation ouverte tourne sur le runtime (`session.regime === 'runtime'`) : l'app n'en est que la fenêtre (L12). */
+export const activeSessionIsRuntime = ref(false);
+
+/** Schéma de la conversation ouverte (`conv-gcm1-v1` : historique chiffré sous `CK`, jamais en blob E2EE). */
+const activeSessionIsConv = ref(false);
+
 export const loadSession = async (id: string) => {
     if (!openedOrg.value) return;
     try {
@@ -686,6 +735,16 @@ export const loadSession = async (id: string) => {
             activeSessionId.value = session.id;
 
             let loadedMessages = session.messages || [];
+            activeSessionReadOnly.value = false;
+            activeSessionIsConv.value = session.encryptionScheme === 'conv-gcm1-v1';
+            activeSessionIsRuntime.value = session.regime === 'runtime';
+
+            // PC81 : l'ouverture d'une conversation runtime de l'org l'enregistre, sinon la synchro ne la délègue pas.
+            if (session.regime === 'runtime') {
+                try {
+                    await runtimeConversationRegistrar.register(orgId, session.id);
+                } catch { /* non bloquant : une conversation non enregistrée reste simplement non déléguée */ }
+            }
 
             // Tableau de messages sans aucun champ chiffré par la passerelle : stocké en clair (cas 1).
             activeSessionLegacyPlain.value = Array.isArray(loadedMessages) && loadedMessages.length > 0
@@ -693,20 +752,34 @@ export const loadSession = async (id: string) => {
 
             let regime: SessionRegime | null = null;
             if (Array.isArray(loadedMessages) && loadedMessages.length > 0) {
-                regime = hasEncryptedGatewayFields(loadedMessages) ? 'gateway'
+                // Ancienne conversation du régime `gateway` (lecture seule du format) : elle se lit avec la
+                // clé de session IA, puis se POURSUIT en régime `client` (la passerelle n'est plus qu'un
+                // fournisseur appelé par la boucle locale) ; la prochaine synchro écrit le format client.
+                regime = hasEncryptedGatewayFields(loadedMessages) ? 'client'
                     : isStructuredAgentTranscript(loadedMessages) ? 'server'
                     : 'client';
             } else if (loadedMessages && loadedMessages.isE2EE) {
                 regime = 'client';
             }
 
-            if (Array.isArray(loadedMessages) && hasEncryptedGatewayFields(loadedMessages)) {
+            if (activeSessionIsConv.value) {
+                // `conv-gcm1-v1` (03 §6.3) : historique sous la clé de conversation `CK`, relu en strict.
+                try {
+                    loadedMessages = await convHistoryIo.open(orgId, session.id, loadedMessages);
+                } catch (e) {
+                    console.error("Erreur de lecture de la conversation chiffrée (conv-gcm1-v1)", e);
+                    activeSessionReadOnly.value = true;
+                    loadedMessages = [{ role: 'system', content: '[🔒 Conversation chiffrée. Clé de conversation indisponible sur cet appareil.]' }];
+                }
+                regime = session.regime === 'client' ? 'client' : 'server';
+            } else if (Array.isArray(loadedMessages) && hasEncryptedGatewayFields(loadedMessages)) {
                 // Cas 3 (nouveau) : structure JSON en clair, mais content/toolResult/toolCalls[].arguments
                 // sont des chaînes opaques "gcm1:..." chiffrées avec la clé de session IA de l'org.
                 try {
                     const key = await ensureAiSessionKey(orgId);
                     loadedMessages = await decryptGatewaySessionMessages(key, session.id, loadedMessages);
                 } catch (e) {
+                    activeSessionReadOnly.value = true;
                     if (e instanceof AiSessionKeyUnavailableError) {
                         loadedMessages = [{ role: 'system', content: '[🔒 Conversation chiffrée. Clé privée manquante.]' }];
                     } else {
@@ -727,9 +800,11 @@ export const loadSession = async (id: string) => {
                         loadedMessages = JSON.parse(decryptedStr);
                     } catch (e) {
                         console.error("Erreur de déchiffrement de la session AI", e);
+                        activeSessionReadOnly.value = true;
                         loadedMessages = [{ role: 'system', content: '[⚠️ Impossible de déchiffrer cette conversation.]' }];
                     }
                 } else {
+                    activeSessionReadOnly.value = true;
                     loadedMessages = [{ role: 'system', content: '[🔒 Conversation chiffrée. Clé privée manquante.]' }];
                 }
             }
@@ -739,6 +814,8 @@ export const loadSession = async (id: string) => {
                 loadedMessages = convertStoredMessagesToChatMessages(loadedMessages);
             }
 
+            // Conversation runtime : un appel `propose_actions` de l'historique redevient une carte de plan.
+            if (session.regime === 'runtime' && Array.isArray(loadedMessages)) { planPartsFromHistory(loadedMessages); artifactPartsFromHistory(loadedMessages); subtaskPartsFromHistory(loadedMessages); }
             aiSessionMessages.value = loadedMessages;
             alignProviderWithSession(regime);
         }
@@ -771,6 +848,9 @@ export const newSession = () => {
     activeSessionId.value = null;
     activeSessionRegime.value = null;
     activeSessionLegacyPlain.value = false;
+    activeSessionReadOnly.value = false;
+    activeSessionIsConv.value = false;
+    activeSessionIsRuntime.value = false;
     sessionProviderOverride.value = null;
 };
 
@@ -794,13 +874,22 @@ const SMALL_MODEL_TOOLS = [
     'read_tasks', 'create_task', 'list_spaces', 'ask_question',
 ];
 
+/** Fenêtre de contexte supposée d'un moteur piloté par le navigateur (aucune fenêtre déclarée côté app) : petit modèle WebGPU, sinon serveur custom ou passerelle. */
+export const clientContextTokens = (provider: string): number => (provider === 'local' ? 8_192 : 32_000);
+
 const clientAgentDeps = (orgId: string): ClientAgentDeps => ({
     orgId,
     effort: aiService.config.reasoningEffort,
     getMessages: () => aiSessionMessages.value,
     chat: async function* (messages) { yield* await aiService.chat(messages); },
     interrupt: () => aiService.interrupt(),
+    contextTokens: clientContextTokens(aiService.provider),
     allowedTools: aiService.isLocal && localLLM.selectedModel.value?.tier === 3 ? SMALL_MODEL_TOOLS : undefined,
+    // Messages de l'appareil fusionnés dans `search_everything` (L15z) : index local déchiffré, rien envoyé à l'API.
+    searchMessages: async (query) => (await import('./agent/localMessageSearch')).searchLocalIndex(query, 10),
+    // Mémoire de l'agent (15 §4.3) : souvenirs déchiffrés sur l'appareil, injectés si la politique et l'interrupteur le permettent.
+    memoryFor: (query) => memoryForTurn(defaultMemoryDeps(), orgId, query),
+    memoryOffered: () => memoryOffered(defaultMemoryDeps(), orgId),
 });
 
 /** Tour d'agent d'un moteur piloté par le navigateur. Le message de l'utilisateur est déjà dans aiSessionMessages. */
@@ -878,44 +967,68 @@ watch([() => openedOrg.value?.id, () => aiPrefsReady.value], ([orgId, ready]) =>
     if (orgId && ready && aiService.isLocal) localLLM.warmupInBackground();
 });
 
+/** Titre neutre envoyé à la création : l'API ne voit jamais le début de la demande. */
+export const NEUTRAL_SESSION_TITLE = 'Nouvelle conversation';
+
+/** Sessions dont le titre est encore en clair côté serveur (ancien format) → titre à réécrire chiffré. */
+const clearTitleSessions = new Map<string, string>();
+
+/** Titre en clair à migrer : ni `gcm1:`, ni un titre neutre/par défaut (rien de secret à protéger). */
+const isClearSessionTitle = (title: unknown): title is string =>
+    typeof title === 'string' && title !== '' && !title.startsWith('gcm1:')
+    && title !== NEUTRAL_SESSION_TITLE && title !== 'Nouvelle session';
+
+/** Titre `gcm1:` sous la clé de session IA de l'org, AAD `{sessionId}:__session_title__:title` (comme la lecture). */
+const sealSessionTitle = async (orgId: string, sessionId: string, title: string): Promise<string> =>
+    encryptAiField(await ensureAiSessionKey(orgId), sessionId, '__session_title__', 'title', title);
+
 /**
- * Pose le titre chiffré d'une session gateway. `syncSession()` ne s'applique pas au provider
- * 'gateway' (c'est Synco_AI_Gateway, pas ce repo, qui écrit les messages) mais le titre reste à la
- * charge du navigateur puisque `synco_api` ne peut plus le dériver lui-même depuis un `content`
- * désormais chiffré (cf. E2EE_PLAN.md §4.4). À appeler juste après le tout premier message d'une
- * nouvelle session gateway, en fire-and-forget (ne doit jamais bloquer/faire échouer l'envoi).
- *
- * On en profite pour poser `encryptionScheme: 'gateway-aes-gcm-v1'` sur la session — la passerelle
- * ne le fait jamais elle-même (elle chiffre/déchiffre chaque champ par son seul préfixe "gcm1:",
- * sans lire/écrire ce marqueur), alors qu'un provider 'gateway' chiffre TOUJOURS son contenu sans
- * condition côté passerelle : c'est donc une affirmation vraie dès qu'on sait qu'on parle à une
- * session gateway. Ça active enfin le garde-fou anti-downgrade déjà présent côté synco_api
- * (PATCH /:sessionId refuse de changer encryptionScheme une fois posé) — synco_app lui-même ne
- * s'appuie plus sur ce marqueur pour décider quoi déchiffrer (cf. hasEncryptedGatewayFields), donc
- * son absence éventuelle (session encore plus ancienne que ce premier PATCH) ne casse rien ici.
+ * Conversation à synchroniser, figée au moment de l'appel (L23) : la synchro ne relit JAMAIS la conversation affichée
+ * après un `await`. Un PATCH vise toujours `sessionId` ; une création n'affiche son identifiant que par `onCreated`.
  */
-export const setEncryptedSessionTitle = async (orgId: string, sessionId: string, plainTitle: string) => {
-    try {
-        const key = await ensureAiSessionKey(orgId);
-        const encryptedTitle = await encryptAiField(key, sessionId, '__session_title__', 'title', plainTitle.slice(0, 60));
-        await sfetch(`/api/orgs/${orgId}/ai/sessions/${sessionId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ title: encryptedTitle, encryptionScheme: 'gateway-aes-gcm-v1' }),
-        });
-    } catch (e) {
-        console.error("Erreur lors de la pose du titre chiffré de la session AI", e);
-    }
-};
+export interface SyncTarget {
+    orgId: string;
+    sessionId: string | null;
+    messages: unknown[];
+    isConv: boolean;
+    readOnly: boolean;
+    /** Identifiant rendu par la création. Par défaut : affiché seulement si la même conversation l'est encore. */
+    onCreated?: (sessionId: string) => void;
+}
+
+/** La conversation affichée, figée maintenant. */
+export const activeSyncTarget = (): SyncTarget | null => (openedOrg.value ? {
+    orgId: openedOrg.value.id,
+    sessionId: activeSessionId.value,
+    messages: aiSessionMessages.value,
+    isConv: activeSessionIsConv.value,
+    readOnly: activeSessionReadOnly.value,
+} : null);
 
 export const syncSession = async (lastPrompt: string) => {
-    if (!openedOrg.value) return;
-    try {
-        let payloadMessages: any = aiSessionMessages.value;
+    const target = activeSyncTarget();
+    if (target) await syncConversation(target, lastPrompt);
+};
 
-        if (user.value?.publicKey && privateKey.value) {
+export const syncConversation = async (target: SyncTarget, lastPrompt: string) => {
+    // Conversation illisible ici : ce qui s'affiche n'est pas l'historique, l'écrire l'écraserait.
+    if (target.readOnly) return;
+    try {
+        let payloadMessages: unknown = target.messages;
+        let encryptedPayload = false;
+
+        if (target.isConv && target.sessionId) {
+            // `conv-gcm1-v1` : l'API n'accepte que des champs `gcm1:` sous `CK` (jamais le blob E2EE).
+            try {
+                payloadMessages = await convHistoryIo.seal(target.orgId, target.sessionId, target.messages);
+                encryptedPayload = true;
+            } catch (e) {
+                console.error("Erreur de chiffrement de la conversation (conv-gcm1-v1)", e);
+            }
+        } else if (user.value?.publicKey && privateKey.value) {
             try {
                 const encrypted = await encryptForPeer(
-                    JSON.stringify(aiSessionMessages.value), 
+                    JSON.stringify(target.messages), 
                     user.value.publicKey,
                     user.value.publicKey
                 );
@@ -926,34 +1039,56 @@ export const syncSession = async (lastPrompt: string) => {
                     encryptedAesKey: encrypted.selfEncryptedAesKey || encrypted.encryptedAesKey,
                     iv: encrypted.iv
                 };
+                encryptedPayload = true;
             } catch (e) {
                 console.error("Erreur de chiffrement E2EE de la session AI", e);
             }
         }
+        // Refus d'écrire en clair : sans clé ou en cas d'échec de chiffrement, rien ne part vers le serveur.
+        if (!encryptedPayload) return;
 
-        if (!activeSessionId.value) {
+        if (!target.sessionId) {
             // Create session
+            // L'identifiant (AAD du titre) n'existe qu'après la création : on crée avec un titre neutre,
+            // puis le vrai titre part chiffré (PATCH) ; sans clé il reste local, jamais envoyé en clair.
             const title = lastPrompt.substring(0, 30) + (lastPrompt.length > 30 ? '...' : '');
-            const res = await sfetch(`/api/orgs/${openedOrg.value.id}/ai/sessions`, {
+            const orgId = target.orgId;
+            const res = await sfetch(`/api/orgs/${orgId}/ai/sessions`, {
                 method: 'POST',
                 body: JSON.stringify({
-                    title,
+                    title: NEUTRAL_SESSION_TITLE,
                     messages: payloadMessages
                 })
             });
             if (res.ok) {
                 const data = await res.json();
-                activeSessionId.value = data.id;
+                if (target.onCreated) target.onCreated(data.id);
+                else if (aiSessionMessages.value === target.messages && activeSessionId.value === null) activeSessionId.value = data.id;
+                try {
+                    await sfetch(`/api/orgs/${orgId}/ai/sessions/${data.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ title: await sealSessionTitle(orgId, data.id, title) })
+                    });
+                } catch (e) {
+                    console.error("Titre de conversation non chiffré : laissé neutre", e instanceof Error ? e.name : 'erreur');
+                }
                 await fetchSessions();
             }
         } else {
             // Update session
-            await sfetch(`/api/orgs/${openedOrg.value.id}/ai/sessions/${activeSessionId.value}`, {
+            const orgId = target.orgId;
+            const sessionId = target.sessionId;
+            const body: { messages: unknown; title?: string } = { messages: payloadMessages };
+            const clearTitle = clearTitleSessions.get(sessionId);
+            if (clearTitle !== undefined) {
+                try { body.title = await sealSessionTitle(orgId, sessionId, clearTitle); }
+                catch (e) { console.error("Migration du titre impossible", e instanceof Error ? e.name : 'erreur'); }
+            }
+            const res = await sfetch(`/api/orgs/${orgId}/ai/sessions/${sessionId}`, {
                 method: 'PATCH',
-                body: JSON.stringify({
-                    messages: payloadMessages
-                })
+                body: JSON.stringify(body)
             });
+            if (res.ok && body.title !== undefined) clearTitleSessions.delete(sessionId);
         }
     } catch (e) {
         console.error("Erreur synchro session", e);

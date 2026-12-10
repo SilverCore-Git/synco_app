@@ -63,6 +63,7 @@
                             :selectedMessage="selectedMessageId"
                             :is-stacked="index > 0 && sameAuthor(messages[index-1]!, msg) && !msg.replyToId && (new Date(msg.createdAt).getTime() - new Date(messages[index-1]!.createdAt).getTime() < 60000)"
                             :is-editing="editingMessageId === msg.id"
+                            :stale-key="staleKeyIds.has(msg.id)"
                             @edit-start="editingMessageId = msg.id"
                             @edit-end="endEdit"
                             @jump-to="(id: string) => emit('jump-to', id)"
@@ -249,16 +250,17 @@
 
 <script lang="ts" setup>
 
-import { ref, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
 import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import { encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
 import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft';
-import { decryptMessages, decryptEditedMessage } from '@/assets/utils/decryptMessages';
+import { decryptMessages, decryptEditedMessage, markReplayedDeclarations } from '@/assets/utils/decryptMessages';
 import { revealByPaging } from '@/composables/usePinnedMessages';
 import { uploadFiles } from '@/assets/uploadFile';
+import { findStaleKeyMessages } from '@/assets/utils/staleKeyMessages';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import { provideResponse } from '@/composables/useResponse';
@@ -326,6 +328,8 @@ const { messageWillBeResponded, setMessageWillBeResponded } = provideResponse();
 const PAGE_SIZE = 20;
 
 const messages = ref<Message[]>([]);
+// Avertissement « ancienne clé » (docs/plan/14 §6, PC120) : version inférieure à celle d'un message antérieur de la page.
+const staleKeyIds = computed(() => findStaleKeyMessages(messages.value));
 const hasMore = ref<boolean>(true);
 const isFetchingMore = ref<boolean>(false);
 const editingMessageId = ref<string | null>(null);
@@ -519,13 +523,14 @@ const loadMore = async () => {
     if (more.length === 0) { hasMore.value = false; isFetchingMore.value = false; return; }
     if (more.length < PAGE_SIZE) hasMore.value = false;
 
-    const decryptedMore = await decryptMessages(more, props.channel.encryptionKey.value);
+    const decryptedMore = await decryptMessages(more, props.channel.decryptionKey?.value ?? props.channel.encryptionKey.value);
     if (gen !== generation) { isFetchingMore.value = false; return; }
 
     const container = messagesContainer.value;
     const scrollOffset = container ? container.scrollHeight - container.scrollTop : 0;
 
     messages.value = [...decryptedMore, ...messages.value];
+    markReplayedDeclarations(messages.value);
 
     await nextTick();
     if (container) container.scrollTop = container.scrollHeight - scrollOffset;
@@ -546,9 +551,11 @@ const subscribe = () => props.channel.subscribe({
         // direct ait aussi ses replyMessage/transferMessage déchiffrés — sans
         // ça l'encart de citation d'une réponse affichait le texte chiffré
         // jusqu'au prochain rechargement complet.
-        const decrypted = (await decryptMessages([msg], props.channel.encryptionKey.value))[0] ?? msg;
+        const decrypted = (await decryptMessages([msg], props.channel.decryptionKey?.value ?? props.channel.encryptionKey.value))[0] ?? msg;
         if (conversation !== props.channel.id.value) return;
         messages.value.push(decrypted);
+        // Une déclaration déjà vue sur un autre message de la fenêtre : le plus récent est marqué rejoué (12 §10.7, étape 8).
+        markReplayedDeclarations(messages.value);
 
         const container = messagesContainer.value;
         if (container)
@@ -570,6 +577,7 @@ const subscribe = () => props.channel.subscribe({
             () => messages.value.find(m => m.id === editedMsg.id)
         );
         messages.value = messages.value.map(m => m.id === editedMsg.id ? updatedMsg : m);
+        markReplayedDeclarations(messages.value);
     },
 
     onDelete: (msgId) => {

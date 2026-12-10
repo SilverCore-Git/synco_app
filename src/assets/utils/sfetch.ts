@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { reportApiFailure, reportApiSuccess } from "@/composables/useApiHealth";
 import { reportRateLimited } from "@/composables/useRateLimit";
 import { setBanned } from "@/composables/useBanStatus";
+import { shouldShowRateLimitOverlay } from "./rateLimitPolicy";
 import { setOrgBanned } from "@/composables/useOrgBanStatus";
 
 // Un compte banni reçoit un 403 portant ce code sur CHAQUE route de l'API
@@ -35,9 +36,11 @@ const detectBan = async (response: Response): Promise<boolean> => {
 };
 
 export default async function sfetch(url: string, arg?: any, retryCount = 0): Promise<Response> {
-    const headers: Record<string, string> = { ...arg?.headers };
+    // authToken : jeton à utiliser pour CETTE requête à la place de celui de la session (réauthentification récente, R11).
+    const { localRateLimit: _localRateLimit, authToken, ...fetchArg } = arg ?? {};
+    const headers: Record<string, string> = { ...fetchArg.headers };
 
-    if (keycloak.authenticated) {
+    if (keycloak.authenticated && !authToken) {
         try {
             await keycloak.updateToken(60);
         } catch (error) {
@@ -49,7 +52,9 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         }
     }
 
-    if (keycloak.token) {
+    if (typeof authToken === 'string' && authToken !== '') {
+        headers['Authorization'] = `Bearer ${authToken}`;
+    } else if (keycloak.token) {
         headers['Authorization'] = `Bearer ${keycloak.token}`;
     }
 
@@ -64,7 +69,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
     let response: Response;
     try {
         response = await fetch(`${import.meta.env.VITE_API_URL}${url}`, {
-            ...arg,
+            ...fetchArg,
             method: arg?.method || 'GET',
             headers,
             credentials: 'include'
@@ -92,7 +97,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
     // décompte plutôt que de laisser les appelants en chargement infini.
     // /pin/unlock est exclu : son 429 est un verrouillage de PIN, déjà géré
     // par l'écran de PIN avec son propre décompte (retryAfterSeconds).
-    if (response.status === 429 && !url.includes('/pin/unlock')) {
+    if (shouldShowRateLimitOverlay(response.status, url, arg)) {
         reportRateLimited(response.headers.get('Retry-After'));
         return response;
     }
@@ -106,7 +111,7 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         return response;
     }
 
-    if ((response.status === 401 || response.status === 403) && retryCount < 1 && keycloak.authenticated) {
+    if ((response.status === 401 || response.status === 403) && retryCount < 1 && keycloak.authenticated && !authToken) {
         console.log('[sfetch] Token rejected by server. Forcing token refresh...');
         try {
             await keycloak.updateToken(-1);

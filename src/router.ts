@@ -19,6 +19,7 @@ import ThreadLayout from './views/OrgSpace/views/ThreadLayout.vue';
 import SpaceFiles from './views/OrgSpace/views/SpaceFiles.vue';
 import AdminPanel from './views/AdminPanel.vue';
 import { loadSupportRole } from './services/support/role';
+import { MY_DATA_PATH, MY_DATA_ROUTE_NAME } from './services/myData';
 
 
 const routes = [
@@ -61,7 +62,18 @@ const routes = [
         path: 'orgs',
         name: 'AdminOrgs',
         component: () => import('./views/admin/OrgsQuota.vue'),
-      }
+      },
+      // R11 : écrans RGPD (données personnelles), sous la même garde `isAdmin`. Le serveur décide de tout
+      // (admin, référent) ; la garde du routeur n'est qu'un confort d'affichage.
+      {
+        path: 'privacy',
+        component: () => import('./views/admin/privacy/PrivacyLayout.vue'),
+        children: [
+          { path: '', name: 'AdminPrivacy', component: () => import('./views/admin/privacy/PrivacyOverviewPage.vue') },
+          { path: 'requests', name: 'AdminPrivacyRequests', component: () => import('./views/admin/privacy/PrivacyRequestsPage.vue') },
+          { path: 'log', name: 'AdminPrivacyLog', component: () => import('./views/admin/privacy/PrivacyLogPage.vue') },
+        ],
+      },
     ]
   },
 
@@ -135,6 +147,15 @@ const routes = [
         return next('/');
       }
     },
+  },
+
+  {
+    // « Mes données » (PC122) : plein écran, sans le shell de l'app. Seule route qu'un compte banni
+    // peut afficher (PC123, App.vue + bannedMayShowRoute) : l'API ne lui ouvre que /api/me/privacy.
+    path: MY_DATA_PATH,
+    name: MY_DATA_ROUTE_NAME,
+    component: () => import('./views/MyData/MyDataView.vue'),
+    meta: { overlay: true, title: 'Mes données · Synco' },
   },
 
   {
@@ -214,6 +235,22 @@ const routes = [
             name: 'OrgSettingsAI',
             props: true,
             component: () => import('./views/OrgSpace/views/settings/views/AISettings.vue'),
+          },
+          // Sous-pages de Synco AI (anciens onglets) : une entrée chacune sous « Synco AI » dans la barre.
+          {
+            path: 'ai/members',
+            name: 'OrgSettingsAIMembers',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/runtime',
+            name: 'OrgSettingsAIRuntime',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/security',
+            name: 'OrgSettingsAISecurity',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
           },
           {
             path: 'storage',

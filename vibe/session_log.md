@@ -1122,3 +1122,712 @@ d1c70f1 (synco_app) feat(tasks): refonte des tâches archivées — par personne
 2. Les todoLists restent en base et dans l'API ; seul cet écran ne les montre plus.
 3. Pas d'écoute websocket sur l'écran des archives (comme avant) : une tâche archivée par quelqu'un d'autre n'apparaît qu'au rechargement.
 4. « Annuler » ré-archive la tâche : sa date d'archivage devient celle du moment.
+
+---
+
+## 📅 **2026-11-18 - Refonte Synco AI : spécification du runtime (lot L00)**
+
+**Durée** : Session complète  
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Élevée  
+**Statut** : ✅ **TERMINÉ** (spécification ; aucun code)
+
+### **Objectif**
+Figer les protocoles et formats du Synco AI Runtime avant les lots d'implémentation. Spécification
+de référence : `synco_ai_runtime/docs/plan/` ; part de l'app : `synco_app/vibe/features/SYNCOAI_REFONTE_FEATURE.md`.
+
+### **Fichiers Créés**
+
+| Fichier | Description |
+|---------|-------------|
+| `vibe/features/SYNCOAI_REFONTE_FEATURE.md` | Cryptographie côté client (certificat, épinglage, délégation, clé de conversation, `rt1`), écrans et composants, compatibilité, tests, recette manuelle |
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `vibe/session_log.md` | Cette entrée |
+
+### **Fonctionnalités Implémentées**
+✅ **Spécification** : formats E2EE nouveaux (enveloppe `srd1`, mandat, entrées `sre1`, enveloppe FC4 `rt1`) calqués sur `e2eeV4.ts` et `keyEnvelope.ts` ; format `gcm1:` repris à l'identique (AAD avec `:`).  
+✅ **Vérifié dans le code** : `e2eeV4.ts`, `keyEnvelope.ts`, `keyPinning.ts`, `keyTrust.ts`, `crypto.ts`, `AIService.ts`, `AiSessionKeyService.ts`, `OrgAI.vue` (citations `fichier:ligne` dans la spec du runtime).
+
+### **Commit**
+
+```bash
+bd9b3ab docs(ai): spécification côté app de la refonte Synco AI (runtime auto-hébergé)
+```
+
+**Date** : 2026-11-18  
+
+### **Prochaines Étapes**
+1. Porte A : décisions D1–D7, D10 et questions Q1–Q10 (`synco_ai_runtime/docs/plan/00-vue-ensemble.md`).
+2. L01 (fonctions pures TS + crate Rust + vecteurs), puis L10 à L13.
+
+## 📅 **2026-11-19 - Refonte Synco AI : référence TS des formats du runtime et vecteurs croisés (lot L01)**
+
+**Durée** : Session complète  
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Élevée  
+**Statut** : ✅ **TERMINÉ**
+
+### **Objectif**
+Écrire la référence TS (fonctions pures) des nouveaux formats E2EE du Synco AI Runtime et produire,
+avec le code réel de l'app, les vecteurs rejoués par la crate Rust `synco-e2ee`
+(`synco_ai_runtime/crates/synco-e2ee`). Spec : `synco_ai_runtime/docs/plan/01`, `03`, `vectors/README.md` ;
+`vibe/features/SYNCOAI_REFONTE_FEATURE.md` §2.1.
+
+### **Fichiers Créés**
+
+| Fichier | Description |
+|---------|-------------|
+| `src/assets/utils/runtimeCert.ts` | Empreinte, code d'appairage (via `formatLinkSecret`/`parseLinkSecret`), URL canonique, certificat, défi de possession ; `RuntimeFormatError` à codes machine |
+| `src/assets/utils/runtimeDelegation.ts` | Enveloppe de tête `srd1`, mandat, entrées `sre1` (liste fermée), enveloppe `rt1` (commitment via `keyCommitment`) |
+| `src/assets/utils/runtimeCert.test.ts`, `runtimeDelegation.test.ts` | Allers-retours et refus avec aléa réel |
+| `scripts/e2ee-vectors/generate.ts` | Générateur des 7 fichiers de vecteurs TS → Rust (lancé avec bun) |
+| `scripts/e2ee-vectors/fixedRandom.ts` | Fige IV, nonces et clés ECDH éphémères le temps du générateur (jamais importé par l'app) |
+| `scripts/e2ee-vectors/from-rust.json`, `from-rust.test.ts` | Sens Rust → TS : valeurs produites par la crate, ouvertes par le code TS |
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `vibe/session_log.md` | Cette entrée |
+
+### **Fonctionnalités Implémentées**
+✅ **Référence TS** des formats de délégation et de certificat, pures (WebCrypto + `@noble/curves` déjà présent pour le contrôle « point sur la courbe »).  
+✅ **Vecteurs** : identité du runtime, certificat, défi, délégation, champs `gcm1`, `rt1` (dont le vecteur de compatibilité des clients actuels : créateur `rt1:` inconnu → accepté sans vérification), formats v4 existants.  
+⚠️ **Écart connu, non corrigé (compatibilité)** : `decryptAiField` (crypto.ts) ne refuse pas un clair non UTF-8 (caractères de remplacement) ; la crate le refuse (`field_invalid_utf8`).
+
+### **Commit**
+
+```bash
+bff0f97 feat(ai): fonctions pures des formats du Synco AI Runtime (référence TS)
+5bf4c18 test(ai): vecteurs croisés TS ↔ Rust de la crate synco-e2ee
+```
+
+**Date** : 2026-11-19  
+
+### **Prochaines Étapes**
+1. L10 : service de délégation sur ces fonctions (épinglage TOFU, `verifyWithSignKeys`, `DK` non extractable) ; ajouter `aiconv:${string}` à `KeyContext` (keyPinning.ts).
+2. Régénérer les vecteurs après tout changement de format : `bun scripts/e2ee-vectors/generate.ts <synco_ai_runtime>/crates/synco-e2ee/tests/vectors`.
+
+---
+
+## 📅 **2026-11-21 - Limite de 1 000 membres par organisation, côté app (lot L01b, PC30)**
+
+### **Objectif**
+Afficher la limite de membres (membres + invitations nominatives en attente), désactiver l'invitation quand l'org est pleine et traduire le refus `409 org_member_limit`.
+
+### **Fichiers Créés**
+
+| Fichier | Description |
+|---------|-------------|
+| `src/config/orgLimits.ts` | `ORG_MEMBER_LIMIT = 1000` (recopiée de synco_api `src/config/orgLimits.ts`), `getMemberLimit` (le serveur prime), `isMemberLimitError`, messages |
+| `src/config/orgLimits.test.ts` | Tests des helpers |
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `src/types/types.ts` | `Org.config.memberLimit`, `Org.stats.pendingInviteCount?: number \| null` |
+| `src/views/OrgSpace/views/settings/views/MembersSettings.vue` | Jauge « Limite de l'organisation » (réservée à ORG_MEMBERS, jamais si `pendingInviteCount` est null), boutons d'invitation désactivés si pleine, toast sur 409, pagination des membres (50 par page) |
+| `src/views/inviteView.vue` | Message lisible au 409 à l'acceptation |
+| `vibe/session_log.md` | Cette entrée |
+
+### **Notes**
+- `pendingInviteCount` null (non-gestionnaire) : aucun compteur, ni 0 par défaut ; le 409 reste traduit pour tous.
+- Le compteur suit la liste d'invitations locale une fois chargée.
+
+**Date** : 2026-11-21
+
+---
+
+## 📅 **2026-11-22 - Mandat v2 et fonctions pures du plan d'action (lot L01c)**
+
+### **Objectif**
+Référence TS, octet pour octet avec la crate `synco-e2ee`, du mandat v2 (03 §4.1) et des fonctions pures du plan d'action (synco_ai_runtime `docs/plan/12-plan-action.md` §3 à §9). Aucune UI, aucun appel réseau (L10 s'en servira).
+
+### **Fichiers Créés**
+
+| Fichier | Description |
+|---------|-------------|
+| `src/assets/utils/aiActionPlan.ts` | JCS, AAD, `gcm1:` sous `CK` (lecture stricte aux codes de la crate), `serverDigests` et verrou `refs`, `validatePlan` (règles 1 à 6, PC61), `checkServedGraph` (règle 8), `PlanGraph`, `PlanRun` |
+| `src/assets/utils/aiActionPlan.test.ts` | Rejeu de `action-plan.json` (107 vérifications) et garde-fous |
+| `src/assets/utils/runtimeDelegation.v2.test.ts` | Rejeu de `mandate-v2.json` (21 cas, 6 `rt1Policy`) |
+| `scripts/e2ee-vectors/action-plan.json`, `mandate-v2.json` | Copies conformes des vecteurs figés par L00f |
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `src/assets/utils/runtimeDelegation.ts` | `mandateBytesV2`, `signMandateV2`, `verifyMandateVersioned(OfflineFromWrapHash)`, `ownerRsaSpkiHex`, `rt1Verdict` |
+| `src/assets/utils/runtimeCert.ts` | Codes `field_*`, `plan_invalid`, `action_not_accepted` |
+
+### **Notes**
+- `decryptAiField` (crypto.ts) n'est pas modifié ; le plan a sa lecture stricte (`decryptAiFieldStrict`) et un base64 par morceaux (plan jusqu'à 256 Kio).
+- Règle 7 (identifiants résolus dans l'annuaire local) : à faire par L10.
+
+**Date** : 2026-11-22
+
+---
+
+## 📅 **2026-11-22 - Constats mineurs de la revue cryptographique (lot L01c)**
+
+### **Objectif**
+Même verdict que la crate `synco-e2ee` sur les mêmes octets, en retenant la règle la plus stricte à chaque écart relevé par la revue.
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `src/assets/utils/aiActionPlan.ts` | `parseJsonStrict` (refuse `1.0`, `1e2`, `-0`, entiers non sûrs, demi-paires), BOM gardé par `TextDecoder`, `__proto__` posé par `defineProperty`, extension en minuscules ASCII, borne `MAX_PLAN_VALUE_LEN` (349 569 octets) avant décodage, comptes PC61 avant JCS, résultats de phase contrôlés contre le `PlanGraph` (exécutant, état final), identifiants validés avant l'AAD |
+| `src/assets/utils/runtimeDelegation.ts` | `rt1Verdict(…, production = true)` : mandat v1 refusé en production |
+| `src/assets/utils/aiActionPlan.test.ts`, `runtimeDelegation.v2.test.ts` | Rejeu des nouvelles sections (`clearCases`, `boundCases`) : 143 vérifications ; 8 cas `rt1Policy` |
+| `scripts/e2ee-vectors/action-plan.json`, `mandate-v2.json` | Copies conformes des vecteurs du runtime |
+| `scripts/e2ee-vectors/generate.ts` | Cas « séparateur \| » attendu en `invalid_input` |
+
+### **Notes**
+- `encryptPhaseResult` / `decryptPhaseResult` prennent désormais le graphe du plan (L10 devra le passer).
+- `decryptAiField` (crypto.ts) reste inchangé.
+
+**Date** : 2026-11-22
+
+---
+
+## 📅 **2026-11-23 - Service runtime côté app : délégation, épinglage, plan d'action (lot L10)**
+
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Élevée  
+**Statut** : ✅ **TERMINÉ** (sans UI ; recette manuelle à faire avec L11)
+
+### **Objectif**
+Toute la cryptographie côté client du mode runtime de Synco AI, sans UI : `synco_ai_runtime/docs/plan/01`, `03`, `12`, `vibe/features/SYNCOAI_REFONTE_FEATURE.md`.
+
+### **Fichiers Créés**
+
+| Fichier | Description |
+|---------|-------------|
+| `src/services/aiRuntime/errors.ts` | `AiRuntimeError` typée (codes fermés, messages fixes sans donnée) |
+| `src/services/aiRuntime/ports.ts` | Dépendances injectées (API, runtime direct, magasin, identité, annuaire, clés, horloge) |
+| `src/services/aiRuntime/runtimePin.ts` | Épingle TOFU `rt-pin:<user>:<org>` v1, archivée au désappairage |
+| `src/services/aiRuntime/runtimeTrust.ts` | 01 §6.3 étapes 1 à 6, `inspectRuntime`, `acceptNewRuntimeKey` |
+| `src/services/aiRuntime/pairing.ts` | Appairage admin (code, défi `pair`, certificat signé) |
+| `src/services/aiRuntime/delegation.ts` | Délégation v2, entrées filtrées par type et par org, mandat vérifié, mode autonome |
+| `src/services/aiRuntime/sync.ts` | Synchro P11 en tâche de fond (regroupement, backoff, plafond) |
+| `src/services/aiRuntime/actionPlan.ts` | Ouverture du plan, décision avec `serverDigests` (PC69), résultats de phase |
+| `src/services/aiRuntime/defaults.ts`, `index.ts` | Câblage réel et interface exposée à L11 à L13 |
+| `src/services/aiRuntime/testHarness.ts`, `*.test.ts` | Banc d'essai (faux runtime à vraies clés) et 36 tests |
+
+### **Fichiers Modifiés**
+
+| Fichier | Modification |
+|---------|--------------|
+| `src/assets/utils/aiActionPlan.ts` | Abandons PC74 dans les résultats de phase, `PlanRun.abandon` |
+| `src/assets/utils/keyPinning.ts` | Contexte `aiconv:<sessionId>` |
+| `scripts/e2ee-vectors/action-plan.json` | Resynchronisé (`abandonCases`) |
+
+### **Notes**
+- Choix provisoires : dépôt sans entrée puis ajout des clés manquantes ; épingle archivée avec `runtimeId`/`fpr` à `null` ; préférence locale `rt-mode:<user>:<org>` ; mode reconduit depuis le mandat vérifié.
+- Limites : versions anciennes d'une clé d'espace non ouvrables (pas de route) ; résumé par type limité aux clés confiées pendant la session (l'API ne donne que `entryCount`).
+
+**Date** : 2026-11-23
+
+### **Prochaines Étapes**
+1. L11 : écrans (réglages, première vue, clé changée, appairage) branchés sur `src/services/aiRuntime`.
+2. Recette manuelle navigateur avec un vrai runtime (CORS, défi, dépôt, synchro).
+
+---
+
+## 📅 **2026-11-23 - Corrections de la revue cryptographique du lot L10**
+
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Moyenne  
+**Statut** : ✅ **TERMINÉ**
+
+### **Objectif**
+Corriger les constats de la revue crypto de `src/services/aiRuntime/`, un commit par point, chacun avec un test qui échoue sans lui.
+
+### **Changements**
+- **Délégation de `CK` hors périmètre** : l'enveloppe FC4 signe `aiconv:<sessionId>` seul (ni org ni mode, et optionnelle) : elle ne peut pas prouver l'org. Une `conv` n'est ouverte et déléguée que si elle figure dans le registre local `rt-conv:<user>:<org>` (`registerRuntimeConversation`, à appeler par L11 à la bascule, à la création et à l'ouverture d'une conversation runtime de l'org). `/current/missing` n'alimente jamais le registre. Échec fermé.
+- **Mode du résumé** : `h.mode` (DK en mémoire) sinon mandat relu et vérifié ; `plan` si invérifiable ; jamais le champ servi.
+- `first_seen_after_change` rend la dernière empreinte archivée ; la fiche directe doit annoncer l'orgId courante ; `acceptNewRuntimeKey` épingle après la vérification finale ; `openPlan` exige `status === 'proposed'` (statut réel de l'API avant décision) et `actionCount` cohérent ; erreur typée `delegation_duration_too_short` ; commentaire sur `rt-mode`.
+
+### **Limites**
+- Une conversation runtime créée sur un autre appareil n'est déléguée qu'après avoir été ouverte ici (L11 doit appeler `registerRuntimeConversation`).
+
+**Date** : 2026-11-23
+
+---
+
+## 📅 **2026-11-23 - Lot L11 : paramètres du runtime, politiques d'org, bascule des régimes**
+
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Élevée  
+**Statut** : ✅ **TERMINÉ** (recette manuelle Firefox à faire ; bascule d'une conversation existante en attente de L10)
+
+### **Objectif**
+Écrans de L11 au-dessus de `src/services/aiRuntime` : onglets org « Runtime » et « Sécurité », onglet « Agent » des réglages utilisateur, bascule d'une conversation, fin du régime `gateway`.
+
+### **Changements**
+- **Fin du régime gateway** : `regimeOf('gateway')` = `client` ; `chat()` appelle `/v1/chat/completions` de la passerelle avec un ticket `sgt1` (`POST /ai/gateway-ticket`) après `assertAllowedGateway` ; `gatewayFetch`, `/chat` et `/chat/:id/tool-result` retirés ; `setEncryptedSessionTitle` retiré. Les anciennes conversations gateway restent lisibles (`hasEncryptedGatewayFields`, `AiSessionKey`) et se poursuivent en `client`.
+- **Org › Synco AI** : onglets Fournisseurs / Runtime (`AIRuntimeSettings.vue` : appairage en deux temps avec empreinte, désappairage, durée max D4, `toolPolicy` D5) / Sécurité (`AISecuritySettings.vue`, `FeaturePolicyCard.vue`, `MemberPicker.vue` : trois cartes, puces repliées, recherche, annonce chiffrée avant enregistrement, journal).
+- **Réglages utilisateur** : onglet « Agent » (`AgentTab.vue`, `AutonomyWarning.vue`) : où tourne l'agent, empreinte, délégation et « Révoquer », mode autonome (case non précochée), « Toujours accepter » en puces (`aiAutoAccept.ts`, jamais une action sensible).
+- **Bascule** : `RuntimeSwitchControl.vue` dans `AiComposerControls.vue` ; `aiRuntimeUi.ts` (erreurs expliquées, `switchConversationToRuntime/ToLocal`) ; `registerRuntimeConversation` appelé à la bascule et à l'ouverture d'une conversation runtime (`loadSession`).
+
+### **Fichiers Créés**
+`src/services/aiFeaturePolicies.ts`, `aiRuntimeUi.ts`, `aiAutoAccept.ts` (+ tests), `src/components/windows/aiSettings/{AgentTab,AutonomyWarning}.vue`, `src/views/OrgSpace/views/settings/views/{AIRuntimeSettings,AISecuritySettings}.vue`, `…/components/{FeaturePolicyCard,MemberPicker}.vue`, `policyMembers.ts`, `src/views/OrgSpace/components/ai/RuntimeSwitchControl.vue`.
+
+### **Notes**
+- Limite : L10 n'expose pas le constructeur du corps de `switch-to-runtime` (rechiffrement de l'historique sous `CK`, entrée `conv`). `setSwitchBodyBuilder` attend ce constructeur ; sans lui, « Faire tourner sur le runtime » explique que la bascule arrive avec le lot suivant. « Revenir en local » fonctionne.
+- Réglage « Toujours accepter » : liste JSON dans `ai_auto_accept_<orgId>` (le réglage du compte refuse les tableaux) ; à consommer par L12.
+- Aucun montant en euros ; aucune rangée par membre (recherche limitée à 8 résultats).
+
+**Date** : 2026-11-23
+
+### **Prochaines Étapes**
+1. L10 : fonction qui construit le corps de `switch-to-runtime`, à brancher par `setSwitchBodyBuilder`.
+2. Recette manuelle Firefox avec un vrai runtime (porte D), `defaults.ts` (sfetch, CORS, socket), comparaison aux captures C3.
+
+---
+
+## 📅 **2026-11-23 - Lot L10b : corps de `switch-to-runtime` (bascule d'une conversation existante)**
+
+**Priorité** : ⭐⭐⭐⭐⭐ (Haute)  
+**Complexité** : Élevée  
+**Statut** : ✅ **TERMINÉ** (recette manuelle Firefox avec un vrai runtime à faire)
+
+### **Objectif**
+Construire le corps de `POST …/ai/sessions/:sessionId/switch-to-runtime` (04 §5, 03 §6.2 à §6.4) et le brancher par `setSwitchBodyBuilder` : « Faire tourner sur le runtime » fonctionne pour une conversation existante.
+
+### **Changements**
+- `src/services/aiRuntime/switchBody.ts` : `buildSwitchToRuntimeBody` / `createSwitchBodyBuilder`. Ordre : DK de CETTE délégation en mémoire (sinon `delegation_unusable`, rien lu ni enregistré) → `GET` de la conversation (`rev` = `baseRev`) → `CK` existante (`GET …/key` `200` ouverte par `deps.keys`, sinon `conversation_key_unavailable`, jamais de CK neuve) ou tirée → `registerRuntimeConversation` (PC81) → `sealConversationEntry` (`convEntry`) → historique rechiffré sous `CK` → titre (≤ 60 caractères) → `convKey` (RSA-OAEP pour soi + FC4 `aiconv:<sessionId>`) si la CK est neuve → bornes.
+- Formats lus (03 §6.4) : `StoredMessage[]` en clair ; champs `gcm1:` sous `AiSessionKey` (sans placeholder : un champ illisible arrête la bascule) ; format d'affichage d'OrgAI (blob `isE2EE`, que `GET /ai/sessions/:id` rend vide : repris de l'historique affiché) ; `conv-gcm1-v1` relu en strict puis renvoyé tel quel.
+- Bornes de `switchToRuntimeSchema` : 20 000 messages, 64 appels par message, nom ≤ 64, `createdAt` ≤ 40, 8 Mio, titre chiffré ≤ 1024, identifiants `[A-Za-z0-9_-]{1,64}` (réécrits en UUID à la conversion, `toolCallId` suit).
+- `delegation.ts` : `sealConversationEntry`, `forgetRuntimeConversation` ; `aiActionPlan.ts` : `encryptAiFieldStrict` ; `keyEnvelope.ts` : `signKeyEnvelope(…, signKey)`.
+- `aiRuntimeUi.ts` : délégation recréée si la DK n'est pas en mémoire ; conversation retirée du registre si la bascule échoue ; trois nouveaux codes expliqués. `aiRuntimeSwitch.ts` branche le constructeur depuis `RuntimeSwitchControl.vue`.
+
+### **Tests**
+`switchBody.test.ts` (21) : aller-retour avec le banc de L10 (DK ouverte par la `kex` du faux runtime, entrée `conv` → CK, CK = déchiffrement RSA, enveloppe FC4 vérifiée), historique déchiffré = original, CK réutilisée, bornes, aucun clair hors du chiffré, échec fermé, vecteurs `conversation-fields.json` rejoués (lecture stricte, écriture à IV figé octet pour octet). `bun test src/services` : 168 réussis ; `vue-tsc` : 0 erreur.
+
+### **Choix provisoires (à valider)**
+- Conversion du format d'affichage → `StoredMessage[]` (03 §6.4 « à valider par L11 ») : messages `system` écartés, `mutating` absent → `false`, statut absent → `done`, catégorie absente → `client`.
+- Historique au-delà des bornes : refus (`history_too_large`), pas de troncature.
+- `conv-gcm1-v1` : valeurs renvoyées telles quelles après relecture stricte (pas de rechiffrement).
+
+**Date** : 2026-11-23
+
+### **Prochaines Étapes**
+1. Recette manuelle Firefox : bascule d'une conversation claire, gateway et client ; retour local puis retour runtime (CK conservée).
+2. Le blob `isE2EE` reste invisible par `GET /ai/sessions/:id` (l'API ne rend que les tableaux) : seul l'appareil qui l'affiche peut le basculer.
+
+---
+
+## 📅 **2026-11-23 - Lot L11 : corrections de la revue**
+
+**Statut** : ✅ **TERMINÉ** (recette manuelle Firefox à faire)
+
+### **Changements (un commit par point)**
+1. `listGatewayModels` : ticket `sgt1` (`/ai/gateway-ticket`), présenté seulement à l'origine enregistrée ; plus de jeton Keycloak ; `any` supprimé.
+2. `activeSessionReadOnly` : conversation illisible = lecture seule ; `syncSession` n'écrit plus jamais en clair (ni sans clé).
+3. `loadSession` lit `conv-gcm1-v1` (`openConversationMessages`, CK) ; `syncSession` réécrit sous CK (`sealConversationMessages`) ; « Revenir en local » fait `await loadSession(id)`.
+4. Nouveau : la bascule ouvre le blob `isE2EE` rendu par l'API (`openClientBlob`) ; illisible ou format inconnu = `history_unreadable`, jamais un historique vide (`displayedMessages` supprimé).
+5. `confirmedFingerprint` (L10) : seule l'empreinte affichée est confirmée (AgentTab, RuntimeSwitchControl) ; `pairRuntime(…, expectedFingerprint)` compare à l'aperçu ; champs figés pendant l'aperçu ; bandeau `first_seen_after_change` dès le chargement.
+6. AgentTab : pas de redélégation après acceptation de clé si aucune délégation active ; autonomie seulement sur le runtime ; désactivation toujours possible (`aiAgentRules.ts`).
+7. Tout le monde vers liste : un seul `PUT { mode, userIds }` (`applyPolicyChange`, refus au-delà de 100) ; annonce au plus juste (liste vide = tous perdent ; sinon au moins n − choisies).
+8. « Toujours accepter » : liste blanche des types admis, drapeau `sensitive` du manifeste prioritaire s'il existe.
+Mineurs : « +N » cherche côté serveur (`?q=`) ; annonce « Toujours accepter » sans compte d'utilisateurs.
+
+### **Vérifications**
+vue-tsc : 0 erreur. `bun test src/services` : 191 réussis, 0 échec.
+
+### **Reste ouvert**
+`MemberPicker` cherche dans l'annuaire local (aucun endpoint serveur de recherche de membres) ; PC81 « à la création » sans objet (l'API refuse de créer une conversation runtime) ; le manifeste des outils n'a pas de drapeau `sensitive` ; la conversion affichage vers StoredMessage à l'écriture CK horodate tous les messages à l'instant de la synchro.
+
+---
+
+## 📅 **2026-11-23 - Lot L12 : conversation runtime, plan d'action et fichiers de l'agent (partiel)**
+
+**Statut** : 🟡 **PARTIEL** (briques livrées, branchement dans `OrgAI.vue` et recette manuelle à faire)
+
+### **Changements (un commit par point)**
+1. Liaison WebSocket directe (`conversation/connection.ts`, `events.ts`) : reprise, tampon de snapshot, reconnexion, dépôt par l'API.
+2. Modèle de plan (`plan/planModel.ts`, `planLabels.ts`) : intitulés générés par l'app, actions sensibles (échec fermé), sélection et cascade, règle du petit plan PC76, disposition du graphe en colonnes et bandes (groupes repliés au-delà de 30 actions).
+3. Suivi et bilan (`plan/planProgress.ts`) : états par action, jauge, bandeaux PC54 et PC55, codes d'abandon PC74, bilan, plan expiré PC62.
+4. Écrans : `PlanCard`, `PlanGraphWindow` (validation, suivi, revue), `PlanGraph`, `PlanActionCard`, `PlanActionDetail`, `PlanList` (mobile), `PlanSummary`. Arrêt par `ConfirmDelete`, aucun `v-html`.
+5. `plan/planSession.ts` : chargement et décision ; PC76 revérifiée sur le plan déchiffré (la carte ne peut pas accepter un plan de plus de 5 actions ou sensible), `serverDigests` recalculés (PC69).
+6. `MessageAttachments.vue` : taille en o/Ko/Mo, source de téléchargement, ouverture et « Enregistrer dans un espace » fournies par l'appelant ; `artifacts/` : interface de source, nom assaini, empreinte vérifiée, Markdown rendu sans HTML, visionneuse, sélecteur d'espace.
+7. `aiUsageStats.ts` : `recordRuntimeUsage` (sessionId, régime runtime, dédoublonné par message).
+
+### **Vérifications**
+vue-tsc : 0 erreur (sonde volontaire détectée, `.vue` compris). `bun test src/services` : voir compte rendu.
+
+### **Reste ouvert**
+- Branchement de `RuntimeConnection`, de `PlanCard` et de `PlanGraphWindow` dans `OrgAI.vue` / dock (L13) ; appel de `recordRuntimeUsage` sur les trames `usage`.
+- Format de stockage des artefacts (L00g) : seule l'interface `ArtifactSource` existe.
+- Usage par message dans l'historique rejoué : non vérifié (à signaler pour L07c / L08b).
+- Recette manuelle Firefox : comparer aux captures `C3_maquettes/png` (plan, suivi, artefact, états), plan de 100 actions, mobile, fermer puis rouvrir l'onglet.
+
+## 📅 **2026-11-23 - Lot L12 (suite) : conversation runtime branchée, phase d'appareil, « Toujours accepter »**
+
+**Statut** : 🟢 branchement fait ; recette manuelle Firefox à faire.
+
+### **Changements (un commit par étape)**
+1. `OrgAI.vue` consomme `AgentEventSource` (`RuntimeEventSource` sur `RuntimeConnection`, `useRuntimeConversation`, `transcript.ts`) : messages, outils, états de 08, bandeau du lien (hors ligne = lecture seule), messages « en file », confirmation, réponse, annulation (vaut arrêt du plan, PC70), `recordRuntimeUsage` sur les trames `usage`, carte de plan dans le fil (`RuntimePlanPanel.vue`, part `plan`), fenêtre du graphe depuis la carte.
+2. Phase d'appareil (`plan/deviceRunner.ts`, `runnerLoop.ts`, `planApi.ts`, `deviceActions.ts`) : claim, actions prêtes (4 en parallèle), `progress`, `plan_result` scellé (`sealDevicePhaseResult`) déposé, arrêt, cascade PC54, reprise après rechargement (claim expiré, issue `unknown_outcome`), jamais de relance d'une action `executing`. Actions : `category.create`, `thread.create`, `folder.create`, `file.create_text`, en-tête `X-Synco-Plan` (jusqu'à `/api/cdn/transfers/uploads`).
+3. « Toujours accepter » (`planAutoAccept.ts`) : petit plan (PC76) dont toutes les actions sont dans `ai_auto_accept_<orgId>` et admises par la liste blanche ; jamais de sensible.
+4. Passe design : comparaison aux captures C3 plan et états ; textes d'état alignés (plan illisible, plan clos). Le skill est orienté pages ; le style expressif existant est conservé.
+
+### **Reste ouvert**
+- Recette manuelle (Firefox) : flux WebSocket réel, création réelle des 4 types d'action, mobile, fermer/rouvrir l'onglet.
+- Envoi d'image `request_image_upload` vers le runtime non pris en charge (format de `ref` à fixer) ; démarrage d'une nouvelle conversation runtime depuis l'app non traité.
+- Règle 7 : un `folderId` littéral n'est pas vérifié localement (arbre des dossiers non chargé). `maxLifetimeSecs` = plafond 7 j. Sorties d'appareil d'une phase précédente après rechargement : prises de l'API (pas de double contrôle).
+- Dock (L13), usage par message dans l'historique rejoué (à signaler L07c/L08b).
+
+## 📅 **2026-11-23 - Lot L12 (corrections de revue) : plan d'action côté app et « Toujours accepter »**
+
+**Statut** : 🟢 9 constats corrigés, un commit par point (3 et 8 ensemble, même fonction du runner).
+
+### **Changements**
+1. « Toujours accepter » : lecture de `GET …/feature-policies/me` (`readAutoAcceptPolicy`, client L11 `fetchMyFeatures`) ; `canAutoAccept` exige `policyAllowed` ; lecture échouée = refus (échec fermé) ; droit retiré = liste `ai_auto_accept_<orgId>` vidée.
+2. Exécution = intersection entre l'état servi et l'ensemble accepté sur l'appareil (`planLocal.ts`, `localStorage`, clé `synco_plan_local:<org>:<session>:<plan>`) ; ensemble inconnu = rien exécuté.
+3. Sorties des phases d'appareil précédentes relues depuis les `plan_result` scellés conservés localement (`openPhaseResult`), égalité exigée avec l'API ; sans résultat lisible la dépendante passe `failed`.
+4. Erreur de transport après envoi : `unknown_outcome` ; `failed` seulement sur 4xx/5xx ou contrôle local avant envoi (`deviceErrors.ts`).
+5. Carte inline : lieu (`a.place`, ambre si inconnu), cible par `argsRefs` (« dans l'espace créé par l'action m », aussi dans `argLines`) ; lieu inconnu = `isSmallPlan` faux (ni carte inline ni acceptation sans clic).
+6. Groupe replié : « N actions cochées » (`countChecked`) ; le bouton d'acceptation affichait déjà le compte exact ; les sensibles restent dans leur bande, jamais repliée ni précochée.
+7. `deviceId` stable par appareil (`stableDeviceId`).
+8. Orphelins `unknown_outcome` déjà portés par un dépôt antérieur : non rapportés de nouveau.
+9. Clés des membres d'un salon d'org résolues par lots de 8 (`mapBounded`).
+
+### **Vérifications**
+vue-tsc 0 erreur ; `bun test src/services` : 281 réussis.
+
+### **Reste ouvert**
+- Les `plan_result` d'appareil ne sont pas servis par l'API : une phase déposée par un AUTRE appareil n'est pas relisible ici (ses dépendantes passent `failed`). Un `plan_result` servi (ou relu depuis la boîte) lèverait ce cas.
+- Une action restée `executing` sans aucune action prête n'est reprise qu'à l'expiration du claim par un nouveau claim (comportement inchangé).
+- Recette manuelle Firefox : reprise après rechargement, carte avec lieu inconnu, groupe replié (plan de 100 actions).
+
+## 📅 **2026-11-23 - Lot L13 : dock Synco AI, « Demander à Synco AI », Ctrl/Cmd+J, bulle de notification**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette visuelle Firefox à faire.
+
+### **Changements (un commit par étape)**
+1. `composables/useAgentDock.ts` : entrées du dock (`min` / `open` / `full`), persistance `localStorage` (retour en barres réduites), plafond `MAX_PANELS` partagé avec les tâches (`dockCapacity.ts`, `useTaskPanels.ts`), `Ctrl/Cmd+J` (`toggleShortcut`), jamais d'ouverture sans geste (PC80), rien de visible quand rien n'est ouvert (PC75).
+2. `services/agentDock/` : `context.ts` (contexte, suggestions par module, contenu joint seulement si déjà en clair, bloc de contexte traité en donnée), `barState.ts`, `nudges.ts` (bulles, groupes « À traiter / En cours / Récentes »), `shortcut.ts`, `newConversation.ts` (créer en local puis basculer aussitôt, erreur expliquée sinon) et son branchement réel.
+3. `Notifications.vue` : type `notif:agent` (bulle PC80, bordure ambre, clic = ouvre le dock sur la conversation, `aria-live="polite"`, sans voler le focus).
+4. `components/agentDock/` : `AgentDockColumn` (barres, « Tout fermer », glisser pour fermer, panneau 400 px, plein écran sur mobile), `AgentDockPanel` (fil via `AgentTurn`, `RuntimePlanPanel` / `PlanCard` pour le plan, `PendingActionBar`, puce de contexte, suggestions, composeur), `AgentWindow` (PC78). Montés dans `App.vue` ; `OrgAI.vue` : « Détacher dans le dock », reprise d'une demande venue du dock.
+5. « Demander à Synco AI » : fichiers, dossiers, tâches (espace et global), évènements (menu « ··· » du panneau), messages de salon et privés (barre d'actions et feuille mobile).
+
+### **Choix**
+- Un seul panneau déplié à la fois : il lit la conversation active de l'app (`aiSessionMessages`) ; pendant que la page complète est affichée, il n'ouvre pas de second flux (carte « ouverte dans la page complète »).
+- Conversation locale dans le dock : lecture seule, « Continuer » mène à la page complète. Runtime indisponible ou bascule refusée : message expliqué, la demande est reprise dans la page complète.
+- Bulles : alimentées par le statut des conversations runtime (`GET …/ai/sessions`, relu toutes les 30 s). « Une action à valider » (le nombre d'actions n'est pas dans la liste).
+- Ctrl+J : aucun champ ni éditeur de l'app ne le lie (vérifié par recherche) ; le raccourci ignore les éditeurs de code ou riches et les évènements déjà gérés.
+
+### **Vérifications**
+vue-tsc 0 erreur (détection vérifiée par une erreur volontaire) ; `bun test src/services` + `useAgentDock.test.ts` : 313 réussis (281 + 32).
+
+### **Reste ouvert**
+- Recette manuelle Firefox, comparée à `C3_maquettes/png` : dock, agrandi, demander, mobile, états.
+- Composeur du dock : pas de choix de modèle ni de bouton « Contexte » ; nombre d'actions sur la barre et la bulle ; sélection + Ctrl+J avec contexte ; entrée « salon » et module Documents hors fichiers ; états « plan exécuté ailleurs » et clé changée seulement via le fil.
+
+---
+
+## 📅 **2026-11-23 - Lot L13b : réglages de l'agent, statistiques en tokens, notifications, plans en attente**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette visuelle Firefox (captures `reglages` et `stats` de C3) à faire.
+
+### **Changements**
+1. `aiUsageStats.ts` : `recordRuntimeTool` (appel d'outil, 0 token, dédoublonné), filtres période et source, `summarizeUsage`, `topConversations`, `toolUsage` ; ancien format lu comme « appareil ». Aucun montant (PC79). `useRuntimeConversation` : dépendance optionnelle `recordTool`.
+2. `aiPlansSummary.ts` (route `GET …/ai/plans/summary`), `aiAgentNotifications.ts` (préférences `notificationPreferences.agent`, PC25) ; les bulles du dock (`pendingNudges`) respectent la préférence.
+3. `aiSettings/AgentAlertsSections.vue` (sections 4 à 6 : notifications avec aperçu sans contenu, plans en attente avec « Examiner » qui ouvre le dock, Mes données), `StatsTab.vue` (remplace l'onglet de `AiSettings.vue`), compteur sur l'onglet « Agent ».
+
+### **Choix**
+- « Mes données » : l'onglet de `UserSettings.vue` n'existe pas encore ; bouton désactivé avec mention (`MY_DATA_TAB_AVAILABLE`).
+- Statistiques des plans : seulement « à valider » et « en cours » (ce que la route renvoie) ; pas de terminés/échecs.
+- Appels d'outils comptés à la réception du résultat, uniquement pour les conversations runtime vues sur cet appareil.
+- Design : style existant de l'app conservé (le skill design-taste-frontend a été chargé ; pas de refonte visuelle, décision mémorisée).
+
+### **Vérifications**
+vue-tsc 0 erreur ; `bun test src/services` : 313 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox ; section masquée tant que l'API PC25 n'est pas déployée (non gérée : un PATCH refusé affiche une erreur) ; nombre d'actions « modifiantes » absent des chiffres.
+
+---
+
+## 📅 **2026-11-23 - Lot L13c : titres chiffrés des conversations du régime client**
+
+**Statut** : 🟢 code, tests et vue-tsc faits.
+
+### **Changements**
+`AIService.ts` : `syncSession` crée la conversation avec le titre neutre « Nouvelle conversation » (l'identifiant, AAD du titre, n'existe qu'après le POST), puis envoie le vrai titre en `gcm1:` par PATCH (clé de session IA de l'org, AAD `{id}:__session_title__:title`, comme la lecture). `fetchSessions` repère les titres encore en clair ; la prochaine synchro de la conversation les réécrit chiffrés (migration douce). Sans clé, le titre reste neutre : aucun clair n'est envoyé.
+
+### **Vérifications**
+vue-tsc 0 erreur (détection vérifiée) ; `bun test src/services` : 316 réussis (313 + 3 nouveaux). API vérifiée en lecture seule : `title` est un `@db.Text`, POST/PATCH l'acceptent hors `conv-gcm1-v1` sans contrôle de longueur.
+
+### **Reste ouvert**
+Sans clé de session IA, le vrai titre n'est pas gardé en local (liste = « Nouvelle conversation »). Les conversations `conv-gcm1-v1` ne sont pas concernées (titre déjà `gcm1:`).
+
+---
+
+## 📅 **2026-11-23 - Lot R2 : suppression du compte, keyguard d'abord**
+
+**Statut** : 🟢 code, tests et vue-tsc faits.
+
+### **Changements**
+`services/accountDeletion.ts` (`deleteMyAccount`) : `DELETE /v1/setup` du keyguard puis `DELETE /api/users/me`, appelé par `UserSettings.vue` (confirmation inchangée : `ConfirmDelete.vue`). Keyguard injoignable ou non configuré : la suppression continue (filet côté keyguard : liste signée des tombstones de synco_api). Propriétaire d'une organisation (liste locale) : le keyguard n'est pas appelé, l'API répond 409 et la récupération par PIN reste active.
+
+### **Vérifications**
+vue-tsc 0 erreur (détection vérifiée par une erreur volontaire) ; `bun test src/services` : 320 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox : suppression avec et sans récupération par PIN, keyguard coupé, propriétaire d'org (409). Une autre cause de refus (403 super-admin) arrive après la désactivation du keyguard.
+
+---
+
+## 📅 **2026-11-24 - Lot L12b : fichiers de l'agent (artefacts), source réelle**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette navigateur à faire.
+
+### **Changements**
+`artifacts/artifactSource.ts` : `ArtifactSource` réelle (13 §7.1) : `meta` et `value` ouverts sous `CK` (AAD `sessionId:artifactId:artifact_meta` / `artifact`), JSON strict (champs exacts), liens `id`/`sessionId`/`messageId`/`toolCallId`, `ext` de la liste, taille 1..262144, sha256 minuscule, octets = `size`, empreinte ; tout écart = `ArtifactUnreadableError` (carte « Fichier illisible »). `artifactMatches` refuse désormais les majuscules. Trame `artifact` (events, connection, transcript), parts `artifact` en direct et au rechargement (`send_file` terminé, `ToolStep.messageId` posé par `convertStoredMessagesToChatMessages`). `RuntimeArtifact.vue` branché dans `AgentTurn` (slot `artifact`) pour `OrgAI.vue` et `AgentDockPanel.vue` ; `prepareDownload` / `saveVerified` (octet-stream, nom assaini, `createTextFile` hors plan). Vecteurs `scripts/e2ee-vectors/artifacts.json` (copie conforme) : 8 `encryptionCases` + 11 `verifyCases` rejoués.
+
+### **Vérifications**
+vue-tsc 0 erreur (détection vérifiée) ; `bun test src/services` : 348 réussis.
+
+### **Reste ouvert**
+Recette Firefox (carte, visionneuse, téléchargement, enregistrement, hors ligne). Le sélecteur propose les espaces à la racine seulement (pas de liste de dossiers dans le store). Route de liste `GET /artifacts` non utilisée par l'UI (seuls les artefacts référencés par un appel s'affichent, 13 §6.3).
+
+---
+
+## 📅 **2026-11-24 - Lot L15-0 (app) : socle des outils de l'agent**
+
+**Statut** : ✅ **TERMINÉ**
+
+### **Changements**
+- Registre des rendus par domaine : `components/ai/results/` (`resultRegistry.ts`, `resultModules.ts` par `import.meta.glob('./*Result.vue')`, `toolDomains.ts`) ; `ToolResultBody.vue` utilise le rendu du domaine s'il existe, sinon le rendu actuel. Vide : aucun `<Domaine>Result.vue` pour l'instant.
+- Registre des exécutants de kind : `services/aiRuntime/planKinds/` (`registry.ts`, `index.ts`), vide. Non branché sur `executeDeviceAction` (liste fermée `DEVICE_KINDS`).
+- `loadToolManifest` accepte `{ version, tools }` et l'ancien tableau ; retient domaines et version.
+- Réglages runtime : « Automatique » n'est plus proposé pour un outil sensible (PC86), un `auto` déjà saisi retombe sur « Demander ».
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (détecte une erreur introduite volontairement). `bun test src/services` : 354 réussis (349 avant) ; `src/components` : 3.
+
+### **Prochaines Étapes**
+Brancher `planKinds` dans `deviceRunner` quand un lot ajoute un kind.
+
+**Corrections L15-0 après revue** : enveloppe `<untrusted>` et bloc de prompt dans l'agent navigateur (`services/agent/untrusted.ts`), rechargement des outils au changement d'org dans les réglages runtime. `bun test src/services src/components` : 362 réussis.
+
+---
+
+## 📅 **2026-11-24 - Lot L15c (app) : rendus espaces et salons**
+
+**Statut** : ✅ **TERMINÉ**
+
+### **Changements**
+`components/ai/results/SpacesResult.vue` et `ThreadsResult.vue` (modèles purs `spacesResultModel.ts`, `threadsResultModel.ts`) : espace avec ses salons, statistiques, catégories, salon, invitations (code complet seulement à la création), effectifs d'accès, messages de confirmation. Texte de tiers jamais rendu en HTML.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (détection vérifiée). `bun test src/services src/components` : 369 réussis (362 avant).
+## 📅 **2026-11-24 - Lot L15d (app) : rendu des résultats du domaine members**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette navigateur à faire.
+
+### **Changements**
+`components/ai/results/MembersResult.vue` (rendu des résultats des outils `members`, via le registre par domaine) et `membersResultRows.ts` (lignes affichées, pures et testées). Tout texte de tiers (noms, rôles, e-mails) est interpolé, jamais rendu en HTML ; le lien d'invitation s'affiche en texte à copier.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (détection vérifiée). `bun test src/services src/components` : 368 réussis (362 avant).
+
+### **Reste ouvert**
+`ToolResultBody.vue` garde une branche en dur pour `list_members` (avant le rendu de domaine) : elle lit un tableau, donc `list_members` garde ce format côté API. Recette Firefox : cartes de rôles, d'invitations, de permissions et lien d'invitation.
+
+---
+
+## 📅 **2026-11-30 - Lot L15z (app) : restes de L15**
+
+**Statut** : 🟢 code, tests et vue-tsc faits ; recette navigateur à faire.
+
+### **Changements**
+- `thread.add_members` (`planKinds/thread.add_members.ts`, `agentThreadMembers.ts`) : clés scellées sur l'appareil, enveloppe FC4 signée par l'utilisateur (la route d'appareil n'accepte pas `creatorId`), refus `envelope_not_set` si réinitialisée et pas reposée (PC110).
+- Kinds historiques liés à leur outil (`HISTORIC_KIND_TOOLS`, `aiActionPlan.ts`).
+- Caractères invisibles refusés dans les messages écrits par l'agent (PC111) : `hiddenChars.ts` factorisé, contrôle dans `checkMessageKindArgs`, `validatePlan` et `buildTextDeclarationFor`.
+- Messages de l'appareil fusionnés dans `search_everything` (moteur piloté par le navigateur) : `searchEverythingMerge.ts`, `localMessageSearch.ts`.
+- Badge Web, libellés `web_*`, motifs de la garde dans le dock (`useWebGuard.ts`), `snapshotPending`.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1165 réussis.
+
+### **Reste ouvert**
+Recette Firefox : badge Web, motifs dans le dock, ajout de membres réel (clés, enveloppe), recherche de messages fusionnée.
+
+## L21c — corrections après revue crypto (rotation des clés), 2026-12-01
+
+### **Fait**
+- B2 : OrgLayout (key-requested) et SpaceSettings vérifient la clé servie (`openServedThreadKey`) avant de la re-sceller et
+  signent la version servie ; I5 : LiveKit sous la version servie, enveloppe vérifiée ; avertissement « chiffré avec une
+  ancienne clé du salon » (14 §6) ; repli par copie d'une ancienne clé d'espace seulement sans maillon ; longueur du maillon
+  explicite ; index de recherche avec `keyVersion`.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée au premier passage). `bun test src/services src/components src/assets` :
+1224 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox : ligne « ancienne clé » (rendu clair et sombre), appel vocal après rotation, ajout de membre d'espace.
+
+## L22 — reprise d'un plan depuis un autre appareil, 2026-12-01
+
+### **Fait**
+- `fetchDeviceResults` (`planApi.ts`) lit `…/device-results` ; `runDevicePhase` fusionne les phases servies dans l'état local avant de relire les sorties précédentes. Meilleur effort : API ancienne, erreur ou résultat altéré, retombée sur l'état local.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1226 réussis. Mutation (retrait de la fusion) détectée.
+
+### **Reste ouvert**
+Recette : lancer un plan sur un appareil, le reprendre sur un second après une phase close. MemberPicker : recherche serveur en attente de décision.
+
+### L22 (suite) — PC121 : MemberPicker sur la route serveur
+`searchPeople(orgId, q, exclude)` appelle `/api/orgs/:orgId/members/search` ; `MemberPicker` débounce 250 ms, annule la requête précédente, indique « 2 lettres au moins », échec et troncature. L'ancien filtre local sur `openedOrg.members` est supprimé. vue-tsc 0, tests 1226 réussis. Recette : picker réel dans l'onglet Sécurité.
+
+## R6 — page « Mes données » (PC122-PC124), 2026-12-01
+
+### **Fait**
+- `services/myData.ts` (+ test) : appels `/api/me/privacy/*`, regroupement par thème, libellés, `bannedMayShowRoute`.
+- Route plein écran `/mes-donnees` (`MyDataView.vue`, `meta.overlay`, sans shell). Inventaire par thème (cherchable en dépliant, pas de rangée par membre), historique des accès de l'équipe (motif), export (préparation, sondage 3 s, téléchargement par l'app, E2EE exporté chiffré, 7 j / 24 h), demandes, suppression via `ConfirmDelete` (messages effacés pour tous, PC66).
+- Compte banni (PC123) : `App.vue` affiche `<RouterView>` à la place de `BannedScreen` seulement si la route est `MyData` ; `BannedScreen` y mène. Un banni ne peut pas faire `DELETE /api/users/me` (403) : il envoie une demande d'effacement (`POST /requests`).
+- Liens : UserSettings (onglet Sécurité) et « Vos données » (L13b) ouvrent la route.
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1231 réussis, 0 échec.
+
+### **Reste ouvert**
+Recette Firefox : banni → page OK / autre route sur écran de bannissement ; export réel ; clair, sombre, mobile.
+
+## R7 — index de recherche : effacement serveur (app), 2026-12-01
+
+### **Fait**
+- Décision PC130 : l'effacement de l'index est fait par le serveur ; la clé de ressource HMAC côté app (searchResourceKey.ts, envoi, purge) est retirée.
+- `LocalSearchVectorDB.removeDocument` (+ test) ; `messageChannel` retire le document de l'index local sur chaque `delete-message` reçu (tous les appareils).
+- Aucun appel à ui-avatars.com côté app (déjà `defaultAvatar.ts`).
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur. `bun test src/services src/components src/assets` : 1236 réussis, 0 échec.
+
+### **Reste ouvert**
+L'app n'indexe que les messages reçus en direct ou envoyés (pas l'historique) : après une rotation de clé, l'index serveur périmé est supprimé et ne se reconstitue que pour les nouveaux messages.
+
+### L17-conf — configuration de l'org par la conversation, 2026-12-02
+- Dix kinds de configuration (`planKinds/*.ts`, fabrique `orgConfigKind.ts`, règles `orgConfigArgs.ts`, exécution `orgConfigApply.ts`) : exécutant toujours l'appareil, sensibles, aucune clé (`plan_args`) ; `aiActionPlan.ts` gagne le type `json` et le contrôle `check` du kind.
+- Carte de saisie sécurisée `SecretKeyCard.vue` (montée par `secretKeyHost.ts`) ; garde `secretPasteGuard.ts` en tête de l'envoi d'`OrgAI.vue` et d'`AgentDockPanel.vue`.
+- Section rouge des hausses (`powerRaise.ts`, `PowerRaiseSection.vue` dans `PlanCard.vue` et la fenêtre du graphe), état relu par l'appareil, droits recontrôlés.
+- Vérifié : vue-tsc 0, `bun test src/services src/components src/assets` 1388/0, captures Firefox headless. Recette manuelle : exécution réelle des routes, délégation du mode autonome, clé posée.
+
+### L17-sub-app — cartes « Sous-tâche », statistiques, accord d'un autre fournisseur, 2026-12-08
+- `conversation/subagentFrames.ts` (nouveau) : trame `subagent` déchiffrée (`title` sous `subagent_title`, `delta` sous `ws:subagent:<epoch>:<seq>`, `toolCallId` comme `messageId`), énumérations fermées, texte brut borné (24 000 caractères, contrôle et invisibles écartés), états jamais « rouverts » ; carte reconstruite depuis le résultat de `spawn_subagent` après rechargement. Ajouts minimes à `events.ts`, `connection.ts`, `transcript.ts`, `useRuntimeConversation.ts`, `AIService.ts` (une ligne), `agentTypes.ts` (`ToolStep.subtask`).
+- `SubtaskCard.vue` (monté par `ToolStepItem.vue`) : titre, profil, modèle, palier, état, durée, « a exécuté 2 actions », tokens ; flux en direct puis résultat dépliables, jamais de `v-html`.
+- `aiUsageStats.ts`, `StatsTab.vue` : `model`, `tier`, `childId` de `usage` ; bloc « Sous-tâches » par palier et par modèle (mesures d'un même enfant distinguées par `epoch:seq`).
+- PC156 : `ModelAccessCard` montée dans `PendingActionBar` (`request_model_access`) ; l'appareil écrit l'accord par `POST …/model-grants`, puis dépose `answer` `{ "choice": … }`. L'appel `spawn_subagent` en attente prend le nom et les arguments de l'attente (`restoreModelAccessPending` au snapshot).
+- Vecteurs croisés : cas `subagent_title` / `ws:subagent` dans `conversation-fields.json` (généré par `scripts/e2ee-vectors/generate.ts`, rejoué côté Rust).
+
+### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). `bun test src/services src/components src/assets` : 1485+ réussis, 0 échec. Captures Firefox headless (clair, sombre, mobile) : ~/.cache/synco-l17subapp-preview/shots/final.
+
+### **Reste ouvert**
+Recette réelle contre un runtime : flux en direct, carte d'accord puis relance de l'enfant, repli après refus, délai de confirmation sans réponse.
+
+### L17-sub-app — revue de sécurité, 2026-12-08
+- `modelAccessRequest` : `provider` et `modelId` nettoyés (`oneLine` : contrôle et bidi retirés) ; `provider` doit satisfaire `isProviderId` et ne pas avoir été modifié par le nettoyage, sinon carte invalide. `ModelAccessCard` n'affiche plus que le nom d'un fournisseur d'org (plus de repli sur `kindMeta`, PC143). Carte invalide : branche dédiée de `PendingActionBar`, un seul bouton qui dépose `{ "choice": "refuse" }`.
+- `ModelAccessCard` : le titre de la sous-tâche (écrit par le modèle) quitte la phrase sur le fournisseur, sans « », dans un bloc séparé. Captures : ~/.cache/synco-l17subapp-preview/shots/final/access-light-desktop.png, access-dark-mobile.png.
+- Accords « une fois » orphelins (rechargement entre l'accord et la réponse) : la carte réapparaît avec le même `toolCallId` ; `POST …/model-grants` est idempotent par `(conversation, toolCallId)` (`createGrant`, test « idempotent par toolCallId ») et rend l'accord existant : aucun second accord, pas de changement côté app. Reste : un second choix d'une autre portée (« toujours » après « une fois ») laisse l'accord « une fois » non consommé jusqu'à la fin de la conversation ; aucune route utilisateur ne liste les accords d'une conversation.
+- Vérifié : vue-tsc 0 (erreur volontaire détectée), `bun test src/services src/components src/assets` 1487/0.
+### L17-mem-app — mémoire de l'agent, côté app, 2026-12-08
+
+#### **Fait**
+- `services/aiMemory/` : `memoryCrypto.ts` (enveloppe de `MK`, souvenirs `gcm1`), `memoryApi.ts` (routes utilisateur), `memoryService.ts` (clé, souvenirs, interrupteur, cache), `memoryProposal.ts`, `memoryExport.ts`, `useOrgMemory.ts`, `memoryView.ts`, `memoryDefaults.ts` / `memoryRuntimeKey.ts` (câblage réel).
+- Enveloppe : contexte FC4 `aimem:<orgId>:<userId>`, `MK` scellée RSA-OAEP pour soi, signée par soi ; ouverture = engagement recalculé sur l'org et l'utilisateur courants + signature `trusted` de soi + épinglage `aimem:` (`keyPinning.ts`). Souvenir : `gcm1` sous `MK`, AAD `aimem:<orgId>:<userId>:<entryId>:memory`, clair JCS `{ v: 1, text, category?, source? }`.
+- Kind `memory` dans les délégations (`runtimeDelegation.ts`, `delegation.ts`, `defaults.ts`) : `MK` confiée au runtime seulement si l'interrupteur est actif ; `ref` = soi.
+- Onglet « Mémoire » (`MemoryTab.vue`, `AiSettings.vue`), carte `propose_memory` (`MemoryProposalCard.vue`, domaine `memory` du registre), mention « N souvenirs utilisés » (`MemoryUsedNote.vue`), section « Ma mémoire Synco AI » de « Mes données » (export déchiffré).
+- Injection : `agent/memoryInjection.ts`, point d'injection dans `clientAgent.ts` (local) et `AIService.chatAgentTurn` (régime `server`, premier message, retiré à l'affichage).
+
+#### **Vérifications**
+`vue-tsc` par node : 0 erreur (erreur volontaire détectée). Vecteurs `memory-envelope.json` rejoués (enveloppe, souvenirs, entrée de délégation). `bun test src/services src/components src/assets` : tous réussis.
+
+#### **Reste ouvert**
+Recette Firefox avec une vraie API : première écriture, « Tout effacer » depuis un autre appareil, délégation de `MK` au runtime, clic « Retenir » depuis une conversation runtime. L'API ne publie pas le compteur de `mkVersion` (l'appareil le cherche en montant).
+### L17-fix — corrections de la revue d'ensemble L17 (app), 2026-12-08
+
+- **D2** : l'écran « Sécurité de Synco AI » affiche toutes les politiques (`SECURITY_SCREEN_FEATURES`), dont « Sous-agents » et « Mémoire de l'agent », fermées par défaut (PC146). Captures : ~/.cache/synco-l17fix-preview/shots/final/sec-light-desktop.png, sec-dark-desktop.png (harnais Firefox headless, API simulée).
+- **D1** : `propose_memory` dans le régime client : offert seulement si `memoryOffered` (politique `agent_memory` ouverte et interrupteur allumé, `memoryInjection.ts`), répondu par l'appareil `{ status: 'proposed' }` (`proposeMemoryTool.ts`, branche de `executeClientTool`) sans rien écrire ; seule la carte « Retenir » écrit. Bloc `memory` du prompt aligné sur l'offre (`memoryOffered`, vecteurs régénérés).
+- **D3** : `countAttachments` (transcript du régime client) alimente `resources` et `dmExcerpts` du prompt. Hors régime `runtime` aucun message ne porte encore de pièce jointe (§3.6, hors périmètre) : les comptes y valent 0 pour l'instant.
+- Vérifié : vue-tsc 0 (erreur volontaire détectée), `bun test src/services src/components src/assets` 1561 réussis, 6 échecs identiques à ceux de HEAD (`clientAgent.test.ts`, pollution de `mock.module('sfetch')` quand les fichiers tournent ensemble ; chacun passe seul).
+
+### L18 — conception de la transcription des appels (D9), 2026-12-08
+
+#### **Fait**
+- `vibe/features/CALL_TRANSCRIPTION_FEATURE.md` : état actuel vérifié (clé média partagée dérivée de la `ThreadKey`, `STTService` non branché, politique `runtime_transcription` réservée, worker du runtime sans réseau), options A / B / C comparées, conception de A (moteur local transformers.js v4, repli cloud de sa propre voix fermé par défaut, `TrK` dérivée par HKDF, segments `gcm1` liés à l'orateur, consentement individuel, rotation L21, RGPD), conception de B pour plus tard, découpage de L19 (L19a API, L19b app, Sonnet ; une revue Opus), questions de la porte G (Q1-Q4).
+- Recherches web du 2026-12-08 citées avec leur date (§9).
+
+#### **Vérifications**
+Documentaire seulement : aucun code, aucun test concerné.
+
+#### **Reste ouvert**
+Porte G (D9). Mesures à faire en recette : facteur temps réel par appareil, WebGPU dans les WebView Android et Tauri Linux, qualité de Whisper `base`/`small` en français.
+
+### L20 (points 2 et 3) — documentation de clôture de la refonte Synco AI, 2026-12-08
+
+#### **Fait**
+- `doc/06-assistant-ia.md` et `doc/07-parametres-organisation.md` réécrits pour les utilisateurs et les admins : runtime de l'org, appairage, délégation, plan d'action, mode autonome, étapes, sous-agents, ressources, mémoire, fournisseurs personnels, configuration de l'org par la conversation, ce qui est fermé par défaut. En-tête `frontmatter` ajouté (convention de `doc/_meta/conventions.md`).
+- `doc/securite/runtime-synco-ai.md` (nouveau) : modèle du runtime (huit mesures, bac à sable, autorisations), tableau « ce que voit qui » (appareil, API, runtime, fournisseur d'IA), risques assumés en v1, tous repris des documents de la spécification (rien d'inventé).
+- `doc/recette-syncoai-refonte.md` (nouveau) : recette manuelle consolidée et dédoublonnée (recette cumulée du suivi, `recette-l17.md`, scénario de bout en bout de L20), groupée par fonction, avec résultats attendus, puis la liste « Avant la mise en service ».
+- La transcription des appels n'est citée que comme « prévue plus tard » (PC163).
+
+#### **Vérifications**
+Documentaire seulement : aucun code, aucun test. Libellés d'interface relus dans `AIRuntimeSettings.vue`, `AISettings.vue`, `AISecuritySettings.vue`, `AiSettings.vue`, `aiFeaturePolicies.ts`, `permissions.config.ts`.
+
+#### **Reste ouvert**
+Le déroulé de la recette par l'utilisateur ; le lien vers le nouveau chapitre de sécurité n'est pas ajouté à `doc/securite/README.md` ni à `doc/index.md`.
+
+### L20-fix — décision `confirm` authentifiée (revue de sécurité finale, SR1), 2026-12-08
+
+#### **Fait**
+- `services/aiRuntime/conversation/pendingSeal.ts` : attente scellée par le worker (AAD `sessionId:<toolCallId>:pending_tool_call`) ouverte sous `CK`, aléa d'attente lu dans le snapshot ou dans l'attente scellée relue par l'API ; `confirm` envoyé avec `value` (AAD `sessionId:<toolCallId>:confirm:<nonce>`).
+- `connection.confirm` : rien ne part sans attente vérifiable (`pending_unverified`) ; un envoi web sans garde scellée n'est jamais accepté (`web_guard_missing`). Motifs de garde lus dans l'attente scellée (`webGuard.ts`, `useWebGuard.ts`) ; dans `PendingActionBar.vue`, « Envoyer » est bloqué tant que l'attente n'est pas vérifiée.
+- Générateur de vecteurs : cas `pending_tool_call` et `confirm:<nonce>` (copiés dans la crate `synco-e2ee`). Commit `c78506e`.
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` 1574/0 ; `read-from-worker.ts` du runtime OK avec ce worktree.
+
+#### **Reste ouvert**
+Recette : confirmer un `web_fetch` retenu par la garde, puis un outil `ask`, sur un vrai runtime. Le message « l'envoi est bloqué » n'a pas été capturé à l'écran.
+### R11 — écrans RGPD du panel admin dans l'app (/root/privacy), 2026-12-08
+
+#### **Fait**
+- Routes `/root/privacy`, `/root/privacy/requests`, `/root/privacy/log` (enfants de `/root`, sous la garde `isAdmin`), entrée « Données personnelles » dans `AdminPanel.vue`.
+- `services/adminPrivacy/` : types, formatage, messages (codes statiques), client `sfetch` + `pathSegment`, garde `sendGuarded`/`guardedCall`, chargements réactifs sans cache. `views/admin/privacy/` : 20 composants Vue portés de synco_admin (R5), sans React ni TanStack Query.
+- Actions destructrices (purge, effacement, changement ou retrait de durée) : aperçu, motif, case + phrase tapée (`ConfirmDelete.vue`), puis confirmation de l'appareil juste avant l'envoi (`composables/useDeviceConfirm.ts`, qui réutilise `withAccountKey` comme Paramètres › Appareils : PIN local, passkey, biométrie ou clic de l'extension selon le coffre ; échec fermé sans coffre local). Le PIN ne quitte pas l'appareil.
+- Rien n'est écrit en IndexedDB, localStorage ni cache ; l'état vit dans `PrivacyLayout` et disparaît en quittant la section.
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` : tous réussis ; tests ajoutés dans `services/adminPrivacy/adminPrivacy.test.ts`. Captures : ~/.cache/synco-r11-preview/shots/final.
+
+#### **Reste ouvert**
+Recette manuelle réelle avec un compte admin et un compte référent ; `DevicesSecurity.vue` garde sa propre copie de la logique de confirmation (à factoriser dans `useDeviceConfirm`) ; doc `runtime-synco-ai.md` et recette à mettre à jour sur leur branche.
+
+### L23 — conversation complète dans le dock en bas à droite, 2026-12-09
+
+#### **Fait**
+- `components/ai/AgentConversation.vue` (nouveau) : toute la conversation d'`OrgAI.vue` (trois régimes, cartes de plan et de confirmation, garde web, `ask_question`, clé, étapes, sous-tâches, accord de modèle, ressources, « Retenir », souvenirs, fichiers, modèle, effort, runtime). La page et le dock (panneau, fenêtre agrandie, feuille mobile) le montent ; `OrgAI.vue` ne garde que son en-tête et son accueil.
+- `services/agentConversation/` : `decision.ts` (seul chemin d'une décision : surface active, attente consommée une fois, rendue si l'envoi échoue), `surface.ts` (une seule surface active, la page gagne), `picker.ts` (liste paginée, recherche sur les titres déchiffrés).
+- `useAgentDock().openConversation({ orgId, sessionId?, context?, choose? })` : point d'entrée unique ; `resumeIn`, `startFresh`, `showChooser`. Ctrl/Cmd+J depuis un outil propose de reprendre ou de commencer (`ConversationPicker.vue`). « Demander à l'IA » de l'accueil ouvre le dock (`askSyncoHome`) ; `askSynco` garde la nouvelle conversation avec contexte et permet « Ajouter à une conversation existante ».
+- Une nouvelle conversation du dock suit le fournisseur choisi, comme la page (décision de l'utilisateur).
+
+#### **Vérifications**
+vue-tsc 0 erreur (erreur volontaire détectée) ; `bun test src/services src/components src/assets` 1628/0 ; `agentConversation.test.ts` (points d'entrée, parité des cartes page/dock, décision unique ; mutations : retirer `claimDecision` ou `isActive` fait échouer un test) ; `read-from-worker.ts` du runtime OK. Captures : `~/.cache/synco-l23-preview/shots/final`.
+
+#### **Reste ouvert**
+Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la SpaceBar mène toujours à la page complète (décision de l'utilisateur).
+
+#### **Corrections après revue**
+Attente redécidable seulement si le runtime la repose avec un nouvel aléa (jamais au rechargement, jamais pour `answer`, jamais hors runtime) ; tour local/serveur attaché à sa conversation (`turn.ts`), abandonné si une autre est chargée ; seul le tour d'un brouillon le lie ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.

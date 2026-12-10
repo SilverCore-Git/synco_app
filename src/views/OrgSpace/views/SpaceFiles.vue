@@ -449,6 +449,7 @@
                 <i class="bi bi-plus-circle" />
                 Ajouter des fichiers
             </button>
+            <AskSyncoMenuItem :context="currentFolderAgentContext" label="Ouvrir Synco AI dans ce dossier" />
         </template>
     </DropDown>
 
@@ -663,6 +664,9 @@ import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { uploadFiles } from '@/assets/uploadFile';
 import { isAbortError } from '@/services/transfers/transferManager';
 import FolderCard from '../components/SpaceFiles/FolderCard.vue';
+import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
+import { buildFolderContext } from '@/services/agentDock/folderContext';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import FileCard from '../components/SpaceFiles/FileCard.vue';
 import FileViewer from '../components/popup/FileViewer.vue';
 import type { StoredFile, Folder } from '@/types/types';
@@ -1445,6 +1449,19 @@ const currentFolderName = computed(() => {
     return allFolders.value.find(f => f.id === currentFolderId.value)?.name || 'Racine';
 });
 
+// « Ouvrir Synco AI dans ce dossier » : le dossier courant (ou la racine) et son contenu direct, tel qu'affiché hors recherche.
+const currentFolderAgentContext = computed(() => {
+    const folderId = currentFolderId.value;
+    const inFolder = (parent: string | null | undefined) => (folderId === 'root' ? !parent : parent === folderId);
+    return buildFolderContext({
+        spaceId: String(route.params.spaceId),
+        folderId,
+        path: breadcrumbs.value.map(f => f.name),
+        folders: allFolders.value.filter(f => inFolder(f.parentId)).map(f => ({ id: f.id, name: f.name })),
+        files: allFiles.value.filter(f => inFolder(f.folderId)).map(f => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size })),
+    });
+});
+
 // Un drag interne (fichier/dossier déjà stocké) n'expose pas de type 'Files'.
 const isExternalFileDrag = (event: DragEvent) => {
     const types = event.dataTransfer?.types;
@@ -1946,4 +1963,8 @@ const formatDate = (date: string | Date) => {
     });
 };
 
+
+// Synco AI sait dans quel dossier on est, et quel fichier est ouvert (information seulement).
+useLocationLayer('space-files-folder', () => `Dossier « ${['Racine', ...breadcrumbs.value.map(f => f.name)].join(' / ')} »`);
+useLocationLayer('space-files-viewer', () => (selectedFileForViewer.value ? `Fichier ouvert « ${selectedFileForViewer.value.originalName} » (réf. file:${selectedFileForViewer.value.id})` : null));
 </script>

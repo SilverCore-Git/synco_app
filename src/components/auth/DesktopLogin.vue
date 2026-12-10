@@ -2,29 +2,19 @@
 
     <div class="login" :data-state="state">
 
-        <!-- Moitié gauche : ce que l'on retrouve en se connectant, montré comme dans l'app (un salon chiffré). -->
+        <!-- Moitié gauche : un champ de marque, rien à lire. Le mot-symbole en rangées ton sur ton qui
+             défilent lentement, une sur deux dans l'autre sens ; un seul point allumé en vert vif.
+             Même panneau que le thème Keycloak (synco_kc_theme), où le navigateur mène ensuite. -->
         <aside class="brand" aria-hidden="true">
-            <img src="/banner.svg" alt="" class="brand-logo" />
-
-            <div class="brand-body">
-                <p class="brand-title">Tout votre travail, chiffré.</p>
-                <p class="brand-sub">Messages, fichiers, appels et agenda de votre équipe, au même endroit.</p>
-
-                <div class="fragment">
-                    <div class="fragment-head">
-                        <span class="fragment-channel"><i class="bi bi-hash" />lancement-v2</span>
-                        <span class="fragment-lock"><i class="bi bi-lock-fill" /> Chiffré de bout en bout</span>
-                    </div>
-                    <ul class="fragment-msgs">
-                        <li v-for="m in MESSAGES" :key="m.time">
-                            <span class="avatar" :style="{ '--h': m.hue }">{{ m.name[0] }}</span>
-                            <div class="min-w-0">
-                                <p class="msg-meta"><strong>{{ m.name }}</strong><time>{{ m.time }}</time></p>
-                                <p class="msg-text">{{ m.text }}</p>
-                                <p v-if="m.file" class="msg-file"><i class="bi bi-file-earmark-pdf" /> {{ m.file }}</p>
-                            </div>
-                        </li>
-                    </ul>
+            <div class="wall">
+                <div v-for="row in WALL_ROWS" :key="row" class="wall-row" :class="{ 'wall-row--rev': row % 2 === 0 }">
+                    <!-- Deux copies de la rangée pour un défilement sans couture (translateX -50 %). -->
+                    <SyncoWordmark
+                        v-for="i in WALL_PER_ROW * 2"
+                        :key="i"
+                        class="wordmark"
+                        :class="{ 'wordmark--lit': row === WALL_LIT.row && (i - 1) % WALL_PER_ROW === WALL_LIT.col }"
+                    />
                 </div>
             </div>
         </aside>
@@ -84,6 +74,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import useTheme from '@/composables/useTheme';
 import { forgetDesktopAccount, lastDesktopAccount } from '@/assets/desktopAccount';
+import SyncoWordmark from './SyncoWordmark.vue';
 
 const props = defineProps<{ loading: boolean; error: boolean }>();
 const emit = defineEmits<{ login: []; cancel: [] }>();
@@ -106,45 +97,25 @@ const state = computed(() => props.loading ? 'waiting' : props.error ? 'error' :
 /** En attente : l'étape 1 est faite, la 2 est en cours. */
 const stepClass = (i: number) => !props.loading ? '' : i === 0 ? 'is-done' : i === 1 ? 'is-current' : '';
 
-/** Fragment du produit (illustration) : un salon tel qu'il apparaît dans l'app. */
-const MESSAGES = [
-    { name: 'Léa Martin', time: '09:41', hue: 152, text: 'La maquette finale est en ligne, dites-moi si ça vous va.', file: 'maquette-accueil-v3.pdf · 2,4 Mo' },
-    { name: 'Hugo Roux', time: '09:43', hue: 28, text: 'Je relis avant midi et je valide avec le client.' },
-    { name: 'Inès Benali', time: '09:47', hue: 262, text: 'Appel de lancement demain à 10 h, je l\'ai mis à l\'agenda.' },
-];
+/** Mur du mot-symbole (moitié gauche) : rangées, marques par rangée, et le seul point allumé (rangée 1-indexée). */
+const WALL_ROWS = 9;
+const WALL_PER_ROW = 4;
+const WALL_LIT = { row: 6, col: 1 };
 </script>
 
 <style scoped>
 .login { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); width: 100%; height: 100%; background: var(--bg2); user-select: none; }
 
-/* ---------- moitié gauche : un champ de vert profond ---------- */
-.brand {
-    --ink: #eafff5; --ink2: rgb(234 255 245 / 0.68); --line: rgb(234 255 245 / 0.12);
-    position: relative; display: flex; flex-direction: column; padding: 2.5rem 3rem; overflow: hidden;
-    background: #062d1f; color: var(--ink);
-}
-.brand-logo { height: 2rem; width: auto; align-self: flex-start; }
-.brand-body { margin-top: auto; }
-.brand-title { font-size: 2.25rem; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; max-width: 14ch; }
-.brand-sub { margin-top: 0.875rem; font-size: 1rem; line-height: 1.5; color: var(--ink2); max-width: 34ch; }
-
-.fragment {
-    margin-top: 2.25rem; border-radius: 1rem; background: rgb(0 0 0 / 0.28); border: 1px solid var(--line);
-    /* Le fragment déborde à droite et en bas : un morceau de l'app, pas une carte posée au milieu. */
-    margin-right: -4.5rem; margin-bottom: -4rem; padding-bottom: 3rem;
-}
-.fragment-head { display: flex; align-items: center; gap: 0.875rem; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--line); font-size: 0.8125rem; }
-.fragment-channel { display: inline-flex; align-items: center; gap: 0.125rem; font-weight: 700; }
-.fragment-lock { color: #6ee7b7; font-size: 0.75rem; white-space: nowrap; }
-.fragment-msgs { display: grid; gap: 1.125rem; padding: 1.25rem 1.25rem 0; }
-.fragment-msgs li { display: flex; gap: 0.75rem; }
-.msg-meta { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.8125rem; }
-.msg-meta time { font-size: 0.6875rem; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.msg-text { margin-top: 0.125rem; font-size: 0.875rem; line-height: 1.45; color: var(--ink); opacity: 0.9; }
-.msg-file {
-    display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.5rem; padding: 0.4rem 0.7rem; border-radius: 0.6rem;
-    border: 1px solid var(--line); font-size: 0.75rem; color: var(--ink2);
-}
+/* ---------- moitié gauche : un mur du mot-symbole ---------- */
+.brand { position: relative; overflow: hidden; background: #062d1f; }
+.wall { position: absolute; inset: -2rem 0; display: flex; flex-direction: column; justify-content: space-between; }
+.wall-row { display: flex; gap: 2.5rem; width: max-content; animation: wall-slide 140s linear infinite; }
+/* Une rangée sur deux part décalée d'une demi-marque et défile dans l'autre sens. */
+.wall-row--rev { margin-left: -9rem; animation-direction: reverse; }
+.wordmark { flex: none; height: 5.5rem; width: auto; color: #0a3826; }
+.wordmark :deep(.wordmark-dot) { fill: #0f4d35; }
+.wordmark--lit :deep(.wordmark-dot) { fill: #1dd796; }
+@keyframes wall-slide { to { transform: translateX(-50%); } }
 
 /* Initiale sur une teinte pâle propre à chaque personne (identité, pas décor). */
 .avatar {
@@ -195,5 +166,5 @@ const MESSAGES = [
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .relay-spin { animation-duration: 2.5s; } }
+@media (prefers-reduced-motion: reduce) { .relay-spin { animation-duration: 2.5s; } .wall-row { animation: none; } }
 </style>

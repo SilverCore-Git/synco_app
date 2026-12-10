@@ -19,7 +19,10 @@ import { user } from '@/assets/var';
 
 // `support:<ticketId>:public|internal` : clés des deux canaux d'un ticket de
 // support (SUPPORT_FEATURE.md §2.2), épinglées et signées comme les autres.
-export type KeyContext = `space:${string}` | `thread:${string}` | `dm:${string}` | `ai:${string}` | `support:${string}`;
+// `aiconv:<sessionId>` : clé de conversation `CK` du mode runtime
+// (synco_ai_runtime/docs/plan/03-delegation.md §6.2).
+// `aimem:<orgId>:<userId>` : clé de mémoire `MK` de l'agent (15 §4.4), liée à l'org ET à l'utilisateur.
+export type KeyContext = `space:${string}` | `thread:${string}` | `dm:${string}` | `ai:${string}` | `support:${string}` | `aiconv:${string}` | `aimem:${string}`;
 
 export class KeyChangedError extends Error {
     readonly context: KeyContext;
@@ -64,4 +67,17 @@ export async function pinOrCheckKey(key: CryptoKey | ArrayBuffer, ctx: KeyContex
 /** Accepte explicitement une nouvelle clé (décision de l'utilisateur, après vérification). */
 export async function repinKey(key: CryptoKey | ArrayBuffer, ctx: KeyContext, version: number): Promise<void> {
     await set(slot(ctx, version), await keyCommitment(key, ctx, version));
+}
+
+/**
+ * Oublie toutes les épingles d'un contexte, toutes versions confondues (mémoire de l'agent : départ de l'org, clé
+ * disparue côté API). Le préfixe se termine par `:v` : `aimem:o:u` n'emporte pas `aimem:o:u2`.
+ */
+export async function forgetKeyPins(ctx: KeyContext): Promise<void> {
+    // Import à la demande : les tests qui remplacent `idb-keyval` par { get, set } n'ont pas `keys` ni `del`.
+    const { del, keys } = await import('idb-keyval');
+    const prefix = `key-pin:${user.value?.id ?? 'anon'}:${ctx}:v`;
+    for (const k of await keys()) {
+        if (typeof k === 'string' && k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length))) await del(k);
+    }
 }

@@ -1,5 +1,5 @@
 import sfetch from "./sfetch";
-import { NoFileKeyError, resolveFileKek } from "./fileKeys";
+import { NoFileKeyError, resolveFileKek, resolveFileKekAtVersion } from "./fileKeys";
 import { WorkspaceKeyNotSharedError } from "./workspaceCrypto";
 import { StaffKeyNotSharedError, resolveSupportFileKek } from "@/services/support/keys";
 import { useToast } from "@/composables/useToast";
@@ -33,6 +33,11 @@ export interface FileMetadata {
     keyVersion: number;
     iv: string;
     workspaceId?: string | null;
+    /** Rattachements du fichier : un fichier d'espace n'en a aucun (gardes des outils `read_file`, `update_text_file`). */
+    orgId?: string | null;
+    messageId?: string | null;
+    dmMessageId?: string | null;
+    taskId?: string | null;
     // Résolus par l'API : l'autre participant d'une conversation DM, le
     // salon d'une pièce jointe hors espace (cf. synco_api cdnRoutes.ts).
     dmPeerId?: string;
@@ -64,7 +69,12 @@ export const plainSizeOf = (metadata: Pick<FileMetadata, 'size' | 'iv'>) => chun
 /** KEK du fichier, selon son contexte (espace, DM, salon, ticket de support). */
 export const fileKekOf = async (metadata: FileMetadata) => {
     if (metadata.supportTicketId) return resolveSupportFileKek(metadata.supportTicketId, metadata.encryptedFileKey);
-    return (await resolveFileKek({ workspaceId: metadata.workspaceId, dmPeerId: metadata.dmPeerId, threadId: metadata.threadId })).key;
+    const context = { workspaceId: metadata.workspaceId, dmPeerId: metadata.dmPeerId, threadId: metadata.threadId };
+    // Version qui emballe la clé du fichier (14 §3.3) : après une rotation, la clé courante n'ouvre plus les fichiers anciens.
+    if ((context.workspaceId || context.threadId) && !context.dmPeerId && Number.isSafeInteger(metadata.keyVersion) && metadata.keyVersion >= 1) {
+        return resolveFileKekAtVersion(context, metadata.keyVersion);
+    }
+    return (await resolveFileKek(context)).key;
 };
 
 /**

@@ -52,3 +52,16 @@ describe("describeTool", () => {
         expect(line).toBe('- create_thread({threads: {name: string, type: "text"|"voice", spaceId?: string}[]}): Créer des salons');
     });
 });
+
+describe('résultat envoyé au moteur : sans image ni binaire, avant la coupe', () => {
+    test('un logo base64 ne remplit plus le résultat coupé', async () => {
+        const { formatToolResult, stripBinary } = await import('./clientAgentTranscript');
+        const logo = `data:image/png;base64,${'A'.repeat(50_000)}`;
+        const out = formatToolResult('list_spaces', 'done', [{ id: 's1', name: 'Aurora', logo }, { id: 's2', name: 'Oben', logo: 'bi-rocket' }]);
+        expect(out).toContain('Aurora');
+        expect(out).toContain('Oben');
+        expect(out).toContain('[image omise : image/png]');
+        expect(out).not.toContain('AAAAAAAA');
+        expect(stripBinary({ a: 'texte normal', b: 3 })).toEqual({ a: 'texte normal', b: 3 });
+    });
+});

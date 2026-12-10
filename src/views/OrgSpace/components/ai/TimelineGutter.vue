@@ -1,8 +1,10 @@
 <template>
 
     <div class="flex flex-col items-center w-4 shrink-0 pt-1.5">
-        <div class="w-2 h-2 rounded-full shrink-0" :class="dotClass" />
-        <div v-if="!isLast" class="w-px flex-1 mt-1" :class="lineClass" />
+        <div class="relative z-1 w-2 h-2 rounded-full shrink-0" :class="dotClass" />
+        <!-- Le trait part du point et descend jusqu'au point suivant : il traverse l'écart entre les lignes (gap-2,
+             0,5 rem dans AgentTurn) et le décalage du point suivant (pt-1.5, 0,375 rem), soit -0,875 rem. -->
+        <div v-if="!isLast" class="w-px flex-1 -mb-3.5" :class="lineClass" />
     </div>
 
 </template>

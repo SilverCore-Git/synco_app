@@ -1,3 +1,4 @@
+import type { AgentMark } from '@/assets/utils/messageAuth';
 export type ThreadType = 'text' | 'vocal';
 export type NotificationType =
   | 'MESSAGE' | 'CALL' | 'MENTION' | 'INVITATION' | 'CUSTOM' | 'TASK_ASSIGNED'
@@ -70,6 +71,12 @@ export interface Org {
   stats: {
     memberCount: number;
     onlineCount: number;
+    /** Invitations nominatives en attente (GET /api/orgs/:orgId seulement, pour le propriétaire ou ORG_MEMBERS ; null sinon). */
+    pendingInviteCount?: number | null;
+  };
+  /** Limites exposées par le serveur (GET /api/orgs/:orgId). */
+  config?: {
+    memberLimit?: number;
   };
   maxUsers: number;
   maxStorage: number | string | bigint;
@@ -187,8 +194,12 @@ export interface Message {
     content: string;
     nonce: string;
     iv: string | null;
+    /** Version de la clé du salon sous laquelle le message est chiffré (docs/plan/14 §4.2) ; absente ou null = 1. */
+    keyVersion?: number | null;
     /** Authenticité d'un message de salon (FC7), posée au déchiffrement. */
     authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid';
+    /** Message écrit par l'agent (m3, 12 §4.3) : mention « avec Synco AI », déclaration du texte (§10.7). */
+    agentMark?: AgentMark;
     edited: boolean | null;
     createdAt: string | Date;
     updatedAt: string | Date;
@@ -233,6 +244,8 @@ export interface DMMessage {
   securityState?: 'plaintext';
   /** Authenticité d'un DM (FC7), posée au déchiffrement. */
   authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid';
+  /** MP écrit par l'agent (d3, 12 §4.3) : mention « avec Synco AI ». */
+  agentMark?: AgentMark;
     content: string;
     nonce: string;
     encryptedAesKey: string | null;

@@ -325,6 +325,19 @@
                                 </button>
                             </div>
 
+                            <div class="p-6 bg-(--bg) border border-(--border-color) rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center gap-6">
+                                <div class="flex-1">
+                                    <h4 class="font-bold text-(--text) text-sm">Mes données</h4>
+                                    <p class="text-xs text-(--text2) mt-1 leading-relaxed">
+                                        Ce que Synco garde sur vous, pourquoi et jusqu'à quand, qui a consulté votre fiche, et l'export de vos données.
+                                    </p>
+                                </div>
+                                <button @click="openMyData" class="primary flex items-center gap-2 whitespace-nowrap text-sm">
+                                    <i class="bi bi-shield-check"></i>
+                                    Ouvrir Mes données
+                                </button>
+                            </div>
+
                             <div class="p-6 bg-red-500/5 border border-red-500/20 rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center gap-6">
                                 <div class="flex-1">
                                     <h4 class="font-bold text-(--text) text-sm">Supprimer mon compte</h4>
@@ -412,6 +425,7 @@
 <script setup lang="ts">
 
 import { ref, reactive, watch, computed } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import ProfileUploader from '../common/ProfileUploader.vue';
 import { useRouter } from 'vue-router';
@@ -431,9 +445,13 @@ import E2eeUpgrade from '../settings/E2eeUpgrade.vue';
 import DeveloperInfo from '../settings/DeveloperInfo.vue';
 import E2eeResetDialog from '../e2ee/E2eeResetDialog.vue';
 import { requestV4Reset } from '@/assets/e2eeV4/pendingReset';
+import { useRouter } from 'vue-router';
+import { MY_DATA_PATH } from '@/services/myData';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import AppearanceSettings from '../settings/AppearanceSettings.vue';
+import { deleteMyAccount } from '@/services/accountDeletion';
+import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import NotificationSettings from '../settings/NotificationSettings.vue';
 
 const props = withDefaults(defineProps<{
@@ -444,6 +462,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits(['close']);
+const router = useRouter();
 const toast = useToast();
 const isV4 = computed(() => isV4Account(user.value?.pinSalt));
 
@@ -692,6 +711,38 @@ const changePassword = async () => {
     }
 };
 
+/** « Mes données » (PC122) : route plein écran, la fenêtre des paramètres se ferme. */
+const openMyData = () => { emit('close'); void router.push(MY_DATA_PATH); };
+
+const deleteAccount = async () => {
+    isDeletingAccount.value = true;
+    try {
+        // Le compte d'abord, puis le keyguard au mieux : services/accountDeletion.ts.
+        const outcome = await deleteMyAccount({
+            keyguardConfigured: pinRecoveryConfigured,
+            disableKeyguard: () => pinRecoveryActors.guard.disable(),
+            async deleteMe() {
+                const response = await sfetch('/api/users/me', { method: 'DELETE' });
+                const err = response.ok ? {} : await response.json().catch(() => ({}));
+                return { ok: response.ok, status: response.status, error: (err as { error?: string }).error };
+            },
+        });
+
+        if (outcome.ok) {
+            disconnectSocket();
+            logoutEverywhere();
+        } else {
+            toast.show(outcome.error || 'Erreur lors de la suppression du compte', 'error');
+        }
+    } catch (e) {
+        console.error(e);
+        toast.show('Une erreur est survenue', 'error');
+    } finally {
+        isDeletingAccount.value = false;
+        showDeleteAccount.value = false;
+    }
+};
+
 const baseTabs = [
     { id: 'account', label: 'Mon profil', icon: 'bi bi-person-badge-fill' },
     { id: 'devices', label: 'Appareils', icon: 'bi bi-laptop-fill' },
@@ -732,6 +783,10 @@ const closeDeveloperView = () => {
     activeTab.value = 'account';
 };
 
+// Synco AI sait quelle fenêtre est ouverte, et sur quel onglet (information seulement).
+useLocationLayer('user-settings', () => (props.isOpen
+    ? `Paramètres du compte › ${activeTab.value === 'developer' ? 'Développeur' : (baseTabs.find(t => t.id === activeTab.value)?.label ?? activeTab.value)}`
+    : null));
 </script>
 
 <style scoped>
