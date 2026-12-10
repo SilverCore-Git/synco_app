@@ -287,6 +287,7 @@
                     draggable="true"
                     :file="file"
                     :draggedFileId="draggedFileId"
+                    :showParentFolder="!!searchQuery.trim() && (file.folderId || 'root') !== currentFolderId"
                     :isSelected="selectedItems.has(file.id)"
                     :isSelectionMode="selectedItems.size > 0"
                     @toggle-select="toggleSelection(file.id)"
@@ -1873,6 +1874,9 @@ const handleRouteQuery = () => {
             toast.show('Ce fichier n\'est plus dans cet espace (déplacé ou supprimé).', 'warning');
             return;
         }
+        // Venu d'un résultat de recherche : on quitte la recherche pour
+        // montrer le dossier tel quel.
+        searchQuery.value = '';
         currentFolderId.value = found.folderId || 'root';
         highlightFile(found.id);
         return;
