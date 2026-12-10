@@ -59,6 +59,7 @@ export const PERMISSION_REGISTRY = {
   READ:           { scope: 'space', group: 'content', label: 'Lire', icon: 'bi-book', description: 'Lire les messages et ouvrir les fichiers' },
   WRITE:          { scope: 'space', group: 'content', label: 'Écrire', icon: 'bi-chat-dots', description: 'Envoyer des messages et parler dans les salons vocaux' },
   MESSAGE_DELETE: { scope: 'space', group: 'content', label: 'Supprimer les messages des autres', icon: 'bi-eraser', description: 'Modérer : supprimer n\'importe quel message' },
+  MESSAGE_PIN:    { scope: 'space', group: 'content', label: 'Épingler des messages', icon: 'bi-pin-angle', description: 'Épingler et désépingler des messages dans les threads' },
   SHARE:          { scope: 'space', group: 'content', label: 'Inviter dans un thread', icon: 'bi-person-plus', description: 'Ajouter des membres à un thread et partager des ressources' },
 
   // ── Fichiers ────────────────────────────────────────────────────────────

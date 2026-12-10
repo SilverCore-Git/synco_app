@@ -96,6 +96,7 @@ import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { pinOrCheckKey, repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
 import { createThreadMessageChannel } from '@/composables/messageChannel';
+import { registerPinnedHost } from '@/composables/usePinnedMessages';
 
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { localSearchDB } from '@/services/LocalSearchVectorDB';
@@ -588,6 +589,33 @@ watch(() => props.thread?.id, (newId) => {
     if (newId) joinThread(newId as string);
 });
 
+// ── Messages épinglés (cf. usePinnedMessages.ts) ────────────────────────
+
+const jumpToMessage = async (id: string) => {
+    const found = await timelineRef.value?.revealMessage(id);
+    if (!found) {
+        toast.show("Ce message n'est plus disponible.", 'error');
+        return;
+    }
+    if (selectedMessage.value === id) timelineRef.value?.scrollToMessage(id);
+    else router.push({ query: { ...route.query, select: id } });
+};
+
+let unregisterPins: (() => void) | null = null;
+watch(() => props.thread?.id, (id) => {
+    unregisterPins?.();
+    unregisterPins = id ? registerPinnedHost({
+        kind: 'thread',
+        target: { threadId: id },
+        decrypt: (msgs) => decryptMessages(msgs, currentThreadKey.value),
+        jumpTo: jumpToMessage,
+        applyPin: ({ messageId, pinnedAt, pinnedById }) => {
+            const msg = timelineRef.value?.messages.find(m => m.id === messageId);
+            if (msg) { msg.pinnedAt = pinnedAt; msg.pinnedById = pinnedById; }
+        },
+    }) : null;
+}, { immediate: true });
+
 onMounted(async () => {
     const ws = await useWSocket();
     socket.value = ws.value;
@@ -609,6 +637,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    unregisterPins?.();
     // Abandonne un join ou un déchiffrement encore en cours pour ce composant.
     joinSeq++;
     joinInFlight = null;
