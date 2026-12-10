@@ -61,7 +61,7 @@
 
         <div 
             class="flex items-center gap-1 transition-opacity pr-1"
-            :class="isDropdownOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+            :class="isDropdownOpen || showParentFolder ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
         >
             <!-- Carte citée dans un message (&fichier) : accès direct au dossier qui contient le fichier. -->
             <button
@@ -175,6 +175,7 @@
     <FileViewer
         :is-open="showViewer"
         :file="file"
+        :show-parent-folder="showParentFolder"
         @close="showViewer = false"
         @updated="onFileUpdated"
         @deleted="emit('file-deleted', file.id)"
