@@ -196,6 +196,7 @@ import { useToast } from '@/composables/useToast';
 import { openedOrg } from '@/assets/var';
 import { resultComponentFor } from '@/components/ai/results/toolDomains';
 import { resultModules } from '@/components/ai/results/resultModules';
+import { dmRouteForUser } from '@/assets/utils/dmRoute';
 
 const props = defineProps<{ tool: ToolStep }>();
 defineEmits(['open-task']);

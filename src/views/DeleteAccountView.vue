@@ -152,13 +152,15 @@ import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
+import { deleteMyAccount } from '@/services/accountDeletion';
+import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import SpinLoader from '@/components/SpinLoader.vue';
 
 type OrgRef = { id: string; name: string };
 type Blocker = { code: 'SUPER_ADMIN' } | { code: 'OWNS_ORGS'; orgs: OrgRef[] };
 type DeletionPreview = { blockers: Blocker[]; memberships: OrgRef[] };
 
-// Miroir de services/accountDeletion.ts (synco_api) — à garder aligné.
+// Miroir de privacy/accountDeletion.ts (synco_api) — à garder aligné.
 const DELETED = [
     'Votre identifiant de connexion et votre mot de passe',
     'Votre profil : nom, photo, poste, description',
@@ -215,19 +217,27 @@ const confirmDeletion = async () => {
     deleting.value = true;
     submitError.value = null;
     try {
-        const res = await sfetch('/api/users/me', {
-            method: 'DELETE',
-            body: JSON.stringify({ password: password.value }),
+        // Le compte d'abord, seul juge ; puis le keyguard au mieux (services/accountDeletion.ts).
+        const outcome = await deleteMyAccount({
+            keyguardConfigured: pinRecoveryConfigured,
+            disableKeyguard: () => pinRecoveryActors.guard.disable(),
+            async deleteMe() {
+                const res = await sfetch('/api/users/me', {
+                    method: 'DELETE',
+                    body: JSON.stringify({ password: password.value }),
+                });
+                const err = res.ok ? {} : await res.json().catch(() => ({}));
+                return { ok: res.ok, status: res.status, error: (err as { error?: string }).error };
+            },
         });
-        if (res.ok) {
+        if (outcome.ok) {
             disconnectSocket();
             logoutEverywhere();
             return;
         }
-        const err = await res.json().catch(() => ({}));
-        submitError.value = err.error || 'La suppression a échoué.';
+        submitError.value = outcome.error || 'La suppression a échoué.';
         // Un blocage apparu entre-temps (org créée ailleurs) : on rafraîchit.
-        if (res.status === 409 || res.status === 403) await loadPreview();
+        if (outcome.status === 409 || outcome.status === 403) await loadPreview();
     } catch {
         submitError.value = 'Une erreur est survenue. Réessayez.';
     } finally {

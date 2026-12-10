@@ -445,13 +445,10 @@ import E2eeUpgrade from '../settings/E2eeUpgrade.vue';
 import DeveloperInfo from '../settings/DeveloperInfo.vue';
 import E2eeResetDialog from '../e2ee/E2eeResetDialog.vue';
 import { requestV4Reset } from '@/assets/e2eeV4/pendingReset';
-import { useRouter } from 'vue-router';
 import { MY_DATA_PATH } from '@/services/myData';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import AppearanceSettings from '../settings/AppearanceSettings.vue';
-import { deleteMyAccount } from '@/services/accountDeletion';
-import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import NotificationSettings from '../settings/NotificationSettings.vue';
 
 const props = withDefaults(defineProps<{
@@ -479,7 +476,6 @@ const isChangingPassword = ref<boolean>(false);
 
 // La suppression se fait sur sa page dédiée (/deletemyaccount) : elle liste
 // ce qui est supprimé ou conservé et demande le mot de passe.
-const router = useRouter();
 const openDeleteAccountPage = () => {
     emit('close');
     router.push({ name: 'DeleteMyAccount' });
@@ -713,35 +709,6 @@ const changePassword = async () => {
 
 /** « Mes données » (PC122) : route plein écran, la fenêtre des paramètres se ferme. */
 const openMyData = () => { emit('close'); void router.push(MY_DATA_PATH); };
-
-const deleteAccount = async () => {
-    isDeletingAccount.value = true;
-    try {
-        // Le compte d'abord, puis le keyguard au mieux : services/accountDeletion.ts.
-        const outcome = await deleteMyAccount({
-            keyguardConfigured: pinRecoveryConfigured,
-            disableKeyguard: () => pinRecoveryActors.guard.disable(),
-            async deleteMe() {
-                const response = await sfetch('/api/users/me', { method: 'DELETE' });
-                const err = response.ok ? {} : await response.json().catch(() => ({}));
-                return { ok: response.ok, status: response.status, error: (err as { error?: string }).error };
-            },
-        });
-
-        if (outcome.ok) {
-            disconnectSocket();
-            logoutEverywhere();
-        } else {
-            toast.show(outcome.error || 'Erreur lors de la suppression du compte', 'error');
-        }
-    } catch (e) {
-        console.error(e);
-        toast.show('Une erreur est survenue', 'error');
-    } finally {
-        isDeletingAccount.value = false;
-        showDeleteAccount.value = false;
-    }
-};
 
 const baseTabs = [
     { id: 'account', label: 'Mon profil', icon: 'bi bi-person-badge-fill' },
