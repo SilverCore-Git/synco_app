@@ -257,6 +257,7 @@ import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import { encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
 import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft';
 import { decryptMessages, decryptEditedMessage } from '@/assets/utils/decryptMessages';
+import { revealByPaging } from '@/composables/usePinnedMessages';
 import { uploadFiles } from '@/assets/uploadFile';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { extractReferenceTokens } from '@/composables/useReferences';
@@ -741,6 +742,13 @@ defineExpose({
     },
     scrollToBottom,
     scrollToMessage,
+    /** Charge l'historique plus ancien jusqu'au message ; vrai s'il est affiché. */
+    revealMessage: (id: string) => revealByPaging({
+        has: () => messages.value.some(m => m.id === id),
+        hasMore: () => hasMore.value,
+        isBusy: () => isFetchingMore.value,
+        loadOlder: () => { loadMore(); },
+    }),
     focusComposer: () => TextareaRef.value?.textarea?.focus(),
     lastMessageId,
 });

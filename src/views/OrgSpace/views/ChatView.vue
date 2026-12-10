@@ -38,6 +38,8 @@
             
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
 
+                <PinnedMessagesButton v-if="!isPrivateMeet" />
+
                 <button @click="startCall(recipient)" class="hover:text-(--text) transition-colors" title="Appeler">
                     <i class="bi bi-telephone-fill text-xl" />
                 </button>
@@ -395,6 +397,8 @@ import { decryptDmV2, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } fro
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import Popup from '@/components/Popup.vue';
+import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
+import { registerPinnedHost, revealByPaging } from '@/composables/usePinnedMessages';
 
 const route = useRoute();
 const router = useRouter();
@@ -541,6 +545,39 @@ const recipient = computed(() => {
     if (!openedOrg.value?.members) return null;
     return openedOrg.value.members.find((m: OrgMember) => m.id === userId)?.user;
 });
+
+// ── Messages épinglés (cf. usePinnedMessages.ts) ────────────────────────
+// Pas pour les sessions éphémères : rien n'y est conservé.
+
+const jumpToMessage = async (id: string) => {
+    const found = await revealByPaging({
+        has: () => messages.value.some(m => m.id === id),
+        hasMore: () => hasMore.value,
+        isBusy: () => isFetchingMore.value || loading.value,
+        loadOlder: () => { loadMoreDM(); },
+    });
+    if (!found) {
+        toast.show("Ce message n'est plus disponible.", 'error');
+        return;
+    }
+    if (selectedMessage.value === id) await scrollToSelectedMessage();
+    else router.push({ query: { ...route.query, select: id } });
+};
+
+let unregisterPins: (() => void) | null = null;
+watch([() => recipient.value?.id, isPrivateMeet], ([id, privateMeet]) => {
+    unregisterPins?.();
+    unregisterPins = id && !privateMeet ? registerPinnedHost({
+        kind: 'dm',
+        target: { recipientId: id },
+        decrypt: (msgs) => procesMessages(msgs),
+        jumpTo: jumpToMessage,
+        applyPin: ({ messageId, pinnedAt, pinnedById }) => {
+            const msg = messages.value.find(m => m.id === messageId);
+            if (msg) { msg.pinnedAt = pinnedAt; msg.pinnedById = pinnedById; }
+        },
+    }) : null;
+}, { immediate: true });
 
 
 
@@ -1417,6 +1454,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    unregisterPins?.();
     pinObserver.disconnect();
     stopTyping();
     document.removeEventListener('click', closeEmojiPickerOnOutsideClick);

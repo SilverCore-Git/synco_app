@@ -173,6 +173,13 @@
                                     {{ formatTime(msg.createdAt as any) }}
                                 </span>
 
+                                <i
+                                    v-if="msg.pinnedAt"
+                                    class="bi bi-pin-angle-fill text-[11px] text-(--text2)"
+                                    v-tooltip="'Message épinglé'"
+                                    aria-label="Message épinglé"
+                                />
+
                             </div>
 
                             <template v-if="msg.type !== 'voice_invite'">
@@ -317,6 +324,7 @@ import MessageAuthBadge from './MessageAuthBadge.vue';
 import { dmClientMsgIdOf, dmRevisionOf, encryptDmV2 } from '@/assets/utils/messageAuth';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
+import { usePinnedMessages } from '@/composables/usePinnedMessages';
 import { messagePreview } from '@/assets/utils/messagePreview';
 import { openProfile } from '@/composables/useProfile';
 import useSettingsItem from '@/composables/useSettingsItem';
@@ -418,6 +426,15 @@ const copyMessage = async (msg: DMMessage) => {
     }
 };
 
+const pins = usePinnedMessages();
+
+const togglePinned = async (msg: DMMessage) => {
+    const pinned = !msg.pinnedAt;
+    const error = await pins.togglePin('dm', msg.id, pinned);
+    if (error) toast.show(error, 'error');
+    else toast.show(pinned ? 'Message épinglé' : 'Message désépinglé', 'success');
+};
+
 const dropdownBtns: DropdownBtn[] = [
     {
         // Getter : l'icône bascule sur une coche le temps du feedback, et la
@@ -477,6 +494,14 @@ const dropdownBtns: DropdownBtn[] = [
             }
         },
         show: () => true
+    },
+    {
+        // Getters : l'action bascule entre épingler et désépingler.
+        get icon() { return props.msg.pinnedAt ? "bi-pin-angle-fill text-(--primary)" : "bi-pin-angle-fill"; },
+        get tooltip() { return props.msg.pinnedAt ? "désépingler" : "épingler"; },
+        get label() { return props.msg.pinnedAt ? "Désépingler" : "Épingler"; },
+        func: (msg: DMMessage) => togglePinned(msg),
+        show: (msg: DMMessage) => !msg.decrypting && pins.canPinMessage('dm', msg)
     },
     {
         icon: "bi-trash-fill",
