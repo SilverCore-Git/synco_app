@@ -66,6 +66,15 @@ const routes = [
   },
 
   {
+    // Page dédiée à la suppression du compte (lien direct partageable, ex.
+    // exigence des stores). Déclarée avant '/:orgId', qui la capterait.
+    path: '/deletemyaccount',
+    name: 'DeleteMyAccount',
+    component: () => import('./views/DeleteAccountView.vue'),
+    meta: { overlay: true },
+  },
+
+  {
     path: '/support',
     name: 'SupportTicketList',
     component: () => import('./views/Support/SupportTicketList.vue'),

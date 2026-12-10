@@ -157,9 +157,9 @@ onMounted(async () => {
 
                     <div class="h-px bg-(--text)/5 my-1" />
                     <div class="p-1">
-                        <button @click="openUserSettings('security')" class="w-full flex items-center gap-3 px-3 py-2 text-sm text-red-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors">
+                        <router-link :to="{ name: 'DeleteMyAccount' }" class="w-full flex items-center gap-3 px-3 py-2 text-sm text-red-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors">
                             <i class="bi bi-trash-fill"></i> Supprimer mon compte
-                        </button>
+                        </router-link>
                     </div>
                     <div class="h-px bg-(--text)/5 my-1" />
                     <div class="p-1">
