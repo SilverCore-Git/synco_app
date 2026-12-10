@@ -193,6 +193,7 @@
                 <ThreadTextarea
                     v-model="newMessage"
                     @send="sendMessage"
+                    :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
                     @edit-last="editLastOwnMessage"
                     @input="handleTyping"
                     :placeholder="placeholder"
@@ -257,6 +258,7 @@ import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import { encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
 import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft';
 import { decryptMessages, decryptEditedMessage, markReplayedDeclarations } from '@/assets/utils/decryptMessages';
+import { revealByPaging } from '@/composables/usePinnedMessages';
 import { uploadFiles } from '@/assets/uploadFile';
 import { findStaleKeyMessages } from '@/assets/utils/staleKeyMessages';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
@@ -408,6 +410,7 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     {
         const filesToAdd = newFiles.slice(0, availableSlots);
         selectedFiles.value.push(...filesToAdd);
+        TextareaRef.value?.textarea?.focus();
 
         return toast.show(
             `Seuls les ${availableSlots} premiers fichiers ont été ajoutés (max ${LIMIT}).`,
@@ -424,6 +427,9 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     });
 
     selectedFiles.value.push(...validFiles);
+    // Retour au champ après le sélecteur de fichiers : Entrée envoie alors
+    // la pièce jointe sans qu'il faille recliquer dans la zone de saisie.
+    TextareaRef.value?.textarea?.focus();
 
 };
 
@@ -744,6 +750,13 @@ defineExpose({
     },
     scrollToBottom,
     scrollToMessage,
+    /** Charge l'historique plus ancien jusqu'au message ; vrai s'il est affiché. */
+    revealMessage: (id: string) => revealByPaging({
+        has: () => messages.value.some(m => m.id === id),
+        hasMore: () => hasMore.value,
+        isBusy: () => isFetchingMore.value,
+        loadOlder: () => { loadMore(); },
+    }),
     focusComposer: () => TextareaRef.value?.textarea?.focus(),
     lastMessageId,
 });

@@ -219,6 +219,10 @@ export interface Message {
     webhookName?: string | null;
     webhookAvatar?: string | null;
     embeds?: any[];
+
+    /** Épinglé dans le salon (cf. usePinnedMessages.ts). */
+    pinnedAt?: string | Date | null;
+    pinnedById?: string | null;
 }
 
 export interface DMMessageReaction {
@@ -269,6 +273,10 @@ export interface DMMessage {
     voiceInviteOrgId?: string | null;
     voiceInviteSpaceId?: string | null;
     voiceInviteThreadName?: string | null;
+
+    /** Épinglé dans la conversation (cf. usePinnedMessages.ts). */
+    pinnedAt?: string | Date | null;
+    pinnedById?: string | null;
 
     // Côté client uniquement : contenu pas encore déchiffré (paliers de
     // chargement d'un historique, cf. ChatView.vue) — `content` contient

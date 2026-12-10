@@ -29,6 +29,7 @@ import useWSocket from './useWSocket';
 import { useToast } from './useToast';
 import { SoundService } from '@/services/SoundService';
 import sfetch from '@/assets/utils/sfetch';
+import { speakingIds, startSpeakingDetector, stopSpeakingDetector } from './speakingDetector';
 import type { OrgMember } from '@/types/types';
 
 
@@ -384,6 +385,7 @@ function useLiveKit()
             // plus récent : ne pas écraser son état avec le nôtre.
             if (room.value !== newRoom) return;
 
+            stopSpeakingDetector();
             room.value = null;
             isConnected.value = false;
             isCallE2EE.value = false;
@@ -464,6 +466,7 @@ function useLiveKit()
 
             room.value = newRoom;
             isConnected.value = true;
+            startSpeakingDetector(newRoom);
 
             const prefs = getVoicePrefs();
             const micOptions: AudioCaptureOptions = {};
@@ -525,6 +528,7 @@ function useLiveKit()
             
             await broadcastUpdate(threadId, spaceId, []);
 
+            stopSpeakingDetector();
             room.value = null;
             isConnected.value = false;
             isCallE2EE.value = false;
@@ -543,6 +547,7 @@ function useLiveKit()
         room,
         isConnected,
         allParticipants,
+        speakingIds,
         videoTracks,
         isCameraEnabled,
         isMicEnabled,

@@ -37,7 +37,7 @@
                         <ul data-reveal-list
                             class="
                                 flex justify-start items-start flex-col flex-1 min-h-0
-                                gap-3 w-full px-3 py-5 overflow-scroll
+                                gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                             "
                             :style="{ paddingBottom: userCardHeight + 'px' }"
                         >
@@ -87,7 +87,7 @@
                 <ul data-reveal-list
                     class="
                         flex justify-start items-start flex-col flex-1 min-h-0
-                        gap-3 w-full px-3 py-5 overflow-scroll
+                        gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                     "
                     :style="{ paddingBottom: userCardHeight + 'px' }"
                 >
@@ -165,7 +165,7 @@
                 <ul data-reveal-list
                     class="
                         flex justify-start items-start flex-col flex-1 min-h-0
-                        gap-3 w-full px-3 py-5 overflow-y-auto
+                        gap-3 w-full px-3 py-5 overflow-y-auto *:shrink-0
                     "
                     :style="{ paddingBottom: userCardHeight + 'px' }"
                 >
@@ -301,7 +301,7 @@
                         <ul data-reveal-list
                             class="
                                 flex justify-start items-start flex-col flex-1 min-h-0
-                                gap-3 w-full px-3 py-5 overflow-scroll
+                                gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
                             "
                             :style="{ paddingBottom: userCardHeight + 'px' }"
                         >

@@ -210,6 +210,13 @@
                                     {{ formatTime(msg.createdAt as any) }}
                                 </span>
 
+                                <i
+                                    v-if="msg.pinnedAt"
+                                    class="bi bi-pin-angle-fill text-[11px] text-(--text2)"
+                                    v-tooltip="'Message épinglé'"
+                                    aria-label="Message épinglé"
+                                />
+
                             </div>
 
                             <div v-if="isEditing" class="w-full" @keydown.esc.prevent="cancelEdit">
@@ -323,6 +330,7 @@ import MarkdownRender from '../../views/MarkdownRender.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
+import { usePinnedMessages } from '@/composables/usePinnedMessages';
 import { messagePreview } from '@/assets/utils/messagePreview';
 import WebhookEmbed from './WebhookEmbed.vue';
 import LinkPreview from './LinkPreview.vue';
@@ -403,6 +411,15 @@ const copyMessage = async (msg: Message) => {
     }
 };
 
+const pins = usePinnedMessages();
+
+const togglePinned = async (msg: Message) => {
+    const pinned = !msg.pinnedAt;
+    const error = await pins.togglePin('thread', msg.id, pinned);
+    if (error) toast.show(error, 'error');
+    else toast.show(pinned ? 'Message épinglé' : 'Message désépinglé', 'success');
+};
+
 const dropdownBtns: DropdownBtn[] = [
     {
         // Getter : l'icône bascule sur une coche le temps du feedback, et la
@@ -458,6 +475,14 @@ const dropdownBtns: DropdownBtn[] = [
             }
         },
         show: () => true
+    },
+    {
+        // Getters : l'action bascule entre épingler et désépingler.
+        get icon() { return props.msg.pinnedAt ? "bi-pin-angle-fill text-(--primary)" : "bi-pin-angle-fill"; },
+        get tooltip() { return props.msg.pinnedAt ? "désépingler" : "épingler"; },
+        get label() { return props.msg.pinnedAt ? "Désépingler" : "Épingler"; },
+        func: (msg: Message) => togglePinned(msg),
+        show: (msg: Message) => !locked.value && pins.canPinMessage('thread', msg)
     },
     {
         icon: "bi-trash-fill",

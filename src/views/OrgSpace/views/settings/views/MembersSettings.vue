@@ -93,7 +93,7 @@
                                     <div class="px-6 py-4 flex items-center gap-4 hidden sm:flex">
                                         <div class="relative">
                                             <img
-                                                :src="member.user?.avatarUrl || defaultAvatar($p(member.user?.name), '#062d1f')"
+                                                :src="member.user?.avatarUrl || defaultAvatar($p(member.user?.name))"
                                                 class="w-10 h-10 rounded-full object-cover bg-(--bg) border border-(--border-color)"
                                             />
                                             <div v-if="isSelf(member.user?.id!)" class="absolute -bottom-1 -right-1 bg-(--primary) w-3.5 h-3.5 rounded-full border-2 border-(--bg2)" title="Vous" />
@@ -165,7 +165,7 @@
                                             <div class="flex items-center gap-3">
                                                 <div class="relative">
                                                     <img
-                                                        :src="member.user?.avatarUrl || defaultAvatar($p(member.user?.name), '#062d1f')"
+                                                        :src="member.user?.avatarUrl || defaultAvatar($p(member.user?.name))"
                                                         class="w-10 h-10 rounded-full object-cover bg-(--bg) border border-(--border-color)"
                                                     />
                                                     <div v-if="isSelf(member.user?.id!)" class="absolute -bottom-1 -right-1 bg-(--primary) w-3.5 h-3.5 rounded-full border-2 border-(--bg2)" title="Vous" />

@@ -58,7 +58,7 @@
                     <template v-else-if="notif.type == 'notif:dmmsg'">
 
                         <RouterLink
-                            :to="`/${openedOrg?.id}/chat/${notif.dmmsg?.senderId}`"
+                            :to="dmRouteForUser(notif.dmmsg?.senderId)"
                             class="flex items-center gap-3"
                         >
                             
@@ -330,6 +330,7 @@ import {
     sendNotification as sendNativeNotification
 } from '@tauri-apps/plugin-notification';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { dmRouteForUser } from '@/assets/utils/dmRoute';
 
 
 const { notifications, initListener, remove } = useNotifications();

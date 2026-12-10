@@ -38,6 +38,8 @@
             
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
 
+                <PinnedMessagesButton v-if="!isPrivateMeet" />
+
                 <button @click="startCall(recipient)" class="hover:text-(--text) transition-colors" title="Appeler">
                     <i class="bi bi-telephone-fill text-xl" />
                 </button>
@@ -84,7 +86,7 @@
             :style="{ marginBottom: footerHeight + 'px' }"
         >
                 
-            <div v-if="recipient" class="flex flex-col justify-end min-h-full w-full">
+            <div v-if="recipient" ref="messagesContent" class="flex flex-col justify-end min-h-full w-full">
                     
                 <div class="mb-8 p-6 border-b border-(--border-color) bg-(--text)/1 rounded-2xl mx-4">
                    
@@ -267,6 +269,7 @@
                     <ThreadTextarea
                         v-model="newMessage"
                         @send="sendMessage"
+                        :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
                         @input="handleTyping"
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
@@ -394,6 +397,8 @@ import { decryptDmV2, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } fro
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import Popup from '@/components/Popup.vue';
+import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
+import { registerPinnedHost, revealByPaging } from '@/composables/usePinnedMessages';
 
 const route = useRoute();
 const router = useRouter();
@@ -438,6 +443,7 @@ useMessageDraft(
     },
 );
 const messagesContainer = ref<HTMLElement | null>(null);
+const messagesContent = ref<HTMLElement | null>(null);
 const footerRef = ref<HTMLElement | null>(null);
 const { footerHeight } = useFooterInset(footerRef, messagesContainer, 72);
 const loading = ref<boolean>(true);
@@ -540,6 +546,39 @@ const recipient = computed(() => {
     return openedOrg.value.members.find((m: OrgMember) => m.id === userId)?.user;
 });
 
+// ── Messages épinglés (cf. usePinnedMessages.ts) ────────────────────────
+// Pas pour les sessions éphémères : rien n'y est conservé.
+
+const jumpToMessage = async (id: string) => {
+    const found = await revealByPaging({
+        has: () => messages.value.some(m => m.id === id),
+        hasMore: () => hasMore.value,
+        isBusy: () => isFetchingMore.value || loading.value,
+        loadOlder: () => { loadMoreDM(); },
+    });
+    if (!found) {
+        toast.show("Ce message n'est plus disponible.", 'error');
+        return;
+    }
+    if (selectedMessage.value === id) await scrollToSelectedMessage();
+    else router.push({ query: { ...route.query, select: id } });
+};
+
+let unregisterPins: (() => void) | null = null;
+watch([() => recipient.value?.id, isPrivateMeet], ([id, privateMeet]) => {
+    unregisterPins?.();
+    unregisterPins = id && !privateMeet ? registerPinnedHost({
+        kind: 'dm',
+        target: { recipientId: id },
+        decrypt: (msgs) => procesMessages(msgs),
+        jumpTo: jumpToMessage,
+        applyPin: ({ messageId, pinnedAt, pinnedById }) => {
+            const msg = messages.value.find(m => m.id === messageId);
+            if (msg) { msg.pinnedAt = pinnedAt; msg.pinnedById = pinnedById; }
+        },
+    }) : null;
+}, { immediate: true });
+
 
 
 
@@ -565,6 +604,7 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     {
         const filesToAdd = newFiles.slice(0, availableSlots);
         selectedFiles.value.push(...filesToAdd);
+        TextareaRef.value?.textarea?.focus();
         
         return toast.show(
             `Seuls les ${availableSlots} premiers fichiers ont été ajoutés (max ${LIMIT}).`, 
@@ -581,6 +621,9 @@ const handleFiles = (filesList: FileList | File[] | null) => {
     });
 
     selectedFiles.value.push(...validFiles);
+    // Retour au champ après le sélecteur de fichiers : Entrée envoie alors
+    // la pièce jointe sans qu'il faille recliquer dans la zone de saisie.
+    TextareaRef.value?.textarea?.focus();
 
 };
 
@@ -933,10 +976,18 @@ const initListener = () => {
             }
         }
 
+        // Mesuré avant l'ajout : un message reçu pendant qu'on relit plus haut
+        // ne doit pas nous ramener en bas, mais un message envoyé, toujours.
+        const el = messagesContainer.value;
+        const nearBottom = !el || el.scrollHeight - el.scrollTop <= el.clientHeight + 200;
+        if (nearBottom || msg.senderId === user.value?.id) stickToBottom = true;
+
         messages.value.push(decryptedMsg);
         isSomeoneTyping.value = false;
-        scrollToBottom();
-        setTimeout(() => { saveLastRead(); }, 100);
+        if (stickToBottom) {
+            scrollToBottom(true);
+            setTimeout(() => { saveLastRead(); }, 100);
+        }
     });
 
     socket.value.on('dm:delete-message', (msgId: string) => {
@@ -1247,6 +1298,21 @@ const onMediaLoaded = () => {
     if (stickToBottom) scrollToBottom(true);
 };
 
+// Un message qui vient d'arriver continue de grandir après son ajout (aperçu
+// de lien, badge d'authenticité, pièces jointes), et la disparition de
+// « est en train d'écrire » redimensionne le footer : un scroll calculé au
+// moment de l'ajout s'arrêtait au-dessus du vrai bas. Tant qu'on est collé en
+// bas, toute variation de taille du fil ou du conteneur nous y ramène.
+const pinToBottom = () => {
+    const el = messagesContainer.value;
+    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
+};
+const pinObserver = new ResizeObserver(pinToBottom);
+watch([messagesContainer, messagesContent], (els, old) => {
+    old?.forEach(el => { if (el) pinObserver.unobserve(el); });
+    els.forEach(el => { if (el) pinObserver.observe(el); });
+}, { immediate: true });
+
 const handleScroll = (e: Event) => {
     const container = e.target as HTMLElement;
     if (container.scrollTop < 100 && !isFetchingMore.value && hasMore.value) {
@@ -1390,6 +1456,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    unregisterPins?.();
+    pinObserver.disconnect();
     stopTyping();
     document.removeEventListener('click', closeEmojiPickerOnOutsideClick);
     window.removeEventListener('paste', handlePaste);

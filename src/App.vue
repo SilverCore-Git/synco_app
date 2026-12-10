@@ -97,12 +97,13 @@ const { initPeer, answerFromNotification: answerCallFromNotification } = useSecu
 import router from '@/router';
 import { bannedMayShowRoute } from '@/services/myData';
 import { openedOrg } from '@/assets/var';
+import { dmRouteForUser } from '@/assets/utils/dmRoute';
 import { SoundService } from '@/services/SoundService';
 
 // Handler pour envoyer un message depuis le profil
 const handleSendMessageFromProfile = (targetUser: User) => {
   if (openedOrg.value?.id) {
-    router.push(`/${openedOrg.value.id}/chat/${targetUser.id}`);
+    router.push(dmRouteForUser(targetUser.id));
   }
 };
 

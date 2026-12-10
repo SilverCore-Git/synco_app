@@ -346,7 +346,7 @@
                                     </p>
                                 </div>
                                 <button
-                                    @click="showDeleteAccount = true"
+                                    @click="openDeleteAccountPage"
                                     class="danger flex items-center gap-2 whitespace-nowrap text-sm"
                                 >
                                     <i class="bi bi-trash-fill"></i>
@@ -414,18 +414,6 @@
 
     </Window>
 
-    <ConfirmDelete
-        :show="showDeleteAccount"
-        :itemName="user?.email || user?.name || 'votre compte'"
-        itemType="votre compte"
-        buttonText="Supprimer mon compte"
-        :checkbox="true"
-        :loading="isDeletingAccount"
-        extraWarning="Toutes vos données personnelles, messages et accès seront supprimés. Cette action ne peut pas être annulée."
-        @confirm="deleteAccount"
-        @cancel="showDeleteAccount = false"
-    />
-
     <E2eeResetDialog
         :isOpen="showResetE2ee"
         @close="showResetE2ee = false"
@@ -440,7 +428,7 @@ import { ref, reactive, watch, computed } from 'vue';
 import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import ProfileUploader from '../common/ProfileUploader.vue';
-import ConfirmDelete from '../common/ConfirmDelete.vue';
+import { useRouter } from 'vue-router';
 import ActivityReports from '../settings/ActivityReports/index.vue';
 import ProfileEditor from '../profile/ProfileEditor.vue';
 import ProfileCard from '../profile/ProfileCard.vue';
@@ -489,7 +477,13 @@ const passwordForm = reactive({
 });
 const isChangingPassword = ref<boolean>(false);
 
-const showDeleteAccount = ref<boolean>(false);
+// La suppression se fait sur sa page dédiée (/deletemyaccount) : elle liste
+// ce qui est supprimé ou conservé et demande le mot de passe.
+const router = useRouter();
+const openDeleteAccountPage = () => {
+    emit('close');
+    router.push({ name: 'DeleteMyAccount' });
+};
 
 // Réinitialisation E2EE v4 : une fois le code e-mail validé, on verrouille la session ;
 // V4Gate prend le relais et enchaîne directement sur la création de nouvelles clés.
@@ -500,7 +494,6 @@ function onE2eeResetConfirmed() {
     emit('close');
     lockSecurity();
 }
-const isDeletingAccount = ref<boolean>(false);
 
 const formData = reactive({
     firstName: '',

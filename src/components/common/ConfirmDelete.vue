@@ -147,7 +147,7 @@ const submitDisabled = computed<boolean>(() => {
     let disabled: boolean = false;
 
     if (props.checkbox && !acknowledge.value) disabled = true;
-    if (props.checktext && confirmText.value !== props.itemName) disabled = true;
+    if (props.checktext && confirmText.value.trim() !== props.itemName.trim()) disabled = true;
 
     return disabled;
 
