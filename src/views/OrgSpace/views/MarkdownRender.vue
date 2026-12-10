@@ -28,6 +28,7 @@
                     v-if="fileCardState(id).status === 'ok'"
                     :file="fileCardState(id).file!"
                     :dragged-file-id="null"
+                    show-parent-folder
                 />
                 <span v-else class="inline-flex w-fit items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white/8 text-(--text2)">
                     <i class="bi bi-file-earmark-fill"></i>
