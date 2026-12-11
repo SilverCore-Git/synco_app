@@ -2,6 +2,7 @@ name: Release on main
 
 on:
   push:
+
     branches: [ main ] # , recipe/main
   workflow_dispatch: # relance manuelle (onglet Actions ou `gh workflow run release_main.yml`)
     inputs:

@@ -23,7 +23,7 @@
         <!-- Marge basse = hauteur de la user card (mesurée par UserCard.vue) pour que le bas des cartes ne passe pas dessous. -->
         <main
             data-reveal-list
-            class="flex-1 overflow-y-auto p-4 md:p-7 flex flex-col gap-5"
+            class="flex-1 overflow-y-auto p-4 md:p-7 flex flex-col gap-5 *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 24 + 'px' }"
         >
             <!-- Maintenant : le salut, le constat du moment et le prochain rendez-vous -->
@@ -48,9 +48,9 @@
                         <button v-if="agendaEnabled" type="button" class="home-quick" @click="orgId && openEventDraft(orgId)">
                             <i class="bi bi-calendar-plus"></i> Nouvel évènement
                         </button>
-                        <RouterLink v-if="aiEnabled" :to="`/${orgId}/ai`" class="home-quick">
+                        <button v-if="aiEnabled" type="button" class="home-quick" @click="askSyncoHome()">
                             <i class="bi bi-stars"></i> Demander à l'IA
-                        </RouterLink>
+                        </button>
                     </div>
                 </div>
 
@@ -96,6 +96,7 @@ import { useStaggerReveal } from '@/composables/useStaggerReveal';
 import { useUpcomingAgenda } from '@/composables/useUpcomingAgenda';
 import { useEventPanels } from '@/composables/useEventPanels';
 import { useUsersBar } from '@/composables/useUsersBar';
+import { askSyncoHome } from '@/composables/useAskSynco';
 import CreateTaskModal from '../components/popup/CreateTaskModal.vue';
 import NotificationsCard from '../components/Home/NotificationsCard.vue';
 import UpcomingHoursCard from '../components/Home/UpcomingHoursCard.vue';

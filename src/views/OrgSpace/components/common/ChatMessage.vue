@@ -59,6 +59,7 @@
                         <div v-else class="max-w-md opacity-70 pointer-events-none text-[11px] truncate">
                             {{ messagePreview(msg.replyMessage?.content) }}
                         </div>
+                        <i v-if="replyAgentMark" class="bi bi-stars shrink-0 text-[10px] text-(--primary)/70" :title="replyAgentMark.title" />
 
                     </div>
 
@@ -173,6 +174,13 @@
                                     {{ formatTime(msg.createdAt as any) }}
                                 </span>
 
+                                <i
+                                    v-if="msg.pinnedAt"
+                                    class="bi bi-pin-angle-fill text-[11px] text-(--text2)"
+                                    v-tooltip="'Message épinglé'"
+                                    aria-label="Message épinglé"
+                                />
+
                             </div>
 
                             <template v-if="msg.type !== 'voice_invite'">
@@ -202,6 +210,7 @@
                                     <LinkPreview :content="forwarded ? forwarded.note : msg.content" />
                                     <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                     <MessageAuthBadge v-if="!(msg as any).securityState" :state="(msg as any).authState" />
+                                    <AgentMessageMark v-if="!(msg as any).securityState" :nonce="msg.nonce" :auth-state="(msg as any).authState" :sender-name="msg.sender?.name" />
                                     <!-- Reçu en clair : jamais rendu comme un message chiffré (audit FC7) -->
                                     <span
                                         v-if="(msg as any).securityState === 'plaintext'"
@@ -302,6 +311,7 @@ import getColorByStatus from '@/assets/utils/getColorByStatus';
 import { computed, nextTick, ref, watch } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import useResponse from '@/composables/useResponse';
+import { askSynco, canAskSynco } from '@/composables/useAskSynco';
 import useWSocket from '@/composables/useWSocket';
 import MessageReactions from '@/components/common/MessageReactions.vue';
 import MessageActionSheet, { type SheetAction } from '@/components/common/MessageActionSheet.vue';
@@ -314,9 +324,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { user, openedOrg } from '@/assets/var';
 import { encryptForPeer } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
-import { dmClientMsgIdOf, dmRevisionOf, encryptDmV2 } from '@/assets/utils/messageAuth';
+import AgentMessageMark from './AgentMessageMark.vue';
+import { agentPreviewMark } from './agentMessageMark';
+import { dmClientMsgIdOf, dmRevisionOf, encryptDmV2, encryptDmV3 } from '@/assets/utils/messageAuth';
+import { isD3Nonce } from '@/assets/utils/agentMessage';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
+import { usePinnedMessages } from '@/composables/usePinnedMessages';
 import { messagePreview } from '@/assets/utils/messagePreview';
 import { openProfile } from '@/composables/useProfile';
 import useSettingsItem from '@/composables/useSettingsItem';
@@ -382,6 +396,12 @@ const props = defineProps<{
     isEditing?: boolean;
 }>();
 
+/** Marque « avec Synco AI » du MP cité (aperçu, 12 §4.3). */
+const replyAgentMark = computed(() => {
+    const r = props.msg.replyMessage as { nonce?: string; authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid'; sender?: { name?: string } } | null | undefined;
+    return r ? agentPreviewMark({ nonce: r.nonce, authState: r.authState, senderName: r.sender?.name }) : null;
+});
+
 const emit = defineEmits<{
     (e: 'edit-start'): void;
     (e: 'edit-end'): void;
@@ -416,6 +436,15 @@ const copyMessage = async (msg: DMMessage) => {
     } catch {
         toast.show("Échec de la copie", "error");
     }
+};
+
+const pins = usePinnedMessages();
+
+const togglePinned = async (msg: DMMessage) => {
+    const pinned = !msg.pinnedAt;
+    const error = await pins.togglePin('dm', msg.id, pinned);
+    if (error) toast.show(error, 'error');
+    else toast.show(pinned ? 'Message épinglé' : 'Message désépinglé', 'success');
 };
 
 const dropdownBtns: DropdownBtn[] = [
@@ -454,6 +483,13 @@ const dropdownBtns: DropdownBtn[] = [
         show: () => true
     },
     {
+        icon: "bi-stars",
+        tooltip: "demander à Synco AI",
+        label: "Demander à Synco AI",
+        func: (msg: DMMessage) => { askSynco({ kind: 'message', id: String(msg.id), name: 'Message de ' + (msg.sender?.name ?? 'un membre'), detail: 'Message privé', content: msg.content }); },
+        show: (msg: DMMessage) => canAskSynco() && !!msg.content
+    },
+    {
         icon: "bi-send-fill",
         tooltip: "transférer",
         label: "Transférer",
@@ -477,6 +513,14 @@ const dropdownBtns: DropdownBtn[] = [
             }
         },
         show: () => true
+    },
+    {
+        // Getters : l'action bascule entre épingler et désépingler.
+        get icon() { return props.msg.pinnedAt ? "bi-pin-angle-fill text-(--primary)" : "bi-pin-angle-fill"; },
+        get tooltip() { return props.msg.pinnedAt ? "désépingler" : "épingler"; },
+        get label() { return props.msg.pinnedAt ? "Désépingler" : "Épingler"; },
+        func: (msg: DMMessage) => togglePinned(msg),
+        show: (msg: DMMessage) => !msg.decrypting && pins.canPinMessage('dm', msg)
     },
     {
         icon: "bi-trash-fill",
@@ -718,7 +762,8 @@ const saveEdit = async () => {
     // Une édition garde l'identifiant du message d'origine ; un DM ancien reste en ancien format.
     const originalId = dmClientMsgIdOf(props.msg.nonce);
     const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = originalId && user.value?.id
-        ? await encryptDmV2(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
+        // Révision d'un MP de l'agent (d3) : reste d3, la mention « avec Synco AI » ne disparaît pas (12 §4.3).
+        ? await (isD3Nonce(props.msg.nonce) ? encryptDmV3 : encryptDmV2)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
         : await encryptForPeer(content, trustedPeerKey, myPubKey);
 
     const socket = await useWSocket();

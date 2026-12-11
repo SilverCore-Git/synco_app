@@ -440,6 +440,7 @@
         v-if="viewingFile"
         :file="viewingFile"
         :isOpen="!!viewingFile"
+        show-parent-folder
         @close="viewingFile = null"
         @deleted="onViewerDeleted"
     />

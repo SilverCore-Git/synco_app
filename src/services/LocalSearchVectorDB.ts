@@ -1,4 +1,4 @@
-import { create, insert, search, type AnyOrama } from '@orama/orama';
+import { create, insert, remove, search, type AnyOrama } from '@orama/orama';
 
 export interface LocalVectorDocument {
     id: string;              // UUID unique
@@ -49,6 +49,16 @@ class LocalSearchVectorDB {
             } else {
                 console.error("[LocalSearchVectorDB] Insert failed:", e);
             }
+        }
+    }
+
+    /** Retire un document de l'index local (message supprimé). Sans effet s'il n'y est pas. */
+    async removeDocument(id: string) {
+        if (!this.initialized || !this.db) return;
+        try {
+            await remove(this.db, id);
+        } catch (e) {
+            console.error("[LocalSearchVectorDB] Remove failed:", e);
         }
     }
 

@@ -1,12 +1,13 @@
 import { computed, inject, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { localSearchDB } from '@/services/LocalSearchVectorDB';
 import type { Message, Thread, User } from '@/types/types';
 import { member, openedOrg, user } from '@/assets/var';
 import { openProfile } from '@/composables/useProfile';
 import { navigateToReference } from '@/composables/useReferenceNavigation';
 import type { ExtractedReference } from '@/composables/useReferences';
 import type { UploadContext } from '@/assets/uploadFile';
-import type { ReactionMap } from '@/assets/utils/decryptMessages';
+import type { MessageKeyResolver, ReactionMap } from '@/assets/utils/decryptMessages';
 import {
     createOrgMentionSource, orgMentionRenderSource,
     type MentionSource,
@@ -57,6 +58,11 @@ export interface MessageChannel {
     readonly id: Readonly<Ref<string | null>>;
     /** Clé AES-GCM courante du canal ; null tant qu'elle n'est pas disponible (saisie désactivée). */
     readonly encryptionKey: Readonly<Ref<CryptoKey | null>>;
+    /**
+     * Clé de DÉCHIFFREMENT par message (version de clé, docs/plan/14 §3.3) : absent = `encryptionKey` pour tous. Après une
+     * rotation, les messages anciens se lisent avec la clé dérivée par la chaîne.
+     */
+    readonly decryptionKey?: Readonly<Ref<CryptoKey | MessageKeyResolver | null>>;
     /** L'utilisateur peut écrire (sinon : pas de composer, cf. slot `read-only` de ChatTimeline). */
     readonly canWrite: Readonly<Ref<boolean>>;
     /** Conversation figée : messages affichés sans aucune action (ni réaction, ni réponse, ni profil). */
@@ -138,6 +144,12 @@ export interface ThreadMessageChannelOptions {
     /** Espace du thread (undefined : salon d'organisation, route OrgThreadHome). */
     spaceId: () => string | undefined;
     encryptionKey: Readonly<Ref<CryptoKey | null>>;
+    /** Résolveur de clé par version de message (docs/plan/14 §3.3). */
+    decryptionKey?: Readonly<Ref<CryptoKey | MessageKeyResolver | null>>;
+    /** Version de `encryptionKey` : envoyée avec chaque écriture (docs/plan/14 §4.2). */
+    keyVersion?: Readonly<Ref<number>>;
+    /** Appelée sur `key_rotation_required` / `key_rotated` : l'appareil renouvelle ou recharge la clé, le message reste en brouillon. */
+    onKeyRotation?: (code: 'key_rotation_required' | 'key_rotated') => void;
     canWrite: Readonly<Ref<boolean>>;
     /** Socket déjà ouvert par la vue (ThreadView). */
     socket: Readonly<Ref<any>>;
@@ -152,7 +164,7 @@ export interface ThreadMessageChannelOptions {
 export const createThreadMessageChannel = (options: ThreadMessageChannelOptions): MessageChannel => {
 
     const router = useRouter();
-    const { thread, spaceId, encryptionKey, canWrite, socket } = options;
+    const { thread, spaceId, encryptionKey, decryptionKey, canWrite, socket } = options;
 
     const threadId = computed(() => thread.value?.id ?? null);
 
@@ -163,6 +175,7 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
     return {
         id: threadId,
         encryptionKey,
+        ...(decryptionKey ? { decryptionKey } : {}),
         canWrite,
         readOnly: ref(false),
         canModerate: orgCanModerate,
@@ -178,15 +191,20 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
                 nonce: msg.nonce,
                 context: spaceId() ? 'workspace' : 'home',
                 references: msg.references,
+                keyVersion: options.keyVersion?.value,
             };
             socket.value.emit("send-message", payload, (response: any) => {
-                if (response?.error) reject(response.error);
+                if (response?.error === 'key_rotation_required' || response?.error === 'key_rotated') {
+                    options.onKeyRotation?.(response.error);
+                    reject(response.error === 'key_rotation_required' ? 'La clé du salon est en cours de renouvellement : votre message reste en brouillon, renvoyez-le dans un instant.' : 'La clé du salon vient d\'être renouvelée : votre message reste en brouillon, renvoyez-le.');
+                }
+                else if (response?.error) reject(response.error);
                 else resolve(response);
             });
         }),
 
         edit: (id, content, iv, references) => {
-            socket.value?.emit('edit-message', { id, content, iv, references });
+            socket.value?.emit('edit-message', { id, content, iv, references, keyVersion: options.keyVersion?.value });
         },
 
         remove: (id) => {
@@ -219,7 +237,9 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
                 if (msg.threadId !== threadId.value) return;
                 listeners.onEdit(msg);
             };
-            const onDelete = (msgId: string) => listeners.onDelete(msgId);
+            // L'index chiffré du serveur est effacé par le serveur avec le message (lot R7) ; l'index local, lui,
+            // est nettoyé ici sur chaque appareil qui voit la suppression.
+            const onDelete = (msgId: string) => { void localSearchDB.removeDocument(msgId); listeners.onDelete(msgId); };
             // Un seul écouteur pour tout le salon, au lieu d'un par message.
             const onReactions = (data: { messageId: string; reactions: ReactionMap }) =>
                 listeners.onReactions(data.messageId, data.reactions);

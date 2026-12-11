@@ -15,6 +15,8 @@ import { registerKeyCache } from './keyCaches';
 interface CachedThreadKey {
     encryptedKey: string;
     key: CryptoKey;
+    /** Version de la clé (docs/plan/14 §3.1) : 1 tant que le salon n'a jamais été renouvelé. */
+    version: number;
 }
 
 const cache = new Map<string, CachedThreadKey>();
@@ -23,8 +25,8 @@ export function getCachedThreadKey(threadId: string): CachedThreadKey | undefine
     return cache.get(threadId);
 }
 
-export function setCachedThreadKey(threadId: string, encryptedKey: string, key: CryptoKey): void {
-    cache.set(threadId, { encryptedKey, key });
+export function setCachedThreadKey(threadId: string, encryptedKey: string, key: CryptoKey, version = 1): void {
+    cache.set(threadId, { encryptedKey, key, version });
 }
 
 export function invalidateThreadKey(threadId: string): void {

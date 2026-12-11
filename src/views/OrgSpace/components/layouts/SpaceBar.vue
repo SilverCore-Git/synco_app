@@ -84,7 +84,7 @@ const onSpaceOrderChange = async () => {
     >
 
         <ul data-reveal-list
-            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto"
+            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 16 + 'px' }"
         >
 
@@ -211,7 +211,7 @@ const onSpaceOrderChange = async () => {
     >
 
         <ul data-reveal-list
-            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto"
+            class="flex justify-start items-center flex-col gap-2 h-full w-full overflow-y-auto *:shrink-0"
             :style="{ paddingBottom: userCardHeight + 16 + 'px' }"
         >
 

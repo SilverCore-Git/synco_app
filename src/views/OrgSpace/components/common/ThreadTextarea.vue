@@ -74,6 +74,9 @@ const props = withDefaults(defineProps<{
     // initial (ex. le titre dans CreateTaskModal) — sans quoi ce composant
     // volerait le focus à l'ouverture, comme le fait le composer de chat.
     autoFocus?: boolean;
+    // true quand des pièces jointes attendent d'être envoyées : Entrée envoie
+    // alors même sans texte (un fichier seul est un message valide).
+    hasAttachments?: boolean;
 }>(), {
     submitOnEnter: true,
     autoFocus: true
@@ -435,7 +438,7 @@ const handleEnter = (event: KeyboardEvent) => {
     if (!props.submitOnEnter && !event.ctrlKey && !event.metaKey) return;
 
     event.preventDefault();
-    if (props.modelValue.trim() !== '')
+    if (props.modelValue.trim() !== '' || props.hasAttachments)
     {
         emit('send', props.modelValue);
     }

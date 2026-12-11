@@ -1,0 +1,1647 @@
+{
+  "description": "Types d'action de configuration (12 §4.2 bis, 15 §13, PC147 à PC150) : validation stricte (aucune clé), permission vérifiée au dépôt du plan (API) et recontrôlée par l'appareil, hausses de pouvoir de la section rouge (calculées par l'appareil depuis l'état courant relu). Écrit par L17-conf ; rejoué par synco-e2ee (validationCases), l'API (permissionCases) et l'app (les trois).",
+  "ids": {
+    "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+    "planId": "6c2d3e4f-5061-4b72-8c83-a4b5c6d7e8f9",
+    "toolCallId": "call_c1",
+    "createdAt": 1795000000,
+    "expiresAt": 1795604800
+  },
+  "configTool": "change_org_settings",
+  "executor": "device",
+  "validationCases": [
+    {
+      "name": "les dix kinds de configuration",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.settings.update",
+          "args": {
+            "name": "Atelier Nord"
+          }
+        },
+        {
+          "n": 2,
+          "kind": "org.modules.update",
+          "args": {
+            "modules": {
+              "agenda": true,
+              "todo": false
+            }
+          }
+        },
+        {
+          "n": 3,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "mistral": {
+                "enabled": true,
+                "modelId": "mistral-small-latest",
+                "strongModelId": "mistral-large-latest"
+              }
+            },
+            "defaultProvider": "mistral",
+            "reasoningEffort": "low",
+            "personalProviders": {
+              "allowedKinds": [
+                "mistral",
+                "custom"
+              ]
+            },
+            "runtime": {
+              "enabled": true,
+              "maxDelegationDays": 7,
+              "toolPolicy": {
+                "create_task": "auto",
+                "delete_task": "deny"
+              },
+              "limits": {
+                "maxStepsPerTurn": 20
+              }
+            }
+          }
+        },
+        {
+          "n": 4,
+          "kind": "org.ai.policy.update",
+          "args": {
+            "feature": "web_access",
+            "mode": "list",
+            "addMemberIds": [
+              "cm3userexample00000000001",
+              "cm3userexample00000000002"
+            ]
+          }
+        },
+        {
+          "n": 5,
+          "kind": "org.ai.key.set",
+          "args": {
+            "provider": "mistral"
+          },
+          "after": [
+            3
+          ]
+        },
+        {
+          "n": 6,
+          "kind": "org.ai.personal_provider.block",
+          "args": {
+            "providerId": "cm3personalprov000000001",
+            "blocked": true
+          }
+        },
+        {
+          "n": 7,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "Mon OpenAI",
+            "modelId": "gpt-4o-mini",
+            "lightModelId": null
+          }
+        },
+        {
+          "n": 8,
+          "kind": "personal_provider.key.set",
+          "args": {},
+          "after": [
+            7
+          ],
+          "argsRefs": {
+            "providerId": "$7.id"
+          }
+        },
+        {
+          "n": 9,
+          "kind": "personal_provider.delete",
+          "args": {
+            "providerId": "cm3personalprov000000001"
+          }
+        },
+        {
+          "n": 10,
+          "kind": "ai.self.opt_in",
+          "args": {
+            "feature": "autonomous_mode",
+            "enabled": true
+          }
+        },
+        {
+          "n": 11,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "providerId": "cm3personalprov000000001",
+            "label": "Renommé"
+          }
+        }
+      ],
+      "expect": "ok"
+    },
+    {
+      "name": "apiKey dans un fournisseur",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "openai": {
+                "enabled": true,
+                "apiKey": "x"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "api_key (variante) dans un fournisseur",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "openai": {
+                "api_key": "x"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "champ key dans org.ai.key.set",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.key.set",
+          "args": {
+            "provider": "openai",
+            "key": "x"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "champ secret dans personal_provider.upsert",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "a",
+            "modelId": "m",
+            "secret": "x"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "clé collée dans un libellé",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "sk-proj-AbCdEf0123456789xyzXYZ",
+            "modelId": "gpt-4o"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "clé collée dans un modèle",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "gemini": {
+                "modelId": "xai-Zp4Qw8Er2Ty6Ui0Op3As7Df"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "clé à forte entropie dans une adresse",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "custom": {
+                "endpointUrl": "https://llm.example/v1?k=Xq7pL2mN9vB4cR8tY1wE6uI3oP5aS0dF"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "clé comme nom d'outil",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "runtime": {
+              "toolPolicy": {
+                "secret": "ask"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "module inconnu",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.modules.update",
+          "args": {
+            "modules": {
+              "chat": true
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "modules vides",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.modules.update",
+          "args": {
+            "modules": {}
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "module non booléen",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.modules.update",
+          "args": {
+            "modules": {
+              "todo": "oui"
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "config vide",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {}
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "champ inconnu de config",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "temperature": 1
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "type de fournisseur mal formé",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "Open AI": {
+                "enabled": true
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "entrée de fournisseur vide",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "openai": {}
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "hasApiKey écrit par l'agent",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "openai": {
+                "hasApiKey": true
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "passerelle en http",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "providers": {
+              "gateway": {
+                "gatewayUrl": "http://gw.example"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "effort inconnu",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "reasoningEffort": "max"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "plafond inconnu",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "runtime": {
+              "limits": {
+                "maxSubagents": 3
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "plafond nul",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "runtime": {
+              "limits": {
+                "maxStepsPerTurn": 0
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "délégation de 31 jours",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "runtime": {
+              "maxDelegationDays": 31
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "politique d'outil inconnue",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "runtime": {
+              "toolPolicy": {
+                "create_task": "always"
+              }
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "allowedKinds en double",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.config.update",
+          "args": {
+            "personalProviders": {
+              "allowedKinds": [
+                "openai",
+                "openai"
+              ]
+            }
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "politique sans changement",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.policy.update",
+          "args": {
+            "feature": "web_access"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "politique inconnue",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.policy.update",
+          "args": {
+            "feature": "rich_push",
+            "mode": "all"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "membre ajouté et retiré",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.policy.update",
+          "args": {
+            "feature": "subagents",
+            "addMemberIds": [
+              "cm3userexample00000000001"
+            ],
+            "removeMemberIds": [
+              "cm3userexample00000000001"
+            ]
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "plus de 100 membres en tout",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.policy.update",
+          "args": {
+            "feature": "subagents",
+            "addMemberIds": [
+              "cm3userexample00000000000",
+              "cm3userexample00000000001",
+              "cm3userexample00000000002",
+              "cm3userexample00000000003",
+              "cm3userexample00000000004",
+              "cm3userexample00000000005",
+              "cm3userexample00000000006",
+              "cm3userexample00000000007",
+              "cm3userexample00000000008",
+              "cm3userexample00000000009",
+              "cm3userexample00000000010",
+              "cm3userexample00000000011",
+              "cm3userexample00000000012",
+              "cm3userexample00000000013",
+              "cm3userexample00000000014",
+              "cm3userexample00000000015",
+              "cm3userexample00000000016",
+              "cm3userexample00000000017",
+              "cm3userexample00000000018",
+              "cm3userexample00000000019",
+              "cm3userexample00000000020",
+              "cm3userexample00000000021",
+              "cm3userexample00000000022",
+              "cm3userexample00000000023",
+              "cm3userexample00000000024",
+              "cm3userexample00000000025",
+              "cm3userexample00000000026",
+              "cm3userexample00000000027",
+              "cm3userexample00000000028",
+              "cm3userexample00000000029",
+              "cm3userexample00000000030",
+              "cm3userexample00000000031",
+              "cm3userexample00000000032",
+              "cm3userexample00000000033",
+              "cm3userexample00000000034",
+              "cm3userexample00000000035",
+              "cm3userexample00000000036",
+              "cm3userexample00000000037",
+              "cm3userexample00000000038",
+              "cm3userexample00000000039",
+              "cm3userexample00000000040",
+              "cm3userexample00000000041",
+              "cm3userexample00000000042",
+              "cm3userexample00000000043",
+              "cm3userexample00000000044",
+              "cm3userexample00000000045",
+              "cm3userexample00000000046",
+              "cm3userexample00000000047",
+              "cm3userexample00000000048",
+              "cm3userexample00000000049",
+              "cm3userexample00000000050",
+              "cm3userexample00000000051",
+              "cm3userexample00000000052",
+              "cm3userexample00000000053",
+              "cm3userexample00000000054",
+              "cm3userexample00000000055",
+              "cm3userexample00000000056",
+              "cm3userexample00000000057",
+              "cm3userexample00000000058",
+              "cm3userexample00000000059"
+            ],
+            "removeMemberIds": [
+              "cm3userexample00000000100",
+              "cm3userexample00000000101",
+              "cm3userexample00000000102",
+              "cm3userexample00000000103",
+              "cm3userexample00000000104",
+              "cm3userexample00000000105",
+              "cm3userexample00000000106",
+              "cm3userexample00000000107",
+              "cm3userexample00000000108",
+              "cm3userexample00000000109",
+              "cm3userexample00000000110",
+              "cm3userexample00000000111",
+              "cm3userexample00000000112",
+              "cm3userexample00000000113",
+              "cm3userexample00000000114",
+              "cm3userexample00000000115",
+              "cm3userexample00000000116",
+              "cm3userexample00000000117",
+              "cm3userexample00000000118",
+              "cm3userexample00000000119",
+              "cm3userexample00000000120",
+              "cm3userexample00000000121",
+              "cm3userexample00000000122",
+              "cm3userexample00000000123",
+              "cm3userexample00000000124",
+              "cm3userexample00000000125",
+              "cm3userexample00000000126",
+              "cm3userexample00000000127",
+              "cm3userexample00000000128",
+              "cm3userexample00000000129",
+              "cm3userexample00000000130",
+              "cm3userexample00000000131",
+              "cm3userexample00000000132",
+              "cm3userexample00000000133",
+              "cm3userexample00000000134",
+              "cm3userexample00000000135",
+              "cm3userexample00000000136",
+              "cm3userexample00000000137",
+              "cm3userexample00000000138",
+              "cm3userexample00000000139",
+              "cm3userexample00000000140",
+              "cm3userexample00000000141",
+              "cm3userexample00000000142",
+              "cm3userexample00000000143",
+              "cm3userexample00000000144",
+              "cm3userexample00000000145",
+              "cm3userexample00000000146",
+              "cm3userexample00000000147",
+              "cm3userexample00000000148",
+              "cm3userexample00000000149"
+            ]
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "type de fournisseur de clé mal formé",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.key.set",
+          "args": {
+            "provider": "OpenAI"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "création sans modèle",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "a"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "modification qui change le type",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "providerId": "cm3personalprov000000001",
+            "kind": "gemini"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "modification vide",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "providerId": "cm3personalprov000000001"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "custom sans adresse",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "custom",
+            "label": "a",
+            "modelId": "m"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "libellé de plus de 60 caractères",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "modelId": "m"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "opt-in d'une politique sans activation personnelle",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "ai.self.opt_in",
+          "args": {
+            "feature": "subagents",
+            "enabled": true
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "opt-in sans enabled",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "ai.self.opt_in",
+          "args": {
+            "feature": "web_access"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "blocage sans blocked",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.ai.personal_provider.block",
+          "args": {
+            "providerId": "cm3personalprov000000001"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args"
+    },
+    {
+      "name": "référence vers une action qui n'exporte rien",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.settings.update",
+          "args": {
+            "name": "a"
+          }
+        },
+        {
+          "n": 2,
+          "kind": "personal_provider.key.set",
+          "args": {},
+          "after": [
+            1
+          ],
+          "argsRefs": {
+            "providerId": "$1.id"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args_refs"
+    },
+    {
+      "name": "référence vers un champ structuré",
+      "actions": [
+        {
+          "n": 1,
+          "kind": "personal_provider.upsert",
+          "args": {
+            "kind": "openai",
+            "label": "a",
+            "modelId": "m"
+          }
+        },
+        {
+          "n": 2,
+          "kind": "org.ai.config.update",
+          "args": {
+            "reasoningEffort": "low"
+          },
+          "after": [
+            1
+          ],
+          "argsRefs": {
+            "runtime": "$1.id"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_args_refs"
+    },
+    {
+      "name": "outil change_org_settings absent ou deny",
+      "tools": [],
+      "actions": [
+        {
+          "n": 1,
+          "kind": "org.settings.update",
+          "args": {
+            "name": "a"
+          }
+        }
+      ],
+      "expect": "plan_invalid",
+      "detail": "plan_kind"
+    }
+  ],
+  "permissions": {
+    "org.settings.update": {
+      "permissions": [
+        "ORG_GENERAL"
+      ]
+    },
+    "org.modules.update": {
+      "permissions": [
+        "ORG_GENERAL"
+      ]
+    },
+    "org.ai.config.update": {
+      "permissions": [
+        "ORG_GENERAL",
+        "ORG_AI"
+      ]
+    },
+    "org.ai.key.set": {
+      "permissions": [
+        "ORG_GENERAL",
+        "ORG_AI"
+      ]
+    },
+    "org.ai.policy.update": {
+      "permissions": [
+        "ORG_AI"
+      ]
+    },
+    "org.ai.personal_provider.block": {
+      "permissions": [
+        "ORG_AI"
+      ]
+    },
+    "personal_provider.upsert": {
+      "policy": "personal_ai_providers"
+    },
+    "personal_provider.key.set": {
+      "policy": "personal_ai_providers"
+    },
+    "personal_provider.delete": {},
+    "ai.self.opt_in": {
+      "policy": "$feature",
+      "onlyWhenEnabled": true
+    }
+  },
+  "permissionCases": [
+    {
+      "name": "membre sans ORG_GENERAL : réglages généraux",
+      "config": {
+        "kind": "org.settings.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "ORG_GENERAL : réglages généraux",
+      "config": {
+        "kind": "org.settings.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_GENERAL"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    },
+    {
+      "name": "ORG_GENERAL seul : config IA refusée",
+      "config": {
+        "kind": "org.ai.config.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_GENERAL"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "ORG_AI seul : config IA refusée (la route exige aussi ORG_GENERAL)",
+      "config": {
+        "kind": "org.ai.config.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_AI"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "ORG_GENERAL et ORG_AI : config IA",
+      "config": {
+        "kind": "org.ai.config.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_GENERAL",
+          "ORG_AI"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    },
+    {
+      "name": "propriétaire : clé de l'org",
+      "config": {
+        "kind": "org.ai.key.set"
+      },
+      "user": {
+        "isOwner": true,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    },
+    {
+      "name": "ORG_GENERAL seul : politique refusée",
+      "config": {
+        "kind": "org.ai.policy.update"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_GENERAL"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "ORG_AI : blocage d'un fournisseur personnel",
+      "config": {
+        "kind": "org.ai.personal_provider.block"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": [
+          "ORG_AI"
+        ]
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    },
+    {
+      "name": "fournisseur personnel sans la politique",
+      "config": {
+        "kind": "personal_provider.upsert"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "fournisseur personnel avec la politique",
+      "config": {
+        "kind": "personal_provider.upsert"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [
+        "personal_ai_providers"
+      ],
+      "expect": "allowed"
+    },
+    {
+      "name": "propriétaire sans la politique : fournisseur personnel refusé",
+      "config": {
+        "kind": "personal_provider.key.set"
+      },
+      "user": {
+        "isOwner": true,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "permission_required"
+    },
+    {
+      "name": "suppression de son fournisseur : toujours permise",
+      "config": {
+        "kind": "personal_provider.delete"
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    },
+    {
+      "name": "opt-in web sans la politique",
+      "config": {
+        "kind": "ai.self.opt_in",
+        "feature": "web_access",
+        "enabled": true
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [
+        "autonomous_mode"
+      ],
+      "expect": "permission_required"
+    },
+    {
+      "name": "opt-in web avec la politique",
+      "config": {
+        "kind": "ai.self.opt_in",
+        "feature": "web_access",
+        "enabled": true
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [
+        "web_access"
+      ],
+      "expect": "allowed"
+    },
+    {
+      "name": "désactivation personnelle : toujours permise",
+      "config": {
+        "kind": "ai.self.opt_in",
+        "feature": "autonomous_mode",
+        "enabled": false
+      },
+      "user": {
+        "isOwner": false,
+        "permissions": []
+      },
+      "allowedPolicies": [],
+      "expect": "allowed"
+    }
+  ],
+  "raiseCodes": [
+    "policy_widened",
+    "self_opt_in",
+    "tool_relaxed",
+    "runtime_widened",
+    "module_enabled",
+    "new_recipient"
+  ],
+  "raiseState": {
+    "modules": {
+      "todo": true,
+      "files": true,
+      "ai": true,
+      "agenda": false
+    },
+    "aiConfig": {
+      "defaultProvider": "openai",
+      "reasoningEffort": "medium",
+      "providers": {
+        "openai": {
+          "enabled": true,
+          "modelId": "gpt-4o-mini",
+          "hasApiKey": true
+        },
+        "mistral": {
+          "enabled": false,
+          "modelId": "mistral-small-latest",
+          "hasApiKey": false
+        }
+      },
+      "personalProviders": {
+        "allowedKinds": [
+          "openai"
+        ]
+      },
+      "runtime": {
+        "enabled": false,
+        "maxDelegationDays": 7,
+        "toolPolicy": {
+          "create_task": "ask",
+          "delete_task": "deny"
+        },
+        "limits": {
+          "maxStepsPerTurn": 10
+        }
+      }
+    },
+    "policies": {
+      "web_access": "none",
+      "autonomous_mode": "list",
+      "subagents": "all",
+      "agent_memory": "none",
+      "personal_ai_providers": "list",
+      "runtime_mode": "none",
+      "tool_auto_accept": "none"
+    },
+    "optIns": {
+      "autonomous_mode": false,
+      "web_access": true
+    },
+    "personalProviders": [
+      {
+        "id": "cm3personalprov000000001",
+        "kind": "openai",
+        "blocked": true
+      }
+    ]
+  },
+  "raiseCases": [
+    {
+      "name": "politique none → list",
+      "action": {
+        "kind": "org.ai.policy.update",
+        "args": {
+          "feature": "web_access",
+          "mode": "list",
+          "addMemberIds": [
+            "cm3userexample00000000001"
+          ]
+        }
+      },
+      "expect": [
+        {
+          "code": "policy_widened",
+          "subject": "web_access"
+        }
+      ]
+    },
+    {
+      "name": "membres ajoutés à une liste",
+      "action": {
+        "kind": "org.ai.policy.update",
+        "args": {
+          "feature": "autonomous_mode",
+          "addMemberIds": [
+            "cm3userexample00000000001"
+          ]
+        }
+      },
+      "expect": [
+        {
+          "code": "policy_widened",
+          "subject": "autonomous_mode"
+        }
+      ]
+    },
+    {
+      "name": "membres retirés : baisse",
+      "action": {
+        "kind": "org.ai.policy.update",
+        "args": {
+          "feature": "autonomous_mode",
+          "removeMemberIds": [
+            "cm3userexample00000000001"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "all → none : baisse",
+      "action": {
+        "kind": "org.ai.policy.update",
+        "args": {
+          "feature": "subagents",
+          "mode": "none"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "membres ajoutés alors que la politique reste none",
+      "action": {
+        "kind": "org.ai.policy.update",
+        "args": {
+          "feature": "agent_memory",
+          "addMemberIds": [
+            "cm3userexample00000000001"
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "activation personnelle du mode autonome",
+      "action": {
+        "kind": "ai.self.opt_in",
+        "args": {
+          "feature": "autonomous_mode",
+          "enabled": true
+        }
+      },
+      "expect": [
+        {
+          "code": "self_opt_in",
+          "subject": "autonomous_mode"
+        }
+      ]
+    },
+    {
+      "name": "accès web déjà actif",
+      "action": {
+        "kind": "ai.self.opt_in",
+        "args": {
+          "feature": "web_access",
+          "enabled": true
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "désactivation de l'accès web",
+      "action": {
+        "kind": "ai.self.opt_in",
+        "args": {
+          "feature": "web_access",
+          "enabled": false
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "outil ask → auto, deny → ask",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "runtime": {
+            "toolPolicy": {
+              "create_task": "auto",
+              "delete_task": "ask"
+            }
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "tool_relaxed",
+          "subject": "create_task"
+        },
+        {
+          "code": "tool_relaxed",
+          "subject": "delete_task"
+        }
+      ]
+    },
+    {
+      "name": "outil durci",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "runtime": {
+            "toolPolicy": {
+              "create_task": "deny"
+            }
+          }
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "outil absent → auto",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "runtime": {
+            "toolPolicy": {
+              "send_message": "auto"
+            }
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "tool_relaxed",
+          "subject": "send_message"
+        }
+      ]
+    },
+    {
+      "name": "runtime activé, délégation allongée, plafond relevé",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "runtime": {
+            "enabled": true,
+            "maxDelegationDays": 14,
+            "limits": {
+              "maxStepsPerTurn": 20,
+              "maxTokensPerTurn": 1000
+            }
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "runtime_widened",
+          "subject": "enabled"
+        },
+        {
+          "code": "runtime_widened",
+          "subject": "maxDelegationDays"
+        },
+        {
+          "code": "runtime_widened",
+          "subject": "maxStepsPerTurn"
+        }
+      ]
+    },
+    {
+      "name": "plafond abaissé",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "runtime": {
+            "limits": {
+              "maxStepsPerTurn": 5
+            }
+          }
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "module activé",
+      "action": {
+        "kind": "org.modules.update",
+        "args": {
+          "modules": {
+            "agenda": true,
+            "todo": false
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "module_enabled",
+          "subject": "agenda"
+        }
+      ]
+    },
+    {
+      "name": "fournisseur activé, défaut changé, palier fort posé",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "providers": {
+            "mistral": {
+              "enabled": true,
+              "strongModelId": "mistral-large-latest"
+            }
+          },
+          "defaultProvider": "mistral"
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "provider:mistral"
+        },
+        {
+          "code": "new_recipient",
+          "subject": "strong:mistral"
+        },
+        {
+          "code": "new_recipient",
+          "subject": "default:mistral"
+        }
+      ]
+    },
+    {
+      "name": "fournisseur désactivé : baisse",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "providers": {
+            "openai": {
+              "enabled": false
+            }
+          }
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "nouvelle adresse d'un fournisseur",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "providers": {
+            "openai": {
+              "endpointUrl": "https://proxy.example/v1"
+            }
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "endpoint:openai"
+        }
+      ]
+    },
+    {
+      "name": "types personnels élargis",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "personalProviders": {
+            "allowedKinds": [
+              "openai",
+              "custom"
+            ]
+          }
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "personal_kind:custom"
+        }
+      ]
+    },
+    {
+      "name": "types personnels réduits",
+      "action": {
+        "kind": "org.ai.config.update",
+        "args": {
+          "personalProviders": {
+            "allowedKinds": []
+          }
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "clé de l'org posée",
+      "action": {
+        "kind": "org.ai.key.set",
+        "args": {
+          "provider": "mistral"
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "key:mistral"
+        }
+      ]
+    },
+    {
+      "name": "clé personnelle posée",
+      "action": {
+        "kind": "personal_provider.key.set",
+        "args": {
+          "providerId": "cm3personalprov000000001"
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "personal_key"
+        }
+      ]
+    },
+    {
+      "name": "fournisseur personnel ajouté",
+      "action": {
+        "kind": "personal_provider.upsert",
+        "args": {
+          "kind": "openai",
+          "label": "a",
+          "modelId": "m"
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "personal_provider"
+        }
+      ]
+    },
+    {
+      "name": "fournisseur personnel débloqué",
+      "action": {
+        "kind": "org.ai.personal_provider.block",
+        "args": {
+          "providerId": "cm3personalprov000000001",
+          "blocked": false
+        }
+      },
+      "expect": [
+        {
+          "code": "new_recipient",
+          "subject": "personal_unblock"
+        }
+      ]
+    },
+    {
+      "name": "fournisseur personnel bloqué : baisse",
+      "action": {
+        "kind": "org.ai.personal_provider.block",
+        "args": {
+          "providerId": "cm3personalprov000000001",
+          "blocked": true
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "réglages généraux : neutre",
+      "action": {
+        "kind": "org.settings.update",
+        "args": {
+          "name": "x"
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "suppression d'un fournisseur personnel : baisse",
+      "action": {
+        "kind": "personal_provider.delete",
+        "args": {
+          "providerId": "cm3personalprov000000001"
+        }
+      },
+      "expect": []
+    }
+  ]
+}

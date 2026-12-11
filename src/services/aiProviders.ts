@@ -1,9 +1,13 @@
 // Miroir côté app de synco_api/src/services/ai/orgAiConfig.ts : même normalisation, pour que les
 // deux côtés lisent identiquement l'ancien format (un seul provider) et le nouveau (plusieurs activés).
 
-export type AiProviderId = 'local' | 'custom' | 'gateway' | 'openai' | 'gemini' | 'mistral';
+export type AiProviderId = 'local' | 'custom' | 'gateway' | 'openai' | 'gemini' | 'mistral' | 'anthropic';
 export type ReasoningEffort = 'low' | 'medium' | 'high';
 /** Famille de stockage/pilotage de conversation : on ne peut pas poursuivre une session dans une autre. */
+/**
+ * `gateway` ne désigne plus qu'un ancien format de conversation, que l'on sait lire : aucun fournisseur
+ * n'en relève (la passerelle est appelée par la boucle locale, donc `client`).
+ */
 export type SessionRegime = 'client' | 'gateway' | 'server';
 
 export interface AiProviderMeta {
@@ -23,8 +27,8 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
         desc: "Exécuté sur la carte graphique de l'utilisateur. Gratuit, 100% privé, mais dépend des performances de chaque machine." },
     { id: 'custom', name: 'Serveur client (API custom)', icon: 'bi-hdd-rack', category: 'local', regime: 'client', needsKey: false,
         desc: 'Votre propre serveur local ou distant avec une API compatible OpenAI (Ollama, vLLM, etc.).' },
-    { id: 'gateway', name: 'Passerelle Synco AI (auto-hébergée)', icon: 'bi-hdd-network', category: 'local', regime: 'gateway', needsKey: false,
-        desc: 'Votre propre Synco AI Gateway devant un Ollama que vous contrôlez : vrais outils IA, authentification via votre compte Synco, aucune clé à distribuer.' },
+    { id: 'gateway', name: 'Passerelle Synco AI (auto-hébergée)', icon: 'bi-hdd-network', category: 'local', regime: 'client', needsKey: false,
+        desc: 'Votre propre Synco AI Gateway devant un Ollama que vous contrôlez : la boucle d\'agent tourne dans votre navigateur, la passerelle ne fait que relayer le modèle (accès par ticket court, aucune clé à distribuer).' },
     { id: 'openai', name: 'OpenAI', icon: 'bi-stars', category: 'cloud', regime: 'server', needsKey: true,
         defaultModel: 'gpt-4o-mini', recommendedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o3-mini'],
         desc: 'Modèles cloud de pointe (GPT-4o, GPT-4o-mini).' },
@@ -34,6 +38,9 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     { id: 'mistral', name: 'Mistral AI', icon: 'bi-wind', category: 'cloud', regime: 'server', needsKey: true,
         defaultModel: 'pixtral-12b-2409', recommendedModels: ['pixtral-12b-2409', 'mistral-large-latest', 'mistral-small-latest'],
         desc: 'Modèles souverains européens (Mistral Large, Pixtral).' },
+    { id: 'anthropic', name: 'Anthropic (Claude)', icon: 'bi-asterisk', category: 'cloud', regime: 'server', needsKey: true,
+        defaultModel: 'claude-sonnet-5-5', recommendedModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+        desc: 'Les modèles Claude (Haiku, Sonnet, Opus) : raisonnement, code et textes longs.' },
 ];
 
 export const AI_PROVIDER_IDS = AI_PROVIDERS.map(p => p.id);
@@ -45,23 +52,54 @@ export const isReasoningEffort = (v: unknown): v is ReasoningEffort => v === 'lo
 
 export interface AiProviderEntry {
     enabled: boolean;
+    /** Palier `main` (15 §6.3) : le modèle habituel. */
     modelId?: string;
+    /** Palier `light` (facultatif ; absent = `main`). */
+    lightModelId?: string;
+    /** Palier `strong` (facultatif ; absent = `main`). */
+    strongModelId?: string;
     endpointUrl?: string;
     gatewayUrl?: string;
     hasApiKey?: boolean;
+}
+
+/**
+ * Types de fournisseur qu'un membre peut ajouter lui-même (15 §12.2). Liste extensible : un nouveau type
+ * s'ajoute ici et dans `PERSONAL_KIND_META`, sans toucher aux écrans. Miroir de l'API.
+ */
+export const PERSONAL_PROVIDER_KINDS = ['openai', 'mistral', 'gemini', 'anthropic', 'custom', 'gateway'] as const;
+export type PersonalProviderKind = (typeof PERSONAL_PROVIDER_KINDS)[number];
+export const isPersonalProviderKind = (v: unknown): v is PersonalProviderKind =>
+    typeof v === 'string' && (PERSONAL_PROVIDER_KINDS as readonly string[]).includes(v);
+
+/** `aiConfig.personalProviders` : types permis par l'admin ; absent = tous. */
+export interface PersonalProvidersConfig {
+    allowedKinds?: PersonalProviderKind[];
 }
 
 export interface NormalizedAiConfig {
     defaultProvider: AiProviderId;
     reasoningEffort: ReasoningEffort;
     providers: Partial<Record<AiProviderId, AiProviderEntry>>;
+    personalProviders?: PersonalProvidersConfig;
 }
+
+/** Types permis aux membres selon la config de l'org (absent = tous). */
+export const allowedPersonalKinds = (cfg: NormalizedAiConfig): readonly PersonalProviderKind[] =>
+    cfg.personalProviders?.allowedKinds ?? PERSONAL_PROVIDER_KINDS;
+
+const normalizePersonal = (raw: any): PersonalProvidersConfig | undefined => {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.allowedKinds)) return undefined;
+    return { allowedKinds: [...new Set((raw.allowedKinds as unknown[]).filter(isPersonalProviderKind))] };
+};
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
 const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => ({
     enabled: forceEnabled || raw?.enabled === true,
     ...(str(raw?.modelId) && { modelId: str(raw.modelId) }),
+    ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
+    ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
     ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
     ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
     ...(raw?.hasApiKey === true && { hasApiKey: true }),
@@ -80,7 +118,8 @@ export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
     const enabledIds = AI_PROVIDER_IDS.filter(id => providers[id]?.enabled);
     const wanted: unknown = raw.defaultProvider;
     const defaultProvider: AiProviderId = isProviderId(wanted) && providers[wanted]?.enabled ? wanted : (enabledIds[0] ?? 'local');
-    return { defaultProvider, reasoningEffort, providers };
+    const personalProviders = normalizePersonal(raw.personalProviders);
+    return { defaultProvider, reasoningEffort, providers, ...(personalProviders && { personalProviders }) };
 };
 
 export const enabledProviderIds = (cfg: NormalizedAiConfig): AiProviderId[] =>
@@ -107,3 +146,19 @@ export const providerForRegime = (cfg: NormalizedAiConfig, regime: SessionRegime
     const candidates = enabledProviderIds(cfg).filter(id => regimeOf(id) === regime);
     return (preferred && candidates.includes(preferred) ? preferred : candidates[0]) ?? null;
 };
+
+/** Types dont on peut tester une clé collée (miroir de `TESTABLE_KINDS` de l'API). */
+export type ConnectableKind = 'anthropic' | 'mistral' | 'gemini' | 'openai';
+
+/**
+ * Pages OFFICIELLES de création de clé (PC152). Liens fixes et en dur : jamais construits depuis une donnée du serveur.
+ * Ouverts dans un nouvel onglet avec `rel="noopener noreferrer"`.
+ */
+export const PROVIDER_KEY_PAGES: Record<ConnectableKind, { label: string; url: string; host: string }> = {
+    anthropic: { label: 'Claude', url: 'https://platform.claude.com/settings/keys', host: 'platform.claude.com' },
+    mistral: { label: 'Mistral', url: 'https://console.mistral.ai/api-keys', host: 'console.mistral.ai' },
+    gemini: { label: 'Gemini', url: 'https://aistudio.google.com/apikey', host: 'aistudio.google.com' },
+    openai: { label: 'OpenAI', url: 'https://platform.openai.com/api-keys', host: 'platform.openai.com' },
+};
+export const isConnectableKind = (v: unknown): v is ConnectableKind =>
+    typeof v === 'string' && Object.prototype.hasOwnProperty.call(PROVIDER_KEY_PAGES, v);

@@ -325,6 +325,19 @@
                                 </button>
                             </div>
 
+                            <div class="p-6 bg-(--bg) border border-(--border-color) rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center gap-6">
+                                <div class="flex-1">
+                                    <h4 class="font-bold text-(--text) text-sm">Mes données</h4>
+                                    <p class="text-xs text-(--text2) mt-1 leading-relaxed">
+                                        Ce que Synco garde sur vous, pourquoi et jusqu'à quand, qui a consulté votre fiche, et l'export de vos données.
+                                    </p>
+                                </div>
+                                <button @click="openMyData" class="primary flex items-center gap-2 whitespace-nowrap text-sm">
+                                    <i class="bi bi-shield-check"></i>
+                                    Ouvrir Mes données
+                                </button>
+                            </div>
+
                             <div class="p-6 bg-red-500/5 border border-red-500/20 rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center gap-6">
                                 <div class="flex-1">
                                     <h4 class="font-bold text-(--text) text-sm">Supprimer mon compte</h4>
@@ -333,7 +346,7 @@
                                     </p>
                                 </div>
                                 <button
-                                    @click="showDeleteAccount = true"
+                                    @click="openDeleteAccountPage"
                                     class="danger flex items-center gap-2 whitespace-nowrap text-sm"
                                 >
                                     <i class="bi bi-trash-fill"></i>
@@ -401,18 +414,6 @@
 
     </Window>
 
-    <ConfirmDelete
-        :show="showDeleteAccount"
-        :itemName="user?.email || user?.name || 'votre compte'"
-        itemType="votre compte"
-        buttonText="Supprimer mon compte"
-        :checkbox="true"
-        :loading="isDeletingAccount"
-        extraWarning="Toutes vos données personnelles, messages et accès seront supprimés. Cette action ne peut pas être annulée."
-        @confirm="deleteAccount"
-        @cancel="showDeleteAccount = false"
-    />
-
     <E2eeResetDialog
         :isOpen="showResetE2ee"
         @close="showResetE2ee = false"
@@ -424,9 +425,10 @@
 <script setup lang="ts">
 
 import { ref, reactive, watch, computed } from 'vue';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import Window from './Window.vue';
 import ProfileUploader from '../common/ProfileUploader.vue';
-import ConfirmDelete from '../common/ConfirmDelete.vue';
+import { useRouter } from 'vue-router';
 import ActivityReports from '../settings/ActivityReports/index.vue';
 import ProfileEditor from '../profile/ProfileEditor.vue';
 import ProfileCard from '../profile/ProfileCard.vue';
@@ -443,6 +445,7 @@ import E2eeUpgrade from '../settings/E2eeUpgrade.vue';
 import DeveloperInfo from '../settings/DeveloperInfo.vue';
 import E2eeResetDialog from '../e2ee/E2eeResetDialog.vue';
 import { requestV4Reset } from '@/assets/e2eeV4/pendingReset';
+import { MY_DATA_PATH } from '@/services/myData';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import AppearanceSettings from '../settings/AppearanceSettings.vue';
@@ -456,6 +459,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits(['close']);
+const router = useRouter();
 const toast = useToast();
 const isV4 = computed(() => isV4Account(user.value?.pinSalt));
 
@@ -470,7 +474,12 @@ const passwordForm = reactive({
 });
 const isChangingPassword = ref<boolean>(false);
 
-const showDeleteAccount = ref<boolean>(false);
+// La suppression se fait sur sa page dédiée (/deletemyaccount) : elle liste
+// ce qui est supprimé ou conservé et demande le mot de passe.
+const openDeleteAccountPage = () => {
+    emit('close');
+    router.push({ name: 'DeleteMyAccount' });
+};
 
 // Réinitialisation E2EE v4 : une fois le code e-mail validé, on verrouille la session ;
 // V4Gate prend le relais et enchaîne directement sur la création de nouvelles clés.
@@ -481,7 +490,6 @@ function onE2eeResetConfirmed() {
     emit('close');
     lockSecurity();
 }
-const isDeletingAccount = ref<boolean>(false);
 
 const formData = reactive({
     firstName: '',
@@ -699,26 +707,8 @@ const changePassword = async () => {
     }
 };
 
-const deleteAccount = async () => {
-    isDeletingAccount.value = true;
-    try {
-        const response = await sfetch('/api/users/me', { method: 'DELETE' });
-
-        if (response.ok) {
-            disconnectSocket();
-            logoutEverywhere();
-        } else {
-            const err = await response.json().catch(() => ({}));
-            toast.show(err.error || 'Erreur lors de la suppression du compte', 'error');
-        }
-    } catch (e) {
-        console.error(e);
-        toast.show('Une erreur est survenue', 'error');
-    } finally {
-        isDeletingAccount.value = false;
-        showDeleteAccount.value = false;
-    }
-};
+/** « Mes données » (PC122) : route plein écran, la fenêtre des paramètres se ferme. */
+const openMyData = () => { emit('close'); void router.push(MY_DATA_PATH); };
 
 const baseTabs = [
     { id: 'account', label: 'Mon profil', icon: 'bi bi-person-badge-fill' },
@@ -760,6 +750,10 @@ const closeDeveloperView = () => {
     activeTab.value = 'account';
 };
 
+// Synco AI sait quelle fenêtre est ouverte, et sur quel onglet (information seulement).
+useLocationLayer('user-settings', () => (props.isOpen
+    ? `Paramètres du compte › ${activeTab.value === 'developer' ? 'Développeur' : (baseTabs.find(t => t.id === activeTab.value)?.label ?? activeTab.value)}`
+    : null));
 </script>
 
 <style scoped>

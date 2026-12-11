@@ -38,6 +38,15 @@
                   Enregistrer
                 </button>
                 <button
+                  v-if="showParentFolder && file.workspaceId"
+                  @click="openParentFolder"
+                  class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2"
+                  title="Ouvrir le dossier parent"
+                  aria-label="Ouvrir le dossier parent"
+                >
+                  <i class="bi bi-folder2-open text-lg" />
+                </button>
+                <button
                   @click="downloadFile(file.id)"
                   class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2"
                   title="Télécharger"
@@ -150,6 +159,8 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router';
+import { revealFileInFiles } from '@/composables/useReferenceNavigation';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
@@ -218,9 +229,18 @@ const getMonacoLanguage = (mimeType: string, filename: string) => {
 const props = defineProps<{
   file: StoredFile;
   isOpen: boolean;
+  // Bouton « Ouvrir le dossier parent » (fichier cité via & dans un message).
+  showParentFolder?: boolean;
 }>();
 
 const emit = defineEmits(['close', 'updated', 'deleted']);
+
+const router = useRouter();
+const openParentFolder = () => {
+  if (!props.file.workspaceId) return;
+  emit('close');
+  revealFileInFiles(router, { id: props.file.id, spaceId: props.file.workspaceId });
+};
 const toast = useToast();
 
 const isLoading = ref(true);

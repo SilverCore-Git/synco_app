@@ -61,13 +61,23 @@
 
         <div 
             class="flex items-center gap-1 transition-opacity pr-1"
-            :class="isDropdownOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+            :class="isDropdownOpen || showParentFolder ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
         >
+            <!-- Carte citée dans un message (&fichier) : accès direct au dossier qui contient le fichier. -->
+            <button
+                v-if="showParentFolder && file.workspaceId"
+                class="w-8 h-8 rounded-lg hover:bg-(--primary)/10 flex items-center justify-center transition-colors hover:text-(--primary)"
+                title="Ouvrir le dossier parent"
+                aria-label="Ouvrir le dossier parent"
+                @click.stop="openParentFolder"
+            >
+                <i class="bi bi-folder2-open text-lg" />
+            </button>
             <button class="w-8 h-8 rounded-lg hover:bg-(--primary)/10 flex items-center justify-center transition-colors hover:text-(--primary)" @click.stop="downloadFile(file.id)">
                 <i class="bi bi-download text-lg" />
             </button>
 
-            <DropDown ref="dropdownRef" align="mouse" @click.stop @toggled="val => isDropdownOpen = val">
+            <DropDown ref="dropdownRef" align="mouse" @click.stop @toggled="onDropdownToggled">
                 <template #trigger>
                     <button class="w-8 h-8 rounded-lg hover:bg-(--primary)/10 flex items-center justify-center transition-colors hover:text-(--primary)">
                         <i class="bi bi-three-dots-vertical text-lg" />
@@ -104,6 +114,14 @@
                         <i class="bi bi-shield-lock" />
                         Gérer les accès
                     </button>
+                    <button
+                        v-if="canShareLink"
+                        @click="$emit('request-link', file)"
+                        class="dropdown-item-annimate dropdown-item-style gap-2"
+                    >
+                        <i class="bi bi-link-45deg" />
+                        Lien de téléchargement
+                    </button>
                     <button 
                         v-if="file.mimeType.startsWith('image/') || file.mimeType === 'application/pdf'"
                         @click="showWatermarkFile = true"
@@ -127,6 +145,7 @@
                         <i class="bi bi-send" />
                         Transférer
                     </button>
+                    <AskSyncoMenuItem :context="{ kind: 'file', id: file.id, name: file.originalName, detail: file.mimeType, spaceId: file.workspaceId ?? undefined }" />
                     <button
                         @click="deleteFile(file)"
                         class="dropdown-item-annimate dropdown-item-style gap-2 text-red-500! hover:bg-red-500/5!"
@@ -157,6 +176,7 @@
     <FileViewer
         :is-open="showViewer"
         :file="file"
+        :show-parent-folder="showParentFolder"
         @close="showViewer = false"
         @updated="onFileUpdated"
         @deleted="emit('file-deleted', file.id)"
@@ -171,6 +191,7 @@ import { user } from '@/assets/var';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { downloadFile } from '@/assets/utils/downloadFile';
 import DropDown from '@/components/DropDown.vue';
+import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
 import EditFile from '../popup/EditFile.vue';
 import WatermarkFile from '../popup/WatermarkFile.vue';
 import FileViewer from '../popup/FileViewer.vue';
@@ -178,6 +199,8 @@ import type { StoredFile } from '@/types/types';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import { ref } from 'vue';
+import { useShareLinkAction } from '@/composables/useShareLinkAction';
+import { revealFileInFiles } from '@/composables/useReferenceNavigation';
 
 const toast = useToast();
 const router = useRouter();
@@ -197,10 +220,28 @@ const props = defineProps<{
     file: StoredFile,
     draggedFileId: string | number | null,
     isSelected?: boolean,
-    isSelectionMode?: boolean
+    isSelectionMode?: boolean,
+    // Affiche le bouton « Ouvrir le dossier parent » (cartes citées via & dans un message).
+    showParentFolder?: boolean
 }>();
 
-const emit = defineEmits(['file-deleted', 'show-file-info', 'file-watermarked', 'toggle-select', 'range-select', 'request-delete', 'show-permissions', 'request-share']);
+const openParentFolder = () => {
+    if (props.file.workspaceId) revealFileInFiles(router, { id: props.file.id, spaceId: props.file.workspaceId });
+};
+
+const emit = defineEmits(['file-deleted', 'show-file-info', 'file-watermarked', 'toggle-select', 'range-select', 'request-delete', 'show-permissions', 'request-share', 'request-link']);
+
+const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
+    kind: 'file',
+    id: props.file.id,
+    ownerId: props.file.ownerId,
+    attachment: !!(props.file.messageId || props.file.dmMessageId || (props.file as { taskId?: string }).taskId),
+}));
+
+const onDropdownToggled = (open: boolean) => {
+    isDropdownOpen.value = open;
+    if (open) void checkShareLink();
+};
 
 let longPressTimer: any = null;
 

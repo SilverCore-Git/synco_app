@@ -275,6 +275,7 @@
                         @show-permissions="openFolderPermissions(folder)"
                         @request-delete="requestDeleteFolder"
                         @request-share="openShareModal('folder', folder.id, folder.name)"
+                        @request-link="openLinkModal('folder', folder.id, folder.name)"
                     />
 
                 </div>
@@ -286,6 +287,7 @@
                     draggable="true"
                     :file="file"
                     :draggedFileId="draggedFileId"
+                    :showParentFolder="!!searchQuery.trim() && (file.folderId || 'root') !== currentFolderId"
                     :isSelected="selectedItems.has(file.id)"
                     :isSelectionMode="selectedItems.size > 0"
                     @toggle-select="toggleSelection(file.id)"
@@ -298,6 +300,7 @@
                     @file-watermarked="handleFileWatermarked"
                     @show-permissions="openFilePermissions(file)"
                     @request-share="openShareModal('file', file.id, file.originalName)"
+                    @request-link="openLinkModal('file', file.id, file.originalName)"
                 />
 
                 </div>
@@ -446,6 +449,7 @@
                 <i class="bi bi-plus-circle" />
                 Ajouter des fichiers
             </button>
+            <AskSyncoMenuItem :context="currentFolderAgentContext" label="Ouvrir Synco AI dans ce dossier" />
         </template>
     </DropDown>
 
@@ -601,6 +605,16 @@
         @close="showFolderPermissions = false"
     />
 
+    <ShareLinkModal
+        v-if="linkTarget"
+        :show="showLinkModal"
+        :org-id="String(route.params.orgId)"
+        :item-type="linkTarget.type"
+        :item-id="linkTarget.id"
+        :item-name="linkTarget.name"
+        @close="showLinkModal = false"
+    />
+
     <ManageAccessModal
         v-if="selectedFileForPerms"
         :show="showFilePermissions"
@@ -650,6 +664,9 @@ import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { uploadFiles } from '@/assets/uploadFile';
 import { isAbortError } from '@/services/transfers/transferManager';
 import FolderCard from '../components/SpaceFiles/FolderCard.vue';
+import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
+import { buildFolderContext } from '@/services/agentDock/folderContext';
+import { useLocationLayer } from '@/services/agentDock/appLocation';
 import FileCard from '../components/SpaceFiles/FileCard.vue';
 import FileViewer from '../components/popup/FileViewer.vue';
 import type { StoredFile, Folder } from '@/types/types';
@@ -657,6 +674,7 @@ import { extractTextFromPDF } from '@/assets/utils/pdfExtractor';
 import VectorWorker from '@/workers/semantic.worker?worker';
 import { localSearchDB } from '@/services/LocalSearchVectorDB';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
+import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
 import { shareReference } from '@/composables/useShareReference';
 
@@ -1220,6 +1238,14 @@ const openFilePermissions = (file: StoredFile) => {
     showFilePermissions.value = true;
 };
 
+// Liens de téléchargement (chiffrés de bout en bout, cf. services/shareLinks).
+const showLinkModal = ref<boolean>(false);
+const linkTarget = ref<{ type: 'file' | 'folder'; id: string; name: string } | null>(null);
+const openLinkModal = (type: 'file' | 'folder', id: string, name: string) => {
+    linkTarget.value = { type, id, name };
+    showLinkModal.value = true;
+};
+
 const breadcrumbs = computed(() => {
 
     const crumbs = [];
@@ -1421,6 +1447,19 @@ let externalDragDepth = 0;
 const currentFolderName = computed(() => {
     if (currentFolderId.value === 'root') return 'Racine';
     return allFolders.value.find(f => f.id === currentFolderId.value)?.name || 'Racine';
+});
+
+// « Ouvrir Synco AI dans ce dossier » : le dossier courant (ou la racine) et son contenu direct, tel qu'affiché hors recherche.
+const currentFolderAgentContext = computed(() => {
+    const folderId = currentFolderId.value;
+    const inFolder = (parent: string | null | undefined) => (folderId === 'root' ? !parent : parent === folderId);
+    return buildFolderContext({
+        spaceId: String(route.params.spaceId),
+        folderId,
+        path: breadcrumbs.value.map(f => f.name),
+        folders: allFolders.value.filter(f => inFolder(f.parentId)).map(f => ({ id: f.id, name: f.name })),
+        files: allFiles.value.filter(f => inFolder(f.folderId)).map(f => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size })),
+    });
 });
 
 // Un drag interne (fichier/dossier déjà stocké) n'expose pas de type 'Files'.
@@ -1852,6 +1891,9 @@ const handleRouteQuery = () => {
             toast.show('Ce fichier n\'est plus dans cet espace (déplacé ou supprimé).', 'warning');
             return;
         }
+        // Venu d'un résultat de recherche : on quitte la recherche pour
+        // montrer le dossier tel quel.
+        searchQuery.value = '';
         currentFolderId.value = found.folderId || 'root';
         highlightFile(found.id);
         return;
@@ -1921,4 +1963,8 @@ const formatDate = (date: string | Date) => {
     });
 };
 
+
+// Synco AI sait dans quel dossier on est, et quel fichier est ouvert (information seulement).
+useLocationLayer('space-files-folder', () => `Dossier « ${['Racine', ...breadcrumbs.value.map(f => f.name)].join(' / ')} »`);
+useLocationLayer('space-files-viewer', () => (selectedFileForViewer.value ? `Fichier ouvert « ${selectedFileForViewer.value.originalName} » (réf. file:${selectedFileForViewer.value.id})` : null));
 </script>

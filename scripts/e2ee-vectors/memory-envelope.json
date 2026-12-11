@@ -1,0 +1,246 @@
+{
+  "description": "Mémoire de l'agent (15 §4.4, 03 §2, 07 §12) : enveloppe FC4 de MK liée à l'org et à l'utilisateur (aimem:<orgId>:<userId>), souvenirs gcm1 sous MK (AAD aimem:<orgId>:<userId>:<entryId>:memory, clair JCS), entrée de délégation sre1 de kind memory. Figés par L17-spec, produits par WebCrypto (bun) avec IV fixes et revérifiés par un vérificateur de référence. Clés de TEST : scalaire ECDSA 0x46 × 32 (celui de key-rotation.json), MK 0x6d × 32, autre MK 0x6e × 32, DK 0x88 × 32 (celle de delegation.json). Signature ECDSA P1363 b64 : à VÉRIFIER, pas à recalculer. Rejoués par L17-mem-api (forme, contextes), L17-mem-app (WebCrypto) et L17-mem-rt (synco-e2ee).",
+  "keys": {
+    "ownerSignScalarHex": "4646464646464646464646464646464646464646464646464646464646464646",
+    "ownerSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+    "otherSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"ctq_ed9EjHpb-uy3vA28mQoP_UO3pStQLIYKwKuDQP8\",\"y\":\"I52BKZduhTBnkH2YwjHp40n4rt_B4cyy-kf-SUXeJGA\"}",
+    "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "otherUserId": "11111111-2222-4333-8444-555555555555",
+    "orgId": "cm3orgexample0000000000001",
+    "otherOrgId": "cm3orgexample0000000000002"
+  },
+  "envelopeFormat": {
+    "ctx": "aimem:<orgId>:<userId>",
+    "commitment": "b64(SHA-256(\"synco-key-commit-v1|\" ctx \"|\" version \"|\" ‖ MK))",
+    "bytes": "synco-key-envelope-v1|<ctx>|<version>|<commitment>"
+  },
+  "memoryKey": {
+    "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+    "mkVersion": 1,
+    "ctx": "aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+    "bytes": "synco-key-envelope-v1|aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa|1|OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+    "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ=="
+  },
+  "envelopeCases": [
+    {
+      "name": "MK v1 liée à l’org et à l’utilisateur, signée par soi",
+      "ctx": "aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "enveloppe présentée pour une autre org",
+      "ctx": "aimem:cm3orgexample0000000000002:66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "enveloppe présentée pour un autre utilisateur",
+      "ctx": "aimem:cm3orgexample0000000000001:11111111-2222-4333-8444-555555555555",
+      "version": 1,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "enveloppe v1 présentée comme v2",
+      "ctx": "aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 2,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "autre clé MK sous le même engagement",
+      "ctx": "aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "keyHex": "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "contexte de conversation (aiconv) refusé",
+      "ctx": "aiconv:cm3orgexample0000000000001:0f0e0d0c-0b0a-4908-8706-050403020100",
+      "version": 1,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "signée par un autre membre",
+      "ctx": "aimem:cm3orgexample0000000000001:66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "commitment": "OnHd9ZkmwE1zbbDeeBctKbv4geGw9JlOXCTguOBE8sA=",
+      "signature": "Nm8GNHJFnrp2Z9J0sZdjM1HtdH/FVQjN0JkDkqf0zuH+MQ/6qyJ2IFBM/5DhMwfwBL1CnCJAwsT1JS76wcjYbQ==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"ctq_ed9EjHpb-uy3vA28mQoP_UO3pStQLIYKwKuDQP8\",\"y\":\"I52BKZduhTBnkH2YwjHp40n4rt_B4cyy-kf-SUXeJGA\"}",
+      "expect": "bad-signature"
+    }
+  ],
+  "entryFormat": {
+    "aad": "aimem:<orgId>:<userId>:<entryId>:memory",
+    "value": "gcm1:b64(iv ‖ AES-256-GCM(MK, iv, JCS(clair), aad))",
+    "plain": "{ v: 1, text (≤ 500 caractères), category?: preference|context|fact, source?: { sessionId } }",
+    "ivHex": "7a7a7a7a7a7a7a7a7a7a7a7a"
+  },
+  "entry": {
+    "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+    "plain": {
+      "v": 1,
+      "text": "Réponds-moi en tableaux quand tu compares des options.",
+      "category": "preference",
+      "source": {
+        "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100"
+      }
+    },
+    "plainCanonical": "{\"category\":\"preference\",\"source\":{\"sessionId\":\"0f0e0d0c-0b0a-4908-8706-050403020100\"},\"text\":\"Réponds-moi en tableaux quand tu compares des options.\",\"v\":1}",
+    "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6"
+  },
+  "entryCases": [
+    {
+      "name": "souvenir valide",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "ok",
+      "plaintext": "{\"category\":\"preference\",\"source\":{\"sessionId\":\"0f0e0d0c-0b0a-4908-8706-050403020100\"},\"text\":\"Réponds-moi en tableaux quand tu compares des options.\",\"v\":1}"
+    },
+    {
+      "name": "ligne déplacée (autre entryId)",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "4b5c6d7e-8f9a-4b2c-8d3e-4f5a6b7c8d9e",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "copié vers un autre utilisateur",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "11111111-2222-4333-8444-555555555555",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "copié vers une autre org",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000002",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "autre nom de champ",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "content",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "autre MK (après « Tout effacer »)",
+      "keyHex": "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "chiffré tronqué",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm1:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+",
+      "expect": "decrypt-failed"
+    },
+    {
+      "name": "préfixe inconnu",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+      "orgId": "cm3orgexample0000000000001",
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "entryId": "3a4b5c6d-7e8f-4a1b-9c2d-3e4f5a6b7c8d",
+      "fieldName": "memory",
+      "value": "gcm2:enp6enp6enp6enp6uH0/iQW+kX4fBAAM5eaVRY/xRXpW26Tc90tLFdd+5GTGe5WlGVmlVJb1IK2Dnn++XCyVnV13AxMlmz3ZYokJRpMXuwpxjjIHAhedE6xUp/5uVbeKtNL8v1nNrNL27BkEZFlrQySXh2MBVnKDs6rkOAUkxs+iAKlinlCiEBiylVzq3GbOGSxrEYDBDqC9WDeA86yfZ6t4vozMF+bsMPWkOmL0nKgXSmx+EaO/bZP6",
+      "expect": "format"
+    }
+  ],
+  "delegationEntry": {
+    "context": {
+      "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "orgId": "cm3orgexample0000000000001",
+      "runtimeId": "7d3f2c1e-8a4b-4c6d-9e0f-1a2b3c4d5e6f",
+      "delegationId": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+    },
+    "dkHex": "8888888888888888888888888888888888888888888888888888888888888888",
+    "ivHex": "6f6f6f6f6f6f6f6f6f6f6f6f",
+    "aad": "synco-rt-entry-v1|a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d|66666666-7777-4888-9999-aaaaaaaaaaaa|cm3orgexample0000000000001|7d3f2c1e-8a4b-4c6d-9e0f-1a2b3c4d5e6f|memory|66666666-7777-4888-9999-aaaaaaaaaaaa|1",
+    "ciphertext": "sre1.b29vb29vb29vb29v5GSKU1TD2Mmi9BfpeezORBYNaMkMUEH1JPnHkrZCBFw0anmY_y35FPA80OpbqPEH"
+  },
+  "delegationCases": [
+    {
+      "name": "entrée memory valide",
+      "kind": "memory",
+      "ref": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "ciphertext": "sre1.b29vb29vb29vb29v5GSKU1TD2Mmi9BfpeezORBYNaMkMUEH1JPnHkrZCBFw0anmY_y35FPA80OpbqPEH",
+      "expect": "ok",
+      "keyHex": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d"
+    },
+    {
+      "name": "même chiffré présenté comme clé de salon",
+      "kind": "thread",
+      "ref": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 1,
+      "ciphertext": "sre1.b29vb29vb29vb29v5GSKU1TD2Mmi9BfpeezORBYNaMkMUEH1JPnHkrZCBFw0anmY_y35FPA80OpbqPEH",
+      "expect": "entry_unusable"
+    },
+    {
+      "name": "ref d’un autre utilisateur",
+      "kind": "memory",
+      "ref": "11111111-2222-4333-8444-555555555555",
+      "version": 1,
+      "ciphertext": "sre1.b29vb29vb29vb29v5GSKU1TD2Mmi9BfpeezORBYNaMkMUEH1JPnHkrZCBFw0anmY_y35FPA80OpbqPEH",
+      "expect": "entry_unusable"
+    },
+    {
+      "name": "version 2 annoncée",
+      "kind": "memory",
+      "ref": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "version": 2,
+      "ciphertext": "sre1.b29vb29vb29vb29v5GSKU1TD2Mmi9BfpeezORBYNaMkMUEH1JPnHkrZCBFw0anmY_y35FPA80OpbqPEH",
+      "expect": "entry_unusable"
+    }
+  ]
+}

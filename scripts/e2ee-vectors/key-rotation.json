@@ -1,0 +1,530 @@
+{
+  "description": "Rotation des clés de salon et d’espace (chaîne skc1, enveloppe FC4 d’une version ≥ 2, règle d’écriture, complétude) et CK liée à l’org (L00h), docs/plan/14. Vecteurs FIGÉS par la spécification (L21/L00h), produits par node:crypto et revérifiés en WebCrypto. Clés de TEST : scalaires ECDSA 0x46 × 32 et 0x47 × 32, clés AES en octets répétés. Signatures ECDSA P1363 b64 : à VÉRIFIER, pas à recalculer.",
+  "keys": {
+    "ownerSignScalarHex": "4646464646464646464646464646464646464646464646464646464646464646",
+    "ownerSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+    "otherSignScalarHex": "4747474747474747474747474747474747474747474747474747474747474747",
+    "otherSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"ctq_ed9EjHpb-uy3vA28mQoP_UO3pStQLIYKwKuDQP8\",\"y\":\"I52BKZduhTBnkH2YwjHp40n4rt_B4cyy-kf-SUXeJGA\"}",
+    "userId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "otherUserId": "11111111-2222-4333-8444-555555555555"
+  },
+  "chainFormat": {
+    "prefix": "skc1.",
+    "aad": "synco-key-chain-v1|<ctx>|<version>",
+    "ivBytes": 12,
+    "plainBytes": 32,
+    "tagBytes": 16,
+    "encodedLength": 85
+  },
+  "chainCases": [
+    {
+      "name": "maillon v2 d’un salon : ouvre K1 sous K2",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "ok",
+      "plainHex": "6161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
+      "name": "maillon v3 d’un salon : ouvre K2 sous K3",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 3,
+      "keyHex": "6363636363636363636363636363636363636363636363636363636363636363",
+      "chain": "skc1.cnJycnJycnJycnJyyTkxxOVfvrafHuhVzP0Q4ggH1lbX5UlL8F1HwzKg2qPhmBA32PNClcjG4iCdDpsX",
+      "expect": "ok",
+      "plainHex": "6262626262626262626262626262626262626262626262626262626262626262"
+    },
+    {
+      "name": "maillon v2 d’un espace",
+      "ctx": "space:cm3spaceexample0000000001",
+      "version": 2,
+      "keyHex": "6565656565656565656565656565656565656565656565656565656565656565",
+      "chain": "skc1.c3Nzc3Nzc3Nzc3NzLjGSs-iQBEXDAcGDpo1uVZJ5WqSv7be9qALBTr0ooGZY6z1SlrRetP8Fa2OCyymD",
+      "expect": "ok",
+      "plainHex": "6464646464646464646464646464646464646464646464646464646464646464"
+    },
+    {
+      "name": "maillon v2 présenté comme v3 (AAD)",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 3,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "maillon de salon présenté pour un espace (contexte)",
+      "ctx": "space:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "maillon d’un autre salon",
+      "ctx": "thread:cm3threadexample000000002",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "mauvaise clé (K1 au lieu de K2)",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6161616161616161616161616161616161616161616161616161616161616161",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "étiquette GCM altérée (1 bit)",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1W",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "préfixe skc2",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc2.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "tronqué (59 octets)",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS0",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "clair de 31 octets, GCM valide",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHl98yWsqoVyrJ2TRw-UfBvU",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "version 1 (aucun maillon possible)",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 1,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X",
+      "expect": "chain_invalid"
+    },
+    {
+      "name": "b64 standard au lieu de b64u",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn+3RfbbAqG9ZEhHjz7sKgh/Lorfw9NnUz2XS1X+",
+      "expect": "chain_invalid"
+    }
+  ],
+  "walk": {
+    "name": "remontée de K3 à K1",
+    "ctx": "thread:cm3threadexample000000001",
+    "currentVersion": 3,
+    "currentKeyHex": "6363636363636363636363636363636363636363636363636363636363636363",
+    "links": [
+      {
+        "version": 3,
+        "chain": "skc1.cnJycnJycnJycnJyyTkxxOVfvrafHuhVzP0Q4ggH1lbX5UlL8F1HwzKg2qPhmBA32PNClcjG4iCdDpsX"
+      },
+      {
+        "version": 2,
+        "chain": "skc1.cXFxcXFxcXFxcXFxF07Xet3yUDqofw9WrOd8nZHQWzn-3RfbbAqG9ZEhHjz7sKgh_Lorfw9NnUz2XS1X"
+      }
+    ],
+    "expectKeys": {
+      "1": "6161616161616161616161616161616161616161616161616161616161616161",
+      "2": "6262626262626262626262626262626262626262626262626262626262626262",
+      "3": "6363636363636363636363636363636363636363636363636363636363636363"
+    },
+    "commitments": {
+      "1": "m+f1CnGC8P8nIX/V5eTBpHMLwDbMIk1C9kNEBom0cxU=",
+      "2": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+      "3": "w933arAeNj1prHhqXQocnEGIcKkFN95/uqvYhjHf8Zw="
+    }
+  },
+  "rotationEnvelope": {
+    "ctx": "thread:cm3threadexample000000001",
+    "version": 2,
+    "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+    "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "creatorSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+    "commitment": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+    "bytes": "synco-key-envelope-v1|thread:cm3threadexample000000001|2|+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+    "signature": "4UeE6OiHKt/1KDEPqtYYw42WoWizVyUBZ53DNDas+okiKrjY+8XZv89gJoCVbxOv++cMKlWr9slJ/gAb7OQ9pA=="
+  },
+  "envelopeCases": [
+    {
+      "name": "enveloppe v2 valide",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "commitment": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+      "signature": "4UeE6OiHKt/1KDEPqtYYw42WoWizVyUBZ53DNDas+okiKrjY+8XZv89gJoCVbxOv++cMKlWr9slJ/gAb7OQ9pA==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "enveloppe v2 vérifiée comme v1",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 1,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "commitment": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+      "signature": "4UeE6OiHKt/1KDEPqtYYw42WoWizVyUBZ53DNDas+okiKrjY+8XZv89gJoCVbxOv++cMKlWr9slJ/gAb7OQ9pA==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    },
+    {
+      "name": "autre signataire",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6262626262626262626262626262626262626262626262626262626262626262",
+      "commitment": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+      "signature": "4UeE6OiHKt/1KDEPqtYYw42WoWizVyUBZ53DNDas+okiKrjY+8XZv89gJoCVbxOv++cMKlWr9slJ/gAb7OQ9pA==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"ctq_ed9EjHpb-uy3vA28mQoP_UO3pStQLIYKwKuDQP8\",\"y\":\"I52BKZduhTBnkH2YwjHp40n4rt_B4cyy-kf-SUXeJGA\"}",
+      "expect": "bad-signature"
+    },
+    {
+      "name": "clé K3 servie sous l’enveloppe de K2",
+      "ctx": "thread:cm3threadexample000000001",
+      "version": 2,
+      "keyHex": "6363636363636363636363636363636363636363636363636363636363636363",
+      "commitment": "+YgO7gdy9oTbPcqT9Wrx5h3kFMmV5n4IPV2+GgRrEPA=",
+      "signature": "4UeE6OiHKt/1KDEPqtYYw42WoWizVyUBZ53DNDas+okiKrjY+8XZv89gJoCVbxOv++cMKlWr9slJ/gAb7OQ9pA==",
+      "signKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "expect": "commitment-mismatch"
+    }
+  ],
+  "conversationKey": {
+    "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+    "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+    "orgId": "cm3orgexample0000000000001",
+    "ownerId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "ownerSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+    "ctxV1": "aiconv:0f0e0d0c-0b0a-4908-8706-050403020100",
+    "ctxV2": "aiconv:cm3orgexample0000000000001:0f0e0d0c-0b0a-4908-8706-050403020100",
+    "commitmentV1": "imeDpKS/HoNJHAHSjLvvquU+POTv6BRHfrJpuqakSD4=",
+    "commitmentV2": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+    "bytesV1": "synco-key-envelope-v1|aiconv:0f0e0d0c-0b0a-4908-8706-050403020100|1|imeDpKS/HoNJHAHSjLvvquU+POTv6BRHfrJpuqakSD4=",
+    "bytesV2": "synco-key-envelope-v1|aiconv:cm3orgexample0000000000001:0f0e0d0c-0b0a-4908-8706-050403020100|1|gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+    "signatureV1": "HZDv0j/f573jnw3r0dtgfmxXtBa15o3lUjUo3Ya/MWggi/gn0PFao+/T7u6IfjTxc+DLnFYtIjfbUykMNprSrw==",
+    "signatureV2": "9phBDcyGHfWO+NdlMsOYoxpyEVrtZ6hW4/aFceQVR+ZiwAr0stFpSXGSzyczzJL3eZpB9FjRbqabsoBJEg/cYg=="
+  },
+  "ckCases": [
+    {
+      "name": "v2 liée à l’org courante, signée par soi",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 2,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "9phBDcyGHfWO+NdlMsOYoxpyEVrtZ6hW4/aFceQVR+ZiwAr0stFpSXGSzyczzJL3eZpB9FjRbqabsoBJEg/cYg==",
+      "inRegistry": false,
+      "expect": "bound"
+    },
+    {
+      "name": "v2 présentée dans une autre org",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000002",
+      "envelopeCtxVersion": 2,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "9phBDcyGHfWO+NdlMsOYoxpyEVrtZ6hW4/aFceQVR+ZiwAr0stFpSXGSzyczzJL3eZpB9FjRbqabsoBJEg/cYg==",
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "v2 signée par un autre membre",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 2,
+      "creatorId": "11111111-2222-4333-8444-555555555555",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "WBfGnVhfgn8rcHH6com/D5lTp/p8puHge8a5rMWI1vCUqd/6ugYp+YxS2LZh+dO7Gko34c2JHr9CF0w21qHWDA==",
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "v2 servie avec creatorId = soi mais signée par un autre",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 2,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "WBfGnVhfgn8rcHH6com/D5lTp/p8puHge8a5rMWI1vCUqd/6ugYp+YxS2LZh+dO7Gko34c2JHr9CF0w21qHWDA==",
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "v2 servie comme ancienne (rétrogradation)",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 1,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "9phBDcyGHfWO+NdlMsOYoxpyEVrtZ6hW4/aFceQVR+ZiwAr0stFpSXGSzyczzJL3eZpB9FjRbqabsoBJEg/cYg==",
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "ancienne servie comme v2",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 2,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "imeDpKS/HoNJHAHSjLvvquU+POTv6BRHfrJpuqakSD4=",
+      "signature": "HZDv0j/f573jnw3r0dtgfmxXtBa15o3lUjUo3Ya/MWggi/gn0PFao+/T7u6IfjTxc+DLnFYtIjfbUykMNprSrw==",
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "ancienne valide, dans le registre local",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": null,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "imeDpKS/HoNJHAHSjLvvquU+POTv6BRHfrJpuqakSD4=",
+      "signature": "HZDv0j/f573jnw3r0dtgfmxXtBa15o3lUjUo3Ya/MWggi/gn0PFao+/T7u6IfjTxc+DLnFYtIjfbUykMNprSrw==",
+      "inRegistry": true,
+      "expect": "legacy_registry"
+    },
+    {
+      "name": "ancienne valide, hors registre",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": null,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "imeDpKS/HoNJHAHSjLvvquU+POTv6BRHfrJpuqakSD4=",
+      "signature": "HZDv0j/f573jnw3r0dtgfmxXtBa15o3lUjUo3Ya/MWggi/gn0PFao+/T7u6IfjTxc+DLnFYtIjfbUykMNprSrw==",
+      "inRegistry": false,
+      "expect": "refused"
+    },
+    {
+      "name": "sans enveloppe, dans le registre",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": null,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": null,
+      "signature": null,
+      "inRegistry": true,
+      "expect": "legacy_registry"
+    },
+    {
+      "name": "sans enveloppe, hors registre",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": null,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": null,
+      "signature": null,
+      "inRegistry": false,
+      "expect": "refused"
+    },
+    {
+      "name": "v2 déclarée sans enveloppe",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 2,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": null,
+      "signature": null,
+      "inRegistry": true,
+      "expect": "refused"
+    },
+    {
+      "name": "version de contexte inconnue (3)",
+      "sessionId": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "keyHex": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "selfId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "selfSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"G-wSUKqPeCdfmaZmNojzEIWEjQ7ZLxID5EcSX5J7dIY\",\"y\":\"l24Z0u7P09QPk18QvgnmO8vIokpx77Z4SNl3JcOg3HM\"}",
+      "orgId": "cm3orgexample0000000000001",
+      "envelopeCtxVersion": 3,
+      "creatorId": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+      "commitment": "gdqBtFUCuRCC8IH4kBSlPuxVFQc9inAJFCZSFHXZXDM=",
+      "signature": "9phBDcyGHfWO+NdlMsOYoxpyEVrtZ6hW4/aFceQVR+ZiwAr0stFpSXGSzyczzJL3eZpB9FjRbqabsoBJEg/cYg==",
+      "inRegistry": true,
+      "expect": "refused"
+    }
+  ],
+  "writeCases": [
+    {
+      "name": "salon jamais renouvelé, ancien client (keyVersion absent)",
+      "current": 1,
+      "pending": false,
+      "keyVersion": null,
+      "expect": "ok"
+    },
+    {
+      "name": "salon jamais renouvelé, client à jour",
+      "current": 1,
+      "pending": false,
+      "keyVersion": 1,
+      "expect": "ok"
+    },
+    {
+      "name": "rotation exigée, aucune écriture",
+      "current": 1,
+      "pending": true,
+      "keyVersion": 1,
+      "expect": "key_rotation_required"
+    },
+    {
+      "name": "rotation exigée, ancien client",
+      "current": 1,
+      "pending": true,
+      "keyVersion": null,
+      "expect": "key_rotation_required"
+    },
+    {
+      "name": "salon renouvelé, ancien client",
+      "current": 2,
+      "pending": false,
+      "keyVersion": null,
+      "expect": "key_rotated"
+    },
+    {
+      "name": "salon renouvelé, version retirée",
+      "current": 2,
+      "pending": false,
+      "keyVersion": 1,
+      "expect": "key_rotated"
+    },
+    {
+      "name": "salon renouvelé, version courante",
+      "current": 2,
+      "pending": false,
+      "keyVersion": 2,
+      "expect": "ok"
+    },
+    {
+      "name": "version future",
+      "current": 2,
+      "pending": false,
+      "keyVersion": 3,
+      "expect": "key_rotated"
+    },
+    {
+      "name": "version 0",
+      "current": 1,
+      "pending": false,
+      "keyVersion": 0,
+      "expect": "invalid_body"
+    }
+  ],
+  "commitCases": [
+    {
+      "name": "copies pour tous",
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "withoutPublicKey": [],
+      "copies": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expect": "ok",
+      "written": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "membre sans clé publique ignoré",
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "withoutPublicKey": [
+        "c"
+      ],
+      "copies": [
+        "a",
+        "b"
+      ],
+      "expect": "ok",
+      "written": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "membre oublié",
+      "members": [
+        "a",
+        "b",
+        "c"
+      ],
+      "withoutPublicKey": [],
+      "copies": [
+        "a",
+        "b"
+      ],
+      "expect": "rotation_incomplete"
+    },
+    {
+      "name": "membre retiré pendant la préparation : sa copie est écartée",
+      "members": [
+        "a",
+        "b"
+      ],
+      "withoutPublicKey": [],
+      "copies": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expect": "ok",
+      "written": [
+        "a",
+        "b"
+      ]
+    }
+  ]
+}

@@ -56,6 +56,7 @@ app.config.errorHandler = (err, _instance, info) => {
 };
 
 import useSettingsItem from './composables/useSettingsItem';
+import { installRt1AuthorVerifier } from './services/aiRuntime/rt1VerifierInstall';
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 app.config.globalProperties.$p = ((name: any) => {
     if (!name || typeof name !== 'string') return name;
@@ -68,4 +69,6 @@ app.use(router);
 app.use(StarportPlugin());
 app.use(FloatingVue)
 
+// Messages écrits par l'agent autonome (`m3` `rt1:`) : vérifiés (mandat, certificat, csk), sinon masqués (12 §4.3).
+installRt1AuthorVerifier();
 app.mount('#app');

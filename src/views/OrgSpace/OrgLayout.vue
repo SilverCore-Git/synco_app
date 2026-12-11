@@ -23,7 +23,8 @@ import { navDirection } from '@/assets/navDirection';
 
 import isDesktopApp from '@/assets/isDesktopApp';
 import { useToast } from '@/composables/useToast';
-import { privateKey, decryptThreadKeyWithRsa, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
@@ -31,6 +32,8 @@ import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
+import { rotationQueue } from '@/services/keyRotationRunner';
+import { forgetOrgMemory } from '@/services/aiMemory/memoryRuntimeKey';
 
 
 const props = defineProps<{
@@ -283,6 +286,8 @@ const initSocketListener = async () => {
 
         if (me?.id == memberId)
         {
+            // Mémoire de l'agent (15 §4.6) : indice de version et épingles `aimem:` de cette org oubliés sur l'appareil.
+            if (openedOrg.value?.id) void forgetOrgMemory(openedOrg.value.id);
             openedOrg.value = null;
             toast.show('Vous avez été éxpulsé de cet organisation.', 'info');
             setTimeout(() => {
@@ -342,20 +347,21 @@ const initSocketListener = async () => {
 
         // Delay to avoid all users spamming the server at the exact same millisecond
         setTimeout(() => {
-            socket.value?.emit("get-thread-access", { threadId }, async (res: any) => {
-                if (res.encryptedKey && !res.needsReadd) {
+            socket.value?.emit("get-thread-access", { threadId, v: 2 }, async (res: any) => {
+                if (res.encryptedKey && !res.needsReadd && !res.updateRequired) {
                     try {
-                        const rawKey = await decryptThreadKeyWithRsa(res.encryptedKey, privateKey.value!);
-                        const newEncryptedKey = await encryptThreadKeyForMember(rawKey, trustedKey);
-                        // FC4 §2 : signe la copie redistribuée — l'id du
-                        // salon est connu ici (contrairement à sa création),
-                        // donc le contexte signé est bien formé.
-                        const envelope = await signKeyEnvelope(rawKey, `thread:${threadId}`, 1).catch(() => null);
+                        // Revue L21c (B2) : la clé servie est d'abord VÉRIFIÉE (enveloppe FC4, stricte en version ≥ 2, puis
+                        // épingle) avant d'être re-scellée et re-signée — jamais un blanchiment d'une clé injectée par l'API.
+                        // Version SERVIE (docs/plan/14 §4.4, PC109), annoncée à l'API qui la compare à la courante.
+                        const { key, version } = await openServedThreadKey(threadId, res);
+                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey);
+                        const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
                             targetUserId: requesterId,
                             encryptedKey: newEncryptedKey,
+                            keyVersion: version,
                             ...envelope,
                         });
                     } catch (e) {
@@ -805,6 +811,15 @@ onBeforeUnmount(async () => {
             "
             :class="{ 'stagger-reveal': revealing }"
         >
+
+            <div
+                v-if="rotationQueue"
+                class="absolute bottom-3 left-3 z-50 flex items-center gap-2 px-3 py-2 rounded-xl bg-(--bg2) border border-(--text)/10 text-xs text-(--text2) shadow-lg"
+                role="status"
+            >
+                <i class="bi bi-arrow-repeat animate-spin" />
+                <span>Renouvellement des clés · {{ rotationQueue.done.toLocaleString('fr-FR') }} / {{ rotationQueue.total.toLocaleString('fr-FR') }}</span>
+            </div>
 
             <!-- Organisation bannie : aucun accès à son contenu, ni en
                  lecture ni en écriture — pas de barre d'espaces, de salons,

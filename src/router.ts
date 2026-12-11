@@ -19,6 +19,7 @@ import ThreadLayout from './views/OrgSpace/views/ThreadLayout.vue';
 import SpaceFiles from './views/OrgSpace/views/SpaceFiles.vue';
 import AdminPanel from './views/AdminPanel.vue';
 import { loadSupportRole } from './services/support/role';
+import { MY_DATA_PATH, MY_DATA_ROUTE_NAME } from './services/myData';
 
 
 const routes = [
@@ -61,8 +62,28 @@ const routes = [
         path: 'orgs',
         name: 'AdminOrgs',
         component: () => import('./views/admin/OrgsQuota.vue'),
-      }
+      },
+      // R11 : écrans RGPD (données personnelles), sous la même garde `isAdmin`. Le serveur décide de tout
+      // (admin, référent) ; la garde du routeur n'est qu'un confort d'affichage.
+      {
+        path: 'privacy',
+        component: () => import('./views/admin/privacy/PrivacyLayout.vue'),
+        children: [
+          { path: '', name: 'AdminPrivacy', component: () => import('./views/admin/privacy/PrivacyOverviewPage.vue') },
+          { path: 'requests', name: 'AdminPrivacyRequests', component: () => import('./views/admin/privacy/PrivacyRequestsPage.vue') },
+          { path: 'log', name: 'AdminPrivacyLog', component: () => import('./views/admin/privacy/PrivacyLogPage.vue') },
+        ],
+      },
     ]
+  },
+
+  {
+    // Page dédiée à la suppression du compte (lien direct partageable, ex.
+    // exigence des stores). Déclarée avant '/:orgId', qui la capterait.
+    path: '/deletemyaccount',
+    name: 'DeleteMyAccount',
+    component: () => import('./views/DeleteAccountView.vue'),
+    meta: { overlay: true },
   },
 
   {
@@ -77,6 +98,16 @@ const routes = [
     path: '/support/:id',
     name: 'SupportTicketView',
     component: () => import('./views/Support/SupportTicketView.vue'),
+    props: true,
+    meta: { overlay: true },
+  },
+
+  // Liens de téléchargement reçus (destinataires d'un lien « utilisateurs »).
+  // Cible des notifications : /shared/<linkId>.
+  {
+    path: '/shared/:linkId?',
+    name: 'SharedWithMe',
+    component: () => import('./views/Shared/SharedWithMe.vue'),
     props: true,
     meta: { overlay: true },
   },
@@ -116,6 +147,15 @@ const routes = [
         return next('/');
       }
     },
+  },
+
+  {
+    // « Mes données » (PC122) : plein écran, sans le shell de l'app. Seule route qu'un compte banni
+    // peut afficher (PC123, App.vue + bannedMayShowRoute) : l'API ne lui ouvre que /api/me/privacy.
+    path: MY_DATA_PATH,
+    name: MY_DATA_ROUTE_NAME,
+    component: () => import('./views/MyData/MyDataView.vue'),
+    meta: { overlay: true, title: 'Mes données · Synco' },
   },
 
   {
@@ -196,11 +236,33 @@ const routes = [
             props: true,
             component: () => import('./views/OrgSpace/views/settings/views/AISettings.vue'),
           },
+          // Sous-pages de Synco AI (anciens onglets) : une entrée chacune sous « Synco AI » dans la barre.
+          {
+            path: 'ai/members',
+            name: 'OrgSettingsAIMembers',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/runtime',
+            name: 'OrgSettingsAIRuntime',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
+          {
+            path: 'ai/security',
+            name: 'OrgSettingsAISecurity',
+            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
+          },
           {
             path: 'storage',
             name: 'OrgSettingsStorage',
             props: true,
             component: () => import('./views/OrgSpace/views/settings/views/StorageSettings.vue'),
+          },
+          {
+            path: 'links',
+            name: 'OrgSettingsLinks',
+            props: true,
+            component: () => import('./views/OrgSpace/views/settings/views/LinksSettings.vue'),
           },
           {
             path: 'stats',

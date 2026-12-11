@@ -1,4 +1,4 @@
-import { build as viteBuild, defineConfig, type Plugin } from 'vite'
+import { build as viteBuild, createServer, defineConfig, type Plugin, type ViteDevServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
@@ -150,6 +150,60 @@ function buildInfo() {
   return { version, commit: commit || null, builtAt: new Date().toISOString() };
 }
 
+// Développement seulement : /l/<id> (adresse d'un lien de téléchargement) est servi par la page
+// publique, un serveur Vite à part (vite.share.config.ts, origine distincte de l'app). Une redirection
+// 302 garde le fragment #secret : le navigateur le reporte sur la nouvelle adresse, il n'est jamais
+// envoyé ici.
+//
+// `npm run dev` démarre aussi ce second serveur, dans le même processus, quand VITE_SHARE_URL est local :
+// plus besoin de lancer `npm run dev:share` à côté. S'il tourne déjà (lancé à la main), on le garde.
+function shareLinkDevRedirectPlugin(): Plugin {
+  return {
+    name: 'share-link-dev-redirect',
+    apply: 'serve',
+    async configureServer(server) {
+      const shareUrl = (getEnvValue('VITE_SHARE_URL', 'http://localhost:5175') || 'http://localhost:5175').replace(/\/+$/, '');
+
+      let shareServer: ViteDevServer | null = null;
+      const { hostname, port } = new URL(shareUrl);
+      if (hostname === 'localhost' || hostname === '127.0.0.1') {
+        try {
+          shareServer = await createServer({
+            configFile: fileURLToPath(new URL('./vite.share.config.ts', import.meta.url)),
+            server: { port: Number(port) || 5175, strictPort: true },
+            clearScreen: false,
+          });
+          await shareServer.listen();
+          server.config.logger.info(`  ➜  Page de partage : ${shareUrl}/l/<id>`);
+        } catch (e) {
+          await shareServer?.close().catch(() => {});
+          shareServer = null;
+          const busy = (e as NodeJS.ErrnoException)?.code === 'EADDRINUSE' || /already in use/i.test(String(e));
+          server.config.logger.warn(busy
+            ? `  Page de partage : port ${port} déjà pris (npm run dev:share déjà lancé ?), on garde celui-là.`
+            : `  Page de partage non démarrée : ${String(e)}`);
+        }
+      }
+      // Vite attend server.close() avant de redémarrer (changement de config, `r`) : le serveur de
+      // partage doit avoir libéré son port avant que la nouvelle instance ne le reprenne.
+      const closeMain = server.close.bind(server);
+      server.close = async () => {
+        await shareServer?.close().catch(() => {});
+        return closeMain();
+      };
+
+      server.middlewares.use((req, res, next) => {
+        const match = /^\/l\/([A-Za-z0-9_-]{22})\/?$/.exec((req.url ?? '').split('?')[0] ?? '');
+        if (!match) return next();
+        res.statusCode = 302;
+        res.setHeader('Location', `${shareUrl}/l/${match[1]}`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.end();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_BUILD__: JSON.stringify(buildInfo()),
@@ -160,6 +214,7 @@ export default defineConfig({
     useHttps && !devTls ? basicSsl() : undefined,
     devLanCspPlugin(),
     firebaseSwPlugin(),
+    shareLinkDevRedirectPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {

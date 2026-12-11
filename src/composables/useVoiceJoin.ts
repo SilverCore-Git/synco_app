@@ -141,6 +141,7 @@ export async function joinVoiceThread(thread: Thread, spaceId: string): Promise<
             creatorId: data.creatorId,
             commitment: data.commitment,
             signature: data.signature,
+            keyVersion: data.e2eeKeyVersion,
         });
         return true;
     } catch (e) {

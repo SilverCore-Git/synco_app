@@ -14,7 +14,9 @@ export class SearchSyncService {
         textContent: string,
         vector: number[],
         aesKey: CryptoKey,
-        extraMetadata: any = {}
+        extraMetadata: any = {},
+        /** Version de la clé `aesKey` (docs/plan/14 §4.2) : l'API refuse un index sous une clé retirée ou à renouveler. */
+        keyVersion?: number,
     ) {
         try {
             // Créer le payload en clair
@@ -43,7 +45,8 @@ export class SearchSyncService {
                     type,
                     resourceId,
                     encryptedBlob,
-                    iv: ivBase64
+                    iv: ivBase64,
+                    keyVersion,
                 })
             });
 
