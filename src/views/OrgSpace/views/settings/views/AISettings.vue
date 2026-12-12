@@ -164,6 +164,7 @@ const buildForms = (): Record<AiProviderId, ProviderForm> => {
         return [meta.id, {
             enabled: !!entry?.enabled,
             modelId: entry?.modelId || '',
+            models: [...(entry?.models ?? [])],
             lightModelId: entry?.lightModelId || '',
             strongModelId: entry?.strongModelId || '',
             endpointUrl: entry?.endpointUrl || '',
@@ -191,11 +192,11 @@ const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
 
-type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
+type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'models' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
 
 const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort, kinds: readonly string[]) => JSON.stringify({
     def, effort, kinds: [...kinds].sort(),
-    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
+    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
 });
 
 const hasChanges = computed(() => {
@@ -203,7 +204,7 @@ const hasChanges = computed(() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
             const e = cfg.providers[p.id];
-            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
+            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', models: [...(e?.models ?? [])], lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
         })) as Record<AiProviderId, SnapForm>;
     })();
     const initial = initialConfig();
@@ -227,7 +228,7 @@ const validate = (): string | null => {
         if (meta.needsKey && !keyAvailable) return `Veuillez entrer une clé API pour ${meta.name}.`;
         if (meta.id === 'custom' && !f.endpointUrl) return "Veuillez entrer l'URL de l'endpoint pour le serveur custom.";
         if (meta.id === 'gateway' && !f.gatewayUrl) return "Veuillez entrer l'URL de votre Synco AI Gateway.";
-        if (meta.id !== 'local' && !f.modelId) return `Veuillez indiquer le modèle à utiliser pour ${meta.name}.`;
+        if (meta.id !== 'local' && (!f.models.length || !f.modelId)) return `Ajoutez au moins un modèle pour ${meta.name}.`;
         // Consentement demandé à l'activation d'un fournisseur cloud ou au changement de sa clé, pas à chaque enregistrement.
         const newlyEnabled = !initial.providers[meta.id]?.enabled;
         if (meta.category === 'cloud' && (newlyEnabled || !!f.apiKey) && !f.acceptedCloud) {
@@ -252,6 +253,8 @@ const saveSettings = async () => {
             return [meta.id, {
                 enabled: f.enabled,
                 modelId: f.modelId,
+                // Liste complète : ce qui est envoyé fait foi (un modèle retiré n'est plus autorisé).
+                models: f.models,
                 // Vide = palier absent (retombe sur le modèle habituel).
                 lightModelId: f.lightModelId,
                 strongModelId: f.strongModelId,

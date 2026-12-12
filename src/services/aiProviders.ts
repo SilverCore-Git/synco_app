@@ -58,10 +58,35 @@ export interface AiProviderEntry {
     lightModelId?: string;
     /** Palier `strong` (facultatif ; absent = `main`). */
     strongModelId?: string;
+    /** Modèles que les membres peuvent choisir ; contient toujours `modelId` (le défaut) et les paliers. */
+    models?: string[];
     endpointUrl?: string;
     gatewayUrl?: string;
     hasApiKey?: boolean;
 }
+
+/** Nombre de modèles autorisés par fournisseur (miroir de l'API). */
+export const MAX_MODELS = 50;
+const MODEL_ID = /^[^\s\u0000-\u001f]{1,200}$/;
+
+/**
+ * Liste des modèles autorisés, miroir de `cleanEntry` de l'API : liste valide sans doublon, puis le défaut et les paliers
+ * s'ils n'y sont pas. Ancien format sans liste : le défaut et les paliers seulement.
+ */
+export const modelListOf = (raw: { models?: unknown; modelId?: unknown; lightModelId?: unknown; strongModelId?: unknown } | undefined): string[] => {
+    const out: string[] = [];
+    if (Array.isArray(raw?.models)) {
+        for (const m of raw.models) {
+            const id = typeof m === 'string' ? m.trim() : '';
+            if (MODEL_ID.test(id) && !out.includes(id)) out.push(id);
+            if (out.length >= MAX_MODELS) break;
+        }
+    }
+    for (const m of [raw?.modelId ?? out[0], raw?.lightModelId, raw?.strongModelId]) {
+        if (typeof m === 'string' && m && !out.includes(m)) out.push(m);
+    }
+    return out;
+};
 
 /**
  * Types de fournisseur qu'un membre peut ajouter lui-même (15 §12.2). Liste extensible : un nouveau type
@@ -95,15 +120,20 @@ const normalizePersonal = (raw: any): PersonalProvidersConfig | undefined => {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
-const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => ({
-    enabled: forceEnabled || raw?.enabled === true,
-    ...(str(raw?.modelId) && { modelId: str(raw.modelId) }),
-    ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
-    ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
-    ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
-    ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
-    ...(raw?.hasApiKey === true && { hasApiKey: true }),
-});
+const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => {
+    const models = modelListOf(raw);
+    const modelId = str(raw?.modelId) ?? models[0];
+    return {
+        enabled: forceEnabled || raw?.enabled === true,
+        ...(modelId && { modelId }),
+        ...(models.length && { models }),
+        ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
+        ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
+        ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
+        ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
+        ...(raw?.hasApiKey === true && { hasApiKey: true }),
+    };
+};
 
 export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
     const reasoningEffort: ReasoningEffort = isReasoningEffort(raw?.reasoningEffort) ? raw.reasoningEffort : 'medium';
@@ -145,6 +175,7 @@ export interface UsablePersonalProvider {
     kind: PersonalProviderKind;
     label: string;
     modelId: string;
+    models?: string[];
     lightModelId?: string;
     strongModelId?: string;
     endpointUrl?: string;
@@ -154,7 +185,30 @@ export interface UsablePersonalProvider {
 export interface AiUserPrefs {
     provider?: AiProviderChoice;
     reasoningEffort?: ReasoningEffort;
+    /** Modèle choisi par fournisseur (clé : le choix, `openai` ou `personal:<id>`). */
+    models?: Record<string, string>;
 }
+
+/** Modèle effectif : celui choisi par le membre pour ce fournisseur s'il est encore autorisé, sinon le défaut. */
+export const resolveEffectiveModel = (
+    entry: { modelId?: string; models?: string[] } | undefined, choice: string, prefs: AiUserPrefs,
+): string | undefined => {
+    const picked = prefs.models?.[choice];
+    if (picked && (entry?.models ?? []).includes(picked)) return picked;
+    return entry?.modelId;
+};
+
+/** Lecture tolérante du réglage `ai_model_<orgId>` (JSON `{ choix: modèle }`) ; illisible = {}. */
+export const parseModelPrefs = (raw: unknown): Record<string, string> => {
+    if (typeof raw !== 'string' || !raw) return {};
+    try {
+        const v = JSON.parse(raw);
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+        return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string' && MODEL_ID.test(e[1])).slice(0, 100));
+    } catch {
+        return {};
+    }
+};
 
 /** Provider réellement utilisé : le choix de l'utilisateur s'il est encore activé, sinon le défaut de l'org. */
 export const resolveEffectiveProvider = (cfg: NormalizedAiConfig, prefs: AiUserPrefs, override?: AiProviderId | null): AiProviderId => {

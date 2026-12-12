@@ -20,7 +20,7 @@ function fakeApi(handler: (method: HttpMethod, path: string, body?: unknown) => 
 describe('paliers et types de fournisseurs (aiConfig)', () => {
     test('ancien format sans paliers ni types : rien d\'ajouté, tous les types permis', () => {
         const cfg = normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true, modelId: 'm' } } });
-        expect(cfg.providers.openai).toEqual({ enabled: true, modelId: 'm' });
+        expect(cfg.providers.openai).toEqual({ enabled: true, modelId: 'm', models: ['m'] });
         expect(cfg.personalProviders).toBeUndefined();
         expect(allowedPersonalKinds(cfg)).toEqual(PERSONAL_PROVIDER_KINDS);
     });

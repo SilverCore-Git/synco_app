@@ -4,7 +4,7 @@
  * membre) : ici on ne lit que `hasApiKey`.
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
-import { PERSONAL_PROVIDER_KINDS, isPersonalProviderKind, type PersonalProviderKind, type UsablePersonalProvider } from '@/services/aiProviders';
+import { PERSONAL_PROVIDER_KINDS, isPersonalProviderKind, modelListOf, type PersonalProviderKind, type UsablePersonalProvider } from '@/services/aiProviders';
 
 /** Version de l'avertissement d'ajout (miroir de `PERSONAL_PROVIDER_WARNING_VERSION` de l'API). */
 export const PERSONAL_PROVIDER_WARNING_VERSION = 1;
@@ -40,6 +40,8 @@ export const kindMeta = (kind: string): PersonalKindMeta | null =>
 
 export interface PersonalConfig {
     modelId: string;
+    /** Modèles proposés dans la conversation ; contient toujours `modelId` et les paliers. */
+    models?: string[];
     lightModelId?: string;
     strongModelId?: string;
     endpointUrl?: string;
@@ -104,8 +106,10 @@ async function call(api: ApiPort, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', p
 
 const readConfig = (raw: unknown): PersonalConfig | null => {
     if (!isObj(raw) || !str(raw.modelId)) return null;
+    const models = modelListOf(raw);
     return {
         modelId: raw.modelId as string,
+        ...(models.length && { models }),
         ...(str(raw.lightModelId) && { lightModelId: str(raw.lightModelId) }),
         ...(str(raw.strongModelId) && { strongModelId: str(raw.strongModelId) }),
         ...(str(raw.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),

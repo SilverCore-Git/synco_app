@@ -68,29 +68,37 @@
 
             <div v-if="meta.id !== 'local'" class="space-y-2 pt-4">
                 <div class="flex items-center justify-between gap-3 flex-wrap">
-                    <label class="text-xs font-semibold text-(--text)" :for="modelFieldId">Modèle à utiliser</label>
+                    <label class="text-xs font-semibold text-(--text)" :for="modelFieldId">Modèles disponibles pour les membres</label>
                     <button v-if="canListModels" type="button" class="text-xs font-medium text-(--primary) hover:underline disabled:opacity-50 disabled:no-underline"
                         :disabled="!modelKeySource || providerModels.loading.value" @click="loadModels(true)">
                         <i class="bi bi-arrow-repeat mr-1" :class="providerModels.loading.value ? 'animate-spin inline-block' : ''"></i>
                         {{ providerModels.models.value.length ? 'Actualiser la liste' : `Charger les modèles de ${meta.name}` }}
                     </button>
                 </div>
-                <ModelCombobox :id="modelFieldId" v-model="form.modelId" :options="modelOptions" :placeholder="meta.defaultModel || 'Ex: llama3.1:8b'" />
+                <p class="text-[11px] text-(--text2) leading-relaxed">Chaque membre choisit parmi ces modèles dans la conversation ; le modèle par défaut sert tant qu'il n'a rien choisi.</p>
+                <ModelListEditor v-model:models="form.models" v-model:default-model="form.modelId" :input-id="modelFieldId"
+                    :options="modelOptions" :placeholder="meta.defaultModel ? `Ex : ${meta.defaultModel}` : 'Ex : llama3.1:8b'" />
                 <p v-if="canListModels && providerModels.error.value" class="text-xs text-red-400">{{ providerModels.error.value }}</p>
                 <p v-else-if="canListModels && !modelKeySource" class="text-[11px] text-(--text2)">Renseignez la clé pour charger tous les modèles disponibles. Vous pouvez aussi saisir n'importe quel identifiant.</p>
                 <p v-else-if="canListModels" class="text-[11px] text-(--text2)">
                     {{ providerModels.models.value.length ? `${providerModels.models.value.length} modèles disponibles avec cette clé.` : 'Suggestions par défaut.' }}
                     Tapez pour filtrer, ou saisissez n'importe quel identifiant.
                 </p>
-                <div class="pt-3 space-y-2">
+                <div v-if="form.models.length > 1" class="pt-3 space-y-2">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label class="space-y-1.5 block">
                             <span class="text-xs font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Modèle économique <span class="font-normal text-(--text2)">(facultatif)</span></span>
-                            <ModelCombobox v-model="form.lightModelId" :options="modelOptions" placeholder="Ex : un modèle « mini »" />
+                            <select v-model="form.lightModelId" class="tier-select font-mono">
+                                <option value="">Identique au modèle choisi</option>
+                                <option v-for="m in form.models" :key="m" :value="m">{{ m }}</option>
+                            </select>
                         </label>
                         <label class="space-y-1.5 block">
                             <span class="text-xs font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Modèle puissant <span class="font-normal text-(--text2)">(facultatif)</span></span>
-                            <ModelCombobox v-model="form.strongModelId" :options="modelOptions" placeholder="Ex : le plus capable du fournisseur" />
+                            <select v-model="form.strongModelId" class="tier-select font-mono">
+                                <option value="">Identique au modèle choisi</option>
+                                <option v-for="m in form.models" :key="m" :value="m">{{ m }}</option>
+                            </select>
                         </label>
                     </div>
                     <p class="text-[11px] text-(--text2) leading-relaxed">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
@@ -130,13 +138,16 @@ import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';
 import { isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
 import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
-import ModelCombobox from '@/components/windows/aiSettings/ModelCombobox.vue';
+import ModelListEditor from '@/components/windows/aiSettings/ModelListEditor.vue';
 import { useProviderModels } from '@/components/windows/aiSettings/useProviderModels';
 import type { ModelKeySource } from '@/services/aiPersonalProviders';
 
 export interface ProviderForm {
     enabled: boolean;
+    /** Modèle par défaut (toujours dans `models`). */
     modelId: string;
+    /** Modèles que les membres peuvent choisir. */
+    models: string[];
     lightModelId: string;
     strongModelId: string;
     endpointUrl: string;
@@ -163,7 +174,10 @@ const modelsError = ref('');
 
 const toggle = () => {
     props.form.enabled = !props.form.enabled;
-    if (props.form.enabled && !props.form.modelId && props.meta.defaultModel) props.form.modelId = props.meta.defaultModel;
+    if (props.form.enabled && !props.form.models.length && props.meta.defaultModel) {
+        props.form.models = [props.meta.defaultModel];
+        props.form.modelId = props.meta.defaultModel;
+    }
 };
 
 // L'URL n'est contactée qu'au chargement (valeur déjà enregistrée) et à la sortie du champ, jamais à
@@ -208,9 +222,24 @@ const loadModels = (force = false) => {
 watch(() => props.form.enabled && props.form.hasApiKey && !props.form.removeKey, (ready) => { if (ready) loadModels(); }, { immediate: true });
 watch(() => props.form.removeKey, (removed) => { if (removed) providerModels.reset(); });
 
+// Un palier qui pointe vers un modèle retiré de la liste retombe sur le modèle choisi.
+watch(() => props.form.models, (models) => {
+    if (props.form.lightModelId && !models.includes(props.form.lightModelId)) props.form.lightModelId = '';
+    if (props.form.strongModelId && !models.includes(props.form.strongModelId)) props.form.strongModelId = '';
+});
+
 const modelOptions = computed(() => {
     if (props.meta.id === 'gateway') return gatewayModels.value;
     if (providerModels.models.value.length) return providerModels.models.value;
     return props.meta.recommendedModels || [];
 });
 </script>
+
+<style scoped>
+.tier-select {
+    width: 100%; background: var(--bg); border: 1px solid var(--border-color); color: var(--text);
+    padding: 0.75rem 1rem; font-size: 0.875rem; border-radius: 0.75rem;
+    box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05);
+}
+.tier-select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+</style>

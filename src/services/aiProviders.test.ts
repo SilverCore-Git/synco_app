@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-    normalizeAiConfig, providerForRegime, regimeOf, resolveEffectiveEffort, resolveEffectiveProvider,
+    modelListOf, normalizeAiConfig, parseModelPrefs, providerForRegime, resolveEffectiveModel, regimeOf, resolveEffectiveEffort, resolveEffectiveProvider,
 } from "./aiProviders";
 
 const multi = normalizeAiConfig({
@@ -18,7 +18,7 @@ describe("normalizeAiConfig", () => {
     test("ancien format → un provider activé", () => {
         const cfg = normalizeAiConfig({ provider: 'gateway', gatewayUrl: 'https://gw', modelId: 'llama' });
         expect(cfg.defaultProvider).toBe('gateway');
-        expect(cfg.providers.gateway).toEqual({ enabled: true, gatewayUrl: 'https://gw', modelId: 'llama' });
+        expect(cfg.providers.gateway).toEqual({ enabled: true, gatewayUrl: 'https://gw', modelId: 'llama', models: ['llama'] });
     });
 
     test("aucune config → local", () => {
@@ -66,5 +66,29 @@ describe("providerForRegime", () => {
         expect(regimeOf('gateway')).toBe('client');
         expect(regimeOf('custom')).toBe('client');
         expect(regimeOf('openai')).toBe('server');
+    });
+});
+
+describe('plusieurs modèles par fournisseur', () => {
+    test('liste lue (ancien format : défaut et paliers), défaut = premier de la liste sans modelId', () => {
+        expect(modelListOf({ modelId: 'a', lightModelId: 'b' })).toEqual(['a', 'b']);
+        expect(modelListOf({ models: ['x', 'x', 'avec espace', 3, 'y'], modelId: 'a' })).toEqual(['x', 'y', 'a']);
+        const cfg = normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true, models: ['m1', 'm2'] } } });
+        expect(cfg.providers.openai).toMatchObject({ modelId: 'm1', models: ['m1', 'm2'] });
+    });
+
+    test('modèle effectif : choix du membre s\'il est encore autorisé, sinon le défaut', () => {
+        const entry = { modelId: 'a', models: ['a', 'b'] };
+        expect(resolveEffectiveModel(entry, 'openai', {})).toBe('a');
+        expect(resolveEffectiveModel(entry, 'openai', { models: { openai: 'b' } })).toBe('b');
+        expect(resolveEffectiveModel(entry, 'openai', { models: { openai: 'retiré' } })).toBe('a');
+        expect(resolveEffectiveModel(entry, 'openai', { models: { mistral: 'b' } })).toBe('a');
+    });
+
+    test('réglage ai_model_<orgId> : JSON tolérant', () => {
+        expect(parseModelPrefs('{"openai":"b","personal:x":"c","bad":3}')).toEqual({ openai: 'b', 'personal:x': 'c' });
+        expect(parseModelPrefs('pas du json')).toEqual({});
+        expect(parseModelPrefs(undefined)).toEqual({});
+        expect(parseModelPrefs('[1]')).toEqual({});
     });
 });

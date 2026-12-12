@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
 import {
     normalizeAiConfig, enabledProviderIds, allowedPersonalKinds, isProviderChoice, isProviderId, isReasoningEffort, personalChoice, personalIdOfChoice,
-    providerForRegime, regimeOf, resolveEffectiveChoice, resolveEffectiveEffort,
+    parseModelPrefs, providerForRegime, regimeOf, resolveEffectiveChoice, resolveEffectiveEffort, resolveEffectiveModel,
     type AiProviderChoice, type AiProviderId, type AiUserPrefs, type EffectiveProvider, type ReasoningEffort, type SessionRegime, type UsablePersonalProvider,
 } from './aiProviders';
 import { chatCompletionsUrl, personalProviderErrorMessage, usablePersonalProviders, type PersonalProvider } from './aiPersonalProviders';
@@ -45,7 +45,7 @@ const PREFS_FALLBACK_MS = 8000;
 const prefsFallbackElapsed = ref(false);
 let prefsFallbackStarted = false;
 
-const prefItem = (kind: 'provider' | 'effort', orgId: string) => {
+const prefItem = (kind: 'provider' | 'effort' | 'model', orgId: string) => {
     if (!prefsFallbackStarted) {
         prefsFallbackStarted = true;
         setTimeout(() => { prefsFallbackElapsed.value = true; }, PREFS_FALLBACK_MS);
@@ -123,6 +123,8 @@ export class AIService {
         return {
             provider: isProviderChoice(provider) ? provider : undefined,
             reasoningEffort: isReasoningEffort(effort) ? effort : undefined,
+            // `ai_model_<orgId>` : chaîne JSON { choix: modèle } (le réglage du compte n'accepte pas d'objet).
+            models: parseModelPrefs(prefItem('model', orgId).Item.value),
         };
     }
 
@@ -160,7 +162,7 @@ export class AIService {
             return {
                 provider,
                 personalId: personal.id,
-                modelId: personal.modelId,
+                modelId: resolveEffectiveModel(personal, personalChoice(personal.id), this.userPrefs) ?? personal.modelId,
                 endpointUrl: personal.endpointUrl,
                 gatewayUrl: personal.gatewayUrl,
                 reasoningEffort: resolveEffectiveEffort(cfg, this.userPrefs),
@@ -169,7 +171,7 @@ export class AIService {
         const entry = cfg.providers[provider] || { enabled: true };
         return {
             provider,
-            modelId: entry.modelId,
+            modelId: resolveEffectiveModel(entry, provider, this.userPrefs),
             endpointUrl: entry.endpointUrl,
             gatewayUrl: entry.gatewayUrl,
             reasoningEffort: resolveEffectiveEffort(cfg, this.userPrefs),
@@ -351,6 +353,7 @@ export class AIService {
                 message,
                 provider: this.requestProvider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...(this.config.modelId && { modelId: this.config.modelId }),
                 ...memory,
             }),
             signal: this.abortController.signal,
@@ -375,6 +378,7 @@ export class AIService {
                 ...decision,
                 provider: this.requestProvider,
                 reasoningEffort: this.config.reasoningEffort,
+                ...(this.config.modelId && { modelId: this.config.modelId }),
                 ...memory,
             }),
             signal: this.abortController.signal,
@@ -433,7 +437,7 @@ export class AIService {
         const orgId = openedOrg.value?.id;
         if (!orgId) throw new Error("Aucune organisation ouverte");
 
-        const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}`;
+        const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}${this.config.modelId ? `&model=${encodeURIComponent(this.config.modelId)}` : ''}`;
 
         const response = await aiFetch(url, {
             method: 'POST',
@@ -461,7 +465,7 @@ export class AIService {
         const orgId = openedOrg.value?.id;
         if (!orgId) throw new Error("Aucune organisation ouverte");
 
-        const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}`;
+        const url = `/api/orgs/${orgId}/ai/proxy?provider=${this.config.provider}${this.config.modelId ? `&model=${encodeURIComponent(this.config.modelId)}` : ''}`;
 
         const geminiMessages = messages
           .filter((m: any) => m.role !== 'system')
@@ -1047,6 +1051,8 @@ export const aiPersonalProviders = computed(() => aiService.personalProviders);
 export const aiEnabledProviders = computed(() => enabledProviderIds(aiService.orgConfig));
 export const aiDefaultProvider = computed(() => aiService.orgConfig.defaultProvider);
 export const aiEffort = computed<ReasoningEffort>(() => aiService.config.reasoningEffort || 'medium');
+/** Modèle effectivement utilisé par le fournisseur actif (choix du membre, sinon le défaut). */
+export const aiActiveModel = computed(() => aiService.config.modelId);
 
 const saveUserPrefs = (patch: AiUserPrefs) => {
     const orgId = openedOrg.value?.id;
@@ -1065,7 +1071,7 @@ export const aiPrefsReady = computed(() => {
     const provider = prefItem('provider', orgId);
     // Un choix `personal:<id>` n'est résolu qu'une fois la liste du membre lue : sinon le défaut de l'org démarrerait.
     const personalReady = !personalIdOfChoice(provider.Item.value) || personalRows.value?.orgId === orgId;
-    return (provider.isLoaded.value && prefItem('effort', orgId).isLoaded.value && personalReady) || prefsFallbackElapsed.value;
+    return (provider.isLoaded.value && prefItem('effort', orgId).isLoaded.value && prefItem('model', orgId).isLoaded.value && personalReady) || prefsFallbackElapsed.value;
 });
 
 /**
@@ -1113,6 +1119,19 @@ export const setActiveProvider = (choice: AiProviderChoice): 'forked' | 'new' | 
 };
 
 export const setReasoningEffort = (effort: ReasoningEffort) => saveUserPrefs({ reasoningEffort: effort });
+
+/**
+ * Choisit le modèle d'un fournisseur (parmi ceux que l'admin, ou le membre pour le sien, a ajoutés) et en fait le
+ * fournisseur actif. Même règle que `setActiveProvider` pour la conversation en cours.
+ */
+export const setActiveModel = (choice: AiProviderChoice, modelId: string): 'forked' | 'new' | false => {
+    const orgId = openedOrg.value?.id;
+    if (!orgId) return false;
+    const item = prefItem('model', orgId).Item;
+    const map = { ...parseModelPrefs(item.value), [choice]: modelId };
+    item.value = JSON.stringify(map);
+    return choice === aiService.choice ? false : setActiveProvider(choice);
+};
 
 watch([() => openedOrg.value?.id, () => aiPrefsReady.value], ([orgId, ready]) => {
     if (orgId && ready && aiService.isLocal) localLLM.warmupInBackground();
