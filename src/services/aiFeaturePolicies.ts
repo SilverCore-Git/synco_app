@@ -41,7 +41,7 @@ export interface MyFeature {
     enabled: boolean;
     warningVersion: number | null;
     /**
-     * `web_access` seulement : service de recherche de l'org (`staan`, `mojeek`, `searxng`, `brave`) : celui déclaré
+     * `web_access` seulement : service de recherche de l'org (`staan`, `mojeek`, `searxng`, `brave`, `linkup`) : celui déclaré
      * par le runtime actif, sinon celui de Synco ; `null` si aucun.
      */
     provider?: WebProvider | null;
@@ -53,7 +53,7 @@ export interface MyFeature {
 }
 
 /** Services de recherche connus (synco_ai_runtime/docs/plan/10 §4.2) ; tout autre nom est ignoré. */
-export const WEB_PROVIDERS = ['staan', 'mojeek', 'searxng', 'brave'] as const;
+export const WEB_PROVIDERS = ['staan', 'mojeek', 'searxng', 'brave', 'linkup'] as const;
 export type WebProvider = (typeof WEB_PROVIDERS)[number];
 const isWebProvider = (v: unknown): v is WebProvider => typeof v === 'string' && (WEB_PROVIDERS as readonly string[]).includes(v);
 
@@ -64,6 +64,7 @@ export function webProviderLabel(p: WebProvider | null | undefined): string {
         case 'mojeek': return 'Mojeek';
         case 'searxng': return "l'instance SearXNG de votre organisation";
         case 'brave': return 'Brave Search';
+        case 'linkup': return 'Linkup';
         default: return 'le service de recherche choisi par votre organisation';
     }
 }
