@@ -154,3 +154,26 @@ describe('appels à /ai/web/*', () => {
         expect(await runApiWebTool('o', 'web_search', { query: 'ok' }, async () => json(500, { error: 'Erreur <b>' }))).toEqual({ error: 'web_provider' });
     });
 });
+
+describe('checkWebCall : décision depuis la conversation affichée', () => {
+    const { checkWebCall, historyOf } = require('./localWebCheck') as typeof import('./localWebCheck');
+    const msgs = [
+        { role: 'user', content: 'cherche des infos sur le projet' },
+        { role: 'user', content: '[SYSTEM] https://cache.example/x' },
+        { role: 'assistant', content: '', parts: [
+            { type: 'text' },
+            { type: 'tool', tool: { toolCallId: 't1', name: 'read_tasks', result: { tasks: [{ title: 'Le budget du projet Hélios est gelé' }] }, status: 'done' } },
+            { type: 'tool', tool: { toolCallId: 'cur', name: 'web_search', status: 'executing' } },
+        ] },
+    ];
+    test('historique : messages système exclus, outils repris', () => {
+        expect(historyOf(msgs).map((h) => (h.role === 'user' ? h.text : h.name))).toEqual(['cherche des infos sur le projet', 'read_tasks', 'web_search']);
+    });
+    test('passage lu, nom d\'un membre, requête neutre ; noms illisibles = refus', async () => {
+        const names = async () => ['Claire Martin'];
+        expect((await checkWebCall('o', 'web_search', { query: 'budget du projet helios est gele' }, 'cur', msgs, names)).kind).toBe('confirm');
+        expect(await checkWebCall('o', 'web_search', { query: 'claire martin avis' }, 'cur', msgs, names)).toMatchObject({ kind: 'confirm', reasons: ['member_name'] });
+        expect((await checkWebCall('o', 'web_search', { query: 'meteo lyon' }, 'cur', msgs, names)).kind).toBe('send');
+        expect(await checkWebCall('o', 'web_search', { query: 'meteo lyon' }, 'cur', msgs, async () => { throw new Error('x'); })).toEqual({ kind: 'refuse', code: 'web_unavailable' });
+    });
+});

@@ -242,8 +242,10 @@ export class LocalWebGuard {
     private readonly rare = new Set<string>();
     private readonly names: string[][] = [];
     private saturatedFlag = false;
+    private readonly cap: number;
 
-    constructor(private readonly cap: number = G5_MAX, seed?: number) {
+    constructor(cap: number = G5_MAX, seed?: number) {
+        this.cap = cap;
         this.seed = seed ?? (crypto.getRandomValues(new Uint32Array(1))[0]! >>> 0);
     }
 

@@ -66,3 +66,25 @@ export async function runApiWebTool(orgId: string, name: string, args: unknown, 
     }
     return { error: 'web_unavailable' };
 }
+
+const NAMES_TTL_MS = 10 * 60_000;
+const namesCache = new Map<string, { at: number; names: Promise<string[]> }>();
+
+/**
+ * Noms des membres pour la garde (`GET /ai/web/guard-names`), gardés 10 minutes par org. Échec : la promesse est
+ * rejetée et oubliée ; l'appelant ne doit alors RIEN envoyer sans confirmation (garde incomplète).
+ */
+export function guardNamesFor(orgId: string, f: Fetcher = sfetch as unknown as Fetcher, now: () => number = Date.now): Promise<string[]> {
+    const hit = namesCache.get(orgId);
+    if (hit && now() - hit.at < NAMES_TTL_MS) return hit.names;
+    const names = (async () => {
+        const res = await f(`/api/orgs/${encodeURIComponent(orgId)}/ai/web/guard-names`, { method: 'GET' });
+        if (!res.ok) throw new Error('web_guard_names');
+        const body = await res.json().catch(() => null) as { names?: unknown } | null;
+        if (!Array.isArray(body?.names)) throw new Error('web_guard_names');
+        return body.names.filter((n): n is string => typeof n === 'string');
+    })();
+    names.catch(() => namesCache.delete(orgId));
+    namesCache.set(orgId, { at: now(), names });
+    return names;
+}
