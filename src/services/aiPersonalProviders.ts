@@ -4,7 +4,7 @@
  * membre) : ici on ne lit que `hasApiKey`.
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
-import { PERSONAL_PROVIDER_KINDS, type PersonalProviderKind } from '@/services/aiProviders';
+import { PERSONAL_PROVIDER_KINDS, isPersonalProviderKind, modelListOf, type PersonalProviderKind, type UsablePersonalProvider } from '@/services/aiProviders';
 
 /** Version de l'avertissement d'ajout (miroir de `PERSONAL_PROVIDER_WARNING_VERSION` de l'API). */
 export const PERSONAL_PROVIDER_WARNING_VERSION = 1;
@@ -27,9 +27,9 @@ export interface PersonalKindMeta {
 
 /** Un nouveau type s'ajoute ici et dans `PERSONAL_PROVIDER_KINDS` : les écrans ne changent pas. */
 export const PERSONAL_KIND_META: Record<PersonalProviderKind, PersonalKindMeta> = {
-    openai: { id: 'openai', name: 'OpenAI', icon: 'bi-stars', cloud: true, needsKey: true, defaultModel: 'gpt-4o-mini', desc: 'Votre propre clé OpenAI.' },
+    openai: { id: 'openai', name: 'OpenAI', icon: 'bi-stars', cloud: true, needsKey: true, defaultModel: 'gpt-5-mini', desc: 'Votre propre clé OpenAI.' },
     mistral: { id: 'mistral', name: 'Mistral AI', icon: 'bi-wind', cloud: true, needsKey: true, defaultModel: 'mistral-small-latest', desc: 'Votre propre clé Mistral.' },
-    gemini: { id: 'gemini', name: 'Google Gemini', icon: 'bi-google', cloud: true, needsKey: true, defaultModel: 'gemini-2.0-flash', desc: 'Votre propre clé Gemini.' },
+    gemini: { id: 'gemini', name: 'Google Gemini', icon: 'bi-google', cloud: true, needsKey: true, defaultModel: 'gemini-2.5-flash', desc: 'Votre propre clé Gemini.' },
     anthropic: { id: 'anthropic', name: 'Anthropic (Claude)', icon: 'bi-asterisk', cloud: true, needsKey: true, defaultModel: 'claude-sonnet-5-5', desc: 'Votre propre clé Claude (API Anthropic).' },
     custom: { id: 'custom', name: 'Serveur compatible OpenAI', icon: 'bi-hdd-rack', cloud: false, needsKey: false, urlField: 'endpointUrl', desc: 'Ollama, vLLM ou autre serveur que vous contrôlez ; appelé depuis votre navigateur.' },
     gateway: { id: 'gateway', name: 'Passerelle Synco AI', icon: 'bi-hdd-network', cloud: false, needsKey: false, urlField: 'gatewayUrl', desc: 'Votre passerelle auto-hébergée ; appelée depuis votre navigateur.' },
@@ -40,6 +40,8 @@ export const kindMeta = (kind: string): PersonalKindMeta | null =>
 
 export interface PersonalConfig {
     modelId: string;
+    /** Modèles proposés dans la conversation ; contient toujours `modelId` et les paliers. */
+    models?: string[];
     lightModelId?: string;
     strongModelId?: string;
     endpointUrl?: string;
@@ -104,8 +106,10 @@ async function call(api: ApiPort, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', p
 
 const readConfig = (raw: unknown): PersonalConfig | null => {
     if (!isObj(raw) || !str(raw.modelId)) return null;
+    const models = modelListOf(raw);
     return {
         modelId: raw.modelId as string,
+        ...(models.length && { models }),
         ...(str(raw.lightModelId) && { lightModelId: str(raw.lightModelId) }),
         ...(str(raw.strongModelId) && { strongModelId: str(raw.strongModelId) }),
         ...(str(raw.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
@@ -126,6 +130,39 @@ export async function listMyPersonalProviders(api: ApiPort, orgId: string): Prom
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
     }));
 }
+
+/**
+ * Lignes du membre proposées dans le sélecteur de la conversation : actives, d'un type encore permis par l'org, avec le
+ * nécessaire pour être appelées (clé pour un type cloud, adresse pour `custom`/`gateway`). Les autres restent visibles
+ * dans les réglages seulement.
+ */
+export function usablePersonalProviders(rows: readonly PersonalProvider[], allowedKinds: readonly string[]): UsablePersonalProvider[] {
+    const out: UsablePersonalProvider[] = [];
+    for (const r of rows) {
+        if (r.state !== 'active' || !r.config || !isPersonalProviderKind(r.kind) || !allowedKinds.includes(r.kind)) continue;
+        const meta = PERSONAL_KIND_META[r.kind];
+        if (meta.needsKey && !r.hasApiKey) continue;
+        if (meta.urlField && !r.config[meta.urlField]) continue;
+        out.push({ id: r.id, kind: r.kind, label: r.label || meta.name, ...r.config });
+    }
+    return out;
+}
+
+/**
+ * Adresse de complétion d'un serveur compatible OpenAI saisie par le membre : la base (`…/v1`) ou l'adresse complète.
+ * https seulement, sauf sur la machine elle-même (Ollama local) ; jamais d'identifiants dans l'URL. null = invalide.
+ */
+export const chatCompletionsUrl = (raw: string): string | null => {
+    let url: URL;
+    try { url = new URL(raw.trim()); } catch { return null; }
+    const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return null;
+    if (url.username || url.password) return null;
+    url.hash = '';
+    const path = url.pathname.replace(/\/+$/, '');
+    url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
+    return url.toString();
+};
 
 export async function addPersonalProvider(api: ApiPort, orgId: string, p: NewPersonalProvider): Promise<void> {
     await call(api, 'POST', base(orgId), {
@@ -207,6 +244,34 @@ export async function testProviderKey(api: ApiPort, orgId: string, kind: string,
     } catch {
         return { ok: false, code: 'network' };
     }
+}
+
+/** D'où vient la clé pour lister les modèles : collée, enregistrée sur un fournisseur du membre, ou celle de l'org (admin IA). */
+export type ModelKeySource = { apiKey: string } | { providerId: string } | { orgKey: true };
+export interface ModelListResult { ok: boolean; code: KeyTestCode | 'missing_key'; models: string[] }
+
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+
+/** Modèles disponibles chez le fournisseur, lus par le serveur de Synco (même appel fixe que le test de clé). */
+export async function listProviderModels(api: ApiPort, orgId: string, kind: string, source: ModelKeySource): Promise<ModelListResult> {
+    try {
+        const res = await api.request('POST', `${base(orgId)}/models`, { kind, ...source });
+        if (res.status === 429) return { ok: false, code: 'rate_limited', models: [] };
+        if (res.status === 400 && isObj(res.body) && res.body.error === 'missing_key') return { ok: false, code: 'missing_key', models: [] };
+        if (res.status < 200 || res.status >= 300 || !isObj(res.body)) return { ok: false, code: 'provider_error', models: [] };
+        const code = typeof res.body.code === 'string' && KEY_TEST_CODES.includes(res.body.code) ? (res.body.code as KeyTestCode) : 'provider_error';
+        const models = Array.isArray(res.body.models) ? res.body.models.filter((m): m is string => typeof m === 'string' && MODEL_ID.test(m)) : [];
+        return { ok: res.body.ok === true && code === 'ok', code, models };
+    } catch {
+        return { ok: false, code: 'network', models: [] };
+    }
+}
+
+/** Phrase pour l'utilisateur d'un échec de chargement de la liste des modèles. */
+export function modelListMessage(code: ModelListResult['code'], providerName: string): string {
+    if (code === 'missing_key') return 'Renseignez une clé API pour charger les modèles.';
+    if (code === 'invalid_key') return `${providerName} a refusé la clé : impossible de lister ses modèles.`;
+    return keyTestMessage(code, providerName).replace("la clé n'a pas pu être vérifiée", "la liste n'a pas pu être chargée");
 }
 
 /** Phrase pour l'utilisateur d'un résultat de test (jamais le code brut). */

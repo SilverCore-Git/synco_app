@@ -139,14 +139,16 @@ describe('enregistrement d\'un changement', () => {
 describe('accès web de l’agent (12 §11.3, PC92)', () => {
     test('GET /me : provider lu pour web_access seulement, nom hors liste ignoré', async () => {
         const { api } = fakeApi(() => ({ status: 200, body: { features: [
-            { feature: 'web_access', allowed: true, enabled: false, warningVersion: 1, provider: 'staan' },
-            { feature: 'autonomous_mode', allowed: false, enabled: false, warningVersion: 1, provider: 'staan' },
+            { feature: 'web_access', allowed: true, enabled: false, warningVersion: 1, provider: 'staan', via: 'api' },
+            { feature: 'autonomous_mode', allowed: false, enabled: false, warningVersion: 1, provider: 'staan', via: 'api' },
         ] } }));
         const out = await fetchMyFeatures(api, 'o1');
-        expect(out[0]).toEqual({ feature: 'web_access', allowed: true, enabled: false, warningVersion: 1, provider: 'staan' });
+        expect(out[0]).toEqual({ feature: 'web_access', allowed: true, enabled: false, warningVersion: 1, provider: 'staan', via: 'api' });
         expect(out[1]).not.toHaveProperty('provider');
-        const evil = fakeApi(() => ({ status: 200, body: { features: [{ feature: 'web_access', allowed: true, enabled: true, warningVersion: 1, provider: '<img src=x>' }] } }));
-        expect((await fetchMyFeatures(evil.api, 'o1'))[0]!.provider).toBeNull();
+        expect(out[1]).not.toHaveProperty('via');
+        const evil = fakeApi(() => ({ status: 200, body: { features: [{ feature: 'web_access', allowed: true, enabled: true, warningVersion: 1, provider: '<img src=x>', via: 'ailleurs' }] } }));
+        const bad = (await fetchMyFeatures(evil.api, 'o1'))[0]!;
+        expect([bad.provider, bad.via]).toEqual([null, null]);
     });
 
     test('activation : PUT opt-in avec la version de l’avertissement ; 403 de l’org → PolicyApiError', async () => {

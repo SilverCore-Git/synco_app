@@ -41,14 +41,19 @@ export interface MyFeature {
     enabled: boolean;
     warningVersion: number | null;
     /**
-     * `web_access` seulement : service de recherche déclaré par le runtime de l'org (`staan`, `mojeek`, `searxng`,
-     * `brave`) ; `null` si le runtime n'en a déclaré aucun (ou n'est pas encore connecté).
+     * `web_access` seulement : service de recherche de l'org (`staan`, `mojeek`, `searxng`, `brave`, `linkup`) : celui déclaré
+     * par le runtime actif, sinon celui de Synco ; `null` si aucun.
      */
     provider?: WebProvider | null;
+    /**
+     * `web_access` seulement : par où passent les recherches. `runtime` : l'org a un runtime actif, il est le seul
+     * chemin ; `api` : par les serveurs de Synco ; `null` : aucun chemin (pas de runtime, Synco sans service).
+     */
+    via?: 'runtime' | 'api' | null;
 }
 
 /** Services de recherche connus (synco_ai_runtime/docs/plan/10 §4.2) ; tout autre nom est ignoré. */
-export const WEB_PROVIDERS = ['staan', 'mojeek', 'searxng', 'brave'] as const;
+export const WEB_PROVIDERS = ['staan', 'mojeek', 'searxng', 'brave', 'linkup'] as const;
 export type WebProvider = (typeof WEB_PROVIDERS)[number];
 const isWebProvider = (v: unknown): v is WebProvider => typeof v === 'string' && (WEB_PROVIDERS as readonly string[]).includes(v);
 
@@ -59,6 +64,7 @@ export function webProviderLabel(p: WebProvider | null | undefined): string {
         case 'mojeek': return 'Mojeek';
         case 'searxng': return "l'instance SearXNG de votre organisation";
         case 'brave': return 'Brave Search';
+        case 'linkup': return 'Linkup';
         default: return 'le service de recherche choisi par votre organisation';
     }
 }
@@ -202,7 +208,10 @@ export async function fetchMyFeatures(api: ApiPort, orgId: string): Promise<MyFe
             enabled: r.enabled === true,
             warningVersion: typeof r.warningVersion === 'number' ? r.warningVersion : null,
         };
-        if (f.feature === 'web_access') f.provider = isWebProvider(r.provider) ? r.provider : null;
+        if (f.feature === 'web_access') {
+            f.provider = isWebProvider(r.provider) ? r.provider : null;
+            f.via = r.via === 'runtime' || r.via === 'api' ? r.via : null;
+        }
         return f;
     });
 }

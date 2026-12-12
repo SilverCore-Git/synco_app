@@ -85,9 +85,15 @@ const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome'
  * sous-traitant (12 §11.3, catalogue L14 §8.9). Le choix du service se fait dans la configuration du runtime.
  */
 const webProvider = ref<WebProvider | null | undefined>(undefined);
+/** Chemin des recherches : le runtime actif de l'org s'il y en a un, sinon les serveurs de Synco. */
+const webVia = ref<'runtime' | 'api' | null>(null);
 const webNote = computed(() => {
     if (webProvider.value === undefined) return undefined;
-    if (webProvider.value === null) return "Votre runtime n'a déclaré aucun service de recherche : tant qu'il n'en a pas, l'agent ne peut pas chercher sur internet, même autorisé.";
+    if (webVia.value === 'api' && webProvider.value) {
+        return `Sans runtime, les recherches passent par les serveurs de Synco, qui les envoient à ${webProviderLabel(webProvider.value)}. Les pages lues voient l'adresse de Synco, jamais celle des membres. Si vous installez un runtime, elles passeront uniquement par lui.`;
+    }
+    if (webVia.value === 'runtime' && webProvider.value === null) return "Votre runtime n'a déclaré aucun service de recherche : tant qu'il n'en a pas, l'agent ne peut pas chercher sur internet, même autorisé.";
+    if (webProvider.value === null) return "Aucun service de recherche n'est disponible pour l'instant : l'agent ne peut pas chercher sur internet, même autorisé.";
     return `Les recherches partent chez ${webProviderLabel(webProvider.value)}, choisi dans la configuration de votre runtime. Ouvrir l'accès web revient à l'accepter comme sous-traitant de votre organisation (son contrat de traitement des données est à signer par vous).`;
 });
 
@@ -104,7 +110,11 @@ const load = async () => {
         policies.value = FEATURES.flatMap(f => all.filter(p => p.feature === f));
         // Lecture du service sans bloquer les cartes : en cas d'échec, pas de précision affichée.
         void fetchMyFeatures(deps.api, orgId.value)
-            .then(f => { webProvider.value = f.find(x => x.feature === 'web_access')?.provider ?? null; })
+            .then(f => {
+                const web = f.find(x => x.feature === 'web_access');
+                webProvider.value = web?.provider ?? null;
+                webVia.value = web?.via ?? null;
+            })
             .catch(() => { webProvider.value = undefined; });
     } catch {
         loadError.value = true;

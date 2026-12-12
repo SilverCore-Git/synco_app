@@ -30,14 +30,14 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     { id: 'gateway', name: 'Passerelle Synco AI (auto-hébergée)', icon: 'bi-hdd-network', category: 'local', regime: 'client', needsKey: false,
         desc: 'Votre propre Synco AI Gateway devant un Ollama que vous contrôlez : la boucle d\'agent tourne dans votre navigateur, la passerelle ne fait que relayer le modèle (accès par ticket court, aucune clé à distribuer).' },
     { id: 'openai', name: 'OpenAI', icon: 'bi-stars', category: 'cloud', regime: 'server', needsKey: true,
-        defaultModel: 'gpt-4o-mini', recommendedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o3-mini'],
-        desc: 'Modèles cloud de pointe (GPT-4o, GPT-4o-mini).' },
+        defaultModel: 'gpt-5-mini', recommendedModels: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini'],
+        desc: 'Modèles cloud de pointe (GPT-5 et suivants).' },
     { id: 'gemini', name: 'Google Gemini', icon: 'bi-google', category: 'cloud', regime: 'server', needsKey: true,
-        defaultModel: 'gemini-1.5-flash', recommendedModels: ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash'],
-        desc: 'Modèles très rapides et puissants (1.5 Pro, Flash).' },
+        defaultModel: 'gemini-2.5-flash', recommendedModels: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+        desc: 'Modèles très rapides et puissants (Gemini Pro, Flash).' },
     { id: 'mistral', name: 'Mistral AI', icon: 'bi-wind', category: 'cloud', regime: 'server', needsKey: true,
-        defaultModel: 'pixtral-12b-2409', recommendedModels: ['pixtral-12b-2409', 'mistral-large-latest', 'mistral-small-latest'],
-        desc: 'Modèles souverains européens (Mistral Large, Pixtral).' },
+        defaultModel: 'mistral-medium-latest', recommendedModels: ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'],
+        desc: 'Modèles souverains européens (Mistral Large, Medium, Small).' },
     { id: 'anthropic', name: 'Anthropic (Claude)', icon: 'bi-asterisk', category: 'cloud', regime: 'server', needsKey: true,
         defaultModel: 'claude-sonnet-5-5', recommendedModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
         desc: 'Les modèles Claude (Haiku, Sonnet, Opus) : raisonnement, code et textes longs.' },
@@ -58,10 +58,35 @@ export interface AiProviderEntry {
     lightModelId?: string;
     /** Palier `strong` (facultatif ; absent = `main`). */
     strongModelId?: string;
+    /** Modèles que les membres peuvent choisir ; contient toujours `modelId` (le défaut) et les paliers. */
+    models?: string[];
     endpointUrl?: string;
     gatewayUrl?: string;
     hasApiKey?: boolean;
 }
+
+/** Nombre de modèles autorisés par fournisseur (miroir de l'API). */
+export const MAX_MODELS = 50;
+const MODEL_ID = /^[^\s\u0000-\u001f]{1,200}$/;
+
+/**
+ * Liste des modèles autorisés, miroir de `cleanEntry` de l'API : liste valide sans doublon, puis le défaut et les paliers
+ * s'ils n'y sont pas. Ancien format sans liste : le défaut et les paliers seulement.
+ */
+export const modelListOf = (raw: { models?: unknown; modelId?: unknown; lightModelId?: unknown; strongModelId?: unknown } | undefined): string[] => {
+    const out: string[] = [];
+    if (Array.isArray(raw?.models)) {
+        for (const m of raw.models) {
+            const id = typeof m === 'string' ? m.trim() : '';
+            if (MODEL_ID.test(id) && !out.includes(id)) out.push(id);
+            if (out.length >= MAX_MODELS) break;
+        }
+    }
+    for (const m of [raw?.modelId ?? out[0], raw?.lightModelId, raw?.strongModelId]) {
+        if (typeof m === 'string' && m && !out.includes(m)) out.push(m);
+    }
+    return out;
+};
 
 /**
  * Types de fournisseur qu'un membre peut ajouter lui-même (15 §12.2). Liste extensible : un nouveau type
@@ -95,15 +120,20 @@ const normalizePersonal = (raw: any): PersonalProvidersConfig | undefined => {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
-const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => ({
-    enabled: forceEnabled || raw?.enabled === true,
-    ...(str(raw?.modelId) && { modelId: str(raw.modelId) }),
-    ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
-    ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
-    ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
-    ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
-    ...(raw?.hasApiKey === true && { hasApiKey: true }),
-});
+const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => {
+    const models = modelListOf(raw);
+    const modelId = str(raw?.modelId) ?? models[0];
+    return {
+        enabled: forceEnabled || raw?.enabled === true,
+        ...(modelId && { modelId }),
+        ...(models.length && { models }),
+        ...(str(raw?.lightModelId) && { lightModelId: str(raw.lightModelId) }),
+        ...(str(raw?.strongModelId) && { strongModelId: str(raw.strongModelId) }),
+        ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
+        ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
+        ...(raw?.hasApiKey === true && { hasApiKey: true }),
+    };
+};
 
 export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
     const reasoningEffort: ReasoningEffort = isReasoningEffort(raw?.reasoningEffort) ? raw.reasoningEffort : 'medium';
@@ -125,17 +155,88 @@ export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
 export const enabledProviderIds = (cfg: NormalizedAiConfig): AiProviderId[] =>
     AI_PROVIDER_IDS.filter(id => cfg.providers[id]?.enabled);
 
-export interface AiUserPrefs {
-    provider?: AiProviderId;
-    reasoningEffort?: ReasoningEffort;
+/**
+ * Choix d'un fournisseur personnel du membre (15 §12.5) : `personal:<id>`, stocké tel quel dans `ai_provider_<orgId>` et
+ * envoyé tel quel à l'API (`provider`). Un ancien client le lit comme un identifiant inconnu et retombe sur le défaut de l'org.
+ */
+export const PERSONAL_CHOICE_PREFIX = 'personal:';
+export type PersonalChoice = `personal:${string}`;
+export type AiProviderChoice = AiProviderId | PersonalChoice;
+export const personalChoice = (id: string): PersonalChoice => `${PERSONAL_CHOICE_PREFIX}${id}`;
+export const personalIdOfChoice = (v: unknown): string | null =>
+    typeof v === 'string' && v.startsWith(PERSONAL_CHOICE_PREFIX) && v.length > PERSONAL_CHOICE_PREFIX.length && v.length <= PERSONAL_CHOICE_PREFIX.length + 200
+        ? v.slice(PERSONAL_CHOICE_PREFIX.length)
+        : null;
+export const isProviderChoice = (v: unknown): v is AiProviderChoice => isProviderId(v) || personalIdOfChoice(v) !== null;
+
+/** Fournisseur personnel utilisable maintenant (actif, type permis, réglages complets) : jamais la clé. */
+export interface UsablePersonalProvider {
+    id: string;
+    kind: PersonalProviderKind;
+    label: string;
+    modelId: string;
+    models?: string[];
+    lightModelId?: string;
+    strongModelId?: string;
+    endpointUrl?: string;
+    gatewayUrl?: string;
 }
+
+export interface AiUserPrefs {
+    provider?: AiProviderChoice;
+    reasoningEffort?: ReasoningEffort;
+    /** Modèle choisi par fournisseur (clé : le choix, `openai` ou `personal:<id>`). */
+    models?: Record<string, string>;
+}
+
+/** Modèle effectif : celui choisi par le membre pour ce fournisseur s'il est encore autorisé, sinon le défaut. */
+export const resolveEffectiveModel = (
+    entry: { modelId?: string; models?: string[] } | undefined, choice: string, prefs: AiUserPrefs,
+): string | undefined => {
+    const picked = prefs.models?.[choice];
+    if (picked && (entry?.models ?? []).includes(picked)) return picked;
+    return entry?.modelId;
+};
+
+/** Lecture tolérante du réglage `ai_model_<orgId>` (JSON `{ choix: modèle }`) ; illisible = {}. */
+export const parseModelPrefs = (raw: unknown): Record<string, string> => {
+    if (typeof raw !== 'string' || !raw) return {};
+    try {
+        const v = JSON.parse(raw);
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+        return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string' && MODEL_ID.test(e[1])).slice(0, 100));
+    } catch {
+        return {};
+    }
+};
 
 /** Provider réellement utilisé : le choix de l'utilisateur s'il est encore activé, sinon le défaut de l'org. */
 export const resolveEffectiveProvider = (cfg: NormalizedAiConfig, prefs: AiUserPrefs, override?: AiProviderId | null): AiProviderId => {
     for (const candidate of [override, prefs.provider]) {
-        if (candidate && cfg.providers[candidate]?.enabled) return candidate;
+        if (isProviderId(candidate) && cfg.providers[candidate]?.enabled) return candidate;
     }
     return cfg.defaultProvider;
+};
+
+/** `provider` : le type qui pilote la conversation (régime, boucle) ; `personal` : la ligne du membre, sinon null. */
+export interface EffectiveProvider {
+    provider: AiProviderId;
+    personal: UsablePersonalProvider | null;
+}
+
+/**
+ * Comme `resolveEffectiveProvider`, avec les fournisseurs personnels (15 §12.5) : le choix `personal:<id>` est gardé s'il
+ * figure parmi les fournisseurs utilisables du membre, sinon retombe sur le défaut de l'org. Une conversation rouverte
+ * d'une autre famille (`override`) passe avant, comme pour les fournisseurs de l'org.
+ */
+export const resolveEffectiveChoice = (
+    cfg: NormalizedAiConfig, prefs: AiUserPrefs, personals: readonly UsablePersonalProvider[], override?: AiProviderId | null,
+): EffectiveProvider => {
+    if (override && cfg.providers[override]?.enabled) return { provider: override, personal: null };
+    const pid = personalIdOfChoice(prefs.provider);
+    const personal = pid ? personals.find(p => p.id === pid) : undefined;
+    if (personal) return { provider: personal.kind, personal };
+    return { provider: resolveEffectiveProvider(cfg, prefs), personal: null };
 };
 
 export const resolveEffectiveEffort = (cfg: NormalizedAiConfig, prefs: AiUserPrefs): ReasoningEffort =>

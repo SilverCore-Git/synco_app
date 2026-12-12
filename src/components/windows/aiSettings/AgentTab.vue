@@ -91,7 +91,7 @@
                     <Switch :model-value="webFeature.enabled || askingWeb" @update:model-value="onWebToggle" :class="webToggleBlocked ? 'pointer-events-none opacity-50' : ''" />
                 </div>
                 <p v-if="!webFeature.allowed && !webFeature.enabled" class="text-sm text-(--text2)">Votre organisation n'a pas ouvert l'accès web. Un administrateur peut le faire dans la sécurité de Synco AI.</p>
-                <WebAccessWarning v-if="askingWeb" :provider-name="webProviderLabel(webFeature.provider)" :busy="busy" @cancel="askingWeb = false" @confirm="runEnableWeb" />
+                <WebAccessWarning v-if="askingWeb" :provider-name="webProviderLabel(webFeature.provider)" :via="webFeature.via" :busy="busy" @cancel="askingWeb = false" @confirm="runEnableWeb" />
                 <p v-if="webError" class="text-sm text-red-500" role="alert">{{ webError }}</p>
             </div>
         </section>
@@ -136,6 +136,7 @@ import {
     explainRuntimeError, loadRuntimeAdminView, previousPinnedFingerprint, runtimeDeps, type RuntimeAdminView, type RuntimeProblem,
 } from '@/services/aiRuntimeUi';
 import { autonomyToggleDisabled, redelegateAfterKeyAcceptance } from '@/services/aiAgentRules';
+import { forgetToolManifest } from '@/services/agent/clientAgent';
 import { disableWebAccess, enableWebAccess, fetchMyFeatures, PolicyApiError, webProviderLabel, type MyFeature } from '@/services/aiFeaturePolicies';
 import { autoAcceptLabel, useAutoAcceptTools } from '@/services/aiAutoAccept';
 import { personOf } from '@/views/OrgSpace/views/settings/views/components/policyMembers';
@@ -261,7 +262,8 @@ const webToggleBlocked = computed(() => busy.value || !webFeature.value || (!web
 const webHint = computed(() => {
     const f = webFeature.value;
     if (f?.enabled) return `Activé · recherches envoyées à ${webProviderLabel(f.provider)}. Ce qui semble venir de Synco vous est montré avant l'envoi.`;
-    if (f?.allowed && !onRuntime.value) return "Ne sert que lorsque l'agent tourne sur le runtime de l'organisation.";
+    if (f?.allowed && f.via === 'runtime' && !onRuntime.value) return "Ne sert que lorsque l'agent tourne sur le runtime de l'organisation.";
+    if (f?.allowed && f.via === null) return "Aucun service de recherche n'est disponible pour votre organisation pour l'instant.";
     return "Désactivé · l'agent ne sort jamais de Synco.";
 });
 const WEB_ERRORS: Record<string, string> = {
@@ -277,6 +279,7 @@ const onWebToggle = async (value: boolean) => {
     busy.value = true;
     try {
         await disableWebAccess(deps.api, orgId.value);
+        forgetToolManifest(orgId.value);
         toast.show("Accès web désactivé : l'agent ne cherche plus sur internet.", 'success');
         await refresh();
     } catch (e) {
@@ -292,6 +295,8 @@ const runEnableWeb = async () => {
     try {
         await enableWebAccess(deps.api, orgId.value, version);
         askingWeb.value = false;
+        // Outils web offerts par l'API (mode local) : le manifeste mis en cache est relu au prochain tour.
+        forgetToolManifest(orgId.value);
         toast.show('Accès web activé.', 'success');
         await refresh();
     } catch (e) {

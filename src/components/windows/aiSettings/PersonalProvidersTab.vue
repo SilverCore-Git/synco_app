@@ -77,7 +77,8 @@
                             </div>
                             <p class="text-xs text-(--text2)">{{ kindMeta(p.kind)?.name ?? p.kind }}<template v-if="p.createdAt"> · ajouté le {{ formatDate(p.createdAt) }}</template></p>
                             <div v-if="p.config" class="flex flex-wrap gap-1.5">
-                                <span class="tier"><i class="bi bi-cpu"></i><b>Habituel</b><code>{{ p.config.modelId }}</code></span>
+                                <span class="tier"><i class="bi bi-cpu"></i><b>Par défaut</b><code>{{ p.config.modelId }}</code></span>
+                                <span v-if="(p.config.models?.length ?? 1) > 1" class="tier"><i class="bi bi-collection"></i><b>{{ p.config.models!.length }} modèles</b></span>
                                 <span v-if="p.config.lightModelId" class="tier"><i class="bi bi-lightning-charge"></i><b>Économique</b><code>{{ p.config.lightModelId }}</code></span>
                                 <span v-if="p.config.strongModelId" class="tier"><i class="bi bi-stars"></i><b>Puissant</b><code>{{ p.config.strongModelId }}</code></span>
                             </div>
@@ -151,27 +152,47 @@
                     <input v-model="form.url" type="text" autocomplete="off" class="field" :placeholder="meta.urlField === 'gatewayUrl' ? 'https://ia-gateway.exemple.fr' : 'https://mon-serveur.local:11434/v1'" />
                 </label>
 
-                <label class="block space-y-1.5">
-                    <span class="text-xs font-semibold text-(--text)">Modèle</span>
-                    <input v-model="form.modelId" type="text" class="field font-mono" :placeholder="meta.defaultModel || 'llama3.1:8b'" />
-                </label>
+                <div class="block space-y-1.5">
+                    <div class="flex items-center justify-between gap-3 flex-wrap">
+                        <label class="text-xs font-semibold text-(--text)" for="personal-model-field">Modèles</label>
+                        <button v-if="connectable" type="button" class="text-xs font-medium text-(--primary) hover:underline disabled:opacity-50 disabled:no-underline"
+                            :disabled="!modelKeySource || providerModels.loading.value" @click="loadModels(true)">
+                            <i class="bi bi-arrow-repeat mr-1" :class="providerModels.loading.value ? 'animate-spin inline-block' : ''"></i>
+                            {{ providerModels.models.value.length ? 'Actualiser la liste' : `Charger les modèles de ${meta.name}` }}
+                        </button>
+                    </div>
+                    <span class="block text-[11px] text-(--text2)">Vous choisirez parmi ces modèles dans la conversation ; le modèle par défaut sert tant que vous n'en choisissez pas un autre.</span>
+                    <ModelListEditor v-model:models="form.models" v-model:default-model="form.modelId" input-id="personal-model-field"
+                        :options="modelOptions" :placeholder="meta.defaultModel ? `Ex : ${meta.defaultModel}` : 'Ex : llama3.1:8b'" />
+                    <span v-if="connectable && providerModels.error.value" class="block text-[11px] text-red-400">{{ providerModels.error.value }}</span>
+                    <span v-else-if="connectable" class="block text-[11px] text-(--text2)">
+                        {{ providerModels.models.value.length ? `${providerModels.models.value.length} modèles disponibles avec cette clé.` : modelKeySource ? 'Suggestions par défaut.' : 'Collez votre clé pour charger tous les modèles disponibles.' }}
+                        Vous pouvez aussi saisir n'importe quel identifiant.
+                    </span>
+                </div>
 
-                <details class="rounded-xl bg-(--bg2) px-4 py-3" :open="!!(form.lightModelId || form.strongModelId)">
+                <details v-if="form.models.length > 1" class="rounded-xl bg-(--bg2) px-4 py-3" :open="!!(form.lightModelId || form.strongModelId)">
                     <summary class="text-xs font-semibold text-(--text) cursor-pointer"><i class="bi bi-sliders mr-2"></i>Modèles économique et puissant (facultatif)</summary>
                     <p class="text-[11px] text-(--text2) leading-relaxed mt-2">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                         <label class="block space-y-1">
                             <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Économique</span>
-                            <input v-model="form.lightModelId" type="text" class="field font-mono" placeholder="Modèle économique" />
+                            <select v-model="form.lightModelId" class="field font-mono">
+                                <option value="">Identique au modèle choisi</option>
+                                <option v-for="m in form.models" :key="m" :value="m">{{ m }}</option>
+                            </select>
                         </label>
                         <label class="block space-y-1">
                             <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Puissant</span>
-                            <input v-model="form.strongModelId" type="text" class="field font-mono" placeholder="Modèle puissant" />
+                            <select v-model="form.strongModelId" class="field font-mono">
+                                <option value="">Identique au modèle choisi</option>
+                                <option v-for="m in form.models" :key="m" :value="m">{{ m }}</option>
+                            </select>
                         </label>
                     </div>
                 </details>
 
-                <ProviderKeyConnect v-if="connectable" v-model="form.apiKey" :kind="connectable" :org-id="orgId"
+                <ProviderKeyConnect v-if="connectable" v-model="form.apiKey" :kind="connectable" :org-id="orgId" @tested="ok => ok && loadModels(true)"
                     :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'Collez votre clé'" />
 
                 <label v-else-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
@@ -213,10 +234,14 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Popup from '@/components/Popup.vue';
 import ProviderKeyConnect from './ProviderKeyConnect.vue';
+import ModelListEditor from './ModelListEditor.vue';
+import { useProviderModels } from './useProviderModels';
+import type { ModelKeySource } from '@/services/aiPersonalProviders';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { openedOrg } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
+import { setMyPersonalProviders } from '@/services/AIService';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import {
     allowedPersonalKinds, getProviderMeta, isConnectableKind, isProviderId, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, PROVIDER_KEY_PAGES,
@@ -282,6 +307,9 @@ const loadGrants = async () => {
     try { grants.value = await listAlwaysGrants(api, orgId.value); } catch { grantsError.value = true; }
 };
 
+// Le sélecteur de la conversation suit chaque ajout, modification ou suppression faite ici.
+watch(providers, (rows) => { if (orgId.value) setMyPersonalProviders(orgId.value, rows); });
+
 onMounted(() => { void load(); void loadGrants(); });
 watch(orgId, () => { void load(); void loadGrants(); });
 
@@ -293,7 +321,7 @@ const formOpen = ref(false);
 const saving = ref(false);
 const formError = ref('');
 const form = reactive({
-    kind: 'openai' as PersonalProviderKind, label: '', modelId: '', lightModelId: '', strongModelId: '', url: '', apiKey: '', understood: false,
+    kind: 'openai' as PersonalProviderKind, label: '', modelId: '', models: [] as string[], lightModelId: '', strongModelId: '', url: '', apiKey: '', understood: false,
 });
 const meta = computed(() => PERSONAL_KIND_META[form.kind]);
 
@@ -304,14 +332,22 @@ const warningText = computed(() => meta.value.cloud
     ? `Vos conversations Synco AI avec ce fournisseur partent chez ${meta.value.name}, sous votre propre compte. Votre organisation n'a pas de contrat avec lui pour ces données. Les administrateurs Synco AI voient que vous l'avez ajouté et peuvent le bloquer.`
     : `Vos conversations Synco AI avec ce serveur partent à l'adresse ${form.url ? hostOf(form.url) : 'que vous allez saisir'}. S'il n'est pas à vous ou à votre organisation, c'est un service tiers. Les administrateurs Synco AI voient que vous l'avez ajouté et peuvent le bloquer.`);
 
-const onKindChange = () => { form.apiKey = ''; form.url = ''; if (!form.modelId) form.modelId = meta.value.defaultModel ?? ''; };
+/** Liste de départ d'un nouveau fournisseur : le modèle par défaut du type, s'il en a un. */
+const startModels = (k: PersonalProviderKind) => {
+    const d = PERSONAL_KIND_META[k].defaultModel ?? '';
+    form.modelId = d;
+    form.models = d ? [d] : [];
+    form.lightModelId = '';
+    form.strongModelId = '';
+};
+const onKindChange = () => { form.apiKey = ''; form.url = ''; if (!editingId.value) startModels(form.kind); };
 
 const editingId = ref('');
 const openEdit = (p: PersonalProvider) => {
     const m = kindMeta(p.kind);
     if (!m || !p.config) return;
     Object.assign(form, {
-        kind: m.id, label: p.label, modelId: p.config.modelId, lightModelId: p.config.lightModelId ?? '', strongModelId: p.config.strongModelId ?? '',
+        kind: m.id, label: p.label, modelId: p.config.modelId, models: [...(p.config.models ?? [p.config.modelId])], lightModelId: p.config.lightModelId ?? '', strongModelId: p.config.strongModelId ?? '',
         url: (m.urlField && p.config[m.urlField]) || '', apiKey: '', understood: false,
     });
     editingId.value = p.id;
@@ -322,9 +358,9 @@ const openEdit = (p: PersonalProvider) => {
 const openForm = () => {
     editingId.value = '';
     Object.assign(form, {
-        kind: kinds.value[0] ?? 'openai', label: '', modelId: '', lightModelId: '', strongModelId: '', url: '', apiKey: '', understood: false,
+        kind: kinds.value[0] ?? 'openai', label: '', modelId: '', models: [], lightModelId: '', strongModelId: '', url: '', apiKey: '', understood: false,
     });
-    form.modelId = meta.value.defaultModel ?? '';
+    startModels(form.kind);
     formError.value = '';
     formOpen.value = true;
 };
@@ -333,16 +369,42 @@ const connect = (k: ConnectableKind) => {
     if (atLimit.value) return;
     openForm();
     form.kind = k;
-    form.modelId = PERSONAL_KIND_META[k].defaultModel ?? '';
+    startModels(k);
     form.label = `Mon compte ${PROVIDER_KEY_PAGES[k].label}`;
 };
+// Un palier qui pointe vers un modèle retiré de la liste retombe sur le modèle choisi.
+watch(() => form.models, (models) => {
+    if (form.lightModelId && !models.includes(form.lightModelId)) form.lightModelId = '';
+    if (form.strongModelId && !models.includes(form.strongModelId)) form.strongModelId = '';
+});
 const closeForm = () => { formOpen.value = false; form.apiKey = ''; editingId.value = ''; };
+
+// Modèles cloud : lus chez le fournisseur (via synco_api) avec la clé collée, ou la clé enregistrée du fournisseur modifié.
+const providerModels = useProviderModels();
+const editedHasKey = computed(() => !!editingId.value && providers.value.some(p => p.id === editingId.value && p.hasApiKey));
+const modelKeySource = computed<ModelKeySource | null>(() => {
+    if (!connectable.value) return null;
+    if (form.apiKey.trim().length >= 8) return { apiKey: form.apiKey.trim() };
+    if (editedHasKey.value) return { providerId: editingId.value };
+    return null;
+});
+const loadModels = (force = false) => {
+    const source = modelKeySource.value;
+    if (!connectable.value || !orgId.value || !source) return;
+    void providerModels.load(orgId.value, form.kind, meta.value.name, source, force);
+};
+const modelOptions = computed(() => (providerModels.models.value.length ? providerModels.models.value : (isProviderId(form.kind) ? getProviderMeta(form.kind).recommendedModels : undefined) ?? []));
+// Changer de type ou de fournisseur efface la liste ; un fournisseur déjà enregistré charge la sienne (cache de session).
+watch(() => [formOpen.value, form.kind, editingId.value] as const, ([open]) => {
+    providerModels.reset();
+    if (open && editedHasKey.value) loadModels();
+});
 
 const submit = async () => {
     if (saving.value || !form.understood) return;
     const m = meta.value;
     if (!form.label.trim()) return void (formError.value = 'Donnez un nom à ce fournisseur.');
-    if (!form.modelId.trim()) return void (formError.value = 'Indiquez le modèle à utiliser.');
+    if (!form.models.length || !form.modelId.trim()) return void (formError.value = 'Ajoutez au moins un modèle.');
     if (m.urlField && !form.url.trim()) return void (formError.value = "Indiquez l'adresse.");
     if (m.needsKey && !form.apiKey && !editingId.value) return void (formError.value = 'Saisissez votre clé API.');
     saving.value = true;
@@ -353,6 +415,7 @@ const submit = async () => {
                 label: form.label,
                 config: {
                     modelId: form.modelId.trim(),
+                    models: form.models,
                     ...(form.lightModelId.trim() && { lightModelId: form.lightModelId.trim() }),
                     ...(form.strongModelId.trim() && { strongModelId: form.strongModelId.trim() }),
                     ...(m.urlField && { [m.urlField]: form.url.trim() }),
@@ -369,6 +432,7 @@ const submit = async () => {
             label: form.label,
             config: {
                 modelId: form.modelId.trim(),
+                models: form.models,
                 ...(form.lightModelId.trim() && { lightModelId: form.lightModelId.trim() }),
                 ...(form.strongModelId.trim() && { strongModelId: form.strongModelId.trim() }),
                 ...(m.urlField && { [m.urlField]: form.url.trim() }),

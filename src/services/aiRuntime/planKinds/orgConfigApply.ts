@@ -139,24 +139,24 @@ const str = (v: JsonValue | undefined): string => (typeof v === 'string' ? v : '
 
 export type OptInFeature = 'web_access' | 'autonomous_mode';
 /** Montre l'avertissement officiel ; `true` seulement après « J'ai compris » puis « Activer ». */
-export type ShowOptInWarning = (feature: OptInFeature, provider: string | null) => Promise<boolean>;
+export type ShowOptInWarning = (feature: OptInFeature, provider: string | null, via?: 'runtime' | 'api' | null) => Promise<boolean>;
 
 /**
  * `warningVersion` à envoyer pour activer une fonctionnalité (12 §11.3, relecture I3) : rendue SEULEMENT après que
  * l'avertissement officiel versionné a été affiché et accepté sur cet appareil ; refus ou fermeture = rien n'est envoyé.
  */
 export async function acceptedWarningVersion(
-    feature: OptInFeature, me: { warningVersion: number | null; provider?: string | null } | undefined, show: ShowOptInWarning,
+    feature: OptInFeature, me: { warningVersion: number | null; provider?: string | null; via?: 'runtime' | 'api' | null } | undefined, show: ShowOptInWarning,
 ): Promise<number> {
     if (!me?.warningVersion) throw new DeviceNotSentError('feature_not_allowed');
-    if (!(await show(feature, me.provider ?? null))) throw new DeviceNotSentError('warning_declined');
+    if (!(await show(feature, me.provider ?? null, me.via ?? null))) throw new DeviceNotSentError('warning_declined');
     return me.warningVersion;
 }
 
 async function officialWarning(): Promise<ShowOptInWarning> {
     const { showOptInWarning } = await import('@/components/ai/optInWarningHost');
     const { webProviderLabel } = await import('@/services/aiFeaturePolicies');
-    return (feature, provider) => showOptInWarning(feature, webProviderLabel(provider as Parameters<typeof webProviderLabel>[0]));
+    return (feature, provider, via) => showOptInWarning(feature, webProviderLabel(provider as Parameters<typeof webProviderLabel>[0]), via ?? null);
 }
 
 export async function applyConfigAction(kind: ConfigKind, args: JsonObject, orgId: string): Promise<Record<string, string>> {

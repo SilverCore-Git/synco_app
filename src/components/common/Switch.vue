@@ -144,7 +144,7 @@
 
 <template>
   <label class="switch">
-      <input :checked="modelValue" type="checkbox">
+      <input :checked="!!modelValue" type="checkbox" @change="onChange">
       <div class="slider">
           <div class="circle">
               <svg class="cross" xml:space="preserve" style="enable-background:new 0 0 512 512" viewBox="0 0 365.696 365.696" y="0" x="0" height="6" width="6" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -164,7 +164,17 @@
 
 <script lang="ts" setup>
 
-defineProps(['modelValue'])
-defineEmits(['update:modelValue'])
+const props = defineProps<{ modelValue?: boolean }>();
+const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
+
+/**
+ * Interrupteur contrôlé : il demande la nouvelle valeur au parent et garde l'état reçu. Le parent peut refuser,
+ * attendre un avertissement ou un enregistrement : sans réponse, la case native revient à `modelValue`.
+ */
+const onChange = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    emit('update:modelValue', !props.modelValue);
+    input.checked = !!props.modelValue;
+};
 
 </script>

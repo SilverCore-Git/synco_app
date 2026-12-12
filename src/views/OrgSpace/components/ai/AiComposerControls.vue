@@ -3,9 +3,9 @@
         <!-- Menus téléportés dans <body> : au-dessus du dock (colonne 1500, fenêtre 1900, feuille mobile 2000). -->
         <DropDown align="top" contentInerTW="!w-80" :z-index="MENU_Z">
             <template #trigger>
-                <button type="button" class="ctl" :disabled="locked" :title="busy ? 'Impossible de changer pendant une réponse' : `Modèle : ${activeMeta.name}${activeModelLabel ? ' · ' + activeModelLabel : ''}`" aria-label="Choisir le fournisseur et le modèle">
-                    <i class="bi" :class="activeMeta.icon"></i>
-                    <span class="ctl-label">{{ activeMeta.name }}</span>
+                <button type="button" class="ctl" :disabled="locked" :title="busy ? 'Impossible de changer pendant une réponse' : `Modèle : ${activeName}${activeModelLabel ? ' · ' + activeModelLabel : ''}`" aria-label="Choisir le fournisseur et le modèle">
+                    <i class="bi" :class="activeIcon"></i>
+                    <span class="ctl-label">{{ activeName }}</span>
                     <span v-if="activeModelLabel && !compact" class="ctl-sub">{{ activeModelLabel }}</span>
                     <i class="bi bi-chevron-down ctl-caret"></i>
                 </button>
@@ -14,15 +14,23 @@
                 <p class="menu-title">Fournisseur et modèle</p>
 
                 <template v-for="id in enabledProviders" :key="id">
-                    <button type="button" class="row" :class="activeProvider === id ? 'row-active' : ''" @click="pickProvider(id)">
+                    <button type="button" class="row" :class="activeChoice === id ? 'row-active' : ''" @click="pickProvider(id)">
                         <i class="bi text-base w-5 text-center text-(--text2)" :class="metaOf(id).icon"></i>
                         <span class="flex-1 min-w-0 text-left">
                             <span class="block text-xs font-semibold truncate">{{ metaOf(id).name }}</span>
                             <span class="block text-[11px] text-(--text2) truncate">{{ subtitleOf(id) }}</span>
                         </span>
                         <span v-if="id === defaultProvider" class="badge">Défaut</span>
-                        <i v-if="activeProvider === id" class="bi bi-check-lg text-(--primary)"></i>
+                        <i v-if="activeChoice === id" class="bi bi-check-lg text-(--primary)"></i>
                     </button>
+
+                    <div v-if="id !== 'local' && modelsOf(id).length > 1" class="ml-5 pl-3 border-l border-(--border-color) mb-1">
+                        <button v-for="m in modelsOf(id)" :key="m" type="button" class="row" :class="activeChoice === id && activeModel === m ? 'row-active' : ''" @click="pickModel(id, m)">
+                            <span class="flex-1 min-w-0 text-left text-xs font-mono truncate" :title="m">{{ m }}</span>
+                            <span v-if="m === defaultModelOf(id)" class="badge">Défaut</span>
+                            <i v-if="activeChoice === id && activeModel === m" class="bi bi-check-lg text-(--primary)"></i>
+                        </button>
+                    </div>
 
                     <div v-if="id === 'local'" class="ml-5 pl-3 border-l border-(--border-color) mb-1">
                         <button v-for="m in availableModels" :key="m.id" type="button" class="row" :class="activeProvider === 'local' && localLLM.selectedModelId.value === m.id ? 'row-active' : ''" @click="pickLocalModel(m.id)">
@@ -34,6 +42,28 @@
                             <i v-if="activeProvider === 'local' && localLLM.selectedModelId.value === m.id" class="bi bi-check-lg text-(--primary)"></i>
                         </button>
                     </div>
+                </template>
+
+                <!-- Fournisseurs ajoutés par le membre (15 §12.7), séparés de ceux de l'org. -->
+                <template v-if="personalProviders.length">
+                    <p class="menu-title mt-1 border-t border-(--border-color) pt-2">Mes fournisseurs</p>
+                    <template v-for="p in personalProviders" :key="p.id">
+                        <button type="button" class="row" :class="activeChoice === personalChoice(p.id) ? 'row-active' : ''" @click="pickProvider(personalChoice(p.id))">
+                            <i class="bi text-base w-5 text-center text-(--text2)" :class="PERSONAL_KIND_META[p.kind].icon"></i>
+                            <span class="flex-1 min-w-0 text-left">
+                                <span class="block text-xs font-semibold truncate">{{ p.label }}</span>
+                                <span class="block text-[11px] text-(--text2) truncate">{{ PERSONAL_KIND_META[p.kind].name }} · {{ activeChoice === personalChoice(p.id) ? activeModel : p.modelId }}</span>
+                            </span>
+                            <i v-if="activeChoice === personalChoice(p.id)" class="bi bi-check-lg text-(--primary)"></i>
+                        </button>
+                        <div v-if="(p.models?.length ?? 0) > 1" class="ml-5 pl-3 border-l border-(--border-color) mb-1">
+                            <button v-for="m in p.models" :key="m" type="button" class="row" :class="activeChoice === personalChoice(p.id) && activeModel === m ? 'row-active' : ''" @click="pickModel(personalChoice(p.id), m)">
+                                <span class="flex-1 min-w-0 text-left text-xs font-mono truncate" :title="m">{{ m }}</span>
+                                <span v-if="m === p.modelId" class="badge">Défaut</span>
+                                <i v-if="activeChoice === personalChoice(p.id) && activeModel === m" class="bi bi-check-lg text-(--primary)"></i>
+                            </button>
+                        </div>
+                    </template>
                 </template>
             </template>
         </DropDown>
@@ -67,12 +97,13 @@ import { computed, onMounted } from 'vue';
 import DropDown from '@/components/DropDown.vue';
 import RuntimeSwitchControl from './RuntimeSwitchControl.vue';
 import { useToast } from '@/composables/useToast';
-import { openedOrg } from '@/assets/var';
 import { localLLM, availableModels } from '@/services/LocalLLMService';
 import {
-    aiActiveProvider, aiDefaultProvider, aiEffort, aiEnabledProviders, aiPrefsReady, setActiveProvider, setReasoningEffort,
+    aiActiveChoice, aiActiveModel, aiActiveProvider, aiDefaultProvider, aiEffort, aiEnabledProviders, aiPersonalProviders, aiPrefsReady, aiService,
+    refreshMyPersonalProviders, setActiveModel, setActiveProvider, setReasoningEffort,
 } from '@/services/AIService';
-import { getProviderMeta, type AiProviderId, type ReasoningEffort } from '@/services/aiProviders';
+import { getProviderMeta, personalChoice, type AiProviderChoice, type AiProviderId, type ReasoningEffort } from '@/services/aiProviders';
+import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
 const props = defineProps<{ busy?: boolean; /** Panneau étroit (dock) : le modèle sans son sous-titre. */ compact?: boolean }>();
 /** Au-dessus du dock (fenêtre agrandie 1900, feuille mobile 2000) et des Popup (2000). */
@@ -85,27 +116,36 @@ const toast = useToast();
 // Pour afficher le modèle local recommandé dans la liste dès son ouverture (le diagnostic matériel est mis en cache).
 onMounted(() => {
     if (aiEnabledProviders.value.includes('local')) localLLM.prepare();
+    // Un fournisseur ajouté depuis un autre appareil apparaît sans recharger l'app.
+    void refreshMyPersonalProviders();
 });
 
 const activeProvider = aiActiveProvider;
+const activeChoice = aiActiveChoice;
+const personalProviders = aiPersonalProviders;
 const defaultProvider = aiDefaultProvider;
 const enabledProviders = aiEnabledProviders;
 const effort = aiEffort;
 
 const metaOf = getProviderMeta;
 const activeMeta = computed(() => getProviderMeta(activeProvider.value));
+const activePersonal = computed(() => aiService.effective.personal);
+const activeName = computed(() => activePersonal.value?.label ?? activeMeta.value.name);
+const activeIcon = computed(() => (activePersonal.value ? PERSONAL_KIND_META[activePersonal.value.kind].icon : activeMeta.value.icon));
 
-const modelIdOf = (id: AiProviderId): string =>
-    openedOrg.value?.activeModules?.aiConfig?.providers?.[id]?.modelId
-    || (openedOrg.value?.activeModules?.aiConfig?.provider === id ? openedOrg.value.activeModules.aiConfig.modelId : '')
-    || '';
+const activeModel = aiActiveModel;
+const defaultModelOf = (id: AiProviderId): string => aiService.orgConfig.providers[id]?.modelId ?? '';
+const modelsOf = (id: AiProviderId): string[] => aiService.orgConfig.providers[id]?.models ?? [];
 
 const subtitleOf = (id: AiProviderId): string => {
     if (id === 'local') return localLLM.selectedModel.value?.name || 'Sur votre carte graphique';
-    return modelIdOf(id) || (getProviderMeta(id).category === 'cloud' ? 'Cloud' : 'Auto-hébergé');
+    const model = activeChoice.value === id ? activeModel.value : defaultModelOf(id);
+    const count = modelsOf(id).length;
+    if (model) return count > 1 ? `${model} · ${count} modèles` : model;
+    return getProviderMeta(id).category === 'cloud' ? 'Cloud' : 'Auto-hébergé';
 };
 
-const activeModelLabel = computed(() => subtitleOf(activeProvider.value));
+const activeModelLabel = computed(() => (activeProvider.value === 'local' ? subtitleOf('local') : activeModel.value ?? ''));
 
 const levels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
     { id: 'low', name: 'Bas', desc: 'Réponses rapides et directes, moins de tokens consommés.' },
@@ -114,9 +154,19 @@ const levels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
 ];
 const currentLevel = computed(() => levels.find(l => l.id === effort.value) ?? levels[1]!);
 
-const pickProvider = (id: AiProviderId) => {
-    if (id === activeProvider.value) return;
+const pickProvider = (id: AiProviderChoice) => {
+    if (id === activeChoice.value) return;
     const outcome = setActiveProvider(id);
+    if (outcome === 'forked') {
+        toast.show('Le texte de la conversation est repris dans une nouvelle session ; l\'ancienne reste dans l\'historique.', 'info', 5000);
+    } else if (outcome === 'new') {
+        toast.show('Nouvelle conversation : ce fournisseur ne peut pas reprendre la précédente, qui reste dans l\'historique.', 'info', 5000);
+    }
+};
+
+const pickModel = (choice: AiProviderChoice, modelId: string) => {
+    if (choice === activeChoice.value && modelId === activeModel.value) return;
+    const outcome = setActiveModel(choice, modelId);
     if (outcome === 'forked') {
         toast.show('Le texte de la conversation est repris dans une nouvelle session ; l\'ancienne reste dans l\'historique.', 'info', 5000);
     } else if (outcome === 'new') {

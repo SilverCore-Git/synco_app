@@ -16,7 +16,7 @@ function close(): void {
     m.el.remove();
 }
 
-export function showOptInWarning(feature: 'web_access' | 'autonomous_mode', providerName: string): Promise<boolean> {
+export function showOptInWarning(feature: 'web_access' | 'autonomous_mode', providerName: string, via: 'runtime' | 'api' | null = null): Promise<boolean> {
     mounted?.cancel();
     close();
     return new Promise(resolve => {
@@ -24,7 +24,7 @@ export function showOptInWarning(feature: 'web_access' | 'autonomous_mode', prov
         const finish = (ok: boolean) => { if (done) return; done = true; close(); resolve(ok); };
         const el = document.createElement('div');
         document.body.appendChild(el);
-        const app = createApp(OptInWarningDialog, { feature, providerName, onConfirm: () => finish(true), onCancel: () => finish(false) });
+        const app = createApp(OptInWarningDialog, { feature, providerName, via, onConfirm: () => finish(true), onCancel: () => finish(false) });
         mounted = { app, el, cancel: () => finish(false) };
         app.mount(el);
     });

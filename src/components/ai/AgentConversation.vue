@@ -212,8 +212,8 @@
               :tool="pendingAction.tool"
               :org-id="orgId"
               :session-id="activeSessionId"
-              :guard="webGuard"
-              :guard-state="webGuardState"
+              :guard="isRuntime ? webGuard : (localWebGuards[pendingAction.tool.toolCallId] ?? null)"
+              :guard-state="isRuntime ? webGuardState : localWebGuardState(pendingAction.tool)"
               @accept="acceptPendingAction()"
               @always-accept="acceptPendingAction(true)"
               @reject="rejectPendingAction()"
@@ -305,7 +305,9 @@ import { connectRuntimeConversation } from '@/services/aiRuntime/conversation/co
 import { linkBanner, statusLabel, isBusyStatus } from '@/services/aiRuntime/conversation/status';
 import type { TranscriptMessage } from '@/services/aiRuntime/conversation/transcript';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
-import { isWebGuardTool } from '@/services/aiRuntime/conversation/webGuard';
+import { isWebGuardTool, type WebGuard } from '@/services/aiRuntime/conversation/webGuard';
+import { isApiWebTool, runApiWebTool } from '@/services/agent/web/apiWebTools';
+import { checkWebCall, toWebGuard } from '@/services/agent/web/localWebCheck';
 import { useWebGuard } from '@/services/aiRuntime/conversation/useWebGuard';
 import { fetchPendingToolCall } from '@/services/aiRuntime/conversation/wiring';
 import { openConversationKey } from '@/services/aiRuntime';
@@ -705,6 +707,16 @@ const consumeAgentStream = async (generator: AsyncGenerator<AgentEvent, void, un
     } else if (ev.type === 'tool_call_pending') {
       upsertToolPart(idx, ev.toolCallId, { name: ev.name, args: ev.args, status: 'pending', category: 'server', mutating: true });
       if (autoAcceptTools.value.has(ev.name) && !neverAutoTool(ev.name)) { await autoDecide(idx, ev.toolCallId, turn); return; }
+    } else if (ev.type === 'tool_call_client_required' && !isRuntime.value && isApiWebTool(ev.name)) {
+      // Recherche web par l'API (org sans runtime) : garde de fuite et provenance de l'appareil AVANT tout envoi.
+      // Motif trouvé : l'utilisateur voit le texte exact et confirme ; sinon, exécution comme un outil non mutant.
+      const check = await checkWebCall(props.orgId, ev.name, ev.args, ev.toolCallId, messages.value);
+      const confirm = check.kind === 'confirm';
+      if (confirm) localWebGuards.value = { ...localWebGuards.value, [ev.toolCallId]: toWebGuard(check) };
+      upsertToolPart(idx, ev.toolCallId, {
+        name: ev.name, args: ev.args, status: confirm ? 'pending' : 'executing', category: 'client', mutating: false, interactive: false,
+      });
+      if (!confirm) { await autoDecide(idx, ev.toolCallId, turn); return; }
     } else if (ev.type === 'tool_call_client_required') {
       upsertToolPart(idx, ev.toolCallId, {
         name: ev.name, args: ev.args,
@@ -750,9 +762,20 @@ const toLlmSearchHit = (hit: IndexHit) => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- arguments d'outil décidés par le modèle, vérifiés par chaque outil
 type ToolArgs = any;
 
+/** Motifs de la garde web de l'appareil par appel (recherche web par l'API), affichés par la barre de décision. */
+const localWebGuards = ref<Record<string, WebGuard>>({});
+
 /** Exécute dans l'appareil les outils de catégorie 'client' (contenu E2EE réel ou cérémonie de clé). */
-const executeClientTool = async (name: string, args: ToolArgs, clientValue?: string): Promise<unknown> => {
+const executeClientTool = async (name: string, args: ToolArgs, clientValue?: string, toolCallId?: string): Promise<unknown> => {
   const orgId = props.orgId;
+
+  // Recherche web par l'API : garde refaite juste avant l'envoi (quotas, arguments) ; une confirmation déjà donnée
+  // par l'utilisateur vaut accord, un refus de la garde n'envoie rien.
+  if (isApiWebTool(name)) {
+    const check = await checkWebCall(orgId, name, args, toolCallId ?? '', messages.value);
+    if (check.kind === 'refuse') return { error: check.code };
+    return runApiWebTool(orgId, name, args);
+  }
 
   // Propose un souvenir sans rien écrire : seule la carte « Retenir », sur un clic, enregistre (PC134).
   if (name === PROPOSE_MEMORY) return proposeMemoryResult(args);
@@ -823,7 +846,7 @@ const decideInTurn = async (toolCall: ToolStep, accept: boolean, assistantMsgInd
     } else {
       try {
         const args = typeof toolCall.args === 'string' ? JSON.parse(toolCall.args || '{}') : toolCall.args;
-        decision = { clientResult: await executeClientTool(toolCall.name, args, clientValue) };
+        decision = { clientResult: await executeClientTool(toolCall.name, args, clientValue, toolCall.toolCallId) };
       } catch (e) {
         decision = { clientResult: { error: (e as Error).message || 'Erreur technique.' } };
       }
@@ -871,6 +894,29 @@ const { guard: webGuard, state: webGuardState } = useWebGuard({
   fetchPending: async () => (activeSessionId.value ? fetchPendingToolCall(props.orgId, activeSessionId.value) : null),
   openKey: () => openConversationKey(runtimeDeps(), props.orgId, activeSessionId.value!),
 });
+
+/**
+ * Recherche web par l'API : une attente retrouvée sans ses motifs (conversation rechargée) est revérifiée avant
+ * d'être confirmable ; tant que la vérification n'a pas abouti, « Envoyer » reste désactivé.
+ */
+const localWebGuardErrors = ref<Record<string, true>>({});
+const localWebGuardState = (tool: ToolStep): 'loading' | 'ready' | 'none' | 'error' => {
+  if (!isApiWebTool(tool.name)) return 'none';
+  if (localWebGuards.value[tool.toolCallId]) return 'ready';
+  return localWebGuardErrors.value[tool.toolCallId] ? 'error' : 'loading';
+};
+watch(
+  () => (!isRuntime.value && pendingAction.value && isApiWebTool(pendingAction.value.tool.name) && !localWebGuards.value[pendingAction.value.tool.toolCallId]
+    ? pendingAction.value.tool : null),
+  async (tool) => {
+    if (!tool) return;
+    const args = typeof tool.args === 'string' ? (() => { try { return JSON.parse(tool.args || '{}'); } catch { return {}; } })() : tool.args;
+    const check = await checkWebCall(props.orgId, tool.name, args, tool.toolCallId, messages.value);
+    if (check.kind === 'refuse') localWebGuardErrors.value = { ...localWebGuardErrors.value, [tool.toolCallId]: true };
+    else localWebGuards.value = { ...localWebGuards.value, [tool.toolCallId]: check.kind === 'confirm' ? toWebGuard(check) : { reasons: [], spans: [] } };
+  },
+  { immediate: true },
+);
 
 /** Seul chemin d'une décision (page et dock) : surface active, attente consommée une fois (decision.ts). */
 const decider = createDecider<ToolStep>({

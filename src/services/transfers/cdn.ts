@@ -18,7 +18,7 @@ export { FileChangedError, type DownloadTicket } from './cdnHttp';
  * révoqué) déclenche un renouvellement puis une seule nouvelle tentative.
  */
 
-async function apiJson(path: string, init: RequestInit = {}): Promise<any> {
+async function apiJson(path: string, init: RequestInit & { localRateLimit?: boolean } = {}): Promise<any> {
     const res = await sfetch(path, init);
     const text = await res.text();
     if (!res.ok) throw readError(res.status, text);
@@ -81,9 +81,10 @@ export class CdnUpload {
     /** Ouvre le transfert auprès de l'API (droits, quota) puis la session côté CDN. */
     static async open(request: UploadRequest, signal: AbortSignal): Promise<CdnUpload> {
         const { create, replaceFileId, expectedBlobId, planHeader, ...content } = request;
+        // 429 (« envois simultanés ») : l'erreur reste sur ce transfert, sans figer toute l'app (RateLimitOverlay).
         const ticket: UploadTicket = replaceFileId
-            ? await apiJson(`/api/cdn/transfers/uploads/replace/${replaceFileId}`, { method: 'POST', body: JSON.stringify({ ...content, ...(expectedBlobId ? { expectedBlobId } : {}) }), signal, ...(planHeader ? { headers: { 'X-Synco-Plan': planHeader } } : {}) })
-            : await apiJson('/api/cdn/transfers/uploads', { method: 'POST', body: JSON.stringify({ ...create, ...content }), signal, ...(planHeader ? { headers: { 'X-Synco-Plan': planHeader } } : {}) });
+            ? await apiJson(`/api/cdn/transfers/uploads/replace/${replaceFileId}`, { method: 'POST', body: JSON.stringify({ ...content, ...(expectedBlobId ? { expectedBlobId } : {}) }), signal, localRateLimit: true, ...(planHeader ? { headers: { 'X-Synco-Plan': planHeader } } : {}) })
+            : await apiJson('/api/cdn/transfers/uploads', { method: 'POST', body: JSON.stringify({ ...create, ...content }), signal, localRateLimit: true, ...(planHeader ? { headers: { 'X-Synco-Plan': planHeader } } : {}) });
         const upload = new CdnUpload(ticket);
         try {
             await upload.request('POST', '/v1/uploads', signal);
