@@ -41,10 +41,15 @@ export interface MyFeature {
     enabled: boolean;
     warningVersion: number | null;
     /**
-     * `web_access` seulement : service de recherche déclaré par le runtime de l'org (`staan`, `mojeek`, `searxng`,
-     * `brave`) ; `null` si le runtime n'en a déclaré aucun (ou n'est pas encore connecté).
+     * `web_access` seulement : service de recherche de l'org (`staan`, `mojeek`, `searxng`, `brave`) : celui déclaré
+     * par le runtime actif, sinon celui de Synco ; `null` si aucun.
      */
     provider?: WebProvider | null;
+    /**
+     * `web_access` seulement : par où passent les recherches. `runtime` : l'org a un runtime actif, il est le seul
+     * chemin ; `api` : par les serveurs de Synco ; `null` : aucun chemin (pas de runtime, Synco sans service).
+     */
+    via?: 'runtime' | 'api' | null;
 }
 
 /** Services de recherche connus (synco_ai_runtime/docs/plan/10 §4.2) ; tout autre nom est ignoré. */
@@ -202,7 +207,10 @@ export async function fetchMyFeatures(api: ApiPort, orgId: string): Promise<MyFe
             enabled: r.enabled === true,
             warningVersion: typeof r.warningVersion === 'number' ? r.warningVersion : null,
         };
-        if (f.feature === 'web_access') f.provider = isWebProvider(r.provider) ? r.provider : null;
+        if (f.feature === 'web_access') {
+            f.provider = isWebProvider(r.provider) ? r.provider : null;
+            f.via = r.via === 'runtime' || r.via === 'api' ? r.via : null;
+        }
         return f;
     });
 }

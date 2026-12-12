@@ -66,6 +66,17 @@
                         </div>
                     </section>
 
+                    <section class="space-y-4">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
+                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
+                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches passent
+                            par les serveurs de Synco ; avec un runtime, uniquement par lui. Chaque membre autorisé l'active ensuite
+                            lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
+                        </p>
+                        <!-- La même politique que dans Sécurité (« Accès web »), réglable aussi ici. -->
+                        <AISecuritySettings :features="['web_access']" embedded />
+                    </section>
+
                     <section class="space-y-6">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
@@ -137,6 +148,7 @@ import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
+import AISecuritySettings from './AISecuritySettings.vue';
 import {
     AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';

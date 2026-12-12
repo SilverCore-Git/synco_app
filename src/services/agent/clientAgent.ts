@@ -68,6 +68,12 @@ const manifestVersions = new Map<string, string>();
 /** Version (SHA-256) du manifeste chargé pour cette org, si l'API en a donné une. */
 export const toolManifestVersion = (orgId: string): string | undefined => manifestVersions.get(orgId);
 
+/** Oublie le manifeste de l'org : il dépend de réglages du membre (accès web par l'API) qui viennent de changer. */
+export const forgetToolManifest = (orgId: string): void => {
+    manifests.delete(orgId);
+    manifestVersions.delete(orgId);
+};
+
 export const loadToolManifest = (orgId: string): Promise<AgentToolSpec[]> => {
     let cached = manifests.get(orgId);
     if (!cached) {

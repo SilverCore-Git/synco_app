@@ -10,7 +10,7 @@
                     <p class="mt-0.5 text-sm text-(--text2)">Vous avez accepté ce changement proposé par Synco AI. Lisez l’avertissement : rien n’est activé sans votre accord ici.</p>
                 </div>
             </div>
-            <WebAccessWarning v-if="feature === 'web_access'" :provider-name="providerName" @cancel="emitCancel" @confirm="props.onConfirm?.()" />
+            <WebAccessWarning v-if="feature === 'web_access'" :provider-name="providerName" :via="via" @cancel="emitCancel" @confirm="props.onConfirm?.()" />
             <AutonomyWarning v-else @cancel="emitCancel" @confirm="props.onConfirm?.()" />
         </div>
     </div>
@@ -26,7 +26,7 @@ import WebAccessWarning from '@/components/windows/aiSettings/WebAccessWarning.v
  * fonctionnalité (relecture I3) : mêmes textes et même case « J'ai compris » non précochée que les réglages IA ; la
  * `warningVersion` n'est envoyée qu'après « Activer ». Monté par `optInWarningHost.ts`.
  */
-const props = defineProps<{ feature: 'web_access' | 'autonomous_mode'; providerName: string; onConfirm?: () => void; onCancel?: () => void }>();
+const props = defineProps<{ feature: 'web_access' | 'autonomous_mode'; providerName: string; via?: 'runtime' | 'api' | null; onConfirm?: () => void; onCancel?: () => void }>();
 const titleId = `optin-${Math.random().toString(36).slice(2, 8)}`;
 const emitCancel = () => props.onCancel?.();
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') emitCancel(); };
