@@ -4,7 +4,7 @@
  * membre) : ici on ne lit que `hasApiKey`.
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
-import { PERSONAL_PROVIDER_KINDS, type PersonalProviderKind } from '@/services/aiProviders';
+import { PERSONAL_PROVIDER_KINDS, isPersonalProviderKind, type PersonalProviderKind, type UsablePersonalProvider } from '@/services/aiProviders';
 
 /** Version de l'avertissement d'ajout (miroir de `PERSONAL_PROVIDER_WARNING_VERSION` de l'API). */
 export const PERSONAL_PROVIDER_WARNING_VERSION = 1;
@@ -126,6 +126,39 @@ export async function listMyPersonalProviders(api: ApiPort, orgId: string): Prom
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
     }));
 }
+
+/**
+ * Lignes du membre proposées dans le sélecteur de la conversation : actives, d'un type encore permis par l'org, avec le
+ * nécessaire pour être appelées (clé pour un type cloud, adresse pour `custom`/`gateway`). Les autres restent visibles
+ * dans les réglages seulement.
+ */
+export function usablePersonalProviders(rows: readonly PersonalProvider[], allowedKinds: readonly string[]): UsablePersonalProvider[] {
+    const out: UsablePersonalProvider[] = [];
+    for (const r of rows) {
+        if (r.state !== 'active' || !r.config || !isPersonalProviderKind(r.kind) || !allowedKinds.includes(r.kind)) continue;
+        const meta = PERSONAL_KIND_META[r.kind];
+        if (meta.needsKey && !r.hasApiKey) continue;
+        if (meta.urlField && !r.config[meta.urlField]) continue;
+        out.push({ id: r.id, kind: r.kind, label: r.label || meta.name, ...r.config });
+    }
+    return out;
+}
+
+/**
+ * Adresse de complétion d'un serveur compatible OpenAI saisie par le membre : la base (`…/v1`) ou l'adresse complète.
+ * https seulement, sauf sur la machine elle-même (Ollama local) ; jamais d'identifiants dans l'URL. null = invalide.
+ */
+export const chatCompletionsUrl = (raw: string): string | null => {
+    let url: URL;
+    try { url = new URL(raw.trim()); } catch { return null; }
+    const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return null;
+    if (url.username || url.password) return null;
+    url.hash = '';
+    const path = url.pathname.replace(/\/+$/, '');
+    url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
+    return url.toString();
+};
 
 export async function addPersonalProvider(api: ApiPort, orgId: string, p: NewPersonalProvider): Promise<void> {
     await call(api, 'POST', base(orgId), {

@@ -125,17 +125,64 @@ export const normalizeAiConfig = (raw: any): NormalizedAiConfig => {
 export const enabledProviderIds = (cfg: NormalizedAiConfig): AiProviderId[] =>
     AI_PROVIDER_IDS.filter(id => cfg.providers[id]?.enabled);
 
+/**
+ * Choix d'un fournisseur personnel du membre (15 §12.5) : `personal:<id>`, stocké tel quel dans `ai_provider_<orgId>` et
+ * envoyé tel quel à l'API (`provider`). Un ancien client le lit comme un identifiant inconnu et retombe sur le défaut de l'org.
+ */
+export const PERSONAL_CHOICE_PREFIX = 'personal:';
+export type PersonalChoice = `personal:${string}`;
+export type AiProviderChoice = AiProviderId | PersonalChoice;
+export const personalChoice = (id: string): PersonalChoice => `${PERSONAL_CHOICE_PREFIX}${id}`;
+export const personalIdOfChoice = (v: unknown): string | null =>
+    typeof v === 'string' && v.startsWith(PERSONAL_CHOICE_PREFIX) && v.length > PERSONAL_CHOICE_PREFIX.length && v.length <= PERSONAL_CHOICE_PREFIX.length + 200
+        ? v.slice(PERSONAL_CHOICE_PREFIX.length)
+        : null;
+export const isProviderChoice = (v: unknown): v is AiProviderChoice => isProviderId(v) || personalIdOfChoice(v) !== null;
+
+/** Fournisseur personnel utilisable maintenant (actif, type permis, réglages complets) : jamais la clé. */
+export interface UsablePersonalProvider {
+    id: string;
+    kind: PersonalProviderKind;
+    label: string;
+    modelId: string;
+    lightModelId?: string;
+    strongModelId?: string;
+    endpointUrl?: string;
+    gatewayUrl?: string;
+}
+
 export interface AiUserPrefs {
-    provider?: AiProviderId;
+    provider?: AiProviderChoice;
     reasoningEffort?: ReasoningEffort;
 }
 
 /** Provider réellement utilisé : le choix de l'utilisateur s'il est encore activé, sinon le défaut de l'org. */
 export const resolveEffectiveProvider = (cfg: NormalizedAiConfig, prefs: AiUserPrefs, override?: AiProviderId | null): AiProviderId => {
     for (const candidate of [override, prefs.provider]) {
-        if (candidate && cfg.providers[candidate]?.enabled) return candidate;
+        if (isProviderId(candidate) && cfg.providers[candidate]?.enabled) return candidate;
     }
     return cfg.defaultProvider;
+};
+
+/** `provider` : le type qui pilote la conversation (régime, boucle) ; `personal` : la ligne du membre, sinon null. */
+export interface EffectiveProvider {
+    provider: AiProviderId;
+    personal: UsablePersonalProvider | null;
+}
+
+/**
+ * Comme `resolveEffectiveProvider`, avec les fournisseurs personnels (15 §12.5) : le choix `personal:<id>` est gardé s'il
+ * figure parmi les fournisseurs utilisables du membre, sinon retombe sur le défaut de l'org. Une conversation rouverte
+ * d'une autre famille (`override`) passe avant, comme pour les fournisseurs de l'org.
+ */
+export const resolveEffectiveChoice = (
+    cfg: NormalizedAiConfig, prefs: AiUserPrefs, personals: readonly UsablePersonalProvider[], override?: AiProviderId | null,
+): EffectiveProvider => {
+    if (override && cfg.providers[override]?.enabled) return { provider: override, personal: null };
+    const pid = personalIdOfChoice(prefs.provider);
+    const personal = pid ? personals.find(p => p.id === pid) : undefined;
+    if (personal) return { provider: personal.kind, personal };
+    return { provider: resolveEffectiveProvider(cfg, prefs), personal: null };
 };
 
 export const resolveEffectiveEffort = (cfg: NormalizedAiConfig, prefs: AiUserPrefs): ReasoningEffort =>

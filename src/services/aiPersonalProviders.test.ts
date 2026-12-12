@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type { ApiPort, HttpMethod } from '@/services/aiRuntime/ports';
 import {
-    allowedPersonalKinds, AI_PROVIDERS, isConnectableKind, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, PROVIDER_KEY_PAGES, regimeOf,
+    allowedPersonalKinds, AI_PROVIDERS, isConnectableKind, isProviderChoice, normalizeAiConfig, personalIdOfChoice, PERSONAL_PROVIDER_KINDS,
+    PROVIDER_KEY_PAGES, regimeOf, resolveEffectiveChoice, type UsablePersonalProvider,
 } from './aiProviders';
 import {
     PERSONAL_KIND_META, PERSONAL_PROVIDER_WARNING_VERSION, PersonalProviderApiError, addPersonalProvider, blockPersonalProvider,
     kindMeta, listMyPersonalProviders, updatePersonalProvider, listPersonalProvidersAdmin, personalProviderErrorMessage,
-    keyTestMessage, testProviderKey,
+    chatCompletionsUrl, keyTestMessage, testProviderKey, usablePersonalProviders, type PersonalProvider,
 } from './aiPersonalProviders';
 import { GrantApiError, createModelGrant, listAlwaysGrants, revokeAlwaysGrant } from './aiModelGrants';
 
@@ -159,5 +160,55 @@ describe('Claude et « Connecter » guidé (PC152, PC153)', () => {
             expect(m.length).toBeGreaterThan(10);
             expect(m).not.toContain('_');
         }
+    });
+});
+
+describe('choix d\'un fournisseur personnel dans la conversation (15 §12.5)', () => {
+    const row = (over: Partial<PersonalProvider>): PersonalProvider => ({
+        id: 'p1', kind: 'anthropic', label: 'Mon Claude', config: { modelId: 'claude-sonnet-5-5' }, hasApiKey: true, state: 'active', createdAt: '', ...over,
+    });
+
+    test('seules les lignes actives, permises et complètes sont proposées', () => {
+        const rows = [
+            row({ id: 'ok' }),
+            row({ id: 'nokey', hasApiKey: false }),
+            row({ id: 'blocked', state: 'blocked', config: null }),
+            row({ id: 'custom', kind: 'custom', hasApiKey: false, config: { modelId: 'llama', endpointUrl: 'https://llm.test/v1' } }),
+            row({ id: 'custom-sans-url', kind: 'custom', config: { modelId: 'llama' } }),
+            row({ id: 'gw', kind: 'gateway', hasApiKey: false, config: { modelId: 'llama', gatewayUrl: 'https://gw.test' } }),
+            row({ id: 'mistral', kind: 'mistral' }),
+            row({ id: 'inconnu', kind: 'autre' }),
+        ];
+        expect(usablePersonalProviders(rows, PERSONAL_PROVIDER_KINDS).map(p => p.id)).toEqual(['ok', 'custom', 'gw', 'mistral']);
+        expect(usablePersonalProviders(rows, ['mistral']).map(p => p.id)).toEqual(['mistral']);
+        expect(usablePersonalProviders([row({ label: '' })], PERSONAL_PROVIDER_KINDS)[0]).toMatchObject({ label: 'Anthropic (Claude)', kind: 'anthropic', modelId: 'claude-sonnet-5-5' });
+    });
+
+    test('personal:<id> : gardé s\'il est utilisable, sinon défaut de l\'org ; une conversation rouverte passe avant', () => {
+        const cfg = normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true, modelId: 'gpt' }, local: { enabled: true } } });
+        const mine: UsablePersonalProvider[] = [{ id: 'p1', kind: 'anthropic', label: 'Mon Claude', modelId: 'claude-sonnet-5-5' }];
+        expect(resolveEffectiveChoice(cfg, { provider: 'personal:p1' }, mine)).toEqual({ provider: 'anthropic', personal: mine[0]! });
+        expect(resolveEffectiveChoice(cfg, { provider: 'personal:disparu' }, mine)).toEqual({ provider: 'openai', personal: null });
+        expect(resolveEffectiveChoice(cfg, { provider: 'personal:p1' }, mine, 'local')).toEqual({ provider: 'local', personal: null });
+        expect(resolveEffectiveChoice(cfg, { provider: 'local' }, mine)).toEqual({ provider: 'local', personal: null });
+    });
+
+    test('lecture du choix stocké : identifiant de l\'org ou personal:<id>, rien d\'autre', () => {
+        expect(isProviderChoice('openai')).toBe(true);
+        expect(isProviderChoice('personal:abc')).toBe(true);
+        expect(isProviderChoice('personal:')).toBe(false);
+        expect(isProviderChoice('perso')).toBe(false);
+        expect(personalIdOfChoice('personal:abc')).toBe('abc');
+        expect(personalIdOfChoice('openai')).toBeNull();
+    });
+
+    test('adresse d\'un serveur custom : base ou adresse complète ; https, sauf la machine elle-même', () => {
+        expect(chatCompletionsUrl('https://llm.test/v1')).toBe('https://llm.test/v1/chat/completions');
+        expect(chatCompletionsUrl('https://llm.test/v1/')).toBe('https://llm.test/v1/chat/completions');
+        expect(chatCompletionsUrl('https://llm.test/v1/chat/completions')).toBe('https://llm.test/v1/chat/completions');
+        expect(chatCompletionsUrl('http://localhost:11434/v1')).toBe('http://localhost:11434/v1/chat/completions');
+        expect(chatCompletionsUrl('http://llm.test/v1')).toBeNull();
+        expect(chatCompletionsUrl('https://moi:secret@llm.test/v1')).toBeNull();
+        expect(chatCompletionsUrl('pas une adresse')).toBeNull();
     });
 });

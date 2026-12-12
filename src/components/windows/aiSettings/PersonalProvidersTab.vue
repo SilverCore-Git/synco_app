@@ -217,6 +217,7 @@ import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { openedOrg } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
+import { setMyPersonalProviders } from '@/services/AIService';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import {
     allowedPersonalKinds, getProviderMeta, isConnectableKind, isProviderId, normalizeAiConfig, PERSONAL_PROVIDER_KINDS, PROVIDER_KEY_PAGES,
@@ -281,6 +282,9 @@ const loadGrants = async () => {
     grantsError.value = false;
     try { grants.value = await listAlwaysGrants(api, orgId.value); } catch { grantsError.value = true; }
 };
+
+// Le sélecteur de la conversation suit chaque ajout, modification ou suppression faite ici.
+watch(providers, (rows) => { if (orgId.value) setMyPersonalProviders(orgId.value, rows); });
 
 onMounted(() => { void load(); void loadGrants(); });
 watch(orgId, () => { void load(); void loadGrants(); });

@@ -4,9 +4,11 @@ import { localLLM } from './LocalLLMService';
 import { computed, ref, watch } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
 import {
-    normalizeAiConfig, enabledProviderIds, isProviderId, isReasoningEffort, providerForRegime, regimeOf, resolveEffectiveEffort, resolveEffectiveProvider,
-    type AiProviderId, type AiUserPrefs, type ReasoningEffort, type SessionRegime,
+    normalizeAiConfig, enabledProviderIds, allowedPersonalKinds, isProviderChoice, isProviderId, isReasoningEffort, personalChoice, personalIdOfChoice,
+    providerForRegime, regimeOf, resolveEffectiveChoice, resolveEffectiveEffort,
+    type AiProviderChoice, type AiProviderId, type AiUserPrefs, type EffectiveProvider, type ReasoningEffort, type SessionRegime, type UsablePersonalProvider,
 } from './aiProviders';
+import { chatCompletionsUrl, personalProviderErrorMessage, usablePersonalProviders, type PersonalProvider } from './aiPersonalProviders';
 import sfetch from '@/assets/utils/sfetch';
 import { encryptForPeer, decryptFromPeer, privateKey, decryptAiField, encryptAiField } from '@/assets/utils/crypto';
 import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conversation/transcript';
@@ -25,6 +27,8 @@ export interface AIProviderConfig {
     /** URL de la Synco AI Gateway auto-hébergée (provider 'gateway' uniquement). */
     gatewayUrl?: string;
     modelId?: string;
+    /** Fournisseur personnel du membre (15 §12.5) : `provider` est alors son type. */
+    personalId?: string;
     /**
      * Pour 'gateway' uniquement : la passerelle n'a aucune config par org (cf. routes/chat.rs côté
      * Rust), donc ce réglage doit lui être envoyé à chaque appel. Les autres providers serveur
@@ -50,6 +54,34 @@ const prefItem = (kind: 'provider' | 'effort', orgId: string) => {
     return useSettingsItem(`ai_${kind}_${orgId}`, undefined);
 };
 
+/**
+ * Fournisseurs personnels du membre pour l'org ouverte (15 §12.5), sans clé. Lus à l'ouverture de l'org ; l'onglet
+ * « Mes fournisseurs » des réglages IA pousse chaque modification ici (`setMyPersonalProviders`).
+ */
+const personalRows = ref<{ orgId: string; rows: PersonalProvider[] } | null>(null);
+/** Clés des serveurs `custom` personnels, en mémoire seulement (jamais persistées), relues après une modification. */
+const personalSecrets = new Map<string, string | null>();
+
+export const setMyPersonalProviders = (orgId: string, rows: PersonalProvider[]) => {
+    personalSecrets.clear();
+    personalRows.value = { orgId, rows };
+};
+
+export const refreshMyPersonalProviders = async (orgId: string | undefined = openedOrg.value?.id): Promise<void> => {
+    if (!orgId) return;
+    try {
+        const [{ runtimeDeps }, { listMyPersonalProviders }] = await Promise.all([import('./aiRuntimeUi'), import('./aiPersonalProviders')]);
+        setMyPersonalProviders(orgId, await listMyPersonalProviders(runtimeDeps().api, orgId));
+    } catch {
+        // Politique fermée, module IA coupé ou réseau : aucun fournisseur personnel proposé (on garde la dernière liste lue).
+        if (personalRows.value?.orgId !== orgId) setMyPersonalProviders(orgId, []);
+    }
+};
+
+watch(() => (openedOrg.value?.activeModules?.ai === true ? openedOrg.value.id : null), (orgId) => {
+    if (orgId) void refreshMyPersonalProviders(orgId);
+}, { immediate: true });
+
 /** Remplace le provider choisi quand on rouvre une conversation d'une autre famille (non persisté). */
 const sessionProviderOverride = ref<AiProviderId | null>(null);
 /** Famille de la conversation affichée, quand elle a été détectée au chargement. */
@@ -62,6 +94,12 @@ const activeSessionLegacyPlain = ref(false);
  * sinon la synchro écraserait l'historique réel.
  */
 export const activeSessionReadOnly = ref(false);
+
+/** Refus de l'API propres à un fournisseur personnel (`resolveUsable`) : traduits pour le membre. */
+const PERSONAL_TURN_ERRORS = new Set([
+    'not_found', 'feature_not_allowed', 'personal_provider_kind', 'personal_provider_blocked', 'personal_provider_client_only',
+    'warning_outdated', 'invalid_body',
+]);
 
 /** Convertit les événements du parseur en ce que consomment les appelants de chat() : du texte ou un `tool_call`. */
 function* toolStream(events: ParsedEvent[]): Generator<any> {
@@ -83,13 +121,31 @@ export class AIService {
         const provider = prefItem('provider', orgId).Item.value;
         const effort = prefItem('effort', orgId).Item.value;
         return {
-            provider: isProviderId(provider) ? provider : undefined,
+            provider: isProviderChoice(provider) ? provider : undefined,
             reasoningEffort: isReasoningEffort(effort) ? effort : undefined,
         };
     }
 
+    /** Fournisseurs personnels proposés dans le sélecteur (actifs, permis, complets). */
+    public get personalProviders(): UsablePersonalProvider[] {
+        const state = personalRows.value;
+        if (!state || state.orgId !== openedOrg.value?.id) return [];
+        return usablePersonalProviders(state.rows, allowedPersonalKinds(this.orgConfig));
+    }
+
+    public get effective(): EffectiveProvider {
+        return resolveEffectiveChoice(this.orgConfig, this.userPrefs, this.personalProviders, sessionProviderOverride.value);
+    }
+
+    /** Type qui pilote la conversation (régime, boucle) : celui de l'org, ou le type du fournisseur personnel choisi. */
     public get provider(): AiProviderId {
-        return resolveEffectiveProvider(this.orgConfig, this.userPrefs, sessionProviderOverride.value);
+        return this.effective.provider;
+    }
+
+    /** Choix tel qu'il est stocké et envoyé à l'API : identifiant de l'org ou `personal:<id>`. */
+    public get choice(): AiProviderChoice {
+        const { provider, personal } = this.effective;
+        return personal ? personalChoice(personal.id) : provider;
     }
 
     /**
@@ -99,7 +155,17 @@ export class AIService {
      */
     public get config(): AIProviderConfig {
         const cfg = this.orgConfig;
-        const provider = this.provider;
+        const { provider, personal } = this.effective;
+        if (personal) {
+            return {
+                provider,
+                personalId: personal.id,
+                modelId: personal.modelId,
+                endpointUrl: personal.endpointUrl,
+                gatewayUrl: personal.gatewayUrl,
+                reasoningEffort: resolveEffectiveEffort(cfg, this.userPrefs),
+            };
+        }
         const entry = cfg.providers[provider] || { enabled: true };
         return {
             provider,
@@ -132,6 +198,10 @@ export class AIService {
             return this.chatGateway(messages);
         }
 
+        if (conf.provider === 'custom' && conf.personalId) {
+            return this.chatPersonalCustom(messages, conf.personalId, conf.endpointUrl || '');
+        }
+
         if (conf.provider === 'gemini') {
             return this.chatGemini(messages);
         }
@@ -155,9 +225,16 @@ export class AIService {
         const userId = user.value?.id;
         if (!orgId || !userId) throw new Error('Aucune organisation ouverte');
 
-        const ticketRes = await sfetch(`/api/orgs/${orgId}/ai/gateway-ticket`, { method: 'POST', signal: this.abortController.signal });
+        // Passerelle personnelle (15 §12.5) : le ticket est lié à l'adresse de la ligne du membre, relue par l'API.
+        const personalId = this.config.personalId;
+        const ticketRes = await sfetch(`/api/orgs/${orgId}/ai/gateway-ticket`, {
+            method: 'POST',
+            signal: this.abortController.signal,
+            ...(personalId && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personalId }) }),
+        });
         if (!ticketRes.ok) {
             const body = await ticketRes.json().catch(() => ({} as { error?: string }));
+            if (personalId) throw this.personalError(body.error);
             throw new Error(body.error === 'gateway_not_configured'
                 ? "La passerelle n'est pas configurée pour cette organisation."
                 : `Impossible d'obtenir l'accès à la passerelle (${ticketRes.status}).`);
@@ -185,6 +262,76 @@ export class AIService {
     }
 
     /**
+     * Serveur compatible OpenAI personnel du membre (15 §12.5, régime `client`) : le navigateur l'appelle lui-même, l'API
+     * n'appelle jamais l'adresse d'un membre. Clé facultative lue sur `…/personal-providers/:id/secret` (propriétaire
+     * seulement), gardée en mémoire.
+     */
+    private async *chatPersonalCustom(messages: any[], personalId: string, endpointUrl: string): AsyncGenerator<any, void, unknown> {
+        this.abortController = new AbortController();
+        const orgId = openedOrg.value?.id;
+        if (!orgId) throw new Error('Aucune organisation ouverte');
+        const url = chatCompletionsUrl(endpointUrl);
+        if (!url) throw new Error("L'adresse de votre serveur est invalide : corrigez-la dans vos réglages IA (Mes fournisseurs).");
+
+        let apiKey = personalSecrets.get(personalId);
+        if (apiKey === undefined) {
+            const res = await sfetch(`/api/orgs/${encodeURIComponent(orgId)}/ai/personal-providers/${encodeURIComponent(personalId)}/secret`, { signal: this.abortController.signal });
+            const body = await res.json().catch(() => ({} as { apiKey?: unknown; error?: string }));
+            if (!res.ok) throw this.personalError(body.error);
+            const fetched = typeof body.apiKey === 'string' && body.apiKey ? body.apiKey : null;
+            personalSecrets.set(personalId, fetched);
+            apiKey = fetched;
+        }
+
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
+                body: JSON.stringify({
+                    model: this.config.modelId,
+                    messages,
+                    stream: true,
+                    stream_options: { include_usage: true },
+                    temperature: 0.7,
+                }),
+                signal: this.abortController.signal,
+            });
+        } catch (e) {
+            if (e instanceof DOMException && e.name === 'AbortError') throw e;
+            throw new Error(`Impossible de joindre votre serveur (${new URL(url).host}) : vérifiez qu'il est démarré et qu'il autorise les appels depuis Synco (CORS).`);
+        }
+        if (!response.ok) {
+            const err = await response.text().catch(() => '');
+            throw new Error(`Erreur de votre serveur (${response.status}): ${err}`);
+        }
+        yield* this.parseSSEStream(response.body);
+    }
+
+    /** Refus de l'API pour un fournisseur personnel : message lisible, et la liste est relue (ligne bloquée ou supprimée). */
+    private personalError(code: unknown): Error {
+        void refreshMyPersonalProviders();
+        return new Error(personalProviderErrorMessage(typeof code === 'string' ? code : ''));
+    }
+
+    /** Valeur `provider` des requêtes : identifiant de l'org ou `personal:<id>` (l'API résout la ligne à chaque appel). */
+    private get requestProvider(): string {
+        const conf = this.config;
+        return conf.personalId ? personalChoice(conf.personalId) : conf.provider;
+    }
+
+    /** Lit le code d'erreur d'un refus de l'API ; pour un fournisseur personnel, un message lisible. */
+    private async turnError(response: Response): Promise<Error> {
+        const err = await response.text().catch(() => '');
+        if (this.config.personalId) {
+            let code: unknown;
+            try { code = (JSON.parse(err) as { error?: unknown }).error; } catch { /* corps non JSON */ }
+            if (typeof code === 'string' && PERSONAL_TURN_ERRORS.has(code)) return this.personalError(code);
+        }
+        return new Error(`Erreur agent IA (${response.status}): ${err}`);
+    }
+
+    /**
      * Nouvelle boucle d'agent serveur (providers OpenAI/Mistral/Gemini via synco_api, ou une
      * Synco AI Gateway auto-hébergée pour Ollama) : le backend qui répond possède la conversation
      * et exécute lui-même les tools 'server' — contrairement à chat()/chatOpenAICompatible
@@ -202,17 +349,14 @@ export class AIService {
             body: JSON.stringify({
                 sessionId: sessionId || undefined,
                 message,
-                provider: this.config.provider,
+                provider: this.requestProvider,
                 reasoningEffort: this.config.reasoningEffort,
                 ...memory,
             }),
             signal: this.abortController.signal,
         });
 
-        if (!response.ok) {
-            const err = await response.text().catch(() => '');
-            throw new Error(`Erreur agent IA (${response.status}): ${err}`);
-        }
+        if (!response.ok) throw await this.turnError(response);
 
         yield* this.parseAgentEventStream(response.body);
     }
@@ -229,17 +373,14 @@ export class AIService {
             method: 'POST',
             body: JSON.stringify({
                 ...decision,
-                provider: this.config.provider,
+                provider: this.requestProvider,
                 reasoningEffort: this.config.reasoningEffort,
                 ...memory,
             }),
             signal: this.abortController.signal,
         });
 
-        if (!response.ok) {
-            const err = await response.text().catch(() => '');
-            throw new Error(`Erreur agent IA (${response.status}): ${err}`);
-        }
+        if (!response.ok) throw await this.turnError(response);
 
         yield* this.parseAgentEventStream(response.body);
     }
@@ -899,6 +1040,10 @@ export const resumeClientAgent = (orgId: string, tool: PendingClientTool, decisi
     resumeClientAgentTurn(clientAgentDeps(orgId), tool, decision);
 
 export const aiActiveProvider = computed(() => aiService.provider);
+/** Choix actif tel que stocké : identifiant de l'org ou `personal:<id>`. */
+export const aiActiveChoice = computed(() => aiService.choice);
+/** Fournisseurs personnels du membre proposés dans le sélecteur (« Mes fournisseurs »). */
+export const aiPersonalProviders = computed(() => aiService.personalProviders);
 export const aiEnabledProviders = computed(() => enabledProviderIds(aiService.orgConfig));
 export const aiDefaultProvider = computed(() => aiService.orgConfig.defaultProvider);
 export const aiEffort = computed<ReasoningEffort>(() => aiService.config.reasoningEffort || 'medium');
@@ -917,7 +1062,10 @@ const saveUserPrefs = (patch: AiUserPrefs) => {
 export const aiPrefsReady = computed(() => {
     const orgId = openedOrg.value?.id;
     if (!orgId) return false;
-    return (prefItem('provider', orgId).isLoaded.value && prefItem('effort', orgId).isLoaded.value) || prefsFallbackElapsed.value;
+    const provider = prefItem('provider', orgId);
+    // Un choix `personal:<id>` n'est résolu qu'une fois la liste du membre lue : sinon le défaut de l'org démarrerait.
+    const personalReady = !personalIdOfChoice(provider.Item.value) || personalRows.value?.orgId === orgId;
+    return (provider.isLoaded.value && prefItem('effort', orgId).isLoaded.value && personalReady) || prefsFallbackElapsed.value;
 });
 
 /**
@@ -944,8 +1092,11 @@ const forkMessages = (messages: any[]) => {
  * déjà affichée (possible vers un provider piloté par le navigateur, qui reçoit tout l'historique à chaque
  * message), 'new' quand elle repart de zéro (le serveur et la passerelle ne reçoivent que le dernier message).
  */
-export const setActiveProvider = (provider: AiProviderId): 'forked' | 'new' | false => {
-    if (!aiService.orgConfig.providers[provider]?.enabled) return false;
+export const setActiveProvider = (choice: AiProviderChoice): 'forked' | 'new' | false => {
+    const personalId = personalIdOfChoice(choice);
+    const personal = personalId ? aiService.personalProviders.find(p => p.id === personalId) : undefined;
+    if (personalId ? !personal : !(isProviderId(choice) && aiService.orgConfig.providers[choice]?.enabled)) return false;
+    const provider: AiProviderId = personal ? personal.kind : (choice as AiProviderId);
     const hasConversation = aiSessionMessages.value.some((m: any) => m.role === 'user' || m.role === 'assistant');
     const currentRegime = activeSessionRegime.value ?? regimeOf(aiService.provider);
     const startedNew = hasConversation && regimeOf(provider) !== currentRegime;
@@ -957,7 +1108,7 @@ export const setActiveProvider = (provider: AiProviderId): 'forked' | 'new' | fa
         result = carried.length ? 'forked' : 'new';
     }
     sessionProviderOverride.value = null;
-    saveUserPrefs({ provider });
+    saveUserPrefs({ provider: choice });
     return result;
 };
 
