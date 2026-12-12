@@ -151,10 +151,22 @@
                     <input v-model="form.url" type="text" autocomplete="off" class="field" :placeholder="meta.urlField === 'gatewayUrl' ? 'https://ia-gateway.exemple.fr' : 'https://mon-serveur.local:11434/v1'" />
                 </label>
 
-                <label class="block space-y-1.5">
-                    <span class="text-xs font-semibold text-(--text)">Modèle</span>
-                    <input v-model="form.modelId" type="text" class="field font-mono" :placeholder="meta.defaultModel || 'llama3.1:8b'" />
-                </label>
+                <div class="block space-y-1.5">
+                    <div class="flex items-center justify-between gap-3 flex-wrap">
+                        <label class="text-xs font-semibold text-(--text)" for="personal-model-field">Modèle</label>
+                        <button v-if="connectable" type="button" class="text-xs font-medium text-(--primary) hover:underline disabled:opacity-50 disabled:no-underline"
+                            :disabled="!modelKeySource || providerModels.loading.value" @click="loadModels(true)">
+                            <i class="bi bi-arrow-repeat mr-1" :class="providerModels.loading.value ? 'animate-spin inline-block' : ''"></i>
+                            {{ providerModels.models.value.length ? 'Actualiser la liste' : `Charger les modèles de ${meta.name}` }}
+                        </button>
+                    </div>
+                    <ModelCombobox id="personal-model-field" v-model="form.modelId" :options="modelOptions" :placeholder="meta.defaultModel || 'llama3.1:8b'" />
+                    <span v-if="connectable && providerModels.error.value" class="block text-[11px] text-red-400">{{ providerModels.error.value }}</span>
+                    <span v-else-if="connectable" class="block text-[11px] text-(--text2)">
+                        {{ providerModels.models.value.length ? `${providerModels.models.value.length} modèles disponibles avec cette clé.` : modelKeySource ? 'Suggestions par défaut.' : 'Collez votre clé pour charger tous les modèles disponibles.' }}
+                        Vous pouvez aussi saisir n'importe quel identifiant.
+                    </span>
+                </div>
 
                 <details class="rounded-xl bg-(--bg2) px-4 py-3" :open="!!(form.lightModelId || form.strongModelId)">
                     <summary class="text-xs font-semibold text-(--text) cursor-pointer"><i class="bi bi-sliders mr-2"></i>Modèles économique et puissant (facultatif)</summary>
@@ -162,16 +174,16 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                         <label class="block space-y-1">
                             <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Économique</span>
-                            <input v-model="form.lightModelId" type="text" class="field font-mono" placeholder="Modèle économique" />
+                            <ModelCombobox v-model="form.lightModelId" :options="modelOptions" placeholder="Modèle économique" />
                         </label>
                         <label class="block space-y-1">
                             <span class="text-[11px] font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Puissant</span>
-                            <input v-model="form.strongModelId" type="text" class="field font-mono" placeholder="Modèle puissant" />
+                            <ModelCombobox v-model="form.strongModelId" :options="modelOptions" placeholder="Modèle puissant" />
                         </label>
                     </div>
                 </details>
 
-                <ProviderKeyConnect v-if="connectable" v-model="form.apiKey" :kind="connectable" :org-id="orgId"
+                <ProviderKeyConnect v-if="connectable" v-model="form.apiKey" :kind="connectable" :org-id="orgId" @tested="ok => ok && loadModels(true)"
                     :placeholder="editingId ? 'Laisser vide pour garder la clé actuelle' : 'Collez votre clé'" />
 
                 <label v-else-if="meta.cloud || meta.id === 'custom'" class="block space-y-1.5">
@@ -213,6 +225,9 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Popup from '@/components/Popup.vue';
 import ProviderKeyConnect from './ProviderKeyConnect.vue';
+import ModelCombobox from './ModelCombobox.vue';
+import { useProviderModels } from './useProviderModels';
+import type { ModelKeySource } from '@/services/aiPersonalProviders';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { openedOrg } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
@@ -341,6 +356,27 @@ const connect = (k: ConnectableKind) => {
     form.label = `Mon compte ${PROVIDER_KEY_PAGES[k].label}`;
 };
 const closeForm = () => { formOpen.value = false; form.apiKey = ''; editingId.value = ''; };
+
+// Modèles cloud : lus chez le fournisseur (via synco_api) avec la clé collée, ou la clé enregistrée du fournisseur modifié.
+const providerModels = useProviderModels();
+const editedHasKey = computed(() => !!editingId.value && providers.value.some(p => p.id === editingId.value && p.hasApiKey));
+const modelKeySource = computed<ModelKeySource | null>(() => {
+    if (!connectable.value) return null;
+    if (form.apiKey.trim().length >= 8) return { apiKey: form.apiKey.trim() };
+    if (editedHasKey.value) return { providerId: editingId.value };
+    return null;
+});
+const loadModels = (force = false) => {
+    const source = modelKeySource.value;
+    if (!connectable.value || !orgId.value || !source) return;
+    void providerModels.load(orgId.value, form.kind, meta.value.name, source, force);
+};
+const modelOptions = computed(() => (providerModels.models.value.length ? providerModels.models.value : (isProviderId(form.kind) ? getProviderMeta(form.kind).recommendedModels : undefined) ?? []));
+// Changer de type ou de fournisseur efface la liste ; un fournisseur déjà enregistré charge la sienne (cache de session).
+watch(() => [formOpen.value, form.kind, editingId.value] as const, ([open]) => {
+    providerModels.reset();
+    if (open && editedHasKey.value) loadModels();
+});
 
 const submit = async () => {
     if (saving.value || !form.understood) return;

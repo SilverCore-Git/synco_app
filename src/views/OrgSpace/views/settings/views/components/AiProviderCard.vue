@@ -23,7 +23,7 @@
         <div v-if="form.enabled" class="px-5 pb-5 pt-1 space-y-5 border-t border-(--border-color)/60">
 
             <div v-if="meta.needsKey" class="space-y-2 pt-4">
-                <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''"
+                <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''" @tested="ok => ok && loadModels(true)"
                     :placeholder="form.hasApiKey && !form.removeKey ? '•••••••••••• (clé configurée, collez pour remplacer)' : 'Collez votre clé'" />
                 <label v-else class="text-xs font-semibold text-(--text)">Clé API</label>
                 <div v-if="!connectKind" class="relative group">
@@ -67,26 +67,30 @@
             </div>
 
             <div v-if="meta.id !== 'local'" class="space-y-2 pt-4">
-                <label class="text-xs font-semibold text-(--text)">Modèle à utiliser</label>
-                <select v-if="modelOptions.length" v-model="modelSelection"
-                    class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner text-(--text)">
-                    <option value="" disabled>{{ loadingModels ? 'Chargement des modèles...' : 'Choisir un modèle' }}</option>
-                    <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
-                    <option value="__manual__">Autre (saisie manuelle)...</option>
-                </select>
-                <input v-if="!modelOptions.length || modelSelection === '__manual__'" v-model="form.modelId" type="text" :placeholder="meta.defaultModel || 'Ex: llama3.1:8b'"
-                    class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                <div class="flex items-center justify-between gap-3 flex-wrap">
+                    <label class="text-xs font-semibold text-(--text)" :for="modelFieldId">Modèle à utiliser</label>
+                    <button v-if="canListModels" type="button" class="text-xs font-medium text-(--primary) hover:underline disabled:opacity-50 disabled:no-underline"
+                        :disabled="!modelKeySource || providerModels.loading.value" @click="loadModels(true)">
+                        <i class="bi bi-arrow-repeat mr-1" :class="providerModels.loading.value ? 'animate-spin inline-block' : ''"></i>
+                        {{ providerModels.models.value.length ? 'Actualiser la liste' : `Charger les modèles de ${meta.name}` }}
+                    </button>
+                </div>
+                <ModelCombobox :id="modelFieldId" v-model="form.modelId" :options="modelOptions" :placeholder="meta.defaultModel || 'Ex: llama3.1:8b'" />
+                <p v-if="canListModels && providerModels.error.value" class="text-xs text-red-400">{{ providerModels.error.value }}</p>
+                <p v-else-if="canListModels && !modelKeySource" class="text-[11px] text-(--text2)">Renseignez la clé pour charger tous les modèles disponibles. Vous pouvez aussi saisir n'importe quel identifiant.</p>
+                <p v-else-if="canListModels" class="text-[11px] text-(--text2)">
+                    {{ providerModels.models.value.length ? `${providerModels.models.value.length} modèles disponibles avec cette clé.` : 'Suggestions par défaut.' }}
+                    Tapez pour filtrer, ou saisissez n'importe quel identifiant.
+                </p>
                 <div class="pt-3 space-y-2">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label class="space-y-1.5 block">
                             <span class="text-xs font-semibold text-(--text)"><i class="bi bi-lightning-charge mr-1"></i>Modèle économique <span class="font-normal text-(--text2)">(facultatif)</span></span>
-                            <input v-model="form.lightModelId" type="text" placeholder="Ex : un modèle « mini »"
-                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                            <ModelCombobox v-model="form.lightModelId" :options="modelOptions" placeholder="Ex : un modèle « mini »" />
                         </label>
                         <label class="space-y-1.5 block">
                             <span class="text-xs font-semibold text-(--text)"><i class="bi bi-stars mr-1"></i>Modèle puissant <span class="font-normal text-(--text2)">(facultatif)</span></span>
-                            <input v-model="form.strongModelId" type="text" placeholder="Ex : le plus capable du fournisseur"
-                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all font-mono shadow-inner text-(--text)" />
+                            <ModelCombobox v-model="form.strongModelId" :options="modelOptions" placeholder="Ex : le plus capable du fournisseur" />
                         </label>
                     </div>
                     <p class="text-[11px] text-(--text2) leading-relaxed">Synco choisit automatiquement parmi ces modèles selon la difficulté de chaque sous-tâche ; sans choix, le modèle habituel sert partout.</p>
@@ -121,11 +125,14 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';
 import { isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
 import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
+import ModelCombobox from '@/components/windows/aiSettings/ModelCombobox.vue';
+import { useProviderModels } from '@/components/windows/aiSettings/useProviderModels';
+import type { ModelKeySource } from '@/services/aiPersonalProviders';
 
 export interface ProviderForm {
     enabled: boolean;
@@ -182,19 +189,28 @@ const fetchGatewayModels = async () => {
 
 watch(() => props.form.enabled, enabled => { if (enabled) fetchGatewayModels(); }, { immediate: true });
 
+// Modèles cloud : lus chez le fournisseur (via synco_api) avec la clé collée, ou celle déjà enregistrée pour l'org.
+const modelFieldId = `model-${useId()}`;
+const providerModels = useProviderModels();
+const canListModels = computed(() => props.meta.needsKey && isConnectableKind(props.meta.id));
+const modelKeySource = computed<ModelKeySource | null>(() => {
+    if (props.form.apiKey.trim().length >= 8) return { apiKey: props.form.apiKey.trim() };
+    if (props.form.hasApiKey && !props.form.removeKey) return { orgKey: true };
+    return null;
+});
+const loadModels = (force = false) => {
+    const orgId = openedOrg.value?.id;
+    const source = modelKeySource.value;
+    if (!canListModels.value || !orgId || !source) return;
+    void providerModels.load(orgId, props.meta.id, props.meta.name, source, force);
+};
+// À l'ouverture d'une carte dont la clé est déjà enregistrée, la liste se charge seule (mise en cache pour la session).
+watch(() => props.form.enabled && props.form.hasApiKey && !props.form.removeKey, (ready) => { if (ready) loadModels(); }, { immediate: true });
+watch(() => props.form.removeKey, (removed) => { if (removed) providerModels.reset(); });
+
 const modelOptions = computed(() => {
     if (props.meta.id === 'gateway') return gatewayModels.value;
+    if (providerModels.models.value.length) return providerModels.models.value;
     return props.meta.recommendedModels || [];
-});
-
-const modelSelection = computed<string>({
-    get() {
-        if (props.form.modelId && modelOptions.value.includes(props.form.modelId)) return props.form.modelId;
-        return props.form.modelId ? '__manual__' : '';
-    },
-    set(value: string) {
-        if (value !== '__manual__') props.form.modelId = value;
-        else if (modelOptions.value.includes(props.form.modelId)) props.form.modelId = '';
-    },
 });
 </script>
