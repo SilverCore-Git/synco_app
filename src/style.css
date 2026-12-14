@@ -1124,6 +1124,8 @@ button.tab:not(.active) {
   outline-offset: 4px;
   animation: setting-flash 1.8s ease-out forwards;
 }
+/* Colonnes pleine hauteur (Rôles & Permissions) dans un cadre overflow-hidden : contour dedans, sinon rogné. */
+.setting-flash[data-setting^="roles-"] { outline-offset: -3px; }
 @keyframes setting-flash {
   0%, 40% { outline-color: var(--primary); }
   100% { outline-color: transparent; }
