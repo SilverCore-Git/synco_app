@@ -6,8 +6,9 @@
   "scripts": {
     "setup": "git config core.hooksPath .githooks",
     "check:secrets": "node scripts/check-secrets.mjs --all",
-    "dev": "vite --port 5174",
-    "build": "node ./node_modules/vue-tsc/bin/vue-tsc.js -b && vite build",
+    "dev": "node scripts/fetch-docs.mjs --soft && vite --port 5174",
+    "build": "node scripts/fetch-docs.mjs && node ./node_modules/vue-tsc/bin/vue-tsc.js -b && vite build",
+    "docs:bump": "node scripts/docs-bump.mjs",
     "preview": "vite preview",
     "dev:share": "vite --config vite.share.config.ts",
     "build:share": "node ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.app.json && vite build --config vite.share.config.ts",
