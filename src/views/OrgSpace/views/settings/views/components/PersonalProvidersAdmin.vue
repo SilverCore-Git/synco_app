@@ -1,5 +1,5 @@
 <template>
-    <section class="space-y-5">
+    <section data-setting="ai-members-providers" class="space-y-5">
 
         <h4 class="text-sm font-bold text-(--text)">Fournisseurs ajoutés</h4>
 

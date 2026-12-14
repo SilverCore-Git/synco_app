@@ -1,5 +1,5 @@
 <template>
-    <section class="rounded-3xl border bg-(--bg2) p-5 sm:p-6 transition-colors" :class="meta.cardClass" :aria-labelledby="`pol-${summary.feature}`">
+    <section :data-setting="`ai-policy-${summary.feature}`" class="rounded-3xl border bg-(--bg2) p-5 sm:p-6 transition-colors" :class="meta.cardClass" :aria-labelledby="`pol-${summary.feature}`">
 
         <header class="flex items-start gap-4">
             <div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" :class="meta.iconClass">

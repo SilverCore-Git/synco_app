@@ -20,7 +20,7 @@
                 v-for="p in policies" :key="p.feature" :ref="el => setCardRef(p.feature, el)"
                 :summary="p" :api="deps.api" :org-id="orgId" :note="p.feature === 'web_access' ? webNote : undefined" @state="onState" />
 
-            <p class="text-xs text-(--text2) flex items-center gap-2">
+            <p data-setting="ai-policy-journal" class="text-xs text-(--text2) flex items-center gap-2">
                 <i class="bi bi-journal-text"></i>
                 Chaque changement est inscrit au journal, gardé un an.
                 <button type="button" class="text-(--primary) font-semibold hover:underline" @click="openJournal">Voir le journal</button>

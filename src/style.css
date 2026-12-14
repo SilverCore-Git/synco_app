@@ -1116,3 +1116,19 @@ button.tab:not(.active) {
   transition: background-color 0.15s, color 0.15s;
 }
 .br-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+
+/* Recherche des paramètres : le réglage atteint s'allume un instant (revealSetting.ts).
+   Un outline plutôt qu'une ombre : il suit l'arrondi du bloc sans écraser ses propres ombres. */
+.setting-flash {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  animation: setting-flash 1.8s ease-out forwards;
+}
+@keyframes setting-flash {
+  0%, 40% { outline-color: var(--primary); }
+  100% { outline-color: transparent; }
+}
+.motion-off .setting-flash { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .setting-flash { animation: none; }
+}

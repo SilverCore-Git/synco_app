@@ -13,7 +13,7 @@
                 <section class="flex flex-col gap-8">
 
                     <!-- Carte capacité -->
-                    <div class="w-full grid gap-4" :class="showSeatsGauge ? 'lg:grid-cols-2' : ''">
+                    <div data-setting="members-capacity" class="w-full grid gap-4" :class="showSeatsGauge ? 'lg:grid-cols-2' : ''">
                         <CapacityGauge 
                             :used="openedOrg?.members?.length || 0"
                             :max="openedOrg?.maxUsers || 100"
@@ -46,7 +46,7 @@
                 <!-------------------->
                 <!-- SECTION MEMBRE -->
                 <!-------------------->
-                <section class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section data-setting="members-list" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <!-- En-tête avec titre et recherche -->
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
@@ -262,7 +262,7 @@
                 <!----------------------->
                 <!-- SECTION INVITAION -->
                 <!----------------------->
-                <section class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section data-setting="members-invite-links" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
                         <div class="flex justify-between items-center">
@@ -520,7 +520,7 @@
                 <!----------------------------->
                 <!-- SECTION INVITATION EMAIL -->
                 <!----------------------------->
-                <section class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section data-setting="members-email-invites" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
                         <div class="flex justify-between items-center">

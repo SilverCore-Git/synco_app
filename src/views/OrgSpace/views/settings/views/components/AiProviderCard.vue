@@ -1,5 +1,5 @@
 <template>
-    <div class="border rounded-2xl transition-all bg-(--bg2)"
+    <div :data-setting="`ai-provider-${meta.id}`" class="border rounded-2xl transition-all bg-(--bg2)"
         :class="form.enabled ? 'border-(--primary)/60 shadow-sm' : 'border-(--border-color)'">
 
         <div class="flex items-center gap-4 p-5 cursor-pointer select-none" @click="toggle">

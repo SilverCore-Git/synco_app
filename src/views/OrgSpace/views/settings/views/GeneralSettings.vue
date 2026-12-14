@@ -14,7 +14,7 @@
                 <section class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Informations</h4>
                     
-                    <div class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
+                    <div data-setting="general-logo" class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
                         
                         <div class="relative flex flex-col sm:flex-row justify-between sm:items-center gap-6">
                             <div class="p-1.5 bg-(--bg) border border-(--border-color) rounded-2xl shadow-sm shrink-0 w-fit">
@@ -45,7 +45,7 @@
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="space-y-2">
+                        <div data-setting="general-name" class="space-y-2">
                             <label class="text-xs font-semibold text-(--text)">Nom de l'organisation</label>
                             <div class="relative group">
                                 <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2) group-focus-within:text-(--primary) transition-colors">
@@ -77,13 +77,13 @@
                     </div>
                 </section>
 
-                <section class="space-y-6">
+                <section data-setting="general-modules" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Modules & Fonctionnalités</h4>
                     
                     <div class="grid grid-cols-1 gap-6">
                         
                         <!-- Module Tâches -->
-                        <div 
+                        <div data-setting="general-module-todo" 
                             @click="toggleModule('todo')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -111,7 +111,7 @@
                         </div>
 
                         <!-- Module Fichiers -->
-                        <div 
+                        <div data-setting="general-module-files" 
                             @click="toggleModule('files')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -139,7 +139,7 @@
                         </div>
 
                         <!-- Module AI -->
-                        <div 
+                        <div data-setting="general-module-ai" 
                             @click="toggleModule('ai')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -167,7 +167,7 @@
                         </div>
                         
                         <!-- Module Agenda -->
-                        <div
+                        <div data-setting="general-module-agenda"
                             @click="toggleModule('agenda')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -196,7 +196,7 @@
                     </div>
                 </section>
 
-                <section class="space-y-6">
+                <section data-setting="general-delete" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-red-500 mb-4">Zone de Danger</h4>
 
                     <div class="p-6 rounded-2xl bg-red-500/5 border border-red-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-6">

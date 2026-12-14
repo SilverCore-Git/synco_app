@@ -84,7 +84,11 @@
                         
                 </div>
 
+                <!-- Recherche : tant qu'un texte est saisi, ses résultats remplacent la liste des pages. -->
+                <SettingsSearch v-model="settingsQuery" :can-see-route="canSeeSettingsRoute" />
+
                 <ul data-reveal-list
+                    v-show="!settingsQuery.trim()"
                     class="
                         flex justify-start items-start flex-col flex-1 min-h-0
                         gap-3 w-full px-3 py-5 overflow-scroll *:shrink-0
@@ -93,7 +97,7 @@
                 >
 
                     <template v-for="view in settingsViews" :key="'settings-' + view.name + '-link'">
-                        <template v-if="(view.route === STATS_SETTINGS_ROUTE ? canSeeStats && (todoEnabled || filesEnabled) : can(view.permission)) && (view.route !== 'OrgSettingsStorage' || filesEnabled)">
+                        <template v-if="isSettingsViewShown(view)">
                             <RouterLink
                                 :to="{ name: view.route, query: { ...route.query, showView: '1' } }"
                                 class="w-full"
@@ -386,7 +390,8 @@ import ThreadDropDown from '../dropdown/ThreadDropDown.vue';
 import ThreadBarDropDown from '../dropdown/ThreadBarDropDown.vue';
 import ChatUserBtn from '../CanalBar/ChatUserBtn.vue';
 import SettingsViewBtn from '../CanalBar/SettingsViewBtn.vue';
-import { settingsViews, STATS_SETTINGS_ROUTE } from '../../views/settings/settings';
+import SettingsSearch from '../CanalBar/SettingsSearch.vue';
+import { settingOfRoute, settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from '../../views/settings/settings';
 import { usePermissions } from '@/composables/usePermissions';
 import { useSettingsAccess } from '@/composables/useSettingsAccess';
 import Category from '../CanalBar/Category.vue';
@@ -437,6 +442,16 @@ const showAiSettings = ref<boolean>(false);
 
 const { canOpenSettings, canSeeStats } = useSettingsAccess(orgId);
 const showSettingsNav = computed(() => isSettings.value && canOpenSettings.value);
+
+// Pages de paramètres listées pour ce membre ; la recherche des paramètres suit les mêmes règles.
+const isSettingsViewShown = (view: settingsView) =>
+    (view.route === STATS_SETTINGS_ROUTE ? canSeeStats.value && (todoEnabled.value || filesEnabled.value) : can(view.permission))
+    && (view.route !== 'OrgSettingsStorage' || filesEnabled.value);
+const canSeeSettingsRoute = (routeName: string) => {
+    const found = settingOfRoute(routeName);
+    return !!found && isSettingsViewShown(found.view);
+};
+const settingsQuery = ref('');
 
 // Mêmes conditions que l'affichage du bouton « Rechercher » : branche
 // « espace » du template (ni paramètres, ni DM, ni IA) et hors accueil.

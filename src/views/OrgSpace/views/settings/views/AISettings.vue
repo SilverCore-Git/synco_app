@@ -23,19 +23,19 @@
 
                 <div class="space-y-12" :class="{'opacity-50 pointer-events-none grayscale': !openedOrg?.features?.includes('ai')}">
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-local-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Local / Auto-hébergé</h4>
                         <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-cloud-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs API Cloud</h4>
                         <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-default-provider" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseur par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Utilisé tant qu'un membre n'a pas choisi un autre fournisseur dans l'assistant. Chaque membre peut
@@ -50,7 +50,7 @@
                         <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-personal-kinds" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
@@ -66,7 +66,7 @@
                         </div>
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-web-search" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches passent
@@ -77,7 +77,7 @@
                         <AISecuritySettings :features="['web_access']" embedded />
                     </section>
 
-                    <section class="space-y-6">
+                    <section data-setting="ai-reasoning" class="space-y-6">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Contrôle combien l'IA réfléchit avant de répondre. Chaque membre peut l'ajuster pour lui-même depuis

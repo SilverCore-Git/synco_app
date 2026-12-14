@@ -2,7 +2,7 @@
   <div class="flex flex-col md:flex-row h-full w-full bg-(--bg) overflow-hidden relative">
     
     <!-- Colonne Gauche : Liste des Rôles (Sidebar) -->
-    <div class="w-full md:w-1/4 max-w-[320px] min-w-[280px] bg-(--bg2)/50 border-r border-(--border-color) flex flex-col h-full shrink-0">
+    <div data-setting="roles-list" class="w-full md:w-1/4 max-w-[320px] min-w-[280px] bg-(--bg2)/50 border-r border-(--border-color) flex flex-col h-full shrink-0">
       
       <!-- En-tête Sidebar avec Bouton Créer -->
       <div class="p-6 border-b border-(--border-color) flex items-center justify-between shrink-0">
@@ -66,7 +66,7 @@
     </div>
 
     <!-- Colonne Droite : Configuration (Main Content) -->
-    <div class="flex-1 flex flex-col h-full bg-(--bg) relative overflow-hidden">
+    <div data-setting="roles-permissions" class="flex-1 flex flex-col h-full bg-(--bg) relative overflow-hidden">
       
       <template v-if="selectedRole">
         <!-- Header Rôle -->
