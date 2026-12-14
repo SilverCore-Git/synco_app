@@ -35,7 +35,8 @@ async function copyLocal(src) {
     recursive: true,
     filter: (p) => {
       const rel = path.relative(from, p).split(path.sep).join('/');
-      return rel === '' || !(rel === '_meta' || rel.startsWith('_meta/') || rel.split('/').some((s) => s.startsWith('.')));
+      // Comme l'archive (synco_docs/scripts/pack.mjs) : ni _meta/, ni public/ (fichiers du site), ni fichiers cachés.
+      return rel === '' || !(['_meta', 'public'].some((d) => rel === d || rel.startsWith(`${d}/`)) || rel.split('/').some((s) => s.startsWith('.')));
     },
   });
   const lib = path.join(from, '..', 'scripts', 'lib', 'docs.mjs');
