@@ -47,7 +47,7 @@ export interface MyFeature {
     provider?: WebProvider | null;
     /**
      * `web_access` seulement : par où passent les recherches. `runtime` : l'org a un runtime actif, il est le seul
-     * chemin ; `api` : par les serveurs de Synco ; `null` : aucun chemin (pas de runtime, Synco sans service).
+     * chemin ; `api` : service relié par l'org, appelé par l'API de Synco ; `null` : aucun chemin (pas de runtime, aucun service relié).
      */
     via?: 'runtime' | 'api' | null;
 }

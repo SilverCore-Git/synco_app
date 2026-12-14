@@ -81,19 +81,20 @@ const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés' };
 
 /**
- * Service de recherche déclaré par le runtime (`GET /me`, champ `provider`) : l'ouvrir revient à l'accepter comme
- * sous-traitant (12 §11.3, catalogue L14 §8.9). Le choix du service se fait dans la configuration du runtime.
+ * Service de recherche de l'org (`GET /me`, champ `provider`) : celui du runtime actif, sinon celui relié dans
+ * Paramètres > Synco AI. L'ouvrir revient à l'accepter comme sous-traitant (12 §11.3, catalogue L14 §8.9).
  */
 const webProvider = ref<WebProvider | null | undefined>(undefined);
-/** Chemin des recherches : le runtime actif de l'org s'il y en a un, sinon les serveurs de Synco. */
+/** Chemin des recherches : le runtime actif de l'org s'il y en a un, sinon le service relié par l'org (via l'API de Synco). */
 const webVia = ref<'runtime' | 'api' | null>(null);
 const webNote = computed(() => {
     if (webProvider.value === undefined) return undefined;
     if (webVia.value === 'api' && webProvider.value) {
-        return `Sans runtime, les recherches passent par les serveurs de Synco, qui les envoient à ${webProviderLabel(webProvider.value)}. Les pages lues voient l'adresse de Synco, jamais celle des membres. Si vous installez un runtime, elles passeront uniquement par lui.`;
+        const name = webProviderLabel(webProvider.value);
+        return `Les recherches partent chez ${name}, le service que votre organisation a relié avec sa propre clé (Paramètres > Synco AI, Recherche sur le web). Synco les transmet sans les enregistrer ; les pages lues voient l'adresse de Synco, jamais celle des membres. Ouvrir l'accès web revient à accepter ${name} comme sous-traitant de votre organisation. Si vous installez un runtime, les recherches passeront uniquement par lui.`;
     }
     if (webVia.value === 'runtime' && webProvider.value === null) return "Votre runtime n'a déclaré aucun service de recherche : tant qu'il n'en a pas, l'agent ne peut pas chercher sur internet, même autorisé.";
-    if (webProvider.value === null) return "Aucun service de recherche n'est disponible pour l'instant : l'agent ne peut pas chercher sur internet, même autorisé.";
+    if (webProvider.value === null) return "Aucun service de recherche n'est relié : choisissez-en un dans Paramètres > Synco AI, Recherche sur le web. D'ici là, l'agent ne peut pas chercher sur internet, même autorisé.";
     return `Les recherches partent chez ${webProviderLabel(webProvider.value)}, choisi dans la configuration de votre runtime. Ouvrir l'accès web revient à l'accepter comme sous-traitant de votre organisation (son contrat de traitement des données est à signer par vous).`;
 });
 

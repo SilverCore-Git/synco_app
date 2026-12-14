@@ -69,8 +69,8 @@
                     <section data-setting="ai-web-search" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches passent
-                            par les serveurs de Synco ; avec un runtime, uniquement par lui. Chaque membre autorisé l'active ensuite
+                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches partent
+                            chez le service que vous reliez ci-dessous, avec votre clé ; avec un runtime, elles passent uniquement par lui. Chaque membre autorisé l'active ensuite
                             lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
                         </p>
                         <!-- La même politique que dans Sécurité (« Accès web »), réglable aussi ici. -->
@@ -204,7 +204,7 @@ const togglePersonalKind = (k: PersonalProviderKind) => {
     personalKinds.value = personalKinds.value.includes(k) ? personalKinds.value.filter(x => x !== k) : [...personalKinds.value, k];
 };
 
-// Service de recherche web de l'org (null = service de Synco) ; la clé n'est jamais relue, seulement `hasApiKey`.
+// Service de recherche web de l'org (null = aucun) ; la clé n'est jamais relue, seulement `hasApiKey`.
 const storedWebSearch = computed(() => readOrgWebSearch(openedOrg.value?.activeModules?.aiConfig));
 const webSearchForm = reactive<WebSearchForm>({ provider: storedWebSearch.value?.provider ?? null, apiKey: '' });
 const webSearchChanged = computed(() => webSearchForm.provider !== (storedWebSearch.value?.provider ?? null) || webSearchForm.apiKey.trim() !== '');
@@ -304,7 +304,7 @@ const saveSettings = async () => {
         const aiConfig = {
             defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers,
             personalProviders: { allowedKinds: personalKinds.value },
-            // Absent = inchangé ; envoyé seulement s'il a été touché (null = retour au service de Synco, clés supprimées).
+            // Absent = inchangé ; envoyé seulement s'il a été touché (null = « Aucun », clés supprimées).
             ...(webSearchChanged.value && { webSearch: webSearchPayload(webSearchForm.provider, webSearchForm.apiKey) }),
         };
         const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
