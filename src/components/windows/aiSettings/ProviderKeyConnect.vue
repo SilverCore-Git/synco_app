@@ -36,7 +36,8 @@
                         :disabled="!canTest || testing" @click="runTest">
                         <i class="bi bi-patch-check mr-1.5"></i>Tester la clé
                     </button>
-                    <p v-if="!modelValue.trim()" class="text-[11px] text-(--text2)">Collez une clé pour pouvoir la tester.</p>
+                    <p v-if="!modelValue.trim() && !storedKey" class="text-[11px] text-(--text2)">Collez une clé pour pouvoir la tester.</p>
+                    <p v-else-if="!modelValue.trim()" class="text-[11px] text-(--text2)">Le test utilise la clé enregistrée.</p>
                 </div>
                 <p v-if="result" class="result" :class="result.ok ? 'ok' : 'ko'" role="status">
                     <i class="bi" :class="result.ok ? 'bi-check-circle-fill' : 'bi-x-circle-fill'"></i>
@@ -54,19 +55,24 @@ import { keyTestMessage, testProviderKey, type KeyTestResult } from '@/services/
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 
 const props = defineProps<{
-    kind: ConnectableKind;
+    /** Fournisseur IA ; sinon `page` et `tester` décrivent un autre service (recherche web de l'org). */
+    kind?: ConnectableKind;
     modelValue: string;
     orgId: string;
     placeholder?: string;
+    page?: { label: string; url: string };
+    tester?: (apiKey: string) => Promise<KeyTestResult>;
+    /** Une clé est déjà enregistrée : le test peut partir sans clé collée (`tester` seulement). */
+    storedKey?: boolean;
 }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void; (e: 'opened'): void; (e: 'tested', ok: boolean): void }>();
 
 const inputId = `key-${useId()}`;
-const page = computed(() => PROVIDER_KEY_PAGES[props.kind]);
+const page = computed(() => props.page ?? (props.kind ? PROVIDER_KEY_PAGES[props.kind] : { label: '', url: '' }));
 const show = ref(false);
 const testing = ref(false);
 const result = ref<KeyTestResult | null>(null);
-const canTest = computed(() => !!props.orgId && props.modelValue.trim().length >= 8);
+const canTest = computed(() => !!props.orgId && (props.modelValue.trim().length >= 8 || (!!props.tester && !!props.storedKey && !props.modelValue.trim())));
 
 const onInput = (e: Event) => {
     // Une clé modifiée n'a plus de résultat de test ; les espaces autour d'un copier-coller sont retirés.
@@ -78,7 +84,10 @@ const runTest = async () => {
     if (!canTest.value || testing.value) return;
     testing.value = true;
     try {
-        result.value = await testProviderKey(runtimeDeps().api, props.orgId, props.kind, props.modelValue.trim());
+        const key = props.modelValue.trim();
+        result.value = props.tester
+            ? await props.tester(key)
+            : await testProviderKey(runtimeDeps().api, props.orgId, props.kind ?? '', key);
         emit('tested', result.value.ok);
     } finally {
         testing.value = false;

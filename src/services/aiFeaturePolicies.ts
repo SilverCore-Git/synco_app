@@ -42,7 +42,7 @@ export interface MyFeature {
     warningVersion: number | null;
     /**
      * `web_access` seulement : service de recherche de l'org (`staan`, `mojeek`, `searxng`, `brave`, `linkup`) : celui déclaré
-     * par le runtime actif, sinon celui de Synco ; `null` si aucun.
+     * par le runtime actif, sinon celui choisi dans les paramètres Synco AI, sinon celui de Synco ; `null` si aucun.
      */
     provider?: WebProvider | null;
     /**
