@@ -97,7 +97,7 @@ const settingEntries: SettingsSearchEntry[] = [
     })),
     { id: 'ai-default-provider', label: 'Fournisseur par défaut', route: 'OrgSettingsAI', keywords: ['modèle par défaut'] },
     { id: 'ai-personal-kinds', label: 'Types de fournisseurs privés permis', route: 'OrgSettingsAI', keywords: ['membres', 'clé personnelle'] },
-    { id: 'ai-web-search', label: 'Recherche sur le web', route: 'OrgSettingsAI', keywords: ['internet', 'accès web', 'navigation'] },
+    { id: 'ai-web-search', label: 'Recherche sur le web', route: 'OrgSettingsAI', keywords: ['internet', 'accès web', 'navigation', 'web search', 'service de recherche', 'linkup', 'brave', 'staan', 'mojeek'] },
     { id: 'ai-reasoning', label: 'Profondeur de réflexion par défaut', route: 'OrgSettingsAI', keywords: ['raisonnement', 'reasoning', 'effort', 'tokens'] },
 
     // Synco AI › Fournisseurs des membres
