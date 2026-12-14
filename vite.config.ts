@@ -150,6 +150,16 @@ function buildInfo() {
   return { version, commit: commit || null, builtAt: new Date().toISOString() };
 }
 
+// Version de la documentation embarquée (doc/.version, écrit par scripts/fetch-docs.mjs : « vX.Y.Z » ou « local »).
+// Affichée dans la vue « Développeur » à côté de la version de l'app. Absente : doc/ n'a pas été préparé.
+function docsVersion(): string {
+  try {
+    return fs.readFileSync(path.resolve(process.cwd(), 'doc/.version'), 'utf-8').trim() || 'inconnue';
+  } catch {
+    return 'absente';
+  }
+}
+
 // Développement seulement : /l/<id> (adresse d'un lien de téléchargement) est servi par la page
 // publique, un serveur Vite à part (vite.share.config.ts, origine distincte de l'app). Une redirection
 // 302 garde le fragment #secret : le navigateur le reporte sur la nouvelle adresse, il n'est jamais
@@ -207,6 +217,7 @@ function shareLinkDevRedirectPlugin(): Plugin {
 export default defineConfig({
   define: {
     __APP_BUILD__: JSON.stringify(buildInfo()),
+    __SYNCO_DOCS_VERSION__: JSON.stringify(docsVersion()),
   },
   plugins: [
     vue(),

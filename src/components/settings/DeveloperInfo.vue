@@ -29,6 +29,7 @@
             <div class="summary">
                 <span class="summary-label">Application</span>
                 <span class="summary-value font-mono">v{{ buildVersion }}</span>
+                <span class="text-[11px] text-(--text2) font-mono" title="Version de la documentation embarquée (synco_docs)">doc {{ docsVersion }}</span>
             </div>
             <div class="summary">
                 <span class="summary-label">API</span>
@@ -159,6 +160,7 @@ const toast = useToast();
 const { loading, app, mobile, services, vault, checkedAt, refresh, report } = useDevInfo();
 
 const buildVersion = __APP_BUILD__.version;
+const docsVersion = __SYNCO_DOCS_VERSION__;
 
 type Tone = 'ok' | 'warn' | 'error';
 
