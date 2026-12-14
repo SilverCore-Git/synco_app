@@ -25,16 +25,16 @@ export const ORG_WEB_SEARCH_META: Record<OrgWebSearchProvider, OrgWebSearchMeta>
     linkup: {
         id: 'linkup', name: 'Linkup',
         desc: 'Service européen (Paris) pensé pour les IA. Environ 5 $ les 1 000 recherches, crédit gratuit chaque mois.',
-        keyPage: { label: 'Linkup', url: 'https://app.linkup.so/api-keys' },
+        keyPage: { label: 'Linkup', url: 'https://app.linkup.so' },
     },
     brave: {
         id: 'brave', name: 'Brave Search',
-        desc: 'Index indépendant. Environ 5 $ les 1 000 recherches, 5 $ de crédit offerts chaque mois.',
-        keyPage: { label: 'Brave Search', url: 'https://api-dashboard.search.brave.com/app/keys' },
+        desc: 'Index indépendant. Environ 5 $ les 1 000 recherches, 5 $ de crédit offerts chaque mois (carte bancaire demandée).',
+        keyPage: { label: 'Brave Search', url: 'https://api-dashboard.search.brave.com' },
     },
     staan: {
         id: 'staan', name: 'Staan',
-        desc: 'Index européen (France, Allemagne).',
+        desc: 'Index européen (Qwant et Ecosia), données dans l\'UE. 1 000 recherches gratuites par mois, puis quelques euros les 1 000.',
         keyPage: { label: 'Staan', url: 'https://staan.ai' },
     },
     mojeek: {
