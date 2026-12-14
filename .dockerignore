@@ -12,3 +12,4 @@ public/models
 src-tauri/target
 .claude
 CLAUDE.md
+doc
