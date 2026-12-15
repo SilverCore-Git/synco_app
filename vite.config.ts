@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from 'node:url';
 import fs from 'fs';
 import path from 'path';
 import { execSync } from 'node:child_process';
+import { excalidrawAssetsPlugin, excalidrawOnlyPackages, packageNameOf } from './vite/excalidraw';
 
 // https://vite.dev/config/
 // Check if HTTPS should be used based on VITE_USE_HTTPS in .env file
@@ -214,6 +215,9 @@ function shareLinkDevRedirectPlugin(): Plugin {
   };
 }
 
+// Paquets propres au tableau blanc : hors du chunk `vendor` chargé au démarrage (vite/excalidraw.ts).
+const excalidrawPackages = excalidrawOnlyPackages(fileURLToPath(new URL('.', import.meta.url)));
+
 export default defineConfig({
   define: {
     __APP_BUILD__: JSON.stringify(buildInfo()),
@@ -226,6 +230,7 @@ export default defineConfig({
     devLanCspPlugin(),
     firebaseSwPlugin(),
     shareLinkDevRedirectPlugin(),
+    excalidrawAssetsPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {
@@ -267,6 +272,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            // Tableau blanc : découpage laissé à Rollup, derrière l'import paresseux.
+            const pkg = packageNameOf(id);
+            if (pkg && excalidrawPackages.has(pkg)) return undefined;
+
             // Séparation des grosses bibliothèques dans leurs propres chunks
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';
