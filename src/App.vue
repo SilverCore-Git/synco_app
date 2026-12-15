@@ -15,6 +15,7 @@ import TaskPanelDock from './views/OrgSpace/components/TaskPanel/TaskPanelDock.v
 import AgentDockColumn from './components/agentDock/AgentDockColumn.vue';
 import WhiteboardHost from './components/whiteboard/WhiteboardHost.vue';
 import WhiteboardDockBar from './components/whiteboard/WhiteboardDockBar.vue';
+import MultiToolBar from './components/multiTool/MultiToolBar.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
@@ -889,6 +890,8 @@ onMounted(async () => {
     </div>
     <!-- Tableaux blancs personnels : raccourci Ctrl/Cmd+Maj+B et fenêtre flottante (après le PIN, comme le dock). -->
     <WhiteboardHost v-if="authenticated && user && E2EEUnloked" />
+    <!-- Multi-outil : maintenir Maj fait monter la barre d'actions rapides (tâche, évènement, IA, tableau blanc). -->
+    <MultiToolBar v-if="authenticated && user && E2EEUnloked" />
     <ConnectionStatusBanner />
     <RateLimitOverlay />
     <AiGatewayConsent />
