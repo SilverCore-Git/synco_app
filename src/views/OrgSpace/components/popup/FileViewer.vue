@@ -241,7 +241,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialD
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
-import { openedOrg } from '@/assets/var';
+import { openedOrg, organizations, isWhiteboardModuleOn } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
@@ -356,6 +356,14 @@ const fileExtension = computed(() => {
 const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.value));
 // Avant les fichiers texte : un .excalidraw importé peut avoir le MIME application/json.
 const isWhiteboard = computed(() => isWhiteboardFile(props.file.originalName, props.file.mimeType));
+// Module « Tableau blanc » de l'organisation du fichier : éteint, le fichier reste téléchargeable mais ne s'ouvre pas.
+const boardModuleOn = computed(() => {
+  const org = openedOrg.value?.id === props.file.orgId
+    ? openedOrg.value
+    : organizations.value.find((o) => o.id === props.file.orgId) ?? openedOrg.value;
+  return isWhiteboardModuleOn(org);
+});
+const BOARD_MODULE_OFF = "Le module Tableau blanc n'est pas activé pour cette organisation. Le fichier reste téléchargeable.";
 
 // ── Tableau blanc ───────────────────────────────────────────────────────────
 const boardInitial = shallowRef<ExcalidrawInitialDataState | null>(null);
@@ -410,6 +418,13 @@ const loadBoard = async () => {
   boardError.value = '';
   boardApi = null;
   boardTouched.value = false;
+  if (!boardModuleOn.value) {
+    hasError.value = true;
+    boardInitial.value = null;
+    boardError.value = BOARD_MODULE_OFF;
+    isLoading.value = false;
+    return;
+  }
   try {
     const [{ buffer, metadata }, rt] = await Promise.all([fetchDecryptedFile(props.file.id), loadExcalidraw()]);
     excalidrawRt = rt;
@@ -590,6 +605,18 @@ const reloadBoard = () => {
   stopCollaboration();
   loadBoard();
 };
+
+// Module éteint ou rallumé pendant que le tableau est ouvert. Éteint : la collaboration s'arrête (le serveur
+// n'en relaie plus rien) ; sans modifications en cours, le tableau laisse place au message. Rallumé : il s'ouvre.
+watch(boardModuleOn, (on) => {
+  if (!isWhiteboard.value) return;
+  if (!on) {
+    stopCollaboration();
+    if (!isBoardDirty.value) reloadBoard();
+  } else if (hasError.value) {
+    reloadBoard();
+  }
+});
 const formatSize = (bytes: number | bigint) => {
     if (bytes === 0 || bytes === 0n) return '0 B';
     const k = 1024;

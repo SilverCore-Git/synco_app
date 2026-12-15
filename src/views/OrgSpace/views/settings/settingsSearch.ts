@@ -72,6 +72,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'general-module-files', label: 'Module Fichiers', route: 'OrgSettingsGeneral', keywords: ['drive', 'documents'] },
     { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsGeneral', keywords: ['ia', 'assistant'] },
     { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsGeneral', keywords: ['calendrier', 'événements', 'réunions'] },
+    { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsGeneral', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
     { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsGeneral', keywords: ['zone de danger', 'effacer', 'fermer'] },
 
     // Membres

@@ -10,7 +10,7 @@
  * principale se ferme (plus rien ne les enregistrerait).
  */
 import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
-import { openedOrg } from '@/assets/var';
+import { openedOrg, whiteboardEnabled } from '@/assets/var';
 import useTheme from '@/composables/useTheme';
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import { whiteboardShortcutAction } from '@/services/whiteboard/shortcut';
@@ -28,7 +28,8 @@ watch(resolvedTheme, (t) => setDetachedTheme(t), { immediate: true });
 const onKeydown = (e: KeyboardEvent) => {
   if (whiteboardShortcutAction(e, e.target) !== 'open') return;
   const orgId = openedOrg.value?.id;
-  if (!orgId) return;
+  // Module éteint : la touche garde son rôle habituel (barre des marque-pages du navigateur).
+  if (!orgId || !whiteboardEnabled.value) return;
   e.preventDefault();
   void openWhiteboard({ orgId });
 };

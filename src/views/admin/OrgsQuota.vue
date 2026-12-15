@@ -233,6 +233,16 @@
                                 <div class="w-11 h-6 bg-(--text)/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary)"></div>
                             </label>
                         </div>
+                        <div class="flex items-center justify-between p-3 bg-(--text)/5 rounded-xl mt-2">
+                            <div>
+                                <p class="text-sm font-bold text-(--text)">Tableau blanc</p>
+                                <p class="text-[10px] text-(--text2)">Tableaux Excalidraw chiffrés, personnels et partagés.</p>
+                            </div>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" v-model="orgEditForm.features.whiteboard" class="sr-only peer">
+                                <div class="w-11 h-6 bg-(--text)/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary)"></div>
+                            </label>
+                        </div>
                     </div>
                 </div>
 
@@ -336,7 +346,8 @@ const orgEditForm = ref({
         todo: true,
         files: true,
         ai: true,
-        agenda: true
+        agenda: true,
+        whiteboard: true
     }
 });
 
@@ -421,6 +432,7 @@ const openOrgEditModal = (org: AdminOrg) => {
             files: org.features?.includes('files') ?? true,
             ai: org.features?.includes('ai') ?? true,
             agenda: org.features?.includes('agenda') ?? false,
+            whiteboard: org.features?.includes('whiteboard') ?? false,
         }
     };
 };
@@ -442,6 +454,7 @@ const saveOrgQuotas = async () => {
         if (orgEditForm.value.features.files) featuresArray.push('files');
         if (orgEditForm.value.features.ai) featuresArray.push('ai');
         if (orgEditForm.value.features.agenda) featuresArray.push('agenda');
+        if (orgEditForm.value.features.whiteboard) featuresArray.push('whiteboard');
 
         const res = await sfetch(`/api/admin/organizations/${selectedOrg.value.id}`, {
             method: 'PATCH',

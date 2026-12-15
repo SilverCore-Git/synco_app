@@ -157,6 +157,14 @@ export async function openDetached(orgId: string, boardId: string | null = null)
     }
 }
 
+/** Ferme la fenêtre détachée de l'org, s'il y en a une (module Tableau blanc éteint). Rend vrai si elle existait. */
+export function closeDetached(orgId: string): boolean {
+    const b = bridges.get(orgId);
+    if (!b) return false;
+    void b.stop();
+    return true;
+}
+
 /** Fermeture de la fenêtre principale : les fenêtres détachées passent en lecture seule (plus rien n'enregistre). */
 export function endAllDetached(): void {
     for (const b of bridges.values()) b.port.send({ t: 'ended' });

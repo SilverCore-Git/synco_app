@@ -193,6 +193,33 @@
                             </div>
                             <p class="text-xs text-(--text2) mt-2 pointer-events-none">Calendrier personnel et collaboratif avec invités, RSVP et rappels.</p>
                         </div>
+                        <!-- Module Tableau blanc -->
+                        <div data-setting="general-module-whiteboard"
+                            @click="toggleModule('whiteboard')"
+                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
+                            :class="[
+                                !openedOrg?.features?.includes('whiteboard') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
+                                orgData.whiteboardEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
+                            ]"
+                        >
+                            <div v-if="!openedOrg?.features?.includes('whiteboard')" class="absolute top-3 right-3">
+                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
+                            </div>
+                            <div class="flex items-center gap-4">
+                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
+                                    :class="orgData.whiteboardEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
+                                    <i class="bi bi-easel"></i>
+                                </div>
+                                <div class="flex-1 pointer-events-none">
+                                    <h4 class="font-bold text-sm text-(--text)">Tableau blanc</h4>
+                                </div>
+                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('whiteboard'), 'cursor-pointer': openedOrg?.features?.includes('whiteboard')}">
+                                    <input type="checkbox" v-model="orgData.whiteboardEnabled" :disabled="!openedOrg?.features?.includes('whiteboard')" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
+                                </label>
+                            </div>
+                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Tableaux Excalidraw chiffrés : personnels (Ctrl+Maj+B) et partagés dans les fichiers des espaces.</p>
+                        </div>
                     </div>
                 </section>
 
@@ -281,7 +308,8 @@ const orgData = ref({
     todoEnabled: openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false,
     filesEnabled: openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false,
     aiEnabled: openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false,
-    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false
+    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false,
+    whiteboardEnabled: openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false
 });
 
 watch(() => orgData.value.logo, async (newLogo) => {
@@ -292,12 +320,13 @@ watch(() => orgData.value.logo, async (newLogo) => {
     }
 }, { immediate: true });
 
-const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda') => {
+const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard') => {
     if (!openedOrg.value?.features?.includes(module)) return;
     if (module === 'todo') orgData.value.todoEnabled = !orgData.value.todoEnabled;
     if (module === 'files') orgData.value.filesEnabled = !orgData.value.filesEnabled;
     if (module === 'ai') orgData.value.aiEnabled = !orgData.value.aiEnabled;
     if (module === 'agenda') orgData.value.agendaEnabled = !orgData.value.agendaEnabled;
+    if (module === 'whiteboard') orgData.value.whiteboardEnabled = !orgData.value.whiteboardEnabled;
 };
 
 // Un autre admin a enregistré (ou le panel admin a changé les fonctionnalités) : on reprend le nouvel état
@@ -307,6 +336,7 @@ const moduleState = (org: typeof openedOrg.value) => ({
     filesEnabled: org?.features?.includes('files') ? (org?.activeModules?.files !== false) : false,
     aiEnabled: org?.features?.includes('ai') ? (org?.activeModules?.ai === true) : false,
     agendaEnabled: org?.features?.includes('agenda') ? (org?.activeModules?.agenda || false) : false,
+    whiteboardEnabled: org?.features?.includes('whiteboard') ? (org?.activeModules?.whiteboard || false) : false,
 });
 
 watch(
@@ -326,6 +356,7 @@ const hasChanges = computed(() => {
         || orgData.value.filesEnabled !== (openedOrg.value?.activeModules?.files !== false)
         || orgData.value.aiEnabled !== (openedOrg.value?.activeModules?.ai === true)
         || orgData.value.agendaEnabled !== (openedOrg.value?.activeModules?.agenda || false)
+        || orgData.value.whiteboardEnabled !== (openedOrg.value?.activeModules?.whiteboard || false)
     )
 });
 
@@ -336,6 +367,7 @@ const resetChanges = () => {
     orgData.value.filesEnabled = openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false;
     orgData.value.aiEnabled = openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false;
     orgData.value.agendaEnabled = openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false;
+    orgData.value.whiteboardEnabled = openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false;
 };
 
 const saveSettings = async () => {
@@ -358,7 +390,8 @@ const saveSettings = async () => {
                     todo: orgData.value.todoEnabled,
                     files: orgData.value.filesEnabled,
                     ai: orgData.value.aiEnabled,
-                    agenda: orgData.value.agendaEnabled
+                    agenda: orgData.value.agendaEnabled,
+                    whiteboard: orgData.value.whiteboardEnabled
                 }
             })
         }).then(res => res.json())
@@ -379,7 +412,8 @@ const saveSettings = async () => {
                 todo: orgData.value.todoEnabled,
                 files: orgData.value.filesEnabled,
                 ai: orgData.value.aiEnabled,
-                agenda: orgData.value.agendaEnabled
+                agenda: orgData.value.agendaEnabled,
+                whiteboard: orgData.value.whiteboardEnabled
             };
 
             const curentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);

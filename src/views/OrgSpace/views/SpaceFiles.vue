@@ -125,7 +125,7 @@
                             Nouveau fichier
                         </button>
 
-                        <button @click="newFileExt = WHITEBOARD_FORMAT.ext; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button v-if="whiteboardEnabled" @click="newFileExt = WHITEBOARD_FORMAT.ext; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-easel2" />
                             Nouveau tableau blanc
                         </button>
@@ -448,6 +448,7 @@
                 Nouveau fichier
             </button>
             <button 
+                v-if="whiteboardEnabled"
                 @click.stop.prevent="openCreateFilePrompt(WHITEBOARD_FORMAT.ext)"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
@@ -661,7 +662,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import sfetch from '@/assets/utils/sfetch';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
-import { openedOrg } from '@/assets/var';
+import { openedOrg, whiteboardEnabled } from '@/assets/var';
 import CreateNewFolder from '../components/popup/CreateNewFolder.vue';
 import CreateNewFile from '../components/popup/CreateNewFile.vue';
 import { createFolderRequest, createTextFile, createWhiteboardFile } from '@/services/fileActions';
