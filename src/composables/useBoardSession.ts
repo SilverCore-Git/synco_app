@@ -50,6 +50,8 @@ export interface BoardSessionOptions {
     isDirty: () => boolean;
     /** L'élu annonce l'empreinte de la scène qu'il vient d'enregistrer (cf. `announceSaved`). */
     onPeerSaved: (fingerprint: string) => void;
+    /** Juste avant d'appliquer un changement venu d'un pair : c'est une vraie modification du tableau. */
+    onRemoteChange: () => void;
 }
 
 const OP_FLUSH_MS = 80;
@@ -250,6 +252,7 @@ export function useBoardSession(opts: BoardSessionOptions) {
         for (const el of merged) {
             if ((sentVersions.get(el.id) ?? -1) < el.version) sentVersions.set(el.id, el.version);
         }
+        opts.onRemoteChange();
         api.updateScene({ elements: merged, captureUpdate: excalidraw.CaptureUpdateAction.NEVER });
     }
 
@@ -273,6 +276,7 @@ export function useBoardSession(opts: BoardSessionOptions) {
         const dataURL = t.parts.join('');
         if (dataURL.length > MAX_BOARD_IMAGE_DATAURL || !IMAGE_DATAURL.test(dataURL)) return;
         knownFiles.add(id);
+        opts.onRemoteChange();
         api.addFiles([{ id, mimeType, dataURL, created: finite(created) ? created : Date.now() } as BinaryFileData]);
     }
 
