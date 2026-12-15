@@ -149,3 +149,6 @@ body > .excalidraw.excalidraw-modal-container {
   z-index: 2550;
 }
 </style>
+
+<!-- Couleurs et surfaces de Synco (clair et sombre) : chargé avec le tableau seulement. -->
+<style src="./excalidrawTheme.css"></style>

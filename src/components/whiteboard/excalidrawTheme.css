@@ -1,0 +1,106 @@
+/*
+ * Excalidraw aux couleurs de Synco, thèmes clair et sombre.
+ *
+ * Excalidraw se thème par variables CSS posées sur `.excalidraw` (clair) et `.excalidraw.theme--dark`
+ * (sombre) — méthode officielle (docs « customizing styles »). Ici chaque variable pointe vers une variable
+ * de Synco (src/style.css) : comme celles-ci changent avec `body.light` / `body.dark`, un seul bloc suffit
+ * pour les deux thèmes. Préfixe `body` : plus spécifique que les blocs d'Excalidraw, quel que soit l'ordre
+ * de chargement des feuilles. Les modales d'Excalidraw sont téléportées dans <body> : elles sont couvertes.
+ *
+ * Direction : l'accent vert de Synco remplace le violet ; les barres et panneaux prennent la surface des
+ * menus de Synco (--bg, filet --border-color), à plat ; les ombres sont réservées à ce qui flotte
+ * (dialogues, menus) ; survols et sélection reprennent ceux de l'app ; police d'interface de l'app.
+ * Seules les variables publiques ou de surface sont touchées : le rendu du dessin n'est pas modifié.
+ */
+
+body .excalidraw,
+body .excalidraw.theme--dark {
+  /* Accent */
+  --color-primary: var(--primary);
+  --color-primary-darker: var(--primary-hover);
+  --color-primary-darkest: var(--primary-hover);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-light: rgba(var(--primary-rgb), 0.16);
+  --color-primary-light-darker: rgba(var(--primary-rgb), 0.24);
+  --color-brand-hover: var(--primary-hover);
+  --color-brand-active: var(--primary);
+  --color-surface-primary-container: rgba(var(--primary-rgb), 0.18);
+  --color-on-primary-container: var(--primary);
+  --color-promo: var(--primary);
+  --color-logo-icon: var(--primary);
+  --link-color: var(--primary);
+  --select-highlight-color: var(--primary);
+  --focus-highlight-color: rgba(var(--primary-rgb), 0.45);
+  --color-slider-track: rgba(var(--primary-rgb), 0.3);
+  --icon-green-fill-color: var(--primary);
+
+  /* Surfaces : celles des menus et fenêtres de Synco */
+  --default-bg-color: var(--bg);
+  --island-bg-color: var(--bg);
+  --popup-bg-color: var(--bg);
+  --sidebar-bg-color: var(--bg);
+  --popup-secondary-bg-color: var(--bg2);
+  --input-bg-color: var(--bg2);
+  --input-hover-bg-color: var(--bg2);
+  --color-surface-lowest: var(--bg);
+  --color-surface-low: var(--bg2);
+  --color-surface-mid: var(--bg2);
+  --color-surface-high: color-mix(in srgb, var(--text) 8%, var(--bg));
+  --button-hover-bg: color-mix(in srgb, var(--text) 7%, transparent);
+  --button-active-bg: color-mix(in srgb, var(--text) 10%, transparent);
+  --button-active-border: var(--primary);
+  --overlay-bg-color: rgba(0, 0, 0, 0.6);
+
+  /* Texte */
+  --color-on-surface: var(--text);
+  --text-primary-color: var(--text);
+  --icon-fill-color: var(--text);
+  --popup-text-color: var(--text);
+  --input-label-color: var(--text2);
+  --keybinding-color: color-mix(in srgb, var(--text2) 70%, transparent);
+  --color-muted-darker: var(--text2);
+
+  /* Filets */
+  --default-border-color: var(--border-color);
+  --dialog-border-color: var(--border-color);
+  --sidebar-border-color: var(--border-color);
+  --input-border-color: var(--border-color);
+  --color-border-outline-variant: var(--border-color);
+  --ExcTextField--border: var(--border-color);
+  --avatar-border-color: var(--bg);
+
+  /* Barres à plat (un filet, pas d'ombre au repos) ; ombre seulement pour ce qui flotte */
+  --shadow-island: 0 0 0 1px var(--border-color);
+  --modal-shadow: 0 24px 64px var(--shadow-elevated), 0 0 0 1px var(--border-color);
+  --sidebar-shadow: 0 0 0 1px var(--border-color);
+  --library-dropdown-shadow: 0 12px 32px var(--shadow-elevated);
+
+  /* Police d'interface de l'app (les polices de dessin ne changent pas) */
+  --ui-font: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+}
+
+/* Clair : l'icône de l'outil actif en vert foncé, lisible sur le lavis vert. */
+body.light .excalidraw {
+  --color-on-primary-container: var(--primary-hover);
+}
+
+/* Survols qu'Excalidraw fixe en dur (#363541, gris-violet) en sombre : menu latéral, bouton du menu,
+   boutons de l'aide. */
+body .excalidraw.theme--dark.excalidraw .App-mobile-menu,
+body .excalidraw.theme--dark.excalidraw .App-menu__left {
+  --button-hover-bg: color-mix(in srgb, var(--text) 7%, transparent);
+}
+body .excalidraw.theme--dark.excalidraw .dropdown-menu-button:hover,
+body .excalidraw.theme--dark.excalidraw .HelpDialog__btn:hover {
+  --background: color-mix(in srgb, var(--text) 12%, var(--bg));
+}
+
+/* Cadre de sélection sur le canevas (lu par Excalidraw dans --color-selection). En sombre, Excalidraw passe
+   tous ses canevas par le filtre invert(93%) hue-rotate(180deg) : la valeur est précompensée pour que le
+   cadre s'affiche dans le vert de Synco (#009f61 filtré ≈ #1ea671, pour --primary #16ac77). */
+body .excalidraw {
+  --color-selection: var(--primary);
+}
+body .excalidraw.theme--dark {
+  --color-selection: #009f61;
+}
