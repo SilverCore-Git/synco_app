@@ -32,8 +32,10 @@ export type BoardMessageType = 'op' | 'file-chunk' | 'snapshot' | 'pointer';
 export type BoardCryptoErrorCode = 'weak_key' | 'bad_key' | 'bad_message' | 'unsupported_version' | 'unsigned';
 
 export class BoardCryptoError extends Error {
-    constructor(readonly code: BoardCryptoErrorCode) {
+    readonly code: BoardCryptoErrorCode;
+    constructor(code: BoardCryptoErrorCode) {
         super(code);
+        this.code = code;
         this.name = 'BoardCryptoError';
     }
 }
