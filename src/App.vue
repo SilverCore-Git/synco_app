@@ -14,6 +14,7 @@ import TransfersPanel from './components/overlay/TransfersPanel.vue';
 import TaskPanelDock from './views/OrgSpace/components/TaskPanel/TaskPanelDock.vue';
 import AgentDockColumn from './components/agentDock/AgentDockColumn.vue';
 import WhiteboardHost from './components/whiteboard/WhiteboardHost.vue';
+import WhiteboardDockBar from './components/whiteboard/WhiteboardDockBar.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
@@ -882,6 +883,7 @@ onMounted(async () => {
       <!-- Seulement après le code PIN (E2EEUnloked) : avant, le dock montrait déjà les conversations et les tâches
            (titres, bulles « en attente »), et sa synchro tournait sur une session verrouillée. -->
       <TaskPanelDock v-if="authenticated && user && E2EEUnloked" />
+      <WhiteboardDockBar v-if="authenticated && user && E2EEUnloked" />
       <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
       <TransfersPanel />
     </div>

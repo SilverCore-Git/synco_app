@@ -1,7 +1,10 @@
 <template>
-  <Transition name="wb-pop">
+  <!-- Rabattre : la fenêtre se range vers le coin bas-droit (wb-min) ; elle reste montée (v-show), Excalidraw garde sa
+       scène et rien n'est rechargé au retour. Ouvrir / fermer : wb-pop. -->
+  <Transition :name="minimizing ? 'wb-min' : 'wb-pop'">
   <div
     v-if="controller"
+    v-show="!minimized"
     class="wb-floating br-card flex flex-col"
     :class="{ 'is-max': maximized, 'is-moving': moving, 'is-animating': animating }"
     :style="frameStyle"
@@ -13,6 +16,7 @@
     <PersonalBoard :controller="controller" movable @dragstart="startMove">
       <template #actions>
         <button type="button" class="br-btn" title="Ouvrir dans une fenêtre séparée" aria-label="Détacher dans une fenêtre séparée" @click="detach"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+        <button type="button" class="br-btn" title="Réduire en bas à droite" aria-label="Réduire le tableau blanc" @click="minimizeWhiteboard"><i class="bi bi-dash-lg" aria-hidden="true"></i></button>
         <button type="button" class="br-btn" :title="maximized ? 'Taille normale' : 'Agrandir'" :aria-label="maximized ? 'Taille normale' : 'Agrandir'" @click="toggleMaximized">
           <i class="bi" :class="maximized ? 'bi-arrows-angle-contract' : 'bi-arrows-angle-expand'" aria-hidden="true"></i>
         </button>
@@ -41,7 +45,11 @@ import { createLocalBoardController, type LocalBoardController } from '@/service
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import { useToast } from '@/composables/useToast';
 
-const { floating, detachWhiteboard, closeFloatingWhiteboard } = useWhiteboardLauncher();
+const { floating, minimized, barInfo, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard } = useWhiteboardLauncher();
+// Le nom de la transition suit le dernier geste : rabattre ou rouvrir depuis la barre → wb-min, sinon wb-pop.
+const minimizing = ref(false);
+watch(minimized, () => { minimizing.value = true; });
+watch(floating, (now, before) => { if (!now || !before) minimizing.value = false; });
 const toast = useToast();
 
 const GEO_KEY = 'synco:whiteboard:floating';
@@ -163,6 +171,14 @@ watch(floating, async (req, prev) => {
 
 const close = () => closeFloatingWhiteboard();
 
+// Barre de la colonne bas-droite : titre et état du tableau courant.
+const STATUS_LABEL: Record<string, string> = { saving: 'Enregistrement…', pending: 'Modifié', offline: 'Hors ligne', error: 'Non enregistré', loading: 'Ouverture…' };
+watch(() => controller.value && { title: controller.value.state.title, status: controller.value.state.status }, (v) => {
+  barInfo.value = v ? { title: v.title || 'Tableau blanc', status: STATUS_LABEL[v.status] ?? '' } : null;
+}, { immediate: true, deep: true });
+// Rabattu : la scène en cours part tout de suite (la fenêtre n'est plus sous les yeux).
+watch(minimized, (m) => { if (m) void controller.value?.flush(); });
+
 const detach = async () => {
   const req = floating.value;
   const c = controller.value;
@@ -198,13 +214,17 @@ onUnmounted(() => {
 .wb-pop-enter-active { transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1); }
 .wb-pop-leave-active { transition: opacity 0.16s ease, transform 0.2s ease; }
 .wb-pop-enter-from, .wb-pop-leave-to { opacity: 0; transform: scale(0.96) translateY(8px); }
+/* Rabattre / rouvrir : vers le coin bas-droit, là où la barre apparaît. */
+.wb-min-enter-active, .wb-min-leave-active { transform-origin: 100% 100%; transition: opacity 0.24s ease, transform 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+.wb-min-enter-from, .wb-min-leave-to { opacity: 0; transform: translate(12vw, 18vh) scale(0.35); }
 @media (prefers-reduced-motion: reduce) {
   .wb-floating.is-animating { transition: none; }
-  .wb-pop-enter-active, .wb-pop-leave-active { transition: opacity 0.15s ease; }
-  .wb-pop-enter-from, .wb-pop-leave-to { transform: none; }
+  .wb-pop-enter-active, .wb-pop-leave-active, .wb-min-enter-active, .wb-min-leave-active { transition: opacity 0.15s ease; }
+  .wb-pop-enter-from, .wb-pop-leave-to, .wb-min-enter-from, .wb-min-leave-to { transform: none; }
 }
 /* Animations coupées dans Paramètres › Apparence (App.vue pose html.motion-off). */
-:global(html.motion-off) .wb-floating.is-animating, :global(html.motion-off) .wb-pop-enter-active, :global(html.motion-off) .wb-pop-leave-active { transition: none; }
+:global(html.motion-off) .wb-floating.is-animating, :global(html.motion-off) .wb-pop-enter-active, :global(html.motion-off) .wb-pop-leave-active,
+:global(html.motion-off) .wb-min-enter-active, :global(html.motion-off) .wb-min-leave-active { transition: none; }
 .wb-floating.is-moving { user-select: none; }
 .rz { position: absolute; z-index: 100; touch-action: none; }
 /* Les poignées débordent de 4px hors du cadre : on les attrape sans viser au pixel près. */

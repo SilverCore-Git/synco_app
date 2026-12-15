@@ -18,25 +18,42 @@ export interface FloatingWhiteboard {
 }
 
 const floating = ref<FloatingWhiteboard | null>(null);
+/** Rabattu : la fenêtre se range en barre dans la colonne bas-droite (comme les tâches), le tableau reste chargé. */
+const minimized = ref(false);
+/** Ce que la barre affiche ; tenu à jour par la fenêtre flottante. */
+const barInfo = ref<{ title: string; status: string } | null>(null);
 let token = 0;
 
 async function openWhiteboard(opts: { orgId: string; boardId?: string | null }): Promise<void> {
     const boardId = opts.boardId ?? null;
     if (isDesktopApp() && (await openDetached(opts.orgId, boardId))) return;
+    minimized.value = false;
     floating.value = { orgId: opts.orgId, boardId, token: ++token };
+}
+
+function minimizeWhiteboard(): void {
+    if (floating.value) minimized.value = true;
+}
+
+function restoreWhiteboard(): void {
+    minimized.value = false;
 }
 
 /** Depuis la fenêtre flottante (déjà enregistrée) : rouvre le tableau dans une fenêtre du navigateur. */
 async function detachWhiteboard(orgId: string, boardId: string | null): Promise<boolean> {
     const ok = await openDetached(orgId, boardId);
-    if (ok) floating.value = null;
+    if (ok) {
+        minimized.value = false;
+        floating.value = null;
+    }
     return ok;
 }
 
 function closeFloatingWhiteboard(): void {
+    minimized.value = false;
     floating.value = null;
 }
 
 export default function useWhiteboardLauncher() {
-    return { floating, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard };
+    return { floating, minimized, barInfo, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard, restoreWhiteboard };
 }
