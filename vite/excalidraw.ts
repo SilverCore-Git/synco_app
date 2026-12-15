@@ -7,16 +7,14 @@
 //   Excalidraw ajoute en plus esm.sh comme source de repli de chaque police (tentée à l'export en image) :
 //   ce repli est réécrit vers notre origine, pour qu'aucune URL tierce ne subsiste dans le code livré.
 // - Chunks : le `manualChunks` de vite.config.ts range tout node_modules dans `vendor`, chargé au
-//   démarrage. Les paquets qui ne servent qu'à Excalidraw (React compris) en sont exclus pour rester
-//   derrière l'import paresseux du tableau blanc : zéro impact sur le reste de l'app.
+//   démarrage. Les modules qui ne servent qu'au tableau blanc (Excalidraw, React et leurs dépendances) en
+//   sont exclus pour rester derrière l'import paresseux : zéro impact sur le reste de l'app.
 
 import fs from 'fs';
 import path from 'path';
 import type { Plugin } from 'vite';
 
 export const EXCALIDRAW_ASSETS_DIR = 'excalidraw-assets';
-
-const ISLAND_ROOTS = ['@excalidraw/excalidraw', 'react', 'react-dom'];
 
 const fontsDir = (root: string) => path.join(root, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts');
 
@@ -101,48 +99,29 @@ export function excalidrawAssetsPlugin(): Plugin {
     };
 }
 
-type PackageJson = { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+type ModuleInfoLookup = (id: string) => { importers: readonly string[]; dynamicImporters: readonly string[] } | null;
 
-function readPackage(root: string, name: string): PackageJson | null {
-    try {
-        return JSON.parse(fs.readFileSync(path.join(root, 'node_modules', name, 'package.json'), 'utf-8'));
-    } catch {
-        return null; // dépendance optionnelle absente
-    }
-}
-
-/** Fermeture des dépendances installées, par nom de paquet. */
-function dependencyClosure(root: string, starts: string[]): Set<string> {
-    const seen = new Set<string>();
-    const queue = [...starts];
-    while (queue.length) {
-        const name = queue.pop()!;
-        if (seen.has(name)) continue;
-        const pkg = readPackage(root, name);
-        if (!pkg) continue;
-        seen.add(name);
-        for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })) {
-            if (!seen.has(dep)) queue.push(dep);
-        }
-    }
-    return seen;
-}
+// Code de l'app propre au tableau blanc : seul endroit qui importe Excalidraw et React.
+const WHITEBOARD_SRC = /[\\/]src[\\/]components[\\/]whiteboard[\\/]/;
 
 /**
- * Paquets utilisés UNIQUEMENT par Excalidraw et React : ceux qu'une autre dépendance de l'app utilise aussi
- * restent dans `vendor` (ils y sont déjà chargés), les autres suivent l'import paresseux.
+ * Test « module de node_modules utilisé seulement par le tableau blanc », d'après le graphe de Rollup :
+ * tous ses importeurs (statiques ou dynamiques) sont eux-mêmes propres au tableau blanc. Un paquet qu'une
+ * autre partie de l'app importe aussi reste dans `vendor` (déjà chargé au démarrage). Un test par build.
  */
-export function excalidrawOnlyPackages(root: string): Set<string> {
-    const app = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')) as PackageJson;
-    const others = Object.keys(app.dependencies ?? {}).filter((n) => !ISLAND_ROOTS.includes(n));
-    const shared = dependencyClosure(root, others);
-    return new Set([...dependencyClosure(root, ISLAND_ROOTS)].filter((n) => !shared.has(n)));
-}
-
-/** Nom du paquet d'un module de node_modules (dernier segment, pour les copies imbriquées). */
-export function packageNameOf(id: string): string | null {
-    const i = id.lastIndexOf('node_modules/');
-    if (i < 0) return null;
-    const parts = id.slice(i + 'node_modules/'.length).split('/');
-    return parts[0]!.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]!;
+export function createWhiteboardModuleTest(): (id: string, getModuleInfo: ModuleInfoLookup) => boolean {
+    const memo = new Map<string, boolean>();
+    const test = (id: string, getModuleInfo: ModuleInfoLookup): boolean => {
+        if (WHITEBOARD_SRC.test(id)) return true;
+        if (!id.includes('node_modules')) return false; // reste de l'app
+        const known = memo.get(id);
+        if (known !== undefined) return known;
+        memo.set(id, true); // cycle d'imports : hypothèse provisoire (au pire, module chargé plus tôt que nécessaire)
+        const info = getModuleInfo(id);
+        const importers = info ? [...info.importers, ...info.dynamicImporters] : [];
+        const result = importers.length > 0 && importers.every((importer) => test(importer, getModuleInfo));
+        memo.set(id, result);
+        return result;
+    };
+    return test;
 }
