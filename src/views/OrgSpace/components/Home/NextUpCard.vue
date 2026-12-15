@@ -8,13 +8,13 @@
         </div>
 
         <template v-else-if="next">
-            <div class="flex items-baseline justify-between gap-3 text-xs text-(--text2)">
+            <div class="flex items-baseline justify-between gap-3 text-[0.8rem] text-(--text2)">
                 <span>{{ isOngoing ? 'En ce moment' : 'Prochain évènement' }}</span>
-                <span class="font-semibold text-(--primary) tabular-nums">{{ countdown }}</span>
+                <span class="font-semibold text-(--text) tabular-nums">{{ countdown }}</span>
             </div>
             <div class="min-w-0">
-                <h2 class="text-xl font-bold text-(--text) truncate">{{ next.title }}</h2>
-                <p class="text-sm text-(--text2) truncate tabular-nums">
+                <h2 class="next-title">{{ next.title }}</h2>
+                <p class="text-sm text-(--text2) truncate tabular-nums mt-0.5">
                     {{ timeRange }}<template v-if="metaLine"> · {{ metaLine }}</template>
                 </p>
             </div>
@@ -34,59 +34,61 @@
                         class="-ml-2 w-7 h-7 rounded-full border-2 border-(--bg2) bg-(--bg3) text-[11px] font-bold text-(--text2) grid place-items-center"
                     >+{{ extraAttendees }}</span>
                 </div>
-                <a :href="router.resolve(eventLink).href" class="next-open" @click.prevent="next && openEvent(orgId!, next)">
-                    Voir l'évènement <i class="bi bi-arrow-right"></i>
+                <a :href="router.resolve(eventLink).href" class="next-btn" @click.prevent="next && openEvent(orgId!, next)">
+                    Voir l'évènement
                 </a>
             </div>
         </template>
 
         <div v-else class="min-w-0">
-            <p class="text-xs text-(--text2)">Prochain évènement</p>
-            <h2 class="text-xl font-bold text-(--text)">Rien de prévu</h2>
-            <p class="text-sm text-(--text2)">Votre agenda est libre pour les prochains jours.</p>
+            <p class="text-[0.8rem] text-(--text2)">Prochain évènement</p>
+            <h2 class="next-title">Rien de prévu</h2>
+            <p class="text-sm text-(--text2) mt-0.5">Votre agenda est libre pour les prochains jours.</p>
         </div>
 
-        <!-- Salons vocaux occupés en ce moment -->
-        <div v-for="room in liveRooms" :key="room.thread.id" class="next-live">
-            <span class="live-dot" aria-hidden="true"></span>
-            <div class="min-w-0 flex-1">
-                <p class="text-sm font-semibold text-(--text) truncate">{{ room.thread.name }} · {{ room.spaceName }}</p>
-                <p class="text-xs text-(--text2) truncate">{{ room.names }}</p>
+        <!-- Salons vocaux occupés, puis la présence : une liste à l'encre, le vert réservé au direct -->
+        <div class="next-list">
+            <div v-for="room in liveRooms" :key="room.thread.id" class="next-row">
+                <span class="live-dot" aria-hidden="true"></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-sm font-semibold text-(--text) truncate">{{ room.thread.name }} · {{ room.spaceName }}</p>
+                    <p class="text-xs text-(--text2) truncate">{{ room.names }}</p>
+                </div>
+                <div class="hidden sm:flex">
+                    <img
+                        v-for="(p, i) in room.faces"
+                        :key="p.identity"
+                        :src="p.avatarUrl || defaultAvatar(p.name)"
+                        :title="p.name"
+                        alt=""
+                        class="w-6 h-6 rounded-full object-cover border-2 border-(--bg2)"
+                        :class="[i > 0 ? '-ml-2' : '', p.isSpeaking ? 'ring-2 ring-(--text)' : '']"
+                    />
+                </div>
+                <button class="next-join" @click="join(room)">
+                    <i class="bi bi-headset"></i> Rejoindre
+                </button>
             </div>
-            <div class="hidden sm:flex">
-                <img
-                    v-for="(p, i) in room.faces"
-                    :key="p.identity"
-                    :src="p.avatarUrl || defaultAvatar(p.name)"
-                    :title="p.name"
-                    alt=""
-                    class="w-6 h-6 rounded-full object-cover border-2 border-(--bg)"
-                    :class="[i > 0 ? '-ml-2' : '', p.isSpeaking ? 'ring-2 ring-(--primary)' : '']"
-                />
-            </div>
-            <button class="next-join" @click="join(room)">
-                <i class="bi bi-headset"></i> Rejoindre
+            <p v-if="liveRooms.length === 0" class="next-row text-xs text-(--text2)">
+                <i class="bi bi-headset"></i> Aucun salon vocal occupé
+            </p>
+
+            <!-- Membres en ligne : quelques visages et le compte, jamais une ligne par membre -->
+            <button class="next-row text-xs text-(--text2) hover:text-(--text) transition-colors" @click="$emit('show-members')">
+                <div class="flex">
+                    <img
+                        v-for="(m, i) in onlineFaces"
+                        :key="m.id"
+                        :src="m.avatarUrl || defaultAvatar(m.name)"
+                        :title="m.name"
+                        alt=""
+                        class="w-6 h-6 rounded-full object-cover border-2 border-(--bg2)"
+                        :class="i > 0 ? '-ml-2' : ''"
+                    />
+                </div>
+                <span class="tabular-nums">{{ onlineCount }} {{ onlineCount > 1 ? 'membres en ligne' : 'membre en ligne' }} sur {{ memberCount }}</span>
             </button>
         </div>
-        <p v-if="liveRooms.length === 0" class="next-live text-xs text-(--text2)">
-            <i class="bi bi-headset"></i> Aucun salon vocal occupé pour l'instant
-        </p>
-
-        <!-- Membres en ligne : quelques visages et le compte, jamais une ligne par membre -->
-        <button class="flex items-center gap-2.5 text-xs text-(--text2) hover:text-(--text) transition-colors" @click="$emit('show-members')">
-            <div class="flex">
-                <img
-                    v-for="(m, i) in onlineFaces"
-                    :key="m.id"
-                    :src="m.avatarUrl || defaultAvatar(m.name)"
-                    :title="m.name"
-                    alt=""
-                    class="w-6 h-6 rounded-full object-cover border-2 border-(--bg2)"
-                    :class="i > 0 ? '-ml-2' : ''"
-                />
-            </div>
-            <span class="tabular-nums">{{ onlineCount }} {{ onlineCount > 1 ? 'membres en ligne' : 'membre en ligne' }} sur {{ memberCount }}</span>
-        </button>
     </section>
 </template>
 
@@ -224,51 +226,79 @@ const onlineFaces = computed(() => onlineMembers.value.slice(0, 4));
 </script>
 
 <style scoped>
+/* Style « Encre » : aucune couleur dans la carte, tout à l'encre ;
+   le vert ne marque que le direct (point des salons occupés). */
 .next-card {
     display: flex;
     flex-direction: column;
-    gap: 0.9rem;
-    padding: 1.1rem;
+    gap: 1rem;
+    padding: 1.25rem;
     border: 1px solid var(--border-color);
-    border-radius: 1rem;
+    border-radius: 0.75rem;
     background: var(--bg2);
     min-width: 0;
 }
 
-.next-open {
+.next-title {
+    font-size: 1.2rem;
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Action secondaire : pastille grise */
+.next-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    height: 2rem;
+    padding: 0 0.875rem;
+    border-radius: 0.5rem;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: var(--text);
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--primary);
+    transition: background-color 0.15s, transform 0.1s;
 }
-.next-open:hover { text-decoration: underline; }
+.next-btn:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.next-btn:active { transform: scale(0.95); }
 
-.next-live {
+.next-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border-color);
+}
+
+.next-row {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: 0.85rem;
-    background: var(--bg);
+    gap: 0.625rem;
+    padding: 0.625rem 0;
+    text-align: left;
 }
+.next-row + .next-row { border-top: 1px solid var(--border-color); }
+.next-row:last-child { padding-bottom: 0; }
 
+/* Action principale : bouton plein à l'encre (clair en thème sombre) */
 .next-join {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.35rem 0.8rem;
-    border-radius: 0.65rem;
-    border: 1px solid rgba(var(--primary-rgb), 0.5);
-    color: var(--primary);
+    height: 2rem;
+    padding: 0 0.875rem;
+    border-radius: 0.5rem;
+    background: var(--text);
+    color: var(--bg2);
     font-size: 0.8rem;
     font-weight: 600;
-    transition: background-color 0.15s, transform 0.1s;
+    transition: opacity 0.15s, transform 0.1s;
 }
-.next-join:hover { background: rgba(var(--primary-rgb), 0.1); }
-.next-join:active { transform: scale(0.94); }
+.next-join:hover { opacity: 0.85; }
+.next-join:active { transform: scale(0.95); }
 
 .live-dot {
     width: 0.5rem;
