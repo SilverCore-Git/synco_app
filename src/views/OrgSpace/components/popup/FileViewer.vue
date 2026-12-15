@@ -12,6 +12,14 @@
 
               <div class="flex items-center gap-2">
                 <span
+                  v-if="boardLive"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                  :title="boardIsSaver ? 'Modification à plusieurs : ce poste enregistre le tableau automatiquement' : 'Modification à plusieurs : le tableau est enregistré automatiquement'"
+                >
+                  <i class="bi bi-broadcast" />
+                  En direct · {{ boardPeerCount + 1 }}
+                </span>
+                <span
                   v-if="isWhiteboard && boardReady && !canEditBoard"
                   class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
                   title="Vous n'avez pas le droit de modifier ce tableau"
@@ -114,8 +122,10 @@
                     :initial-data="boardInitial"
                     :read-only="!canEditBoard"
                     :name="boardName"
+                    :collaborating="boardLive"
                     @ready="onBoardReady"
                     @change="onBoardChange"
+                    @pointer="onBoardPointer"
                   />
                 </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
@@ -214,7 +224,7 @@ import { revealFileInFiles } from '@/composables/useReferenceNavigation';
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
-import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, type FileMetadata } from '@/assets/utils/downloadFile';
+import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, type FileMetadata } from '@/assets/utils/downloadFile';
 import { replaceFileContent } from '@/assets/uploadFile';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -229,6 +239,9 @@ import { loadExcalidraw, type ExcalidrawRuntime } from '@/components/whiteboard/
 import { BoardFileError, WHITEBOARD_MIME, encodeBoard, isWhiteboardFile, parseBoard } from '@/services/whiteboard/boardFile';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
+import { useBoardSession, type BoardSession } from '@/composables/useBoardSession';
+import { openedOrg } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
@@ -361,9 +374,16 @@ let boardApi: ExcalidrawImperativeAPI | null = null;
 let excalidrawRt: ExcalidrawRuntime | null = null;
 const boardName = computed(() => props.file.originalName.replace(/\.excalidraw$/i, ''));
 
+// Collaboration en direct (fichiers de space et de salon) : voir useBoardSession.
+const boardSession = shallowRef<BoardSession | null>(null);
+const boardLive = computed(() => boardSession.value?.live.value ?? false);
+const boardIsSaver = computed(() => boardSession.value?.isSaver.value ?? true);
+const boardPeerCount = computed(() => boardSession.value?.peers.value.size ?? 0);
+
 const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && boardFingerprint.value !== savedBoardFingerprint.value);
+// À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
 const isDirty = computed(() => isWhiteboard.value
-  ? isBoardDirty.value
+  ? isBoardDirty.value && (!boardLive.value || boardIsSaver.value)
   : (isTextFile.value || isMarkdown.value) && fileContent.value !== originalFileContent.value);
 
 const fingerprintOf = (elements: readonly OrderedExcalidrawElement[], appState: Pick<AppState, 'viewBackgroundColor'>, files: BinaryFiles) =>
@@ -422,20 +442,85 @@ const loadBoard = async () => {
 const onBoardReady = (api: ExcalidrawImperativeAPI) => {
   boardApi = api;
   boardReady.value = true;
+  startCollaboration();
+};
+
+const memberName = (userId: string): string => {
+  const member = openedOrg.value?.members?.find((m) => m.userId === userId);
+  const user = member?.user as { pseudo?: string; name?: string } | undefined;
+  return user?.pseudo || user?.name || 'Membre';
+};
+
+/** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
+const startCollaboration = () => {
+  const meta = loadedMeta.value;
+  const api = boardApi;
+  const me = keycloak.userInfo?.sub ?? keycloak.subject;
+  if (!meta || !api || !excalidrawRt || !me || boardSession.value) return;
+  if (meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) return;
+  if (!meta.workspaceId && !meta.threadId) return;
+  const session = useBoardSession({
+    fileId: meta.id,
+    userId: me,
+    excalidraw: excalidrawRt.excalidraw,
+    api,
+    kekAt: (keyVersion) => fileKekOf({ ...loadedMeta.value!, keyVersion }),
+    keyVersion: () => loadedMeta.value!.keyVersion,
+    displayName: memberName,
+    onCanWrite: (canWrite) => { canEditBoard.value = canWrite; },
+    onEvicted: (reason) => {
+      boardSession.value = null;
+      canEditBoard.value = false;
+      toast.show(reason === 'deleted' ? 'Ce tableau a été supprimé.' : "Vous n'avez plus accès à ce tableau.", 'warning');
+    },
+    onFailure: (message) => {
+      boardSession.value = null;
+      toast.show(message, 'warning');
+    },
+    save: (reason) => saveBoard({ silent: reason === 'interval' }),
+    isDirty: () => isBoardDirty.value,
+    onPeerSaved: (fingerprint) => {
+      if (fingerprint === boardFingerprint.value) savedBoardFingerprint.value = fingerprint;
+    },
+    // Un changement reçu n'est pas un ajustement d'Excalidraw au chargement : il est à enregistrer.
+    onRemoteChange: () => { boardTouched.value = true; },
+  });
+  boardSession.value = session;
+  void session.start();
+};
+
+const onBoardPointer = (payload: Parameters<BoardSession['onPointer']>[0]) => boardSession.value?.onPointer(payload);
+
+/**
+ * Le fichier a été enregistré par quelqu'un d'autre pendant la session : sa version est fusionnée dans la
+ * scène (reconcileElements, la plus récente de chaque élément l'emporte) avant d'enregistrer à nouveau.
+ * Rien de ce qu'il contenait n'est écrasé.
+ */
+const mergeLatestBoard = async (api: ExcalidrawImperativeAPI) => {
+  const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+  const restored = excalidrawRt!.excalidraw.restore(parseBoard(new Uint8Array(buffer)) as unknown as Parameters<NonNullable<typeof excalidrawRt>['excalidraw']['restore']>[0], null, null, { repairBindings: true });
+  const merged = excalidrawRt!.excalidraw.reconcileElements(api.getSceneElementsIncludingDeleted(), restored.elements as RemoteExcalidrawElement[], api.getAppState());
+  api.updateScene({ elements: merged, captureUpdate: excalidrawRt!.excalidraw.CaptureUpdateAction.NEVER });
+  const files = Object.values(restored.files);
+  if (files.length) api.addFiles(files);
+  loadedMeta.value = metadata;
 };
 
 const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
   if (!excalidrawRt) return;
+  boardSession.value?.onLocalChange(elements, appState, files);
   const fingerprint = fingerprintOf(elements, appState, files);
   if (fingerprint === boardFingerprint.value) return;
   boardFingerprint.value = fingerprint;
   if (!boardTouched.value) savedBoardFingerprint.value = fingerprint;
 };
 
-const saveBoard = async () => {
+const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}): Promise<void> => {
   const meta = loadedMeta.value;
   const api = boardApi;
   if (!meta || !api || !excalidrawRt || !isBoardDirty.value || isSaving.value) return;
+  // À plusieurs, seul l'élu enregistre (un autre enregistrement entrerait en conflit avec le sien).
+  if (boardLive.value && !boardIsSaver.value) return;
 
   const elements = api.getSceneElementsIncludingDeleted();
   const appState = api.getAppState();
@@ -463,10 +548,23 @@ const saveBoard = async () => {
     );
     loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
     savedBoardFingerprint.value = fingerprint;
-    toast.show('Tableau enregistré', 'success');
+    if (!options.silent) toast.show('Tableau enregistré', 'success');
     emit('updated', updatedMetadata);
+    void boardSession.value?.announceSaved(fingerprint);
   } catch (err) {
     if ((err as { code?: unknown } | null)?.code === 'file_changed') {
+      if (boardLive.value && !options.retried) {
+        // En session : fusion de la version enregistrée par un autre, puis nouvel essai (une fois).
+        isSaving.value = false;
+        try {
+          await mergeLatestBoard(api);
+        } catch (mergeError) {
+          console.error('[FileViewer] fusion du tableau', mergeError);
+          showBoardConflict.value = true;
+          return;
+        }
+        return saveBoard({ ...options, retried: true });
+      }
       showBoardConflict.value = true;
     } else {
       console.error('[FileViewer] sauvegarde du tableau', err);
@@ -477,9 +575,15 @@ const saveBoard = async () => {
   }
 };
 
+const stopCollaboration = () => {
+  boardSession.value?.stop();
+  boardSession.value = null;
+};
+
 const reloadBoard = () => {
   showBoardConflict.value = false;
   hasError.value = false;
+  stopCollaboration();
   loadBoard();
 };
 const formatSize = (bytes: number | bigint) => {
@@ -606,7 +710,15 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeydown);
 });
 
-const closeViewer = () => {
+const closeViewer = async () => {
+  const session = boardSession.value;
+  if (session?.live.value) {
+    // Les dernières modifications partent aux autres ; l'élu enregistre avant de partir.
+    const othersWillSave = !session.isSaver.value;
+    await session.leave();
+    boardSession.value = null;
+    if (othersWillSave || !isDirty.value) return emit('close');
+  }
   if (isDirty.value) {
     showUnsavedConfirm.value = true;
   } else {
@@ -634,5 +746,6 @@ const handleKeydown = (e: KeyboardEvent) => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
   releasePreview();
+  stopCollaboration();
 });
 </script>
