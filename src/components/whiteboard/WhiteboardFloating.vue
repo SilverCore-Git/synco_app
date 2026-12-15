@@ -7,7 +7,9 @@
     role="dialog"
     aria-label="Tableau blanc"
   >
-    <PersonalBoard :controller="controller" @dragstart="startMove">
+    <!-- Le contenu est rogné ici (coins arrondis), pas la fenêtre : les poignées des coins restent attrapables. -->
+    <div class="wb-inner">
+    <PersonalBoard :controller="controller" movable @dragstart="startMove">
       <template #actions>
         <button type="button" class="br-btn" title="Ouvrir dans une fenêtre séparée" aria-label="Détacher dans une fenêtre séparée" @click="detach"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
         <button type="button" class="br-btn" :title="maximized ? 'Taille normale' : 'Agrandir'" :aria-label="maximized ? 'Taille normale' : 'Agrandir'" @click="maximized = !maximized">
@@ -16,7 +18,12 @@
         <button type="button" class="br-btn" title="Fermer" aria-label="Fermer le tableau blanc" @click="close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       </template>
     </PersonalBoard>
-    <div v-if="!maximized" class="resize-handle" aria-hidden="true" @pointerdown.prevent="startResize"></div>
+    </div>
+    <!-- Redimensionnement par les quatre bords et les quatre coins ; le coin bas-droit est marqué. -->
+    <template v-if="!maximized">
+      <div v-for="d in EDGES" :key="d" class="rz" :class="`rz-${d}`" aria-hidden="true" @pointerdown.prevent="startResize(d, $event)"></div>
+      <div class="rz-mark" aria-hidden="true"></div>
+    </template>
   </div>
 </template>
 
@@ -67,14 +74,28 @@ const persist = () => {
   try { localStorage.setItem(GEO_KEY, JSON.stringify({ x: geo.x, y: geo.y, w: geo.w, h: geo.h })); } catch { /* idem */ }
 };
 
-let drag: { kind: 'move' | 'resize'; sx: number; sy: number; g: typeof geo } | null = null;
+type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+const EDGES: Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+let drag: { kind: 'move' | Edge; sx: number; sy: number; g: typeof geo } | null = null;
+
+/** Nouvelle géométrie pour un bord tiré : le bord opposé reste en place, la taille minimale est respectée. */
+const resized = (g: typeof geo, d: Edge, dx: number, dy: number) => {
+  const minW = Math.min(MIN_W, window.innerWidth - 2 * MARGIN);
+  const minH = Math.min(MIN_H, window.innerHeight - 2 * MARGIN);
+  let { x, y, w, h } = g;
+  if (d.includes('e')) w = Math.max(minW, Math.min(g.w + dx, window.innerWidth - MARGIN - g.x));
+  if (d.includes('s')) h = Math.max(minH, Math.min(g.h + dy, window.innerHeight - MARGIN - g.y));
+  if (d.includes('w')) { const nx = Math.max(MARGIN, Math.min(g.x + dx, g.x + g.w - minW)); w = g.w + (g.x - nx); x = nx; }
+  if (d.includes('n')) { const ny = Math.max(MARGIN, Math.min(g.y + dy, g.y + g.h - minH)); h = g.h + (g.y - ny); y = ny; }
+  return { x, y, w, h };
+};
 const onMove = (e: PointerEvent) => {
   if (!drag) return;
   const dx = e.clientX - drag.sx;
   const dy = e.clientY - drag.sy;
-  Object.assign(geo, clampGeo(drag.kind === 'move'
-    ? { ...drag.g, x: drag.g.x + dx, y: drag.g.y + dy }
-    : { ...drag.g, w: drag.g.w + dx, h: drag.g.h + dy }));
+  Object.assign(geo, drag.kind === 'move'
+    ? clampGeo({ ...drag.g, x: drag.g.x + dx, y: drag.g.y + dy })
+    : resized(drag.g, drag.kind, dx, dy));
 };
 const onUp = () => {
   if (!drag) return;
@@ -85,7 +106,7 @@ const onUp = () => {
   window.removeEventListener('pointercancel', onUp);
   persist();
 };
-const begin = (kind: 'move' | 'resize', e: PointerEvent) => {
+const begin = (kind: 'move' | Edge, e: PointerEvent) => {
   if (maximized.value) return;
   drag = { kind, sx: e.clientX, sy: e.clientY, g: { ...geo } };
   moving.value = true;
@@ -94,7 +115,7 @@ const begin = (kind: 'move' | 'resize', e: PointerEvent) => {
   window.addEventListener('pointercancel', onUp);
 };
 const startMove = (e: PointerEvent) => { e.preventDefault(); begin('move', e); };
-const startResize = (e: PointerEvent) => begin('resize', e);
+const startResize = (d: Edge, e: PointerEvent) => begin(d, e);
 const onWindowResize = () => Object.assign(geo, clampGeo({ ...geo }));
 window.addEventListener('resize', onWindowResize);
 
@@ -147,12 +168,23 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.wb-floating { position: fixed; z-index: 2400; min-width: 0; }
+.wb-floating { position: fixed; z-index: 2400; min-width: 0; overflow: visible; }
+.wb-inner { flex: 1; min-height: 0; display: flex; border-radius: inherit; overflow: hidden; }
 .wb-floating.is-max { inset: 12px; }
 .wb-floating.is-moving { user-select: none; }
-.resize-handle { position: absolute; right: 0; bottom: 0; width: 1rem; height: 1rem; cursor: nwse-resize; touch-action: none; }
+.rz { position: absolute; z-index: 100; touch-action: none; }
+/* Les poignées débordent de 4px hors du cadre : on les attrape sans viser au pixel près. */
+.rz-n, .rz-s { left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
+.rz-e, .rz-w { top: 14px; bottom: 14px; width: 8px; cursor: ew-resize; }
+.rz-n { top: -4px; } .rz-s { bottom: -4px; } .rz-e { right: -4px; } .rz-w { left: -4px; }
+.rz-ne, .rz-nw, .rz-se, .rz-sw { width: 18px; height: 18px; }
+.rz-ne { top: -4px; right: -4px; cursor: nesw-resize; } .rz-sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.rz-nw { top: -4px; left: -4px; cursor: nwse-resize; } .rz-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+/* Repère du coin bas-droit : deux traits en biais, sous la zone de saisie (qui reste .rz-se). */
+.rz-mark { position: absolute; right: 5px; bottom: 5px; width: 10px; height: 10px; pointer-events: none; z-index: 99; opacity: 0.55;
+  background: linear-gradient(135deg, transparent 45%, var(--text2) 45% 52%, transparent 52% 70%, var(--text2) 70% 77%, transparent 77%); }
 @media (max-width: 640px) {
   .wb-floating { inset: 8px !important; width: auto !important; height: auto !important; }
-  .resize-handle { display: none; }
+  .rz, .rz-mark { display: none; }
 }
 </style>

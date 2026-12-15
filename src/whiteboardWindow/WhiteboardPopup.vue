@@ -5,6 +5,7 @@
       :controller="controller"
       :theme="controller.theme.value"
       :drag-region="desktop ? 'tauri' : 'none'"
+      :movable="desktop"
       :read-only="controller.ended.value"
     >
       <template v-if="desktop" #actions>
@@ -13,6 +14,11 @@
         <button type="button" class="br-btn hover:text-red-500!" title="Fermer" aria-label="Fermer la fenêtre" @click="closeWindow"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       </template>
     </PersonalBoard>
+
+    <!-- Fenêtre Tauri sans cadre : bords et coins redimensionnent par le système (startResizeDragging). -->
+    <template v-if="desktop">
+      <div v-for="(dir, k) in EDGES" :key="k" class="rz" :class="`rz-${k}`" aria-hidden="true" @pointerdown.prevent="resize(dir)"></div>
+    </template>
 
     <div v-else class="h-full flex flex-col items-center justify-center gap-3 p-8 text-center">
       <i class="bi bi-easel text-4xl text-(--primary)" aria-hidden="true"></i>
@@ -33,6 +39,12 @@ import { createRemoteBoardController, type RemoteBoardController } from './remot
 import { popupPortBrowser, popupPortTauri } from './ports';
 
 const desktop = isDesktopApp();
+const EDGES = { n: 'North', s: 'South', e: 'East', w: 'West', ne: 'NorthEast', nw: 'NorthWest', se: 'SouthEast', sw: 'SouthWest' } as const;
+type Dir = (typeof EDGES)[keyof typeof EDGES];
+async function resize(dir: Dir) {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  await getCurrentWindow().startResizeDragging(dir).catch(() => undefined);
+}
 const controller = shallowRef<RemoteBoardController | null>(null);
 const orphanMessage = 'Ce tableau blanc s’ouvre depuis Synco : bouton « Tableau blanc » de l’accueil, ou Ctrl+Maj+B.';
 let openerPoll: number | undefined;
@@ -97,3 +109,13 @@ onUnmounted(() => {
   controller.value?.dispose();
 });
 </script>
+
+<style scoped>
+.rz { position: fixed; z-index: 50; }
+.rz-n, .rz-s { left: 12px; right: 12px; height: 5px; cursor: ns-resize; }
+.rz-e, .rz-w { top: 12px; bottom: 12px; width: 5px; cursor: ew-resize; }
+.rz-n { top: 0; } .rz-s { bottom: 0; } .rz-e { right: 0; } .rz-w { left: 0; }
+.rz-ne, .rz-nw, .rz-se, .rz-sw { width: 12px; height: 12px; }
+.rz-ne { top: 0; right: 0; cursor: nesw-resize; } .rz-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.rz-nw { top: 0; left: 0; cursor: nwse-resize; } .rz-se { bottom: 0; right: 0; cursor: nwse-resize; }
+</style>

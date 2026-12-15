@@ -1,10 +1,15 @@
 <template>
   <div class="personal-board flex flex-col min-h-0 h-full w-full bg-(--bg)" data-no-agent-shortcut>
     <header
-      class="flex items-center gap-1.5 pl-2 pr-2 py-1.5 border-b border-(--border-color) shrink-0 select-none"
+      class="board-header flex items-center gap-1.5 pl-1 pr-2 py-1.5 border-b border-(--border-color) shrink-0 select-none"
+      :class="{ 'is-movable': movable }"
       :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined"
       @pointerdown="onHeaderPointer"
     >
+      <!-- Poignée : la barre entière déplace la fenêtre, l'icône le montre. -->
+      <span v-if="movable" class="grip" title="Déplacer la fenêtre" aria-hidden="true" :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined">
+        <i class="bi bi-grip-vertical" :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined"></i>
+      </span>
       <button type="button" class="br-btn" :title="sidebarOpen ? 'Masquer la liste' : 'Mes tableaux'" :aria-label="sidebarOpen ? 'Masquer la liste des tableaux' : 'Afficher la liste des tableaux'" :aria-expanded="sidebarOpen" @click="sidebarOpen = !sidebarOpen">
         <i class="bi bi-layout-sidebar" aria-hidden="true"></i>
       </button>
@@ -38,7 +43,9 @@
     </header>
 
     <div class="flex-1 min-h-0 flex">
-      <aside v-show="sidebarOpen" class="board-list w-60 shrink-0 flex flex-col min-h-0 border-r border-(--border-color) bg-(--bg)" aria-label="Mes tableaux blancs">
+      <!-- Même glissement que la liste des salons (style.css, threads-bar) : la place se replie, la liste glisse. -->
+      <Transition name="threads-bar">
+      <aside v-if="sidebarOpen" class="board-list w-60 shrink-0 flex flex-col min-h-0 border-r border-(--border-color) bg-(--bg)" aria-label="Mes tableaux blancs">
         <div class="px-3 pt-3 pb-2 flex flex-col gap-2 shrink-0">
           <button type="button" class="default w-full flex items-center justify-start! gap-2 text-sm!" :disabled="state.status === 'loading'" @click="controller.newBoard()">
             <i class="bi bi-plus-lg" aria-hidden="true"></i>
@@ -74,6 +81,7 @@
           </p>
         </div>
       </aside>
+      </Transition>
 
       <main class="relative flex-1 min-w-0 min-h-0">
         <div v-if="initial" class="absolute inset-0" @pointerdown.capture="touched = true" @keydown.capture="touched = true">
@@ -135,7 +143,9 @@ const props = withDefaults(defineProps<{
   /** Fenêtre Tauri détachée : la barre du haut déplace la fenêtre. */
   dragRegion?: 'none' | 'tauri';
   readOnly?: boolean;
-}>(), { dragRegion: 'none', readOnly: false });
+  /** La barre du haut déplace la fenêtre (fenêtre flottante, ou fenêtre Tauri détachée) : poignée et curseur. */
+  movable?: boolean;
+}>(), { dragRegion: 'none', readOnly: false, movable: false });
 
 const emit = defineEmits<{ dragstart: [e: PointerEvent] }>();
 
@@ -322,6 +332,12 @@ onUnmounted(() => {
 .row-actions { position: absolute; right: 0.25rem; top: 50%; transform: translateY(-50%); display: none; gap: 0.1rem; }
 .row:hover .row-actions, .row:focus-within .row-actions { display: flex; }
 .title-input { padding: 0.2rem 0.45rem; border-radius: 0.45rem; background: var(--bg2); border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent); color: var(--text); outline: none; }
+.board-header.is-movable { cursor: grab; }
+.board-header.is-movable:active { cursor: grabbing; }
+.board-header :is(button, input, form) { cursor: auto; }
+.board-header button { cursor: pointer; }
+.grip { display: grid; place-items: center; width: 1.1rem; height: 1.9rem; color: var(--text2); font-size: 0.95rem; transition: color 0.15s; }
+.board-header.is-movable:hover .grip { color: var(--text); }
 .save-state { display: inline-flex; align-items: center; gap: 0.3rem; flex-shrink: 0; font-size: 0.72rem; color: var(--text2); padding-inline: 0.35rem; }
 .save-state.is-offline, .save-state.is-error { color: #d97706; }
 button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
