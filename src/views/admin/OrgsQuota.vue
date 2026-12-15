@@ -236,7 +236,7 @@
                         <div class="flex items-center justify-between p-3 bg-(--text)/5 rounded-xl mt-2">
                             <div>
                                 <p class="text-sm font-bold text-(--text)">Tableau blanc</p>
-                                <p class="text-[10px] text-(--text2)">Tableaux Excalidraw chiffrés, personnels et partagés.</p>
+                                <p class="text-[10px] text-(--text2)">Tableaux blancs personnels chiffrés (accueil, Ctrl+Maj+B).</p>
                             </div>
                             <label class="relative inline-flex items-center cursor-pointer">
                                 <input type="checkbox" v-model="orgEditForm.features.whiteboard" class="sr-only peer">

@@ -46,7 +46,8 @@ const agendaEnabled = computed(() => {
     return openedOrg.value.activeModules?.agenda || false;
 });
 
-// Module « Tableau blanc » : tableaux personnels (accueil, Ctrl+Maj+B) et fichiers .excalidraw des espaces.
+// Module « Tableau blanc » : tableaux personnels (accueil, Spacebar, Ctrl+Maj+B, fenêtres). Les fichiers .excalidraw
+// des espaces n'en dépendent pas.
 // Comme Tâches et Agenda : inclus par l'administrateur (features) ET allumé par l'organisation (activeModules).
 export const isWhiteboardModuleOn = (org: Pick<Org, 'features' | 'activeModules'> | null | undefined): boolean =>
     !!org?.features?.includes('whiteboard') && !!org.activeModules?.whiteboard;
