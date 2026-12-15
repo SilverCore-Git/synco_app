@@ -33,14 +33,12 @@
                     <h1 class="home-title">
                         {{ greeting }} <span class="text-(--primary)">{{ firstName }}</span>
                     </h1>
-                    <p class="home-finding">
-                        <template v-for="(part, i) in findingParts" :key="part.key">
-                            <span v-if="i > 0" class="text-(--text2)"> · </span>
-                            <span :class="part.tone === 'bad' ? 'text-red-500 font-semibold' : ''">
-                                <b v-if="part.strong" class="font-semibold" :class="part.tone === 'bad' ? '' : 'text-(--text)'">{{ part.strong }}</b>{{ part.rest }}
-                            </span>
-                        </template>
-                    </p>
+                    <!-- Le constat : un élément par ligne, dans l'ordre d'urgence -->
+                    <ul class="home-finding">
+                        <li v-for="part in findingParts" :key="part.key" :class="part.tone === 'bad' ? 'text-red-500 font-semibold' : ''">
+                            <b v-if="part.strong" class="font-semibold" :class="part.tone === 'bad' ? '' : 'text-(--text)'">{{ part.strong }}</b>{{ part.rest }}
+                        </li>
+                    </ul>
                     <div class="flex flex-wrap gap-2 mt-1">
                         <CreateTaskModal v-if="todoEnabled" @created="onTaskCreated">
                             <button class="home-quick"><i class="bi bi-plus-lg"></i> Nouvelle tâche</button>
@@ -259,6 +257,9 @@ const findingParts = computed(() => {
 }
 
 .home-finding {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
     font-size: 1.05rem;
     line-height: 1.5;
     color: var(--text2);
