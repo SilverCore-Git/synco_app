@@ -120,9 +120,14 @@
                             Nouveau dossier
                         </button>
 
-                        <button @click="showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button @click="newFileExt = undefined; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-file-earmark-plus" />
                             Nouveau fichier
+                        </button>
+
+                        <button @click="newFileExt = WHITEBOARD_FORMAT.ext; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                            <i class="bi bi-easel2" />
+                            Nouveau tableau blanc
                         </button>
 
                     </template>
@@ -436,11 +441,18 @@
                 Nouveau dossier
             </button>
             <button 
-                @click.stop.prevent="openCreateFilePrompt"
+                @click.stop.prevent="openCreateFilePrompt()"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
                 <i class="bi bi-file-earmark-plus" />
                 Nouveau fichier
+            </button>
+            <button 
+                @click.stop.prevent="openCreateFilePrompt(WHITEBOARD_FORMAT.ext)"
+                class="dropdown-item-annimate dropdown-item-style gap-2"
+            >
+                <i class="bi bi-easel2" />
+                Nouveau tableau blanc
             </button>
             <button 
                 @click.stop.prevent="openFileSearchPrompt"
@@ -469,6 +481,7 @@
 
     <CreateNewFile
         :show="showFileNamePrompt"
+        :initial-ext="newFileExt"
         @close="showFileNamePrompt = false"
         @save="createFile"
     />
@@ -651,7 +664,8 @@ import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.v
 import { openedOrg } from '@/assets/var';
 import CreateNewFolder from '../components/popup/CreateNewFolder.vue';
 import CreateNewFile from '../components/popup/CreateNewFile.vue';
-import { createFolderRequest, createTextFile } from '@/services/fileActions';
+import { createFolderRequest, createTextFile, createWhiteboardFile } from '@/services/fileActions';
+import { WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
 import VerifyWatermark from '../components/popup/VerifyWatermark.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { useToast } from '@/composables/useToast';
@@ -1060,7 +1074,8 @@ const openCreateFolderPrompt = () => {
     }, 10);
 };
 
-const openCreateFilePrompt = () => {
+const openCreateFilePrompt = (ext?: string) => {
+    newFileExt.value = ext;
     emptySpaceDropdown.value?.closeDropdown();
     setTimeout(() => {
         showFileNamePrompt.value = true;
@@ -1326,6 +1341,8 @@ const createFolder = async (name: string) => {
 };
 
 const showFileNamePrompt = ref<boolean>(false);
+// Extension présélectionnée dans « Créer un fichier » (« Nouveau tableau blanc » : excalidraw).
+const newFileExt = ref<string | undefined>(undefined);
 
 const createFile = async (payload: { name: string, ext: string }) => {
 
@@ -1336,19 +1353,24 @@ const createFile = async (payload: { name: string, ext: string }) => {
         isUploading.value = true;
         fileSendProgress.value = 0;
 
-        const newFile = await createTextFile({
+        const isWhiteboard = payload.ext === WHITEBOARD_FORMAT.ext;
+        const target = {
             spaceId: String(route.params.spaceId),
             name: payload.name,
-            ext: payload.ext,
             folderId: currentFolderId.value,
-            onProgress: (percent) => { fileSendProgress.value = percent; }
-        });
+            onProgress: (percent: number) => { fileSendProgress.value = percent; }
+        };
+        const newFile = isWhiteboard
+            ? await createWhiteboardFile(target)
+            : await createTextFile({ ...target, ext: payload.ext });
 
         if (!allFiles.value.some(f => f.id === newFile.id)) {
             allFiles.value.push(newFile);
         }
 
-        toast.show(`Fichier « ${newFile.originalName} » créé`, "success");
+        toast.show(`${isWhiteboard ? 'Tableau blanc' : 'Fichier'} « ${newFile.originalName} » créé`, "success");
+        // Un tableau neuf s'ouvre tout de suite : on le crée pour dessiner dedans.
+        if (isWhiteboard) selectedFileForViewer.value = newFile;
 
     } catch (e) {
         console.error("Erreur lors de la création du fichier:", e);
