@@ -28,10 +28,10 @@
 <script setup lang="ts">
 /**
  * Monté une fois dans App.vue, après le PIN (comme le dock et les tableaux blancs). Seulement dans une org ouverte ; sans
- * clavier physique Maj n'existe pas, donc pas de condition de taille d'écran (fenêtre de bureau étroite comprise). Chaque bouton suit l'activation de son module, le tableau blanc est toujours là.
+ * clavier physique Maj n'existe pas, donc pas de condition de taille d'écran (fenêtre de bureau étroite comprise). Chaque bouton suit l'activation de son module (tableau blanc compris).
  */
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { openedOrg, todoEnabled, agendaEnabled, aiEnabled } from '@/assets/var';
+import { openedOrg, todoEnabled, agendaEnabled, aiEnabled, whiteboardEnabled } from '@/assets/var';
 import { useTaskPanels } from '@/composables/useTaskPanels';
 import { useEventPanels } from '@/composables/useEventPanels';
 import { askSyncoHome } from '@/composables/useAskSynco';
@@ -50,7 +50,7 @@ const actions = computed<Action[]>(() => [
   todoEnabled.value && { id: 'task', label: 'Nouvelle tâche', icon: 'bi-list-check', run: () => openDraft() },
   agendaEnabled.value && { id: 'event', label: 'Nouvel évènement', icon: 'bi-calendar-plus', run: (id: string) => openEventDraft(id) },
   aiEnabled.value && { id: 'ai', label: "Demander à l'IA (Ctrl+J)", icon: 'bi-robot', run: () => { askSyncoHome(); } },
-  { id: 'whiteboard', label: 'Tableau blanc (Ctrl+Maj+B)', icon: 'bi-easel', run: (id: string) => { void openWhiteboard({ orgId: id }); } },
+  whiteboardEnabled.value && { id: 'whiteboard', label: 'Tableau blanc (Ctrl+Maj+B)', icon: 'bi-easel', run: (id: string) => { void openWhiteboard({ orgId: id }); } },
 ].filter((a): a is Action => !!a));
 
 const open = ref(false);

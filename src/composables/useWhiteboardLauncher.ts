@@ -9,6 +9,7 @@
 import { ref } from 'vue';
 import isDesktopApp from '@/assets/isDesktopApp';
 import { closeDetached, openDetached } from '@/whiteboardWindow/detachedBridge';
+import { isWhiteboardModuleOn, openedOrg, organizations } from '@/assets/var';
 
 export interface FloatingWhiteboard {
     orgId: string;
@@ -24,7 +25,15 @@ const minimized = ref(false);
 const barInfo = ref<{ title: string; status: string } | null>(null);
 let token = 0;
 
+/** Module « Tableau blanc » allumé pour cette org (org ouverte, sinon liste des organisations de l'utilisateur). */
+function whiteboardModuleOnFor(orgId: string): boolean {
+    const org = openedOrg.value?.id === orgId ? openedOrg.value : organizations.value.find((o: { id: string }) => o.id === orgId);
+    return isWhiteboardModuleOn(org);
+}
+
 async function openWhiteboard(opts: { orgId: string; boardId?: string | null }): Promise<void> {
+    // Verrou unique de toutes les entrées (accueil, Spacebar, multi-outil, Ctrl+Maj+B) : module éteint, rien ne s'ouvre.
+    if (!whiteboardModuleOnFor(opts.orgId)) return;
     const boardId = opts.boardId ?? null;
     if (isDesktopApp() && (await openDetached(opts.orgId, boardId))) return;
     minimized.value = false;
@@ -41,6 +50,7 @@ function restoreWhiteboard(): void {
 
 /** Depuis la fenêtre flottante (déjà enregistrée) : rouvre le tableau dans une fenêtre du navigateur. */
 async function detachWhiteboard(orgId: string, boardId: string | null): Promise<boolean> {
+    if (!whiteboardModuleOnFor(orgId)) return false;
     const ok = await openDetached(orgId, boardId);
     if (ok) {
         minimized.value = false;
@@ -65,5 +75,5 @@ function closeWhiteboardsOf(orgId: string): boolean {
 }
 
 export default function useWhiteboardLauncher() {
-    return { floating, minimized, barInfo, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard, restoreWhiteboard, closeWhiteboardsOf };
+    return { floating, minimized, barInfo, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard, restoreWhiteboard, closeWhiteboardsOf, whiteboardModuleOnFor };
 }

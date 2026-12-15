@@ -19,7 +19,11 @@ import { endAllDetached, setDetachedTheme } from '@/whiteboardWindow/detachedBri
 // Chargé à la première ouverture seulement (Excalidraw et React restent hors du paquet principal).
 const WhiteboardFloating = defineAsyncComponent(() => import('./WhiteboardFloating.vue'));
 
-const { floating, openWhiteboard } = useWhiteboardLauncher();
+const { floating, openWhiteboard, closeWhiteboardsOf, whiteboardModuleOnFor } = useWhiteboardLauncher();
+// Module éteint (réglages enregistrés ici ou ailleurs, panel admin) : aucune fenêtre de tableau ne reste affichée,
+// ni celle de l'org ouverte ni la fenêtre flottante d'une autre org.
+watch(() => openedOrg.value && !whiteboardEnabled.value ? openedOrg.value.id : null, (orgId) => { if (orgId) closeWhiteboardsOf(orgId); }, { immediate: true });
+watch(() => floating.value && !whiteboardModuleOnFor(floating.value.orgId) ? floating.value.orgId : null, (orgId) => { if (orgId) closeWhiteboardsOf(orgId); }, { immediate: true });
 const everOpened = ref(false);
 watch(floating, (f) => { if (f) everOpened.value = true; }, { immediate: true });
 const { resolvedTheme } = useTheme();
