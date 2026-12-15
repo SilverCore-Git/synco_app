@@ -7,6 +7,7 @@
  * flottante dans l'app.
  */
 import { watch } from 'vue';
+import type { SceneLoad } from '@/services/whiteboard/boardController';
 import isDesktopApp from '@/assets/isDesktopApp';
 import { createLocalBoardController, type LocalBoardController } from '@/services/whiteboard/boardController';
 import { windowLabelFor, type ToMain, type ToPopup, type WbPort } from './protocol';
@@ -36,7 +37,9 @@ export const hasDetachedWindow = (orgId: string) => bridges.has(orgId);
 function serve(orgId: string, port: WbPort<ToMain, ToPopup>, focus: () => void, closeWindow: () => void, boardId: string | null): Bridge {
     const ctrl = createLocalBoardController(orgId);
     const stops: Array<() => void> = [];
+    // postMessage clone ses données : jamais d'objet réactif de Vue (un Proxy ne se clone pas, DataCloneError).
     const snapshot = () => JSON.parse(JSON.stringify(ctrl.state)) as typeof ctrl.state;
+    const plainScene = (s: SceneLoad): SceneLoad => ({ boardId: s.boardId, json: s.json, token: s.token });
 
     const bridge: Bridge = {
         orgId, ctrl, port, focus, started: false, pendingBoardId: boardId,
@@ -50,7 +53,7 @@ function serve(orgId: string, port: WbPort<ToMain, ToPopup>, focus: () => void, 
     };
 
     stops.push(watch(() => ctrl.state, () => port.send({ t: 'state', state: snapshot() }), { deep: true }));
-    stops.push(watch(ctrl.scene, (scene) => { if (scene) port.send({ t: 'scene', scene }); }));
+    stops.push(watch(ctrl.scene, (scene) => { if (scene) port.send({ t: 'scene', scene: plainScene(scene) }); }));
     stops.push(ctrl.onMerge((id, json) => port.send({ t: 'merge', boardId: id, json })));
     stops.push(port.listen((msg) => {
         switch (msg.t) {
@@ -62,7 +65,7 @@ function serve(orgId: string, port: WbPort<ToMain, ToPopup>, focus: () => void, 
                 } else {
                     // Fenêtre rechargée : elle repart de l'état courant.
                     port.send({ t: 'state', state: snapshot() });
-                    if (ctrl.scene.value) port.send({ t: 'scene', scene: ctrl.scene.value });
+                    if (ctrl.scene.value) port.send({ t: 'scene', scene: plainScene(ctrl.scene.value) });
                 }
                 break;
             case 'change': ctrl.sceneChanged(msg.boardId, msg.json); break;

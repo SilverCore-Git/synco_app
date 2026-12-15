@@ -93,7 +93,11 @@ export interface LocalBoardController extends BoardController {
 export function createLocalBoardController(
     orgId: string,
     port: BoardServicePort = defaultPort,
-    timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout },
+    // Fonctions fléchées : appelés comme méthodes, setTimeout/clearTimeout lèveraient « Illegal invocation » dans le navigateur.
+    timers: { set: typeof setTimeout; clear: typeof clearTimeout } = {
+        set: ((fn: () => void, ms: number) => setTimeout(fn, ms)) as typeof setTimeout,
+        clear: ((id: ReturnType<typeof setTimeout>) => clearTimeout(id)) as typeof clearTimeout,
+    },
 ): LocalBoardController {
     const state = reactive<ControllerState>({ boards: [], currentId: null, title: '', status: 'loading', error: null });
     const scene = ref<SceneLoad | null>(null);
