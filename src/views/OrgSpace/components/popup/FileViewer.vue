@@ -553,8 +553,9 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
     void boardSession.value?.announceSaved(fingerprint);
   } catch (err) {
     if ((err as { code?: unknown } | null)?.code === 'file_changed') {
-      if (boardLive.value && !options.retried) {
-        // En session : fusion de la version enregistrée par un autre, puis nouvel essai (une fois).
+      if (boardSession.value && !options.retried) {
+        // En session (même redevenu seul) : la version enregistrée par un autre participant est fusionnée,
+        // puis nouvel essai (une fois).
         isSaving.value = false;
         try {
           await mergeLatestBoard(api);

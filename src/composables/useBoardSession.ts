@@ -510,6 +510,8 @@ export function useBoardSession(opts: BoardSessionOptions) {
         if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
         await flush();
         if (live.value && isSaver.value && opts.isDirty()) await opts.save('leave');
+        // L'annonce « enregistré » est partie avant de couper (sinon les autres resteraient « non enregistré »).
+        await sending;
         stop();
     }
 
