@@ -240,7 +240,7 @@ import { BoardFileError, WHITEBOARD_MIME, encodeBoard, isWhiteboardFile, parseBo
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
-import { useBoardSession, type BoardSession } from '@/composables/useBoardSession';
+import type { BoardSession } from '@/composables/useBoardSession';
 import { openedOrg } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
@@ -442,7 +442,7 @@ const loadBoard = async () => {
 const onBoardReady = (api: ExcalidrawImperativeAPI) => {
   boardApi = api;
   boardReady.value = true;
-  startCollaboration();
+  void startCollaboration();
 };
 
 const memberName = (userId: string): string => {
@@ -452,13 +452,16 @@ const memberName = (userId: string): string => {
 };
 
 /** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
-const startCollaboration = () => {
+const startCollaboration = async () => {
   const meta = loadedMeta.value;
   const api = boardApi;
   const me = keycloak.userInfo?.sub ?? keycloak.subject;
   if (!meta || !api || !excalidrawRt || !me || boardSession.value) return;
   if (meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) return;
   if (!meta.workspaceId && !meta.threadId) return;
+  // Chargé avec le tableau seulement (rien dans le bundle de démarrage).
+  const { useBoardSession } = await import('@/composables/useBoardSession');
+  if (boardApi !== api || boardSession.value) return; // tableau rechargé ou fermé entre-temps
   const session = useBoardSession({
     fileId: meta.id,
     userId: me,
