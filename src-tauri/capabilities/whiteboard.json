@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "whiteboard",
+  "description": "Fenêtres de tableau blanc détachées (whiteboard.html, whiteboardWindow/detachedBridge.ts) : seulement les évènements échangés avec la fenêtre principale et les contrôles de la barre de titre maison (déplacer, réduire, agrandir, fermer). Ni commandes de l'app, ni trousseau : la fenêtre principale garde la session et les clés.",
+  "windows": [
+    "whiteboard-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
+}

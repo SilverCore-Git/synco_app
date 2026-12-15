@@ -51,6 +51,9 @@
                         <button v-if="aiEnabled" type="button" class="home-quick" @click="askSyncoHome()">
                             <i class="bi bi-stars"></i> Demander à l'IA
                         </button>
+                        <button type="button" class="home-quick" title="Ouvrir un tableau blanc (Ctrl+Maj+B)" @click="orgId && openWhiteboard({ orgId })">
+                            <i class="bi bi-easel"></i> Tableau blanc
+                        </button>
                     </div>
                 </div>
 
@@ -97,6 +100,7 @@ import { useUpcomingAgenda } from '@/composables/useUpcomingAgenda';
 import { useEventPanels } from '@/composables/useEventPanels';
 import { useUsersBar } from '@/composables/useUsersBar';
 import { askSyncoHome } from '@/composables/useAskSynco';
+import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import CreateTaskModal from '../components/popup/CreateTaskModal.vue';
 import NotificationsCard from '../components/Home/NotificationsCard.vue';
 import UpcomingHoursCard from '../components/Home/UpcomingHoursCard.vue';
@@ -110,6 +114,7 @@ const revealing = useStaggerReveal();
 const { showUsersBar } = useUsersBar();
 
 const orgId = computed(() => openedOrg.value?.id);
+const { openWhiteboard } = useWhiteboardLauncher();
 
 const notificationsCard = useTemplateRef<InstanceType<typeof NotificationsCard>>('notificationsCard');
 const todosCard = useTemplateRef<InstanceType<typeof TodosCard>>('todosCard');

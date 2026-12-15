@@ -13,6 +13,7 @@ import Notifications from './components/overlay/Notifications.vue';
 import TransfersPanel from './components/overlay/TransfersPanel.vue';
 import TaskPanelDock from './views/OrgSpace/components/TaskPanel/TaskPanelDock.vue';
 import AgentDockColumn from './components/agentDock/AgentDockColumn.vue';
+import WhiteboardHost from './components/whiteboard/WhiteboardHost.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
@@ -884,6 +885,8 @@ onMounted(async () => {
       <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
       <TransfersPanel />
     </div>
+    <!-- Tableaux blancs personnels : raccourci Ctrl/Cmd+Maj+B et fenêtre flottante (après le PIN, comme le dock). -->
+    <WhiteboardHost v-if="authenticated && user && E2EEUnloked" />
     <ConnectionStatusBanner />
     <RateLimitOverlay />
     <AiGatewayConsent />

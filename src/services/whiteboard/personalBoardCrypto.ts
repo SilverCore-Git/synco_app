@@ -47,9 +47,9 @@ export async function openBoardField(key: CryptoKey, ids: FieldIds, field: Board
     const raw = fromBase64(wire.slice(5));
     if (raw.length < 28) throw new Error('format');
     const plain = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: boardAad(ids.orgId, ids.userId, ids.boardId, field), tagLength: 128 },
+        { name: 'AES-GCM', iv: raw.slice(0, 12), additionalData: boardAad(ids.orgId, ids.userId, ids.boardId, field), tagLength: 128 },
         key,
-        raw.subarray(12),
+        raw.slice(12) as BufferSource,
     );
     return new TextDecoder('utf-8', { fatal: true }).decode(plain);
 }

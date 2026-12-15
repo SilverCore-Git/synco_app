@@ -1,0 +1,43 @@
+<template>
+  <WhiteboardFloating v-if="floating" />
+</template>
+
+<script setup lang="ts">
+/**
+ * Monté une fois dans App.vue, après le PIN (comme le dock Synco AI) : raccourci Ctrl/Cmd+Maj+B dans l'org ouverte,
+ * fenêtre flottante du navigateur, thème propagé aux fenêtres détachées, et fin des fenêtres détachées quand la fenêtre
+ * principale se ferme (plus rien ne les enregistrerait).
+ */
+import { defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue';
+import { openedOrg } from '@/assets/var';
+import useTheme from '@/composables/useTheme';
+import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
+import { whiteboardShortcutAction } from '@/services/whiteboard/shortcut';
+import { endAllDetached, setDetachedTheme } from '@/whiteboardWindow/detachedBridge';
+
+// Chargé à la première ouverture seulement (Excalidraw et React restent hors du paquet principal).
+const WhiteboardFloating = defineAsyncComponent(() => import('./WhiteboardFloating.vue'));
+
+const { floating, openWhiteboard } = useWhiteboardLauncher();
+const { resolvedTheme } = useTheme();
+watch(resolvedTheme, (t) => setDetachedTheme(t), { immediate: true });
+
+const onKeydown = (e: KeyboardEvent) => {
+  if (whiteboardShortcutAction(e, e.target) !== 'open') return;
+  const orgId = openedOrg.value?.id;
+  if (!orgId) return;
+  e.preventDefault();
+  void openWhiteboard({ orgId });
+};
+
+const onUnload = () => endAllDetached();
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('pagehide', onUnload);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('pagehide', onUnload);
+});
+</script>

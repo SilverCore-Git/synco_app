@@ -264,10 +264,12 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1500, // Augmente la limite pour éviter les faux positifs (utile pour les app IA)
     rollupOptions: {
-      // Deux pages : l'app, et la pop-up d'appel entrant de l'app de bureau (useDesktopCallPopup.ts).
+      // Trois pages : l'app, la pop-up d'appel entrant de l'app de bureau (useDesktopCallPopup.ts) et la fenêtre de
+      // tableau blanc détachée (whiteboardWindow/detachedBridge.ts).
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         incomingCall: fileURLToPath(new URL('./incoming-call.html', import.meta.url)),
+        whiteboard: fileURLToPath(new URL('./whiteboard.html', import.meta.url)),
       },
       output: {
         manualChunks(id, { getModuleInfo }) {
