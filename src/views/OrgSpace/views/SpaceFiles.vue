@@ -1384,8 +1384,21 @@ const createFile = async (payload: { name: string, ext: string }) => {
 
 
 
-const moveFile = async (fileId: string, folderId: string) => {
-    
+/** Motif lisible d'un déplacement refusé par l'API. */
+const moveFailureReason = async (res: Response, name: string): Promise<string> => {
+    if (res.status === 403) return `Vous n'avez pas le droit de déplacer « ${name} » ici`;
+    const body = await res.json().catch(() => null) as { error?: string } | null;
+    if (body?.error === 'Cannot move folder into itself') return `« ${name} » ne peut pas être déplacé dans lui-même ni dans un de ses sous-dossiers`;
+    // 409 : messages déjà rédigés pour l'utilisateur (contenu modifié pendant le déplacement…).
+    if (res.status === 409 && body?.error) return body.error;
+    return `Impossible de déplacer « ${name} »`;
+};
+
+/** Déplace un fichier ; renvoie le motif de l'échec, `null` s'il a réussi. */
+const moveFile = async (fileId: string, folderId: string): Promise<string | null> => {
+
+    const name = allFiles.value.find(f => f.id === fileId)?.originalName ?? 'ce fichier';
+
     try {
 
         const res = await sfetch(`/api/spaces/${route.params.spaceId}/files/move`, {
@@ -1393,16 +1406,17 @@ const moveFile = async (fileId: string, folderId: string) => {
             body: JSON.stringify({ fileId, folderId: folderId === 'root' ? null : folderId })
         });
 
-        if (res.ok) 
-        {
-            const fileIndex = allFiles.value.findIndex(f => f.id === fileId);
-            if (fileIndex !== -1) {
-                allFiles.value[fileIndex]!.folderId = folderId === 'root' ? undefined : folderId;
-            }
+        if (!res.ok) return await moveFailureReason(res, name);
+
+        const fileIndex = allFiles.value.findIndex(f => f.id === fileId);
+        if (fileIndex !== -1) {
+            allFiles.value[fileIndex]!.folderId = folderId === 'root' ? undefined : folderId;
         }
-        
+        return null;
+
     } catch (e) {
         console.error("Erreur lors du déplacement du fichier:", e);
+        return `Impossible de déplacer « ${name} »`;
     }
 
 };
@@ -1644,31 +1658,41 @@ const handleDrop = async (event: DragEvent, targetFolderId: string) => {
 
     if (!sourceId || sourceId === targetFolderId) return;
 
+    const failures: string[] = [];
+    const track = (reason: string | null) => { if (reason) failures.push(reason); };
+
     if (selectedItems.value.has(sourceId)) {
         const filesToMove = Array.from(selectedItems.value).filter(id => allFiles.value.some(f => f.id === id));
         for (const fId of filesToMove) {
-            await moveFile(fId, targetFolderId);
+            track(await moveFile(fId, targetFolderId));
         }
         
         const foldersToMove = Array.from(selectedItems.value).filter(id => allFolders.value.some(f => f.id === id));
         for (const foldId of foldersToMove) {
-            if (foldId !== targetFolderId) await moveFolder(foldId, targetFolderId);
+            if (foldId !== targetFolderId) track(await moveFolder(foldId, targetFolderId));
         }
         clearSelection();
     } else {
         if (type === 'file') {
-            await moveFile(sourceId, targetFolderId);
+            track(await moveFile(sourceId, targetFolderId));
         } else {
-            await moveFolder(sourceId, targetFolderId);
+            track(await moveFolder(sourceId, targetFolderId));
         }
     }
     
     draggedFileId.value = null;
     draggedSourceFolderId.value = null;
 
+    // Un refus était silencieux : l'élément restait en place sans explication.
+    if (failures.length === 1) toast.show(failures[0]!, 'error');
+    else if (failures.length > 1) toast.show(`${failures.length} éléments n'ont pas pu être déplacés. ${failures[0]}`, 'error');
+
 };
 
-const moveFolder = async (folderId: string, parentId: string) => {
+/** Déplace un dossier ; renvoie le motif de l'échec, `null` s'il a réussi. */
+const moveFolder = async (folderId: string, parentId: string): Promise<string | null> => {
+
+    const name = allFolders.value.find(f => f.id === folderId)?.name ?? 'ce dossier';
 
     try {
 
@@ -1677,16 +1701,17 @@ const moveFolder = async (folderId: string, parentId: string) => {
             body: JSON.stringify({ folderId, parentId: parentId === 'root' ? null : parentId })
         });
 
-        if (res.ok) 
-        {
-            const index = allFolders.value.findIndex(f => f.id === folderId);
-            if (index !== -1) {
-                allFolders.value[index]!.parentId = parentId === 'root' ? null : parentId;
-            }
+        if (!res.ok) return await moveFailureReason(res, name);
+
+        const index = allFolders.value.findIndex(f => f.id === folderId);
+        if (index !== -1) {
+            allFolders.value[index]!.parentId = parentId === 'root' ? null : parentId;
         }
+        return null;
 
     } catch (e) {
         console.error("Erreur déplacement dossier:", e);
+        return `Impossible de déplacer « ${name} »`;
     }
 
 };
