@@ -8,7 +8,7 @@
  */
 import { watch } from 'vue';
 import type { SceneLoad } from '@/services/whiteboard/boardController';
-import isDesktopApp from '@/assets/isDesktopApp';
+import isDesktopApp, { isMacDesktop } from '@/assets/isDesktopApp';
 import { createLocalBoardController, type LocalBoardController } from '@/services/whiteboard/boardController';
 import { windowLabelFor, type ToMain, type ToPopup, type WbPort } from './protocol';
 import { mainPortBrowser, mainPortTauri } from './ports';
@@ -100,7 +100,9 @@ async function openTauri(orgId: string, boardId: string | null): Promise<boolean
         minWidth: 480,
         minHeight: 360,
         decorations: false,
-        transparent: false,
+        // Comme la fenêtre principale : fond transparent, le cadre arrondi est dessiné en CSS (html.desktop-frame).
+        // macOS garde une fenêtre opaque, arrondie par le système.
+        transparent: !isMacDesktop(),
         focus: true,
     });
     const created = await new Promise<boolean>((resolve) => {

@@ -48,6 +48,7 @@ async function resize(dir: Dir) {
 const controller = shallowRef<RemoteBoardController | null>(null);
 const orphanMessage = 'Ce tableau blanc s’ouvre depuis Synco : bouton « Tableau blanc » de l’accueil, ou Ctrl+Maj+B.';
 let openerPoll: number | undefined;
+let unlistenResized: (() => void) | undefined;
 
 const applyTheme = (theme: 'light' | 'dark') => {
   document.body.classList.toggle('dark', theme === 'dark');
@@ -104,14 +105,23 @@ onMounted(async () => {
   window.addEventListener('beforeunload', onBeforeUnload);
   if (desktop) {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const appWindow = getCurrentWindow();
     // Fermeture par le système : la dernière scène part avant que la fenêtre ne disparaisse.
-    await getCurrentWindow().onCloseRequested(() => { controller.value?.closing(); });
+    await appWindow.onCloseRequested(() => { controller.value?.closing(); });
+    // Agrandie ou plein écran : angles droits, comme la fenêtre principale (topBar.vue).
+    const syncMaximized = async () => {
+      const m = (await appWindow.isMaximized()) || (await appWindow.isFullscreen());
+      document.documentElement.classList.toggle('window-maximized', m);
+    };
+    await syncMaximized();
+    unlistenResized = await appWindow.onResized(() => { void syncMaximized(); });
   }
 });
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', onBeforeUnload);
   if (openerPoll) window.clearInterval(openerPoll);
+  unlistenResized?.();
   controller.value?.dispose();
 });
 </script>
