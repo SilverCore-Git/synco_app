@@ -189,7 +189,7 @@ const buildForms = (): Record<AiProviderId, ProviderForm> => {
             apiKey: '',
             hasApiKey: !!entry?.hasApiKey,
             removeKey: false,
-            acceptedCloud: false,
+            acceptedCloud: !!entry?.acceptedCloud,
         } satisfies ProviderForm];
     })) as Record<AiProviderId, ProviderForm>;
 };
@@ -226,11 +226,11 @@ const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
 
-type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'models' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
+type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'models' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl' | 'acceptedCloud'>;
 
 const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort, kinds: readonly string[]) => JSON.stringify({
     def, effort, kinds: [...kinds].sort(),
-    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
+    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl, f[p.id].acceptedCloud]),
 });
 
 const hasChanges = computed(() => {
@@ -238,7 +238,7 @@ const hasChanges = computed(() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
             const e = cfg.providers[p.id];
-            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', models: [...(e?.models ?? [])], lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
+            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', models: [...(e?.models ?? [])], lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '', acceptedCloud: !!e?.acceptedCloud }];
         })) as Record<AiProviderId, SnapForm>;
     })();
     const initial = initialConfig();
@@ -296,6 +296,8 @@ const saveSettings = async () => {
                 strongModelId: f.strongModelId,
                 endpointUrl: f.endpointUrl,
                 gatewayUrl: f.gatewayUrl,
+                // Case « J'accepte… » enregistrée : elle reste cochée au rechargement.
+                ...(f.acceptedCloud && { acceptedCloud: true }),
                 // undefined = clé inchangée, null = suppression explicite.
                 ...(f.apiKey ? { apiKey: f.apiKey } : f.removeKey ? { apiKey: null } : {}),
             }];
