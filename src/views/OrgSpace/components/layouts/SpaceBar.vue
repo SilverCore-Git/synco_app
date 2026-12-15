@@ -7,8 +7,7 @@ import MuteMenuItems from '@/components/common/MuteMenuItems.vue';
 import OpenInTabMenuItem from '@/components/common/OpenInTabMenuItem.vue';
 import { useRoute, useRouter } from 'vue-router';
 import CreateNewSpace from '../popup/CreateNewSpace.vue';
-import { openedOrg, todoEnabled, aiEnabled, agendaEnabled, whiteboardEnabled, user, userCardHeight } from '@/assets/var';
-import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
+import { openedOrg, todoEnabled, aiEnabled, agendaEnabled, user, userCardHeight } from '@/assets/var';
 import { useNotification } from '@/composables/useNotification';
 import draggable from 'vuedraggable';
 import { ref, watch } from 'vue';
@@ -24,8 +23,6 @@ const orgId = computed(() => openedOrg.value?.id);
 const { canOpenSettings } = useSettingsAccess(orgId);
 const { getUnreadCountBySpaceId, getUnreadCountForTasks, getUnreadCountForDMs } = useNotification();
 const { refreshForOrg, spaceHasVoiceActivity } = useVoicePresence();
-const { floating: floatingWhiteboard, minimized: whiteboardMinimized, openWhiteboard } = useWhiteboardLauncher();
-const whiteboardOpenHere = computed(() => !!orgId.value && floatingWhiteboard.value?.orgId === orgId.value && !whiteboardMinimized.value);
 // Salons/espaces muets : pas de pastille pour les simples messages, les
 // mentions passent via getUnreadCountBySpaceId (cf. Category.vue).
 const { isSpaceMuted, isThreadMuted } = useNotificationMutes();
@@ -147,16 +144,6 @@ const onSpaceOrderChange = async () => {
                     :active="route.name === 'AgendaGlobal'"
                 />
             </RouterLink>
-
-            <!-- Pas de page : le tableau s'ouvre en fenêtre (flottante, détachée ou native), comme Ctrl+Maj+B. -->
-            <SpaceBarBTN
-                v-if="whiteboardEnabled"
-                class="shrink-0"
-                icon="bi-easel"
-                label="Tableau blanc (Ctrl+Maj+B)"
-                :active="whiteboardOpenHere"
-                @click="openWhiteboard({ orgId: openedOrg.id })"
-            />
 
             <RouterLink v-if="aiEnabled" :to="`/${openedOrg.id}/ai?showView=0`" class="shrink-0">
                 <SpaceBarBTN
