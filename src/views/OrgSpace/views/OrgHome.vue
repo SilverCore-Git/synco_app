@@ -49,7 +49,7 @@
                         <button v-if="aiEnabled" type="button" class="home-quick" @click="askSyncoHome()">
                             <i class="bi bi-stars"></i> Demander à l'IA
                         </button>
-                        <button type="button" class="home-quick" title="Ouvrir un tableau blanc (Ctrl+Maj+B)" @click="orgId && openWhiteboard({ orgId })">
+                        <button v-if="whiteboardEnabled" type="button" class="home-quick" title="Ouvrir un tableau blanc (Ctrl+Maj+B)" @click="orgId && openWhiteboard({ orgId })">
                             <i class="bi bi-easel"></i> Tableau blanc
                         </button>
                     </div>
@@ -91,7 +91,7 @@
 <script lang="ts" setup>
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import { computed, getCurrentInstance, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
-import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, userCardHeight } from '@/assets/var';
+import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, whiteboardEnabled, userCardHeight } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { useStaggerReveal } from '@/composables/useStaggerReveal';
 import { useUpcomingAgenda } from '@/composables/useUpcomingAgenda';

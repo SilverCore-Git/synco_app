@@ -23,7 +23,8 @@ export type PersonalBoardErrorCode =
     | 'too_many_boards'
     | 'too_large'
     | 'network'
-    | 'decrypt';
+    | 'decrypt'
+    | 'module_disabled';
 
 export class PersonalBoardError extends Error {
     readonly code: PersonalBoardErrorCode;
@@ -46,6 +47,7 @@ export const PERSONAL_BOARD_MESSAGES: Record<PersonalBoardErrorCode, string> = {
     too_large: 'Le tableau dépasse la taille maximale (20 Mo). Retirez des images.',
     network: 'Le serveur ne répond pas. Vos modifications seront enregistrées dès que possible.',
     decrypt: 'Ce tableau n’a pas pu être déchiffré.',
+    module_disabled: 'Le module Tableau blanc n’est pas activé pour cette organisation.',
 };
 
 export interface BoardSummary {
@@ -88,6 +90,8 @@ async function request(method: string, path: string, body?: unknown): Promise<{ 
 
 const fail = (status: number, body: any): never => {
     const code = typeof body?.error === 'string' ? body.error : '';
+    // Garde checkWhiteboardEnabled de l'API : pas une panne, inutile de réessayer.
+    if (status === 403 && body?.code === 'module_disabled') throw new PersonalBoardError('module_disabled');
     if (code === 'board_changed') throw new PersonalBoardError('board_changed', typeof body.revision === 'number' ? body.revision : undefined);
     if (code === 'too_many_boards') throw new PersonalBoardError('too_many_boards');
     if (code === 'too_large' || status === 413) throw new PersonalBoardError('too_large');

@@ -5,7 +5,8 @@ import ThreadsBar from './components/layouts/ThreadsBar.vue';
 import SpaceBar from './components/layouts/SpaceBar.vue';
 import UserCard from './components/layouts/UserCard.vue';
 import UsersBar from './components/layouts/UsersBar.vue';
-import { isLittleScreen, openedOrg, organizations, user } from '@/assets/var';
+import { isLittleScreen, isWhiteboardModuleOn, openedOrg, organizations, user } from '@/assets/var';
+import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import sfetch from '@/assets/utils/sfetch';
 import useWSocket from '@/composables/useWSocket';
 import useSecurePeer from '@/composables/useSecurePeer';
@@ -53,6 +54,7 @@ const router = useRouter();
 // Vues pleine largeur sans liste de salons (ThreadsBar).
 const showThreadsBar = computed(() => !['TasksGlobal', 'TasksGlobalArchived', 'AgendaGlobal', 'OrgHome'].includes(route.name as string));
 const toast = useToast();
+const { closeWhiteboardsOf } = useWhiteboardLauncher();
 const { fetchPermissions, invalidateCache } = usePermissions(computed(() => props.orgId));
 
 // Un rôle ou les permissions d'un space ont changé : on relit les droits de
@@ -450,6 +452,11 @@ const initSocketListener = async () => {
         if (listed) {
             listed.features = features;
             listed.activeModules = activeModules;
+        }
+
+        // Tableau blanc éteint : ses fenêtres ouvertes pour cette org se ferment (le serveur refuse déjà tout).
+        if (!isWhiteboardModuleOn({ features, activeModules }) && closeWhiteboardsOf(orgId)) {
+            toast.show('Le module Tableau blanc a été désactivé pour l’organisation.', 'info');
         }
 
         if (orgId !== props.orgId || !openedOrg.value) return;

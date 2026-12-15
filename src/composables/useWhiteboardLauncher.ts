@@ -8,7 +8,7 @@
  */
 import { ref } from 'vue';
 import isDesktopApp from '@/assets/isDesktopApp';
-import { openDetached } from '@/whiteboardWindow/detachedBridge';
+import { closeDetached, openDetached } from '@/whiteboardWindow/detachedBridge';
 
 export interface FloatingWhiteboard {
     orgId: string;
@@ -54,6 +54,16 @@ function closeFloatingWhiteboard(): void {
     floating.value = null;
 }
 
+/** Module « Tableau blanc » éteint pour l'org : ferme sa fenêtre flottante et sa fenêtre détachée. Rend vrai si une était ouverte. */
+function closeWhiteboardsOf(orgId: string): boolean {
+    let closed = closeDetached(orgId);
+    if (floating.value?.orgId === orgId) {
+        closeFloatingWhiteboard();
+        closed = true;
+    }
+    return closed;
+}
+
 export default function useWhiteboardLauncher() {
-    return { floating, minimized, barInfo, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard, restoreWhiteboard };
+    return { floating, minimized, barInfo, openWhiteboard, detachWhiteboard, closeFloatingWhiteboard, minimizeWhiteboard, restoreWhiteboard, closeWhiteboardsOf };
 }
