@@ -35,76 +35,72 @@
             <p v-else>Les tâches qui vous sont assignées apparaîtront ici.</p>
         </div>
 
-        <!-- Enfants en shrink-0 : TaskCard a overflow:hidden, donc sans ça la
-             colonne flex la tasse (boutons coupés) au lieu de faire défiler le corps. -->
-        <div v-else class="dash-card-body flex flex-col gap-3 animate-app-reveal [&>*]:shrink-0">
-            <!-- La journée en une jauge : mêmes couleurs que TaskProgressGauge / le Kanban. -->
-            <div class="px-2 pt-1.5 flex flex-col gap-2">
-                <div
-                    class="h-2 rounded-full flex overflow-hidden bg-(--surface-sunken)"
-                    role="img"
-                    :aria-label="`${doneTodayCount} terminées aujourd'hui, ${inProgressCount} en cours, ${todoCount} à faire`"
-                >
-                    <div class="h-full bg-green-500 transition-all duration-700" :style="{ width: gaugePercent(doneTodayCount) }"></div>
-                    <div class="h-full bg-blue-500 transition-all duration-700" :style="{ width: gaugePercent(inProgressCount) }"></div>
-                    <div class="h-full bg-gray-400 transition-all duration-700" :style="{ width: gaugePercent(todoCount) }"></div>
-                </div>
-                <div class="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-(--text2)">
-                    <span class="gauge-leg"><i class="bg-green-500"></i><b class="tabular-nums">{{ doneTodayCount }}</b> terminée{{ doneTodayCount > 1 ? 's' : '' }} aujourd'hui</span>
-                    <span class="gauge-leg"><i class="bg-blue-500"></i><b class="tabular-nums">{{ inProgressCount }}</b> en cours</span>
-                    <span class="gauge-leg"><i class="bg-gray-400"></i><b class="tabular-nums">{{ todoCount }}</b> à faire</span>
-                </div>
-            </div>
-
-            <!-- La plus urgente, en TaskCard complète (celle du Kanban). -->
+        <!-- Enfants en shrink-0 : sans ça la colonne flex les tasse au lieu
+             de faire défiler le corps. -->
+        <div v-else class="dash-card-body todo-body animate-app-reveal [&>*]:shrink-0">
+            <!-- La plus urgente, à la une (même construction que la carte Prochain évènement). -->
             <Transition name="lead" mode="out-in">
-                <TaskCard
-                    :key="lead.id"
-                    :task="lead"
-                    featured
-                    :class="{ 'is-leaving': finishing.has(lead.id) }"
-                    @click="openTask(lead)"
-                >
-                    <template #header-right>
-                        <span v-if="isNewOrUpdated(lead)" class="dash-new-pill mt-1">
+                <div :key="lead.id" class="todo-lead" :class="{ 'is-leaving': finishing.has(lead.id) }">
+                    <div class="flex items-center justify-between gap-3 text-[0.8rem] text-(--text2)">
+                        <span v-if="lead.status === 'IN_PROGRESS'" class="flex items-center gap-1.5 text-blue-400 font-semibold">
+                            <i class="bi bi-arrow-repeat"></i> En cours
+                        </span>
+                        <span v-else>À faire en premier</span>
+                        <span v-if="isNewOrUpdated(lead)" class="dash-new-pill">
                             {{ isNewlyAssigned(lead) ? 'Nouveau' : 'Mis à jour' }}
                         </span>
-                    </template>
-                    <template #footer>
-                        <div class="mt-4 pt-3 border-t border-(--border-color) flex items-center gap-2 flex-wrap" @click.stop>
-                            <button
-                                v-if="lead.status === 'TODO'"
-                                class="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-bold text-[11px] transition-colors disabled:opacity-50"
-                                :disabled="busy.has(lead.id)"
-                                @click="setStatus(lead, 'IN_PROGRESS')"
-                            >
-                                <i class="bi bi-arrow-repeat"></i> En cours
-                            </button>
-                            <span v-else class="flex items-center gap-1.5 h-8 text-blue-400 font-bold text-[11px]">
-                                <i class="bi bi-arrow-repeat"></i> En cours
-                            </span>
-                            <button
-                                class="flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-(--primary) hover:brightness-110 text-white font-bold text-xs transition active:scale-95 disabled:opacity-50"
-                                :disabled="busy.has(lead.id)"
-                                @click="setStatus(lead, 'DONE')"
-                            >
-                                <i class="bi bi-check-lg"></i> Terminer
-                            </button>
-                            <button
-                                type="button"
-                                class="ml-auto flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-(--text)/5 hover:bg-(--text)/10 font-bold text-xs text-(--text) transition-colors"
-                                @click="openTask(lead)"
-                            >
-                                Ouvrir <i class="bi bi-arrow-up-right"></i>
-                            </button>
-                        </div>
-                    </template>
-                </TaskCard>
+                    </div>
+
+                    <button type="button" class="text-left min-w-0" @click="openTask(lead)">
+                        <h4 class="lead-title">{{ lead.title }}</h4>
+                        <p class="text-sm text-(--text2) truncate mt-0.5">{{ lead.space?.name || 'Perso' }}</p>
+                    </button>
+
+                    <!-- Échéance : la jauge du Kanban (vert, orange, rouge) -->
+                    <div v-if="lead.dueDate" class="flex items-center gap-3 text-xs">
+                        <span class="lead-bar">
+                            <i :class="deadlineProgress(lead).color" :style="{ width: `${deadlineProgress(lead).percent}%` }"></i>
+                        </span>
+                        <span class="font-semibold tabular-nums" :class="deadlineTextClass(lead)">
+                            {{ deadlineProgress(lead).text }}
+                        </span>
+                        <span class="ml-auto text-(--text2) tabular-nums">{{ dueLabel(lead) }}</span>
+                    </div>
+
+                    <div v-if="lead.subtasks?.length" class="flex items-center gap-2 text-xs text-(--text2)">
+                        <span class="sub-bar"><i :style="{ width: `${subtasksDone(lead) / lead.subtasks.length * 100}%` }"></i></span>
+                        <span class="tabular-nums">{{ subtasksDone(lead) }} sur {{ lead.subtasks.length }} sous-tâches</span>
+                    </div>
+
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button
+                            v-if="lead.status === 'TODO'"
+                            class="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-semibold text-xs transition active:scale-95 disabled:opacity-50"
+                            :disabled="busy.has(lead.id)"
+                            @click="setStatus(lead, 'IN_PROGRESS')"
+                        >
+                            <i class="bi bi-arrow-repeat"></i> En cours
+                        </button>
+                        <button
+                            class="flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-(--primary) hover:brightness-110 text-white font-semibold text-xs transition active:scale-95 disabled:opacity-50"
+                            :disabled="busy.has(lead.id)"
+                            @click="setStatus(lead, 'DONE')"
+                        >
+                            <i class="bi bi-check-lg"></i> Terminer
+                        </button>
+                        <button
+                            type="button"
+                            class="ml-auto flex items-center gap-1.5 px-3.5 h-8 rounded-lg bg-(--text)/5 hover:bg-(--text)/10 font-semibold text-xs text-(--text) transition active:scale-95"
+                            @click="openTask(lead)"
+                        >
+                            Ouvrir <i class="bi bi-arrow-up-right"></i>
+                        </button>
+                    </div>
+                </div>
             </Transition>
 
             <div v-if="nextTasks.length">
-                <h4 class="task-group-title">Ensuite</h4>
-                <TransitionGroup tag="ul" name="row">
+                <TransitionGroup tag="ul" name="row" class="task-rows">
                     <li v-for="task in nextTasks" :key="task.id" class="task-row" :class="{ 'is-done': finishing.has(task.id) }">
                         <button
                             class="task-status"
@@ -133,7 +129,7 @@
                 <RouterLink
                     v-if="remainingCount > 0"
                     :to="`/${orgId}/tasks`"
-                    class="block mx-2 mt-1 text-xs text-(--text2) hover:text-(--text)"
+                    class="block mt-2.5 text-xs text-(--text2) hover:text-(--text)"
                 >
                     Et {{ remainingCount }} autre{{ remainingCount > 1 ? 's' : '' }}
                 </RouterLink>
@@ -146,7 +142,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { openedOrg, user } from '@/assets/var';
 import { deadlineProgress, isTaskOverdue } from '@/assets/utils/taskOverdue';
-import TaskCard from '../SpaceTasks/TaskCard.vue';
 import { useTaskPanels } from '@/composables/useTaskPanels';
 import sfetch from '@/assets/utils/sfetch';
 import type { Task, TodoList } from '@/types/types';
@@ -286,9 +281,6 @@ const NEXT_ROWS = 4;
 const nextTasks = computed(() => ordered.value.filter(t => t.id !== lead.value?.id).slice(0, NEXT_ROWS));
 const remainingCount = computed(() => Math.max(0, myTasks.value.length - 1 - nextTasks.value.length));
 
-// --- Jauge du jour ---
-const todoCount = computed(() => myTasks.value.filter(t => t.status === 'TODO').length);
-const inProgressCount = computed(() => myTasks.value.filter(t => t.status === 'IN_PROGRESS').length);
 const doneTodayCount = computed(() => {
     const today = startOfDay(new Date());
     return rawTasks.value.filter(t =>
@@ -296,10 +288,11 @@ const doneTodayCount = computed(() => {
         && t.statusChangedAt && new Date(t.statusChangedAt).getTime() >= today
     ).length;
 });
-function gaugePercent(n: number): string {
-    const total = todoCount.value + inProgressCount.value + doneTodayCount.value;
-    return total ? `${(n / total) * 100}%` : '0%';
-}
+
+// Couleur du texte « 2j restants » : celle de la jauge (bg-orange-400 → text-orange-400).
+const deadlineTextClass = (task: Task) => (deadlineProgress(task).color.split(' ')[0] ?? '').replace('bg-', 'text-');
+
+const subtasksDone = (task: Task) => task.subtasks?.filter(st => st.status === 'DONE').length ?? 0;
 
 const lateCount = computed(() => myTasks.value.filter(t => isTaskOverdue(t)).length);
 
@@ -440,25 +433,61 @@ onTaskPanelChange({
     padding: 0.05rem 0.5rem;
 }
 
-.task-group-title {
+/* Corps « à la une » : la tâche la plus urgente, puis la suite en liste à filets. */
+.todo-body {
     display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    margin: 0.35rem 0.5rem 0.2rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text2);
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem 1.1rem 1.1rem;
 }
+
+.todo-lead {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.lead-title {
+    font-size: 1.2rem;
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.lead-bar {
+    flex: 1;
+    max-width: 10rem;
+    height: 0.375rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    overflow: hidden;
+}
+.lead-bar i { display: block; height: 100%; border-radius: 999px; transition: width 0.7s; }
+
+.sub-bar {
+    width: 4rem;
+    height: 0.25rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    overflow: hidden;
+}
+.sub-bar i { display: block; height: 100%; background: var(--primary); }
+
+.task-rows { border-top: 1px solid var(--border-color); }
+.task-rows > .task-row + .task-row { border-top: 1px solid var(--border-color); }
 
 .task-row {
     display: flex;
     align-items: center;
     gap: 0.7rem;
-    padding: 0.45rem 0.5rem;
-    border-radius: 0.75rem;
-    transition: background-color 0.15s, opacity 0.3s;
+    padding: 0.5rem 0;
+    transition: opacity 0.3s;
 }
-.task-row:hover { background: var(--bg); }
+.task-row:hover .task-title { text-decoration: underline; text-decoration-color: var(--text2); }
 
 /* Icône de statut du Kanban (bi-circle / bi-arrow-repeat) : un clic fait
    avancer la tâche d'un cran. */
@@ -489,11 +518,8 @@ onTaskPanelChange({
 
 .task-space {
     flex-shrink: 0;
-    max-width: 7rem;
-    padding: 0.05rem 0.5rem;
-    border-radius: 999px;
-    background: var(--bg3);
-    font-size: 0.7rem;
+    max-width: 8rem;
+    font-size: 0.75rem;
     color: var(--text2);
     white-space: nowrap;
     overflow: hidden;
@@ -518,10 +544,6 @@ onTaskPanelChange({
     overflow: hidden;
 }
 .mini-bar i { display: block; height: 100%; border-radius: 999px; }
-
-.gauge-leg { display: inline-flex; align-items: center; gap: 0.4rem; }
-.gauge-leg i { width: 0.5rem; height: 0.5rem; border-radius: 999px; }
-.gauge-leg b { color: var(--text); font-weight: 600; }
 
 /* La tâche à la une : fondu à la fin, la suivante prend sa place. */
 .is-leaving { opacity: 0.55; transition: opacity 0.3s; }
