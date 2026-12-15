@@ -156,7 +156,7 @@ const XML: FileIconInfo = { icon: 'bi-filetype-xml', color: 'text-orange-400' };
 const HTML: FileIconInfo = { icon: 'bi-filetype-html', color: 'text-orange-500' };
 
 // Tableau blanc (WHITEBOARD_FORMAT de textFileFormats.ts) : s'ouvre dans l'éditeur de tableau de Synco.
-const WHITEBOARD: FileIconInfo = { icon: 'bi-easel2', color: 'text-violet-400' };
+const WHITEBOARD: FileIconInfo = { icon: 'bi-easel2', color: 'text-(--primary)' };
 
 const SPECIFIC: Record<string, FileIconInfo> = {
     excalidraw: WHITEBOARD,
