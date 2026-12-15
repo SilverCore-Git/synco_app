@@ -1,5 +1,6 @@
 <template>
-  <WhiteboardFloating v-if="floating" />
+  <!-- Gardé monté après la première ouverture : la fenêtre s'anime aussi à la fermeture (Transition interne). -->
+  <WhiteboardFloating v-if="everOpened" />
 </template>
 
 <script setup lang="ts">
@@ -8,7 +9,7 @@
  * fenêtre flottante du navigateur, thème propagé aux fenêtres détachées, et fin des fenêtres détachées quand la fenêtre
  * principale se ferme (plus rien ne les enregistrerait).
  */
-import { defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue';
+import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import useTheme from '@/composables/useTheme';
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
@@ -19,6 +20,8 @@ import { endAllDetached, setDetachedTheme } from '@/whiteboardWindow/detachedBri
 const WhiteboardFloating = defineAsyncComponent(() => import('./WhiteboardFloating.vue'));
 
 const { floating, openWhiteboard } = useWhiteboardLauncher();
+const everOpened = ref(false);
+watch(floating, (f) => { if (f) everOpened.value = true; }, { immediate: true });
 const { resolvedTheme } = useTheme();
 watch(resolvedTheme, (t) => setDetachedTheme(t), { immediate: true });
 

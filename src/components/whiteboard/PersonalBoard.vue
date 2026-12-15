@@ -3,12 +3,11 @@
     <header
       class="board-header flex items-center gap-1.5 pl-1 pr-2 py-1.5 border-b border-(--border-color) shrink-0 select-none"
       :class="{ 'is-movable': movable }"
-      :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined"
       @pointerdown="onHeaderPointer"
     >
       <!-- Poignée : la barre entière déplace la fenêtre, l'icône le montre. -->
-      <span v-if="movable" class="grip" title="Déplacer la fenêtre" aria-hidden="true" :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined">
-        <i class="bi bi-grip-vertical" :data-tauri-drag-region="dragRegion === 'tauri' ? '' : undefined"></i>
+      <span v-if="movable" class="grip" title="Déplacer la fenêtre" aria-hidden="true">
+        <i class="bi bi-grip-vertical"></i>
       </span>
       <button type="button" class="br-btn" :title="sidebarOpen ? 'Masquer la liste' : 'Mes tableaux'" :aria-label="sidebarOpen ? 'Masquer la liste des tableaux' : 'Afficher la liste des tableaux'" :aria-expanded="sidebarOpen" @click="sidebarOpen = !sidebarOpen">
         <i class="bi bi-layout-sidebar" aria-hidden="true"></i>
@@ -28,7 +27,8 @@
       </form>
       <h2
         v-else
-        class="flex-1 min-w-0 truncate text-xs font-semibold text-(--text) cursor-text"
+        class="flex-1 min-w-0 truncate text-xs font-semibold text-(--text)"
+        :class="{ 'cursor-text': !movable }"
         :title="state.title ? `${state.title} (double-cliquez pour renommer)` : ''"
         @dblclick="startRename(state.currentId)"
       >
@@ -140,12 +140,10 @@ import type { BoardController, BoardListItem } from '@/services/whiteboard/board
 const props = withDefaults(defineProps<{
   controller: BoardController;
   theme?: 'light' | 'dark';
-  /** Fenêtre Tauri détachée : la barre du haut déplace la fenêtre. */
-  dragRegion?: 'none' | 'tauri';
   readOnly?: boolean;
   /** La barre du haut déplace la fenêtre (fenêtre flottante, ou fenêtre Tauri détachée) : poignée et curseur. */
   movable?: boolean;
-}>(), { dragRegion: 'none', readOnly: false, movable: false });
+}>(), { readOnly: false, movable: false });
 
 const emit = defineEmits<{ dragstart: [e: PointerEvent] }>();
 
@@ -311,9 +309,27 @@ const confirmDelete = () => {
   if (b) void props.controller.remove(b.id);
 };
 
-const onHeaderPointer = (e: PointerEvent) => {
-  if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, a, form')) return;
-  emit('dragstart', e);
+/**
+ * Toute la barre déplace la fenêtre, titre compris, sauf ses boutons et le champ de renommage. Le déplacement ne part
+ * qu'après 3 px de mouvement : un clic ou un double-clic (renommer) sur le titre reste un clic. `dragstart` reçoit
+ * l'évènement d'appui (point de départ exact).
+ */
+const DRAG_THRESHOLD = 3;
+const onHeaderPointer = (down: PointerEvent) => {
+  if (!props.movable || down.button !== 0 || (down.target as HTMLElement).closest('button, input, a, form')) return;
+  const move = (e: PointerEvent) => {
+    if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < DRAG_THRESHOLD) return;
+    stop();
+    emit('dragstart', down);
+  };
+  const stop = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', stop);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', stop);
 };
 
 onUnmounted(() => {
@@ -334,8 +350,8 @@ onUnmounted(() => {
 .title-input { padding: 0.2rem 0.45rem; border-radius: 0.45rem; background: var(--bg2); border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent); color: var(--text); outline: none; }
 .board-header.is-movable { cursor: grab; }
 .board-header.is-movable:active { cursor: grabbing; }
-.board-header :is(button, input, form) { cursor: auto; }
-.board-header button { cursor: pointer; }
+.board-header.is-movable :is(input, form) { cursor: text; }
+.board-header.is-movable button { cursor: pointer; }
 .grip { display: grid; place-items: center; width: 1.1rem; height: 1.9rem; color: var(--text2); font-size: 0.95rem; transition: color 0.15s; }
 .board-header.is-movable:hover .grip { color: var(--text); }
 .save-state { display: inline-flex; align-items: center; gap: 0.3rem; flex-shrink: 0; font-size: 0.72rem; color: var(--text2); padding-inline: 0.35rem; }

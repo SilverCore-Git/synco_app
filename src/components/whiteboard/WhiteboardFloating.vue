@@ -1,9 +1,10 @@
 <template>
+  <Transition name="wb-pop">
   <div
     v-if="controller"
     class="wb-floating br-card flex flex-col"
-    :class="{ 'is-max': maximized, 'is-moving': moving }"
-    :style="maximized ? undefined : { left: `${geo.x}px`, top: `${geo.y}px`, width: `${geo.w}px`, height: `${geo.h}px` }"
+    :class="{ 'is-max': maximized, 'is-moving': moving, 'is-animating': animating }"
+    :style="frameStyle"
     role="dialog"
     aria-label="Tableau blanc"
   >
@@ -12,7 +13,7 @@
     <PersonalBoard :controller="controller" movable @dragstart="startMove">
       <template #actions>
         <button type="button" class="br-btn" title="Ouvrir dans une fenêtre séparée" aria-label="Détacher dans une fenêtre séparée" @click="detach"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
-        <button type="button" class="br-btn" :title="maximized ? 'Taille normale' : 'Agrandir'" :aria-label="maximized ? 'Taille normale' : 'Agrandir'" @click="maximized = !maximized">
+        <button type="button" class="br-btn" :title="maximized ? 'Taille normale' : 'Agrandir'" :aria-label="maximized ? 'Taille normale' : 'Agrandir'" @click="toggleMaximized">
           <i class="bi" :class="maximized ? 'bi-arrows-angle-contract' : 'bi-arrows-angle-expand'" aria-hidden="true"></i>
         </button>
         <button type="button" class="br-btn" title="Fermer" aria-label="Fermer le tableau blanc" @click="close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
@@ -25,6 +26,7 @@
       <div class="rz-mark" aria-hidden="true"></div>
     </template>
   </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -33,7 +35,7 @@
  * gardées sur l'appareil. Un contrôleur local par org ; il enregistre à la fermeture, au changement d'org et avant
  * de détacher le tableau dans une fenêtre séparée.
  */
-import { onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import PersonalBoard from './PersonalBoard.vue';
 import { createLocalBoardController, type LocalBoardController } from '@/services/whiteboard/boardController';
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
@@ -49,6 +51,22 @@ const MARGIN = 12;
 
 const controller = shallowRef<LocalBoardController | null>(null);
 const maximized = ref(false);
+/** Agrandir / taille normale : la géométrie glisse de l'une à l'autre (jamais pendant un déplacement à la souris). */
+const animating = ref(false);
+const viewport = reactive({ w: window.innerWidth, h: window.innerHeight });
+const frameStyle = computed(() => {
+  const g = maximized.value
+    ? { x: MARGIN, y: MARGIN, w: viewport.w - 2 * MARGIN, h: viewport.h - 2 * MARGIN }
+    : geo;
+  return { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.h}px` };
+});
+let animTimer: ReturnType<typeof setTimeout> | undefined;
+const toggleMaximized = () => {
+  animating.value = true;
+  maximized.value = !maximized.value;
+  clearTimeout(animTimer);
+  animTimer = setTimeout(() => { animating.value = false; }, 320);
+};
 const moving = ref(false);
 
 const clampGeo = (g: { x: number; y: number; w: number; h: number }) => {
@@ -116,7 +134,11 @@ const begin = (kind: 'move' | Edge, e: PointerEvent) => {
 };
 const startMove = (e: PointerEvent) => { e.preventDefault(); begin('move', e); };
 const startResize = (d: Edge, e: PointerEvent) => begin(d, e);
-const onWindowResize = () => Object.assign(geo, clampGeo({ ...geo }));
+const onWindowResize = () => {
+  viewport.w = window.innerWidth;
+  viewport.h = window.innerHeight;
+  Object.assign(geo, clampGeo({ ...geo }));
+};
 window.addEventListener('resize', onWindowResize);
 
 // Une demande d'ouverture : même org → autre tableau éventuel ; autre org → nouveau contrôleur (l'ancien enregistre).
@@ -170,7 +192,19 @@ onUnmounted(() => {
 <style scoped>
 .wb-floating { position: fixed; z-index: 2400; min-width: 0; overflow: visible; }
 .wb-inner { flex: 1; min-height: 0; display: flex; border-radius: inherit; overflow: hidden; }
-.wb-floating.is-max { inset: 12px; }
+/* Agrandir / taille normale. */
+.wb-floating.is-animating { transition: left 0.3s cubic-bezier(0.32, 0.72, 0, 1), top 0.3s cubic-bezier(0.32, 0.72, 0, 1), width 0.3s cubic-bezier(0.32, 0.72, 0, 1), height 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+/* Ouverture et fermeture : la fenêtre grandit depuis 96 % en apparaissant, et repart de même. */
+.wb-pop-enter-active { transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.32, 0.72, 0, 1); }
+.wb-pop-leave-active { transition: opacity 0.16s ease, transform 0.2s ease; }
+.wb-pop-enter-from, .wb-pop-leave-to { opacity: 0; transform: scale(0.96) translateY(8px); }
+@media (prefers-reduced-motion: reduce) {
+  .wb-floating.is-animating { transition: none; }
+  .wb-pop-enter-active, .wb-pop-leave-active { transition: opacity 0.15s ease; }
+  .wb-pop-enter-from, .wb-pop-leave-to { transform: none; }
+}
+/* Animations coupées dans Paramètres › Apparence (App.vue pose html.motion-off). */
+:global(html.motion-off) .wb-floating.is-animating, :global(html.motion-off) .wb-pop-enter-active, :global(html.motion-off) .wb-pop-leave-active { transition: none; }
 .wb-floating.is-moving { user-select: none; }
 .rz { position: absolute; z-index: 100; touch-action: none; }
 /* Les poignées débordent de 4px hors du cadre : on les attrape sans viser au pixel près. */

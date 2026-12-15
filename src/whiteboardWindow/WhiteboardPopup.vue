@@ -4,8 +4,8 @@
       v-if="controller"
       :controller="controller"
       :theme="controller.theme.value"
-      :drag-region="desktop ? 'tauri' : 'none'"
       :movable="desktop"
+      @dragstart="startDragging"
       :read-only="controller.ended.value"
     >
       <template v-if="desktop" #actions>
@@ -57,6 +57,12 @@ const applyTheme = (theme: 'light' | 'dark') => {
 async function win(action: 'minimize' | 'toggleMaximize' | 'close') {
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
   await getCurrentWindow()[action]();
+}
+
+/** Barre du haut tirée (après le seuil de PersonalBoard) : le système déplace la fenêtre sans cadre. */
+async function startDragging() {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  await getCurrentWindow().startDragging().catch(() => undefined);
 }
 
 function closeWindow() {
