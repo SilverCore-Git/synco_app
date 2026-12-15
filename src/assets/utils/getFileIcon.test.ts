@@ -68,3 +68,11 @@ describe("icônes de fichiers", () => {
         expect(getFileIconFor(name, mime).icon).toBe(icon);
     });
 });
+
+describe("tableau blanc", () => {
+    test("un .excalidraw a l'icône de tableau, par extension ou par MIME", () => {
+        expect(getFileIconFor("plan.excalidraw").icon).toBe("bi-easel2");
+        expect(getFileIconFor("plan", "application/vnd.excalidraw+json").icon).toBe("bi-easel2");
+        expect(getFileIconFor("data.json", "application/json").icon).toBe("bi-filetype-json");
+    });
+});

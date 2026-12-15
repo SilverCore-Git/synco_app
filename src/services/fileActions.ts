@@ -6,7 +6,8 @@ import sfetch from '@/assets/utils/sfetch';
 import { replaceFileContent, uploadFiles } from '@/assets/uploadFile';
 import { fetchDecryptedFile, fetchFileMetadata, plainSizeOf } from '@/assets/utils/downloadFile';
 import type { Folder, StoredFile } from '@/types/types';
-import { buildFileName, extensionOf, findTextFormat, SUPPORTED_EXTENSIONS_LABEL } from '@/assets/utils/textFileFormats';
+import { buildFileName, extensionOf, findTextFormat, SUPPORTED_EXTENSIONS_LABEL, WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
+import { emptyBoardJson } from './whiteboard/boardFile';
 import { assertReadableByAgent, assertWritableByAgent, decodeUtf8Clipped, fileVersion, isTextFile, MAX_READ_SOURCE_BYTES, MAX_TEXT_BYTES, TextFileError } from './fileTextCodec';
 
 
@@ -86,6 +87,31 @@ export const createTextFile = async (options: CreateTextFileOptions): Promise<St
 
     const stored = Array.isArray(uploaded) ? uploaded[0] : uploaded;
     if (!stored?.id) throw new Error("Le fichier n'a pas pu être enregistré");
+
+    return stored as StoredFile;
+
+};
+
+export type CreateWhiteboardOptions = Omit<CreateTextFileOptions, 'ext' | 'content'>;
+
+// Crée un tableau blanc `.excalidraw` (scène vide) par la voie normale d'upload, chiffré de bout en bout.
+export const createWhiteboardFile = async (options: CreateWhiteboardOptions): Promise<StoredFile> => {
+
+    const fileName = buildFileName(options.name, WHITEBOARD_FORMAT.ext);
+    const file = new File([emptyBoardJson()], fileName, { type: WHITEBOARD_FORMAT.mimeType });
+
+    const uploaded = await uploadFiles(
+        [file],
+        {
+            workspaceId: options.spaceId,
+            folderId: !options.folderId || options.folderId === 'root' ? undefined : options.folderId,
+            planHeader: options.planHeader,
+        },
+        options.onProgress
+    );
+
+    const stored = Array.isArray(uploaded) ? uploaded[0] : uploaded;
+    if (!stored?.id) throw new Error("Le tableau blanc n'a pas pu être enregistré");
 
     return stored as StoredFile;
 

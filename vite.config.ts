@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from 'node:url';
 import fs from 'fs';
 import path from 'path';
 import { execSync } from 'node:child_process';
+import { createWhiteboardModuleTest, excalidrawAssetsPlugin } from './vite/excalidraw';
 
 // https://vite.dev/config/
 // Check if HTTPS should be used based on VITE_USE_HTTPS in .env file
@@ -214,6 +215,9 @@ function shareLinkDevRedirectPlugin(): Plugin {
   };
 }
 
+// Modules propres au tableau blanc : hors du chunk `vendor` chargé au démarrage (vite/excalidraw.ts).
+const isWhiteboardModule = createWhiteboardModuleTest();
+
 export default defineConfig({
   define: {
     __APP_BUILD__: JSON.stringify(buildInfo()),
@@ -226,6 +230,7 @@ export default defineConfig({
     devLanCspPlugin(),
     firebaseSwPlugin(),
     shareLinkDevRedirectPlugin(),
+    excalidrawAssetsPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {
@@ -265,8 +270,11 @@ export default defineConfig({
         incomingCall: fileURLToPath(new URL('./incoming-call.html', import.meta.url)),
       },
       output: {
-        manualChunks(id) {
+        manualChunks(id, { getModuleInfo }) {
           if (id.includes('node_modules')) {
+            // Tableau blanc : découpage laissé à Rollup, derrière l'import paresseux.
+            if (isWhiteboardModule(id, getModuleInfo)) return undefined;
+
             // Séparation des grosses bibliothèques dans leurs propres chunks
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';

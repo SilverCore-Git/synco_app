@@ -61,6 +61,13 @@ export const TEXT_FILE_GROUPS: { group: TextFileGroup; formats: TextFileFormat[]
     formats: formats.map(ext => TEXT_FILE_FORMATS.find(f => f.ext === ext)!),
 }));
 
+// Tableau blanc Excalidraw : du JSON, mais ouvert dans l'éditeur de tableau (FileViewer) et non dans
+// Monaco. Volontairement hors de TEXT_FILE_FORMATS : les outils texte de Synco AI (read_file,
+// update_text_file) ne doivent pas le réécrire comme un texte. MIME = MIME_TYPES.excalidraw d'Excalidraw.
+export const WHITEBOARD_FORMAT: TextFileFormat = {
+    ext: 'excalidraw', label: 'Tableau blanc', mimeType: 'application/vnd.excalidraw+json', icon: 'bi-easel2',
+};
+
 export const findTextFormat = (ext: string): TextFileFormat | undefined => {
     return TEXT_FILE_FORMATS.find(f => f.ext === ext.replace(/^\./, '').toLowerCase());
 };
