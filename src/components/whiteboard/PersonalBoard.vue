@@ -3,6 +3,7 @@
     <header
       class="board-header flex items-center gap-1.5 pl-1 pr-2 py-1.5 border-b border-(--border-color) shrink-0 select-none"
       :class="{ 'is-movable': movable }"
+      :data-tauri-drag-region="windowBar ? 'deep' : undefined"
       @pointerdown="onHeaderPointer"
     >
       <!-- Poignée : la barre entière déplace la fenêtre, l'icône le montre. -->
@@ -28,9 +29,9 @@
       <h2
         v-else
         class="flex-1 min-w-0 truncate text-xs font-semibold text-(--text)"
-        :class="{ 'cursor-text': !movable }"
-        :title="state.title ? `${state.title} (double-cliquez pour renommer)` : ''"
-        @dblclick="startRename(state.currentId)"
+        :class="{ 'cursor-text': !movable && !windowBar }"
+        :title="state.title ? (windowBar ? state.title : `${state.title} (double-cliquez pour renommer)`) : ''"
+        @dblclick="!windowBar && startRename(state.currentId)"
       >
         {{ state.title || 'Tableau blanc' }}
       </h2>
@@ -141,9 +142,15 @@ const props = withDefaults(defineProps<{
   controller: BoardController;
   theme?: 'light' | 'dark';
   readOnly?: boolean;
-  /** La barre du haut déplace la fenêtre (fenêtre flottante, ou fenêtre Tauri détachée) : poignée et curseur. */
+  /** La barre du haut déplace le panneau flottant dans l'app (glisser maison) : poignée et curseur. */
   movable?: boolean;
-}>(), { readOnly: false, movable: false });
+  /**
+   * Fenêtre Tauri détachée : la barre du haut est la barre de titre native (data-tauri-drag-region), sans poignée ni
+   * curseur de saisie. Double-clic = agrandir/restaurer, comme la barre de la fenêtre principale ; le renommage passe
+   * par la liste des tableaux.
+   */
+  windowBar?: boolean;
+}>(), { readOnly: false, movable: false, windowBar: false });
 
 const emit = defineEmits<{ dragstart: [e: PointerEvent] }>();
 
