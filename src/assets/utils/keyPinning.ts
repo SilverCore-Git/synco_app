@@ -22,7 +22,8 @@ import { user } from '@/assets/var';
 // `aiconv:<sessionId>` : clé de conversation `CK` du mode runtime
 // (synco_ai_runtime/docs/plan/03-delegation.md §6.2).
 // `aimem:<orgId>:<userId>` : clé de mémoire `MK` de l'agent (15 §4.4), liée à l'org ET à l'utilisateur.
-export type KeyContext = `space:${string}` | `thread:${string}` | `dm:${string}` | `ai:${string}` | `support:${string}` | `aiconv:${string}` | `aimem:${string}`;
+// `wb:<orgId>:<userId>` : clé `WK` des tableaux blancs personnels, liée à l'org ET à l'utilisateur.
+export type KeyContext = `space:${string}` | `thread:${string}` | `dm:${string}` | `ai:${string}` | `support:${string}` | `aiconv:${string}` | `aimem:${string}` | `wb:${string}`;
 
 export class KeyChangedError extends Error {
     readonly context: KeyContext;
