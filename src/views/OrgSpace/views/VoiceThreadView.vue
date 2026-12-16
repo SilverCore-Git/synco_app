@@ -82,6 +82,8 @@
                     <i v-if="userFocused.isScreenShareEnabled" class="bi bi-display text-blue-400 text-sm" />
                     <span class="text-sm font-bold text-white">{{ getMeta(userFocused).name || 'Anonyme' }}</span>
                     <TranscriptStatusPill :userId="userFocused.identity" />
+                    <i v-if="mutedForMe.has(userFocused.identity)" class="bi bi-volume-mute text-white/70 text-sm" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(userFocused.identity)" class="bi bi-eye-slash text-white/70 text-sm" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                     <i v-if="!userFocused.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-sm" />
                 </div>
 
@@ -163,6 +165,8 @@
                         <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-[10px]" />
                         <span class="text-[10px] font-bold text-white truncate">{{ getMeta(p).name || 'Anonyme' }}</span>
                         <TranscriptStatusPill :userId="p.identity" />
+                    <i v-if="mutedForMe.has(p.identity)" class="bi bi-volume-mute text-white/70 text-xs" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(p.identity)" class="bi bi-eye-slash text-white/70 text-xs" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                         <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-[10px]" />
                     </div>
 
@@ -242,6 +246,8 @@
                     <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-xs" />
                     <span class="text-xs font-bold text-white">{{ getMeta(p).name || 'Anonyme' }}</span>
                     <TranscriptStatusPill :userId="p.identity" />
+                    <i v-if="mutedForMe.has(p.identity)" class="bi bi-volume-mute text-white/70 text-xs" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(p.identity)" class="bi bi-eye-slash text-white/70 text-xs" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                     <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-xs" />
                 </div>
 
@@ -392,7 +398,9 @@ const {
     switchDevice,
     applyVideoQuality,
     isNoiseSuppressionEnabled,
-    toggleNoiseSuppression
+    toggleNoiseSuppression,
+    mutedForMe,
+    hiddenForMe,
 } = useLiveKit();
 
 

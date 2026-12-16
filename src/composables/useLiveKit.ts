@@ -11,7 +11,8 @@ import {
     type VideoCaptureOptions,
     type ScreenShareCaptureOptions,
     type AudioCaptureOptions,
-    type LocalAudioTrack
+    type LocalAudioTrack,
+    type RemoteTrackPublication
 } from 'livekit-client';
 import { openedOrg } from '@/assets/var';
 import { privateKey } from '@/assets/utils/crypto';
@@ -125,6 +126,19 @@ function getStoredVolume(identity: string): number {
     const vol = typeof stored === 'number' ? stored : 100;
     participantVolumes.set(identity, vol);
     return vol;
+}
+
+/**
+ * Choix « pour moi » pendant l'appel, jamais envoyés au serveur ni aux autres : personnes dont je coupe le son, et
+ * personnes dont je masque la vidéo (caméra et partage d'écran : je me désabonne de leurs pistes, leur tuile montre
+ * leur avatar). Remis à zéro en quittant l'appel.
+ */
+const mutedForMe = reactive<Set<string>>(new Set());
+const hiddenForMe = reactive<Set<string>>(new Set());
+
+/** Gain d'écoute d'un participant : assourdi, coupé pour moi, sinon son volume (0-200 %). */
+function gainFor(identity: string): number {
+    return isDeafened.value || mutedForMe.has(identity) ? 0 : getStoredVolume(identity) / 100;
 }
 
 function getAudioContext(): AudioContext {
@@ -396,6 +410,7 @@ function useLiveKit()
             isConnected.value = false;
             isCallE2EE.value = false;
             allParticipants.value = [];
+            mutedForMe.clear(); hiddenForMe.clear();
             audioTracks.value.clear();
             videoTracks.value.clear();
             gainNodes.forEach(g => g.disconnect());
@@ -426,19 +441,23 @@ function useLiveKit()
                     const ctx = getAudioContext();
                     const source = ctx.createMediaElementSource(el);
                     const gain = ctx.createGain();
-                    const vol = getStoredVolume(participant.identity);
-                    gain.gain.value = isDeafened.value ? 0 : vol / 100;
+                    gain.gain.value = gainFor(participant.identity);
                     source.connect(gain);
                     gain.connect(ctx.destination);
                     gainNodes.set(participant.identity, gain);
                 } catch (e) {
                     console.error('[LiveKit Audio] Impossible de router le flux via Web Audio:', e);
-                    el.muted = isDeafened.value;
+                    el.muted = isDeafened.value || mutedForMe.has(participant.identity);
                 }
                 audioTracks.value.set(participant.identity, track);
             }
             else
             {
+                // Vidéo masquée pour moi : on se désabonne aussitôt (la tuile garde l'avatar).
+                if (hiddenForMe.has(participant.identity) && 'setSubscribed' in pub) {
+                    (pub as RemoteTrackPublication).setSubscribed(false);
+                    return;
+                }
                 videoTracks.value.set(`${participant.identity}-${pub.source}`, track);
             }
 
@@ -553,6 +572,7 @@ function useLiveKit()
             isConnected.value = false;
             isCallE2EE.value = false;
             allParticipants.value = [];
+            mutedForMe.clear(); hiddenForMe.clear();
             audioTracks.value.clear();
             videoTracks.value.clear();
             gainNodes.forEach(g => g.disconnect());
@@ -597,7 +617,7 @@ function useLiveKit()
         toggleDeafen: (en: boolean) => {
             isDeafened.value = en;
             gainNodes.forEach((gain, identity) => {
-                gain.gain.value = en ? 0 : getStoredVolume(identity) / 100;
+                gain.gain.value = gainFor(identity);
             });
         },
 
@@ -625,7 +645,27 @@ function useLiveKit()
             participantVolumes.set(identity, clamped);
             persistVolumes();
             const gain = gainNodes.get(identity);
-            if (gain && !isDeafened.value) gain.gain.value = clamped / 100;
+            if (gain) gain.gain.value = gainFor(identity);
+        },
+
+        mutedForMe,
+        hiddenForMe,
+
+        /** Coupe (ou rétablit) le son d'un participant pour moi seul. */
+        setMutedForMe: (identity: string, on: boolean) => {
+            if (on) mutedForMe.add(identity); else mutedForMe.delete(identity);
+            const gain = gainNodes.get(identity);
+            if (gain) gain.gain.value = gainFor(identity);
+        },
+
+        /** Masque (ou réaffiche) la vidéo d'un participant pour moi seul : abonnement à ses pistes vidéo coupé. */
+        setHiddenForMe: (identity: string, on: boolean) => {
+            if (on) hiddenForMe.add(identity); else hiddenForMe.delete(identity);
+            const p = room.value?.remoteParticipants.get(identity);
+            if (!p) return;
+            p.trackPublications.forEach((pub) => {
+                if (pub.kind === Track.Kind.Video) (pub as RemoteTrackPublication).setSubscribed(!on);
+            });
         },
 
         /** Change le périphérique micro/caméra/enceinte actif sans republier (API native LiveKit). */

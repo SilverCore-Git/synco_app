@@ -78,13 +78,13 @@ import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.v
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
 import VoiceHeaderActions from '@/components/voice/VoiceHeaderActions.vue';
 import ThreadEncryptionInfo from '@/components/common/ThreadEncryptionInfo.vue';
-import { useTranscriptPanelHere } from '@/components/voice/transcript/useTranscriptPanelHere';
+import { useVoicePanelHere } from '@/components/voice/useVoicePanelHere';
 
 const route = useRoute();
 
 const isVoice = computed<boolean>(() => route.query.type == 'vocal');
 const showEncryptionInfo = ref<boolean>(false);
-const { shown: transcriptShown } = useTranscriptPanelHere();
+const { shown: transcriptShown } = useVoicePanelHere();
 
 const thread = computed(() => {
 

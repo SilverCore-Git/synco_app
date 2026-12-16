@@ -85,11 +85,11 @@ describe('points d\'entrée : une seule fonction, openConversation', () => {
         // Même chose par la fonction publique.
         const direct = d.openConversation({ orgId: 'o1', sessionId: 's10', context: ctx });
         expect(direct.context).toEqual(ctx);
-        // Le composeur unique envoie `composeOutgoing(texte, contexte, références, position)` dans les deux régimes
+        // Le composeur unique envoie `composeOutgoing(texte, contexte, références, position, contexte vivant)` dans les deux régimes
         // (sur le runtime, les références passent par leur canal), puis signale le contexte consommé.
         const conv = src('components/ai/AgentConversation.vue');
-        expect(conv).toContain('runtime.send(composeOutgoing(text, props.context ?? null, [], locationLine()))');
-        expect(conv).toContain('composeOutgoing(typed, props.context ?? null, taken.refs, locationLine())');
+        expect(conv).toContain('runtime.send(composeOutgoing(text, props.context ?? null, [], locationLine(), props.liveContext?.() || undefined))');
+        expect(conv).toContain('composeOutgoing(typed, props.context ?? null, taken.refs, locationLine(), props.liveContext?.() || undefined)');
         expect(src('composables/useAskSynco.ts')).toContain('useAgentDock().openConversation({ orgId, context });');
     });
 

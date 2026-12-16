@@ -7,8 +7,8 @@
             @click="togglePanel()"
             class="transition-colors"
             :class="panelOpen ? 'text-(--text) hover:text-(--text2)' : 'hover:text-(--text)'"
-            :title="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
-            :aria-label="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
+            :title="panelOpen ? 'Masquer la barre de l\'appel' : 'Afficher la barre de l\'appel'"
+            :aria-label="panelOpen ? 'Masquer la barre de l\'appel' : 'Afficher la barre de l\'appel'"
             :aria-pressed="panelOpen"
         >
             <i class="bi bi-layout-sidebar-inset-reverse" />
@@ -17,17 +17,17 @@
 </template>
 
 <script setup lang="ts">
-// Bouton « Transcription », au comportement du bouton « Membres » (UsersBarToggle.vue / UsersBar.vue) : il est dans
-// l'en-tête du salon quand le panneau est fermé, et dans l'en-tête du panneau (en clair, il le referme) quand il est
-// ouvert — c'est tout le groupe de boutons (VoiceHeaderActions.vue) qui passe de l'un à l'autre.
+// Bouton de la barre de l'appel (participants, transcription, Synco AI), au comportement du bouton « Membres »
+// (UsersBarToggle.vue / UsersBar.vue) : dans l'en-tête du salon quand la barre est fermée, dans l'en-tête de la barre
+// (en clair, il la referme) quand elle est ouverte — c'est tout le groupe de boutons (VoiceHeaderActions.vue) qui passe de l'un à l'autre.
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
-import { useTranscriptPanelHere } from './transcript/useTranscriptPanelHere';
+import { useVoicePanelHere } from './useVoicePanelHere';
 
 defineOptions({ inheritAttrs: false });
 
 const { panelOpen, togglePanel } = useCallTranscription();
-const { here } = useTranscriptPanelHere();
+const { here } = useVoicePanelHere();
 const { animationsEnabled } = useMotion();
 </script>
 

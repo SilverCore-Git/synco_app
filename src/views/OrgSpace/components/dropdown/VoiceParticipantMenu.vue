@@ -33,6 +33,20 @@
                 />
             </div>
 
+            <template v-if="!isSelf">
+                <button @click="setMutedForMe(participant.identity, !isMutedForMe)" class="dropdown-item-style dropdown-item-annimate">
+                    <i class="bi mr-2" :class="isMutedForMe ? 'bi-volume-up' : 'bi-volume-mute'" />
+                    {{ isMutedForMe ? 'Rétablir le son pour moi' : 'Couper le son pour moi' }}
+                </button>
+                <button @click="setHiddenForMe(participant.identity, !isHiddenForMe)" class="dropdown-item-style dropdown-item-annimate">
+                    <i class="bi mr-2" :class="isHiddenForMe ? 'bi-eye' : 'bi-eye-slash'" />
+                    {{ isHiddenForMe ? 'Afficher sa vidéo pour moi' : 'Masquer sa vidéo pour moi' }}
+                </button>
+            </template>
+
+            <!-- Modération : agit pour tout le monde, selon les droits vocaux de l'espace. -->
+            <div v-if="!isSelf && (canMute || canDisconnect)" class="px-2 pt-2 pb-1 text-[11px] text-(--text2)">Pour tout le monde</div>
+
             <button
                 v-if="canMute && !isSelf"
                 @click="onToggleMute"
@@ -86,7 +100,7 @@ const props = defineProps<{
     getName: (p: any) => string;
 }>();
 
-const { participantVolumes, setParticipantVolume, muteParticipant, disconnectParticipant } = useLiveKit();
+const { participantVolumes, setParticipantVolume, muteParticipant, disconnectParticipant, mutedForMe, hiddenForMe, setMutedForMe, setHiddenForMe } = useLiveKit();
 const toast = useToast();
 
 const dropdownRef = ref<any>(null);
@@ -99,6 +113,8 @@ defineExpose({ open });
 
 const displayName = computed(() => props.getName(props.participant) || 'Anonyme');
 const volume = computed(() => participantVolumes.get(props.participant.identity) ?? 100);
+const isMutedForMe = computed(() => mutedForMe.has(props.participant.identity));
+const isHiddenForMe = computed(() => hiddenForMe.has(props.participant.identity));
 
 const onVolumeInput = (e: Event) => {
     const pct = Number((e.target as HTMLInputElement).value);
