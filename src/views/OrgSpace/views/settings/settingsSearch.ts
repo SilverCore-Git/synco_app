@@ -61,6 +61,7 @@ const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]
     ['subagents', 'Sous-agents', ['agent', 'délégation']],
     ['agent_memory', "Mémoire de l'agent", ['souvenirs', 'mémoire']],
     ['personal_ai_providers', 'Fournisseurs IA privés', ['clé personnelle', 'clé api', 'membres']],
+    ['call_transcription', 'Transcription des appels', ['appel vocal', 'salon vocal', 'voix', 'retranscription', 'compte rendu']],
 ];
 
 const settingEntries: SettingsSearchEntry[] = [

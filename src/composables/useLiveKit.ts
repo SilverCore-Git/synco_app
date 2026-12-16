@@ -31,6 +31,7 @@ import { SoundService } from '@/services/SoundService';
 import sfetch from '@/assets/utils/sfetch';
 import { speakingIds, startSpeakingDetector, stopSpeakingDetector } from './speakingDetector';
 import type { OrgMember } from '@/types/types';
+import { useCallTranscription } from './useCallTranscription';
 
 
 const room = shallowRef<Room | null>(null);
@@ -83,6 +84,11 @@ export interface ConnectOptions {
     signature?: string | null;
     /** Version de la clé servie (`e2eeKeyVersion` de /api/livekit/token, docs/plan/14 §4.2) ; absente = 1. */
     keyVersion?: number | null;
+    /** `transcription` de /api/livekit/token : la transcription en cours dans ce salon, vue avant que le micro soit capté. */
+    transcription?: unknown;
+    roomName?: string;
+    /** L'utilisateur gère ce salon (peut arrêter une transcription démarrée par un autre). */
+    canManage?: boolean;
 }
 
 // ── Volume local par participant (0-200%) ───────────────────────────────
@@ -395,6 +401,7 @@ function useLiveKit()
             gainNodes.forEach(g => g.disconnect());
             gainNodes.clear();
             noiseProcessor = null;
+            useCallTranscription().onRoomLeft();
 
             if (!intentionalDisconnect) {
                 // Expulsion (removeParticipant côté serveur) ou coupure réseau :
@@ -509,6 +516,12 @@ function useLiveKit()
 
             syncLocalState();
             handleSync();
+
+            // Transcription (CALL_TRANSCRIPTION_FEATURE.md) : jamais bloquante pour l'appel ; échec = pas de transcription.
+            useCallTranscription().onRoomConnected({
+                room: newRoom, orgId: openedOrg.value?.id ?? '', threadId, spaceId, roomName: opts.roomName ?? '',
+                encrypted: isCallE2EE.value && !!e2eeOptions, tokenTranscription: opts.transcription, canManage: opts.canManage,
+            }).catch((e) => console.error('[Transcription] initialisation :', e));
         } 
         catch (error) 
         {
@@ -521,6 +534,7 @@ function useLiveKit()
 
         if (room.value)
         {
+            useCallTranscription().onRoomLeft();
 
             if (!opts.silent) SoundService.play('call_disconnect');
             intentionalDisconnect = true;

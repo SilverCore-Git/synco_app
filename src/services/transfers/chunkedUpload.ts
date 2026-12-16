@@ -89,6 +89,9 @@ function createDestination(context: UploadContext, fileName: string): NonNullabl
         dmMessageId: context.dmMessageId,
         folderId: context.folderId,
         taskId: context.taskId,
+        // Fichier de salon rangé dans un dossier d'espace (transcription d'appel) : l'API garde le salon pour que tout
+        // lecteur retrouve la bonne clé. Dans tout autre cas le salon reste local au client.
+        threadId: context.workspaceId && context.threadId ? context.threadId : undefined,
         fileName,
     };
 }

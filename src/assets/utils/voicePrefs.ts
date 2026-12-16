@@ -10,6 +10,8 @@ export interface VoiceDevicePrefs {
     screenFrameRate: number;
     qualityMode: VideoQualityMode;
     noiseSuppressionEnabled: boolean;
+    /** « Langue de ma voix » pour la transcription des appels ; absente : langue de l'app. */
+    transcriptionLang?: string;
 }
 
 const STORAGE_KEY = 'synco:voiceDevicePrefs';
@@ -77,4 +79,18 @@ const QUALITY_MODE_PRESETS: Record<Exclude<VideoQualityMode, 'auto'>, { resoluti
 export function resolveCameraCaptureOptions(prefs: VoiceDevicePrefs): { resolution: { width: number; height: number }; frameRate: number } {
     if (prefs.qualityMode === 'auto') return getAutoVideoQuality();
     return QUALITY_MODE_PRESETS[prefs.qualityMode];
+}
+
+/** Langues proposées pour « Langue de ma voix » (code Whisper). */
+export const TRANSCRIPTION_LANGS: ReadonlyArray<{ code: string; label: string }> = [
+    { code: 'fr', label: 'Français' }, { code: 'en', label: 'English' }, { code: 'es', label: 'Español' }, { code: 'de', label: 'Deutsch' },
+    { code: 'it', label: 'Italiano' }, { code: 'pt', label: 'Português' }, { code: 'nl', label: 'Nederlands' },
+];
+
+/** Langue de la voix de l'utilisateur : son réglage, sinon la langue de l'app (français par défaut). */
+export function getTranscriptionLang(): string {
+    const saved = getVoicePrefs().transcriptionLang;
+    if (saved && TRANSCRIPTION_LANGS.some(l => l.code === saved)) return saved;
+    const nav = (typeof navigator !== 'undefined' ? navigator.language : 'fr').slice(0, 2).toLowerCase();
+    return TRANSCRIPTION_LANGS.some(l => l.code === nav) ? nav : 'fr';
 }

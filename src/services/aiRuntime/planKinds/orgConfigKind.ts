@@ -15,7 +15,7 @@ const isObj = (v: JsonValue | undefined): v is JsonObject => !!v && typeof v ===
 
 export const FEATURE_LABEL: Readonly<Record<string, string>> = {
     autonomous_mode: 'mode autonome', runtime_mode: 'mode runtime', tool_auto_accept: '« Toujours accepter »', web_access: 'accès web',
-    subagents: 'sous-agents', agent_memory: 'mémoire', personal_ai_providers: 'fournisseurs personnels',
+    subagents: 'sous-agents', agent_memory: 'mémoire', personal_ai_providers: 'fournisseurs personnels', call_transcription: 'transcription des appels',
 };
 export const MODULE_LABEL: Readonly<Record<string, string>> = { todo: 'Tâches', files: 'Fichiers', ai: 'Synco AI', agenda: 'Agenda' };
 const PROVIDER_LABEL: Readonly<Record<string, string>> = { openai: 'OpenAI', mistral: 'Mistral', gemini: 'Gemini', custom: 'serveur personnalisé', gateway: 'passerelle', local: 'modèle local' };

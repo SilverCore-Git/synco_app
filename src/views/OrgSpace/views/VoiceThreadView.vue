@@ -2,11 +2,16 @@
 
     <div
         v-if="isConnected"
-        class="relative w-full h-full flex flex-col overflow-hidden"
+        class="relative w-full h-full flex overflow-hidden"
     >
+
+    <div class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
 
         <!-- État réel du chiffrement de l'appel (audit FC3) -->
         <CallE2EEBadge :encrypted="isCallE2EE" class="absolute top-3 left-3 z-10" />
+
+        <CallTranscriptBanner />
+        <CallConsentCard />
 
         <div class="flex-1 min-h-0 overflow-y-auto">
 
@@ -72,6 +77,7 @@
                 >
                     <i v-if="userFocused.isScreenShareEnabled" class="bi bi-display text-blue-400 text-sm" />
                     <span class="text-sm font-bold text-white">{{ getMeta(userFocused).name || 'Anonyme' }}</span>
+                    <TranscriptStatusPill :userId="userFocused.identity" />
                     <i v-if="!userFocused.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-sm" />
                 </div>
 
@@ -152,6 +158,7 @@
                     >
                         <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-[10px]" />
                         <span class="text-[10px] font-bold text-white truncate">{{ getMeta(p).name || 'Anonyme' }}</span>
+                        <TranscriptStatusPill :userId="p.identity" />
                         <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-[10px]" />
                     </div>
 
@@ -230,6 +237,7 @@
                 >
                     <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-xs" />
                     <span class="text-xs font-bold text-white">{{ getMeta(p).name || 'Anonyme' }}</span>
+                    <TranscriptStatusPill :userId="p.identity" />
                     <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-xs" />
                 </div>
 
@@ -279,10 +287,19 @@
                 @toggleDeafen="toggleDeafen(!isDeafened)"
                 @endCall="leaveRoom(props.thread?.id || '', String(route.params.spaceId))"
                 @invite="voiceInviteModalRef?.openModal()"
+                :canTranscribe="canStartTranscription"
+                :transcriptionPanelAvailable="!!transcript || previous.length > 0"
+                :transcriptionPanelOpen="panelOpen"
+                @startTranscription="startTranscription"
+                @togglePanel="togglePanel"
             />
         </div>
 
         <VoiceInviteModal v-if="props.thread" ref="voiceInviteModalRef" :thread="props.thread" />
+
+    </div>
+
+    <CallTranscriptPanel />
 
     </div>
 
@@ -335,6 +352,11 @@ import { Track } from 'livekit-client';
 import useLiveKit from '@/composables/useLiveKit';
 import { joinVoiceThread } from '@/composables/useVoiceJoin';
 import CallE2EEBadge from '@/components/voice/CallE2EEBadge.vue';
+import CallTranscriptBanner from '@/components/voice/CallTranscriptBanner.vue';
+import CallConsentCard from '@/components/voice/CallConsentCard.vue';
+import CallTranscriptPanel from '@/components/voice/CallTranscriptPanel.vue';
+import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
+import { useCallTranscription } from '@/composables/useCallTranscription';
 import VideoTrack from '../components/common/VideoTrack.vue';
 import CallControls from '@/components/peer/CallControls.vue';
 import VoiceInviteModal from '../components/popup/VoiceInviteModal.vue';
@@ -381,6 +403,8 @@ const {
     isNoiseSuppressionEnabled,
     toggleNoiseSuppression
 } = useLiveKit();
+
+const { transcript, previous, panelOpen, canStart: canStartTranscription, start: startTranscription, togglePanel } = useCallTranscription();
 
 const userFocused = ref<any>(null);
 const isConnecting = ref(false);
