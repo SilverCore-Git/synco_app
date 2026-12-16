@@ -37,6 +37,7 @@ async function load(plan: EnginePlan): Promise<void> {
     }
     asr = await pipeline('automatic-speech-recognition', plan.model, {
         device: plan.device,
+        revision: plan.revision, // commit épinglé (enginePolicy.ts), jamais « main »
         dtype: plan.dtype as never,
         progress_callback: (p: { status?: string; progress?: number; file?: string }) => {
             post({ type: 'progress', status: String(p.status ?? ''), progress: typeof p.progress === 'number' ? p.progress : undefined, file: p.file });

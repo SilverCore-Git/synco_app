@@ -8,6 +8,11 @@ export interface EnginePlan {
     device: EngineDevice;
     /** Dépôt Hugging Face du modèle ONNX. */
     model: string;
+    /**
+     * Commit du dépôt Hugging Face (40 hexa), jamais une branche : le hub ne peut pas servir d'autres poids que ceux examinés
+     * (un dépôt compromis ou réécrit n'atteint pas les appareils). Vérifié en ligne le 2026-12-16 (`/api/models/<dépôt>/revision/main`).
+     */
+    revision: string;
     dtype: string | Record<string, string>;
     /** Texte du fichier d'informations de l'appel (ex. « Whisper base, WASM »). */
     label: string;
@@ -18,12 +23,13 @@ export function planFor(device: EngineDevice): EnginePlan {
         return {
             device,
             model: 'onnx-community/whisper-small',
+            revision: '36050c46d777d46dc4b5f43f6d90574fc38f8732',
             dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
             label: 'Whisper small, WebGPU',
         };
     }
     // Firefox Linux stable et tout appareil sans WebGPU : modèle plus petit, quantifié en 8 bits.
-    return { device, model: 'onnx-community/whisper-base', dtype: 'q8', label: 'Whisper base, WASM' };
+    return { device, model: 'onnx-community/whisper-base', revision: '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c', dtype: 'q8', label: 'Whisper base, WASM' };
 }
 
 // --- Contournement de la fuite mémoire GPU de Whisper (transformers.js #1739, encore ouvert le 2026-12-16) ---------------
