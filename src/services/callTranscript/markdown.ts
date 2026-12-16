@@ -37,7 +37,6 @@ export interface CallMeta {
     endedByName: string | null;
 }
 
-const LOCALE = 'fr-FR';
 const two = (n: number) => String(n).padStart(2, '0');
 
 /** Retire ce que les noms de dossier et de fichier de Synco interdisent (`< > : " / \ | ? *`) et borne la longueur. */

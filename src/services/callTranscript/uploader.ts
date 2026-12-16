@@ -14,8 +14,8 @@ export const ROTATION_HOLD_MS = 5 * 60 * 1000;
 export interface TranscriptKeys {
     /** TrK de la version courante du salon et sa version. */
     current(): Promise<{ key: CryptoKey; version: number }>;
-    /** Renouvelle la clé du salon auprès du serveur (après une rotation) ; la prochaine `current()` rend la nouvelle. */
-    refresh(): Promise<void>;
+    /** Renouvelle ou recharge la clé du salon (après `key_rotation_required` ou `key_rotated`) ; la prochaine `current()` rend la nouvelle. */
+    refresh(code: 'key_rotation_required' | 'key_rotated'): Promise<void>;
 }
 
 export type PostResult = { ok: true } | { ok: false; status: number; code: string };
@@ -114,7 +114,7 @@ export class SegmentUploader {
         if (res.status === 403 && res.code === 'consent_required') { this.dead = true; this.queue = []; this.o.onConsentRefused?.(); return 'dropped'; }
         if (res.status === 409 && ROTATION_CODES.has(res.code)) {
             // Garde de rotation : on renouvelle la clé, la phrase sera rechiffrée sous la nouvelle version au prochain tour.
-            try { await this.o.keys.refresh(); } catch { /* clé pas encore renouvelée : on attend */ }
+            try { await this.o.keys.refresh(res.code as 'key_rotation_required' | 'key_rotated'); } catch { /* clé pas encore renouvelée : on attend */ }
             if (expired) { p.gapNext = true; }
             return 'held';
         }
