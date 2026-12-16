@@ -1,6 +1,8 @@
 <template>
+    <Transition name="voice-pill" :css="animationsEnabled" mode="out-in">
     <span
         v-if="status"
+        :key="status"
         class="inline-flex items-center gap-1 px-1.5 h-4 rounded-full text-[9px] font-medium leading-none whitespace-nowrap"
         :class="CLASS[status]"
         :title="TITLE[status]"
@@ -8,15 +10,18 @@
         <i class="bi text-[9px]" :class="ICON[status]" aria-hidden="true" />
         {{ LABEL[status] }}
     </span>
+    </Transition>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
+import useMotion from '@/composables/useMotion';
 import { voiceStatusOf, type VoiceStatus } from '@/services/callTranscript/types';
 
 const props = defineProps<{ userId: string }>();
 const { transcript, participants } = useCallTranscription();
+const { animationsEnabled } = useMotion();
 
 const LABEL: Record<VoiceStatus, string> = { transcribed: 'transcrit', refused: 'refusé', pending: 'en attente', device_unable: 'non transcrit (appareil)' };
 const TITLE: Record<VoiceStatus, string> = {
@@ -35,3 +40,9 @@ const status = computed<VoiceStatus | null>(() => {
     return voiceStatusOf(participants.value[props.userId]);
 });
 </script>
+
+<style scoped>
+.voice-pill-enter-active { transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
+.voice-pill-leave-active { transition: opacity 0.12s ease-in, transform 0.12s ease-in; }
+.voice-pill-enter-from, .voice-pill-leave-to { opacity: 0; transform: scale(0.85); }
+</style>

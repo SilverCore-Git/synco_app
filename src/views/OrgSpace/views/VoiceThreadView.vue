@@ -10,8 +10,12 @@
         <!-- État réel du chiffrement de l'appel (audit FC3) -->
         <CallE2EEBadge :encrypted="isCallE2EE" class="absolute top-3 left-3 z-10" />
 
-        <CallTranscriptBanner />
-        <CallConsentCard />
+        <!-- Transcription : pastille et carte d'accord posées par-dessus l'appel, en haut au centre — elles ne
+             décalent plus la grille en apparaissant. -->
+        <div class="absolute top-10 lg:top-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
+            <CallTranscriptBanner />
+            <CallConsentCard />
+        </div>
 
         <div class="flex-1 min-h-0 overflow-y-auto">
 

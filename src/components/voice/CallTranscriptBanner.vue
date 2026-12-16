@@ -1,47 +1,142 @@
 <template>
-    <div
-        v-if="transcript && transcript.status !== 'done'"
-        class="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 mx-3 mt-3 mb-0 pl-12 pr-3 py-2 rounded-xl bg-(--bg2) border border-(--border-color) text-sm"
-        role="status"
-    >
-        <template v-if="transcript.status === 'active'">
-            <span class="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-                <span class="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-60 animate-ping" />
-                <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-            </span>
-            <span class="text-(--text) font-medium">Transcription en cours</span>
-            <span class="text-(--text2) text-xs">démarrée par {{ nameOf(transcript.startedBy) }}</span>
-            <span class="flex-1" />
+    <Transition name="call-chip" :css="animationsEnabled">
+        <div
+            v-if="transcript && transcript.status !== 'done'"
+            class="pointer-events-auto w-max max-w-full rounded-2xl bg-(--bg2) border border-(--border-color) shadow-lg text-sm overflow-hidden"
+            role="status"
+        >
             <button
-                v-if="canStop"
                 type="button"
-                @click="stop()"
-                :disabled="busy"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+                @click="open = !open"
+                class="w-full flex items-center gap-2 pl-3 pr-2.5 h-8 hover:bg-(--text)/5 transition-colors"
+                :aria-expanded="open"
+                aria-controls="call-transcript-details"
             >
-                Arrêter
+                <template v-if="isActive">
+                    <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                        <span v-if="animationsEnabled" class="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-60 animate-ping" />
+                        <span class="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
+                    </span>
+                    <span class="text-(--text) font-medium whitespace-nowrap">Transcription en cours</span>
+                </template>
+                <template v-else>
+                    <i
+                        class="bi text-xs shrink-0"
+                        :class="[
+                            finalizeStatus === 'error' ? 'bi-exclamation-circle text-amber-500' : 'bi-arrow-repeat text-(--text2)',
+                            { 'animate-spin': animationsEnabled && finalizeStatus === 'running' },
+                        ]"
+                        aria-hidden="true"
+                    />
+                    <span class="text-(--text) font-medium whitespace-nowrap">
+                        {{ finalizeStatus === 'error' ? 'Transcription non enregistrée' : 'Enregistrement de la transcription' }}
+                    </span>
+                </template>
+                <i
+                    class="bi bi-chevron-down text-[10px] text-(--text2) ml-1"
+                    :class="animationsEnabled ? 'transition-transform duration-200' : ''"
+                    :style="{ transform: open ? 'rotate(180deg)' : '' }"
+                    aria-hidden="true"
+                />
             </button>
-        </template>
-        <template v-else>
-            <i class="bi bi-arrow-repeat text-(--text2)" :class="{ 'animate-spin': finalizeStatus === 'running' }" aria-hidden="true" />
-            <span class="text-(--text) font-medium">
-                {{ finalizeStatus === 'error' ? "Le dossier de la transcription n'a pas pu être enregistré" : 'Enregistrement de la transcription dans les fichiers' }}
-            </span>
-            <span class="flex-1" />
-            <button
-                v-if="finalizeStatus === 'error'"
-                type="button"
-                @click="retryFinalize()"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors"
+
+            <!-- Déroulé : hauteur animée (grille 0fr → 1fr), inerte une fois replié. -->
+            <div
+                id="call-transcript-details"
+                class="grid"
+                :class="animationsEnabled ? 'transition-[grid-template-rows,opacity] duration-200 ease-out' : ''"
+                :style="{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0 }"
+                :inert="!open"
             >
-                Réessayer
-            </button>
-        </template>
-    </div>
+                <div class="overflow-hidden">
+                    <div class="w-72 max-w-full px-3 pb-3 pt-1 space-y-2.5 text-xs text-(--text2)">
+                        <template v-if="isActive">
+                            <p>Démarrée par <span class="text-(--text)">{{ nameOf(transcript.startedBy) }}</span></p>
+                            <ul class="flex flex-wrap gap-x-3 gap-y-1">
+                                <li v-for="c in counts" :key="c.label" class="flex items-center gap-1">
+                                    <i class="bi" :class="c.icon" aria-hidden="true" />{{ c.n }} {{ c.label }}
+                                </li>
+                            </ul>
+                            <div class="flex items-center gap-2 pt-0.5">
+                                <button
+                                    type="button"
+                                    @click="togglePanel()"
+                                    class="px-2.5 py-1 rounded-lg font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors"
+                                >
+                                    {{ panelOpen ? 'Masquer le texte' : 'Voir le texte' }}
+                                </button>
+                                <button
+                                    v-if="canStop"
+                                    type="button"
+                                    @click="stop()"
+                                    :disabled="busy"
+                                    class="px-2.5 py-1 rounded-lg font-medium text-red-500 bg-red-500/10 hover:bg-red-500/20 transition-colors disabled:opacity-50"
+                                >
+                                    Arrêter
+                                </button>
+                            </div>
+                        </template>
+                        <template v-else>
+                            <p>
+                                {{ finalizeStatus === 'error'
+                                    ? "Le dossier de la transcription n'a pas pu être enregistré dans les fichiers."
+                                    : 'Le texte est rangé dans les fichiers du salon, réservé aux personnes présentes.' }}
+                            </p>
+                            <button
+                                v-if="finalizeStatus === 'error'"
+                                type="button"
+                                @click="retryFinalize()"
+                                class="px-2.5 py-1 rounded-lg font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors"
+                            >
+                                Réessayer
+                            </button>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </Transition>
 </template>
 
 <script setup lang="ts">
+// Pastille compacte, centrée en haut de l'appel, posée par-dessus la grille (elle ne la pousse plus).
+// Un clic la déroule : qui a lancé la transcription, où en sont les participants (des totaux, jamais une
+// rangée par personne : salons de centaines de membres), et Arrêter. Pas de commentaire HTML en racine du
+// template : il en ferait un fragment.
+import { computed, ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
+import useMotion from '@/composables/useMotion';
+import { voiceStatusOf, type VoiceStatus } from '@/services/callTranscript/types';
 
-const { transcript, canStop, busy, finalizeStatus, nameOf, stop, retryFinalize } = useCallTranscription();
+const {
+    transcript, participants, isActive, canStop, busy, finalizeStatus, panelOpen, nameOf, stop, retryFinalize, togglePanel,
+} = useCallTranscription();
+const { animationsEnabled } = useMotion();
+
+const open = ref(false);
+// Nouvelle transcription ou fin d'appel : la pastille repart repliée.
+watch(() => transcript.value?.transcriptId, () => { open.value = false; });
+// Une erreur d'enregistrement se montre d'elle-même : il y a une action à faire.
+watch(finalizeStatus, (s) => { if (s === 'error') open.value = true; });
+
+const COUNT_META: Array<{ status: VoiceStatus; label: string; icon: string }> = [
+    { status: 'transcribed', label: 'transcrits', icon: 'bi-check2 text-green-400' },
+    { status: 'pending', label: 'en attente', icon: 'bi-hourglass-split text-amber-400' },
+    { status: 'refused', label: 'refusés', icon: 'bi-x' },
+    { status: 'device_unable', label: 'sans transcription', icon: 'bi-cpu' },
+];
+const counts = computed(() => {
+    const n: Partial<Record<VoiceStatus, number>> = {};
+    for (const p of Object.values(participants.value)) {
+        const s = voiceStatusOf(p);
+        n[s] = (n[s] ?? 0) + 1;
+    }
+    return COUNT_META.filter(m => n[m.status]).map(m => ({ ...m, n: n[m.status]! }));
+});
 </script>
+
+<style scoped>
+.call-chip-enter-active { transition: opacity 0.22s ease-out, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.call-chip-leave-active { transition: opacity 0.16s ease-in, transform 0.16s ease-in; }
+.call-chip-enter-from, .call-chip-leave-to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+</style>

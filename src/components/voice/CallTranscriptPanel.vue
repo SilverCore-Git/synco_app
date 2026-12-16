@@ -1,4 +1,5 @@
 <template>
+    <Transition name="call-panel" :css="animationsEnabled">
     <aside
         v-if="panelOpen && (transcript || previous.length)"
         class="
@@ -37,7 +38,7 @@
                     <p v-else-if="myConsent === 'refused'">Vous ne transcrivez pas votre voix.</p>
                     <p v-else>Répondez à la carte pour que votre voix soit transcrite.</p>
                     <div v-if="engineProgress !== null" class="h-1 rounded-full bg-(--text)/10 overflow-hidden" role="progressbar" :aria-valuenow="engineProgress" aria-valuemin="0" aria-valuemax="100">
-                        <div class="h-full bg-(--primary) transition-all" :style="{ width: engineProgress + '%' }" />
+                        <div class="h-full bg-(--primary)" :class="animationsEnabled ? 'transition-[width] duration-500 ease-out' : ''" :style="{ width: engineProgress + '%' }" />
                     </div>
                     <button
                         v-if="myConsent === 'accepted'" type="button" @click="answer(false)"
@@ -112,6 +113,7 @@
             </ul>
         </section>
     </aside>
+    </Transition>
 </template>
 
 <script setup lang="ts">
@@ -122,6 +124,7 @@ import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import { useAgentDock } from '@/composables/useAgentDock';
 import { useCallTranscription } from '@/composables/useCallTranscription';
+import useMotion from '@/composables/useMotion';
 import type { TranscriptListItem } from '@/services/callTranscript/api';
 import { formatClock, formatDuration, MERGED_FILE_NAME } from '@/services/callTranscript/markdown';
 import { findMergedFile } from '@/services/callTranscript/spaceFiles';
@@ -131,6 +134,7 @@ const {
     transcript, participants, lines, drafts, previous, previousLoading, panelOpen, myConsent, engineStatus, engineProgress, engineLabel,
     finalizedFolderId, orgId, spaceId, nameOf, answer, togglePanel,
 } = useCallTranscription();
+const { animationsEnabled } = useMotion();
 
 const router = useRouter();
 const toast = useToast();
@@ -218,3 +222,13 @@ const summarize = async (p: TranscriptListItem) => {
     }
 };
 </script>
+
+<style scoped>
+/* Feuille du bas sur téléphone, colonne de droite à partir de md. */
+.call-panel-enter-active { transition: opacity 0.24s ease-out, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.call-panel-leave-active { transition: opacity 0.18s ease-in, transform 0.2s ease-in; }
+.call-panel-enter-from, .call-panel-leave-to { opacity: 0; transform: translateY(24px); }
+@media (min-width: 768px) {
+    .call-panel-enter-from, .call-panel-leave-to { transform: translateX(24px); }
+}
+</style>
