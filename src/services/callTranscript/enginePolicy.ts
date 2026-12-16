@@ -81,7 +81,9 @@ export interface StoredCapability {
     at: number;
 }
 
-const CAP_KEY = 'synco:callTranscriptCapability:v1';
+// v2 : mesure faite après l'échauffement du worker. La v1 comptait la compilation des shaders dans le calcul et pouvait
+// classer à tort un appareil lent en « phrases seules » ou « incapable » : elle est remesurée.
+const CAP_KEY = 'synco:callTranscriptCapability:v2';
 const CAP_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 
 /** Résultat gardé localement pour CE modèle sur CET appareil ; périmé après 30 jours. */

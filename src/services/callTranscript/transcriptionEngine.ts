@@ -23,6 +23,9 @@ export async function hasWebGpu(): Promise<boolean> {
     }
 }
 
+/** Identifiant du calcul d'échauffement (les vrais calculs commencent à 1). */
+const WARMUP_ID = 0;
+
 export class TranscriptionEngine {
     private worker: Worker | null = null;
     private _plan: EnginePlan | null = null;
@@ -95,8 +98,18 @@ export class TranscriptionEngine {
                     else if (m.status === 'progress' && !sawTotal) progress(m.progress, m.file); // repli : bibliothèque sans agrégat
                 } else if (m.type === 'loaded') {
                     if (report) this.hooks.onProgress?.(null);
-                    w.onmessage = (ev: MessageEvent<WorkerOut>) => this.onRun(ev.data);
-                    resolve(w);
+                    // Échauffement : le premier calcul d'un worker neuf compile les shaders WebGPU (plusieurs secondes,
+                    // plus de 10 sur un GPU modeste). On le fait ici, sur 1 s de silence, pour que la première vraie phrase
+                    // (et le test de capacité) ne le paie pas. Le résultat est ignoré ; un échec n'empêche rien.
+                    const warm = new Float32Array(16000);
+                    w.onmessage = (ev: MessageEvent<WorkerOut>) => {
+                        const r = ev.data;
+                        if ((r.type === 'result' || r.type === 'run_error') && r.id === WARMUP_ID) {
+                            w.onmessage = (ev2: MessageEvent<WorkerOut>) => this.onRun(ev2.data);
+                            resolve(w);
+                        }
+                    };
+                    w.postMessage({ type: 'transcribe', id: WARMUP_ID, audio: warm, lang: 'en' } satisfies WorkerIn, [warm.buffer]);
                 } else if (m.type === 'load_error') {
                     w.terminate();
                     reject(new Error(m.error));

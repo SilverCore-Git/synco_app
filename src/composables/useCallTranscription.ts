@@ -183,7 +183,7 @@ function currentMicTrack(): MediaStreamTrack | null {
 }
 
 async function attachMic() {
-    if (!pipeline || engineStatus.value !== 'running') return;
+    if (!pipeline || engineStatus.value !== 'running' || !capturing()) return;
     const track = currentMicTrack();
     if (!track || track === micTrack) return;
     await mic?.stop().catch(() => {});
@@ -227,7 +227,8 @@ async function startEngine() {
     try {
         const cap = await engine.capability(lang);
         // L'accord a pu être retiré, ou l'appel terminé, pendant le téléchargement.
-        if (run !== engineRun || !gate.isOpen() || !capturing()) { stopEngine(); return; }
+        // (Une pause pendant le chargement ne l'interrompt pas : le micro ne sera branché qu'à la reprise.)
+        if (run !== engineRun || !gate.isOpen()) { stopEngine(); return; }
         engineLabel.value = cap.plan.label;
         if (cap.verdict === 'unable') {
             engineStatus.value = 'unable';
@@ -243,6 +244,9 @@ async function startEngine() {
             transcribe: (audio, l) => eng.transcribe(audio, l),
             emit: (u) => { void onUtterance(u); },
             onDraftsDisabled: () => { draftsOn.value = false; },
+            onTiming: (t) => console.debug(
+                `[Transcription] phrase : ${Math.round(t.endToTextMs)} ms après la fin de la parole (attente ${Math.round(t.waitMs)} ms, calcul ${Math.round(t.computeMs)} ms, ${(t.audioMs / 1000).toFixed(1)} s d'audio)`,
+            ),
         });
         uploader = new SegmentUploader({
             ctx: c, speakerUserId: me(), keys: keyring,
@@ -516,7 +520,10 @@ function setPausedLocally(paused: boolean) {
     const t = transcript.value;
     if (!t || t.status !== 'active' || t.paused === paused) return;
     transcript.value = { ...t, paused };
-    if (paused) stopEngine();
+    // Le modèle reste chargé pendant la pause (le recharger coûte plusieurs secondes à la reprise, bien plus sur un
+    // appareil lent) : seul le micro est débranché, la phrase en cours est jetée.
+    if (paused) { void mic?.stop(); mic = null; micTrack = null; }
+    else if (engine) void attachMic();
     else if (gate.isOpen()) void startEngine();
 }
 

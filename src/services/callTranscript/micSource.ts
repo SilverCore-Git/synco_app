@@ -25,7 +25,7 @@ export async function startMicSource(track: MediaStreamTrack, pipeline: VoicePip
         positiveSpeechThreshold: 0.5,
         negativeSpeechThreshold: 0.35,
         onSpeechStart: () => pipeline.onSpeechStart(),
-        onFrameProcessed: (_p, frame) => pipeline.onFrame(frame),
+        onFrameProcessed: (p, frame) => pipeline.onFrame(frame, p.isSpeech),
         onSpeechEnd: (audio) => pipeline.onSpeechEnd(audio),
         startOnLoad: true,
     });
