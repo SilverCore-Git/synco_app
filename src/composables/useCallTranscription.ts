@@ -11,7 +11,7 @@ import { RoomEvent, Track, type Room } from 'livekit-client';
 import { openedOrg, user } from '@/assets/var';
 import { useToast } from './useToast';
 import useWSocket from './useWSocket';
-import { getTranscriptionLang } from '@/assets/utils/voicePrefs';
+import { getTranscriptionLang, saveVoicePrefs } from '@/assets/utils/voicePrefs';
 import { getThreadKey } from '@/assets/utils/fileKeys';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
@@ -186,11 +186,21 @@ async function attachMic() {
     try { mic = await startMicSource(track, pipeline); } catch (e) { console.error('[Transcription] VAD indisponible :', e); engineStatus.value = 'error'; }
 }
 
+// Plus haut numéro de phrase émis par CET appareil dans la transcription en cours : un moteur relancé (pause puis
+// reprise) repart après lui — l'API refuse un numéro déjà pris (unicité transcription × personne × numéro).
+let mySeqHigh = -1;
+function nextSeqForMe(): number {
+    const id = me();
+    const seen = lines.value.reduce((m, l) => (l.speakerUserId === id ? Math.max(m, l.seq) : m), -1);
+    return Math.max(mySeqHigh, seen) + 1;
+}
+
 async function onUtterance(u: LocalUtterance) {
     const c = ctxOf();
     const k = keyring;
     const r = room.value;
     if (!c || !k || !gate.isOpen()) return;
+    mySeqHigh = Math.max(mySeqHigh, u.seq);
     upsertLine(lineOf(me(), u.seq, u.kind, u));
     try {
         const { key, version } = await k.current();
@@ -223,7 +233,7 @@ async function startEngine() {
         draftsOn.value = cap.verdict === 'drafts';
         const eng = engine;
         pipeline = new VoicePipeline({
-            gate, lang, epochMs: t.startedAtMs, draftsEnabled: draftsOn.value,
+            gate, lang, epochMs: t.startedAtMs, draftsEnabled: draftsOn.value, firstSeq: nextSeqForMe(),
             transcribe: (audio, l) => eng.transcribe(audio, l),
             emit: (u) => { void onUtterance(u); },
             onDraftsDisabled: () => { draftsOn.value = false; },
@@ -272,6 +282,7 @@ async function ensurePresence(id: string): Promise<void> {
 async function adopt(state: TranscriptState, consent: ConsentState) {
     if (transcript.value?.transcriptId === state.transcriptId) { transcript.value = state; return; }
     stopEngine();
+    mySeqHigh = -1;
     transcript.value = state;
     lines.value = [];
     drafts.value = {};
@@ -510,6 +521,12 @@ async function answer(accepted: boolean) {
     void startEngine();
 }
 
+/** Langue de ma voix : enregistrée pour les prochains appels et appliquée tout de suite (le modèle est multilingue). */
+function setLanguage(code: string) {
+    saveVoicePrefs({ transcriptionLang: code });
+    pipeline?.setLang(code);
+}
+
 async function loadPrevious() {
     if (!orgId.value || !threadId.value) return;
     previousLoading.value = true;
@@ -526,7 +543,7 @@ export function useCallTranscription() {
         engineStatus, engineProgress, engineLabel, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
         isActive, canStart, canStop, nameOf,
         orgId, threadId, spaceId,
-        onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious,
+        onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious, setLanguage,
         retryFinalize: () => { void maybeFinalize(); },
         togglePanel: () => { panelOpen.value = !panelOpen.value; },
     };

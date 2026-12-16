@@ -28,6 +28,12 @@ export interface PipelineOptions {
     draftsEnabled?: boolean;
     /** Le facteur temps réel des brouillons est trop haut : le pipeline passe en phrases définitives seules. */
     onDraftsDisabled?: () => void;
+    /**
+     * Numéro de la première phrase. La numérotation est par personne et par transcription (unicité côté API) : un
+     * pipeline recréé pendant la même transcription (pause puis reprise) repart après la dernière phrase déjà émise,
+     * sinon ses phrases seraient refusées par l'API et écraseraient les précédentes à l'écran.
+     */
+    firstSeq?: number;
     /** Mesure (secondes de calcul / secondes d'audio) de chaque appel au moteur, pour le réglage du facteur temps réel. */
     onRealtimeFactor?: (rtf: number, kind: 'draft' | 'final') => void;
     rtfDraftLimit?: number;
@@ -62,6 +68,7 @@ export class VoicePipeline {
         this.o = { draftEveryMs: 2000, maxTurnMs: 28_000, rtfDraftLimit: 0.7, ...options };
         this.now = options.now ?? Date.now;
         this.draftsEnabled = options.draftsEnabled ?? true;
+        this.seq = Math.max(0, Math.floor(options.firstSeq ?? 0));
     }
 
     get draftsOn(): boolean { return this.draftsEnabled; }

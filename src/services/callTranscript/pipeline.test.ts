@@ -6,7 +6,7 @@ import type { LocalUtterance } from './types';
 const frame = (n = 512) => new Float32Array(n).fill(0.1);
 
 let seq = 0;
-function setup(opts: { accepted: boolean; drafts?: boolean; transcribeMs?: number }) {
+function setup(opts: { accepted: boolean; drafts?: boolean; transcribeMs?: number; firstSeq?: number }) {
     const gate = new ConsentGate();
     gate.reset(`tr-${++seq}`); // un id neuf par test : l'accord mémorisé ne passe pas d'un test à l'autre
     if (opts.accepted) gate.accept();
@@ -17,6 +17,7 @@ function setup(opts: { accepted: boolean; drafts?: boolean; transcribeMs?: numbe
     const p = new VoicePipeline({
         gate, lang: 'fr', epochMs: 1_000_000, now: () => clock,
         draftsEnabled: opts.drafts ?? true,
+        firstSeq: opts.firstSeq,
         transcribe: async (audio) => { calls.push(audio.length); clock += opts.transcribeMs ?? 0; return ' Bonjour à tous '; },
         emit: (u) => out.push(u),
         onDraftsDisabled: () => { disabled++; },
@@ -85,6 +86,17 @@ describe('garde de consentement côté appareil', () => {
         t.p.onSpeechEnd(frame(SAMPLE_RATE));
         await t.p.idle();
         expect(t.out.filter(u => u.kind === 'final').map(u => u.seq)).toEqual([0, 1]);
+    });
+
+    test('un pipeline recréé (pause puis reprise) repart après la dernière phrase émise', async () => {
+        const t = setup({ accepted: true, firstSeq: 7 });
+        t.p.onSpeechStart();
+        t.tick(2100);
+        t.p.onFrame(frame());
+        await t.p.idle();
+        t.p.onSpeechEnd(frame(SAMPLE_RATE * 3));
+        await t.p.idle();
+        expect(t.out.map(u => [u.kind, u.seq])).toEqual([['draft', 7], ['final', 7]]);
     });
 
     test("un appareil lent bascule en phrases définitives seules", async () => {
