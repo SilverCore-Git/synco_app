@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createChunkedFileKey, openChunkedFileKey } from "./chunkedCrypto";
 import { decryptChunk, encryptChunk } from "./chunkedCryptoCore";
-import { FileSubstitutedError, parseFileKeyV3 } from "./fileKeyV3";
+import { FileSubstitutedError, manifestNameV3, parseFileKeyV3, resealManifestV3 } from "./fileKeyV3";
 import { unwrapFileKey } from "./crypto";
 
 const newKek = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -70,5 +70,25 @@ describe("format de fichier v3 (FC11)", () => {
         const opened = await openChunkedFileKey(legacy, kek, "x.pdf");
         expect(opened.manifest).toBeUndefined();
         expect(opened.fileUid).toBeUndefined();
+    });
+    test("renommage : manifeste rescellé, DEK et fileUid inchangés, ancien nom refusé", async () => {
+        const kek = await newKek();
+        const k = await createChunkedFileKey(kek, manifest("Sans-titre(4).excalidraw"));
+        const renamed = await resealManifestV3(k.encryptedFileKey, kek, "schéma E2EE synco.excalidraw");
+        const before = k.encryptedFileKey.split(":"), after = renamed.split(":");
+        expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+        expect(after[3]).not.toBe(before[3]);
+        const opened = await openChunkedFileKey(renamed, kek, "schéma E2EE synco.excalidraw");
+        expect(opened.manifest).toEqual({ v: 3, ...manifest("schéma E2EE synco.excalidraw") });
+        expect(await manifestNameV3(renamed, kek)).toBe("schéma E2EE synco.excalidraw");
+        await expect(openChunkedFileKey(renamed, kek, "Sans-titre(4).excalidraw")).rejects.toBeInstanceOf(FileSubstitutedError);
+        const cipher = await encryptChunk(k.fileKey, k.noncePrefix, 0, true, data(), k.fileUid);
+        const plain = await decryptChunk(opened.fileKey, k.noncePrefix, 0, true, cipher, opened.fileUid);
+        expect(new TextDecoder().decode(plain)).toBe("hello");
+    });
+
+    test("renommage sous une mauvaise KEK : refus", async () => {
+        const k = await createChunkedFileKey(await newKek(), manifest("a.pdf"));
+        await expect(resealManifestV3(k.encryptedFileKey, await newKek(), "b.pdf")).rejects.toThrow();
     });
 });
