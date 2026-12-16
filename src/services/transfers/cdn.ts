@@ -51,6 +51,8 @@ export interface UploadRequest {
         dmMessageId?: string;
         folderId?: string;
         taskId?: string;
+        /** Fichier de salon rangé dans un dossier d'espace (transcription d'appel) : le salon qui fournit la clé. */
+        threadId?: string;
         supportTicketId?: string;
         supportChannel?: 'PUBLIC' | 'INTERNAL';
         supportMessageId?: string;

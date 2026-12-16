@@ -12,9 +12,11 @@ import type { SupportChannel } from '@/types/support';
  * fichier est chiffré de bout en bout : un contexte sans clé partagée est
  * refusé plutôt qu'envoyé en clair.
  *
+ *   salon d'organisation  → clé du salon (ses membres, comme ses messages). PRIORITAIRE : un fichier peut porter à la
+ *                           fois un espace (rangement) et un salon (clé), comme les transcriptions d'appel rangées
+ *                           dans les fichiers de l'espace du salon ; la clé est alors celle du salon (G11)
  *   espace                → clé d'espace (tous les membres)
  *   conversation DM       → clé de conversation (les 2 participants)
- *   salon d'organisation  → clé du salon (ses membres, comme ses messages)
  *   ticket de support     → clé du canal du ticket (PUBLIC : client +
  *                           équipe ; INTERNAL : équipe seulement)
  */
@@ -60,10 +62,12 @@ export async function getThreadKeyAtVersion(threadId: string, version: number): 
 
 /** KEK et sa version pour le contexte, ou NoFileKeyError. */
 export async function resolveFileKek(context: FileKeyContext): Promise<{ key: CryptoKey; version: number }> {
+    // Version COURANTE de la clé du salon (14 §3.1) : un fichier écrit sous une version retirée serait refusé par l'API.
+    // Le salon passe AVANT l'espace : sinon un fichier de salon rangé dans un dossier d'espace serait emballé sous la clé
+    // d'espace, lisible de tous les membres de l'espace.
+    if (context.threadId) return getThreadKey(context.threadId);
     if (context.workspaceId) return getWorkspaceKey(context.workspaceId);
     if (context.dmPeerId) return getDMConversationKey(context.dmPeerId);
-    // Version COURANTE de la clé du salon (14 §3.1) : un fichier écrit sous une version retirée serait refusé par l'API.
-    if (context.threadId) return getThreadKey(context.threadId);
     // Clés de ticket : une seule version (1), comme les salons.
     if (context.supportTicketId) return { key: await resolveSupportTicketKey(context.supportTicketId, context.supportChannel ?? 'PUBLIC'), version: 1 };
     throw new NoFileKeyError();
@@ -74,8 +78,8 @@ export async function resolveFileKek(context: FileKeyContext): Promise<{ key: Cr
  * dérivée par la chaîne (salon, espace) ; une ancienne version d'espace sans maillon est lue par copie (`?version=`).
  */
 export async function resolveFileKekAtVersion(context: FileKeyContext, version: number): Promise<CryptoKey> {
-    if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version);
     if (context.threadId) return getThreadKeyAtVersion(context.threadId, version);
+    if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version);
     return (await resolveFileKek(context)).key;
 }
 
