@@ -1,4 +1,4 @@
-import { pipeline, env } from '@xenova/transformers';
+import { pipeline, env } from '@huggingface/transformers';
 
 // Utiliser le CDN Xenova (Hugging Face)
 env.allowRemoteModels = true;
