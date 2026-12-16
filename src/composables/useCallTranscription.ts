@@ -151,8 +151,14 @@ async function refreshDetail(): Promise<TranscriptDetail | null> {
     transcript.value = { transcriptId: d.transcriptId, status: d.status, startedBy: d.startedBy, startedAtMs: d.startedAtMs, endedAtMs: d.endedAtMs, endedBy: d.endedBy, folderId: d.folderId };
     for (const p of d.participants) setParticipant(p.userId, { consent: p.consent, deviceUnable: p.deviceUnable });
     const mine = d.participants.find(p => p.userId === me());
-    if (mine && mine.consent !== myConsent.value) { myConsent.value = mine.consent; gate.set(mine.consent); }
+    if (mine) showServerConsent(mine.consent);
     return d;
+}
+
+/** Le serveur ne fait que fermer la porte (retrait, refus) ; « accepté » n'est crédité que si CET appareil l'a donné. */
+function showServerConsent(server: ConsentState) {
+    gate.applyServer(server);
+    myConsent.value = gate.isOpen() ? 'accepted' : server === 'refused' ? 'refused' : 'pending';
 }
 
 // --- Moteur local --------------------------------------------------------------------------------------------------------
@@ -219,7 +225,7 @@ async function startEngine() {
                 const r = await api.postSegment(c.orgId, c.threadId, c.transcriptId, seg);
                 return r.ok ? { ok: true } : { ok: false, status: r.status, code: r.code };
             },
-            onConsentRefused: () => { myConsent.value = 'pending'; gate.set('pending'); },
+            onConsentRefused: () => { myConsent.value = 'pending'; gate.close('pending'); },
         });
         engineStatus.value = 'running';
         await attachMic();
@@ -251,9 +257,8 @@ async function adopt(state: TranscriptState, consent: ConsentState) {
     participants.value = {};
     finalizeStatus.value = 'idle';
     finalizedFolderId.value = null;
-    myConsent.value = consent;
-    gate.reset(state.transcriptId);
-    gate.set(consent);
+    gate.reset(state.transcriptId); // rouvre seulement un accord déjà donné ici pour cet appel
+    showServerConsent(consent);
     keyring = createTranscriptKeyring(threadId.value, state.transcriptId, me());
     if (state.status === 'active') panelOpen.value = true;
     await refreshDetail();
@@ -439,14 +444,14 @@ async function answer(accepted: boolean) {
     if (!t || t.status !== 'active') return;
     if (!accepted) {
         // Le retrait est immédiat sur l'appareil, avant même la réponse du serveur.
-        myConsent.value = 'refused'; gate.set('refused'); stopEngine();
+        myConsent.value = 'refused'; gate.close('refused'); stopEngine();
         setParticipant(me(), { consent: 'refused', deviceUnable: false });
         await api.consent(orgId.value, threadId.value, t.transcriptId, { accepted: false });
         return;
     }
     const res = await api.consent(orgId.value, threadId.value, t.transcriptId, { accepted: true });
     if (!res.ok) { useToast().show("Impossible d'enregistrer votre accord", 'error'); return; }
-    myConsent.value = 'accepted'; gate.set('accepted');
+    myConsent.value = 'accepted'; gate.accept();
     setParticipant(me(), { consent: 'accepted', deviceUnable: false });
     void startEngine();
 }

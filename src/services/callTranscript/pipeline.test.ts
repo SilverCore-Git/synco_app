@@ -5,10 +5,11 @@ import type { LocalUtterance } from './types';
 
 const frame = (n = 512) => new Float32Array(n).fill(0.1);
 
+let seq = 0;
 function setup(opts: { accepted: boolean; drafts?: boolean; transcribeMs?: number }) {
     const gate = new ConsentGate();
-    gate.reset('tr-1');
-    if (opts.accepted) gate.set('accepted');
+    gate.reset(`tr-${++seq}`); // un id neuf par test : l'accord mémorisé ne passe pas d'un test à l'autre
+    if (opts.accepted) gate.accept();
     let clock = 1_000_000;
     const calls: number[] = [];
     const out: LocalUtterance[] = [];
@@ -36,7 +37,7 @@ describe('garde de consentement côté appareil', () => {
 
     test("après un refus, le moteur n'est jamais appelé", async () => {
         const t = setup({ accepted: true });
-        t.gate.set('refused');
+        t.gate.close('refused');
         t.p.onSpeechStart();
         t.p.onSpeechEnd(frame(16000));
         await t.p.idle();
@@ -47,7 +48,7 @@ describe('garde de consentement côté appareil', () => {
         const t = setup({ accepted: true });
         t.p.onSpeechStart();
         t.p.onFrame(frame());
-        t.gate.set('refused');
+        t.gate.close('refused');
         t.p.onSpeechEnd(frame(16000));
         await t.p.idle();
         expect(t.calls.length).toBe(0);

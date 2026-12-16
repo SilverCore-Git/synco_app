@@ -11,18 +11,59 @@ export class ConsentRequiredError extends Error {
     }
 }
 
+const STORE_PREFIX = 'synco:call-transcript-consent:';
+
+/** Accords donnés sur CET appareil, par transcription (le `sessionStorage` permet de survivre à une reconnexion). */
+const granted = new Set<string>();
+
+function storedGrant(transcriptId: string): boolean {
+    if (granted.has(transcriptId)) return true;
+    try { return sessionStorage.getItem(STORE_PREFIX + transcriptId) === '1'; } catch { return false; }
+}
+function storeGrant(transcriptId: string): void {
+    granted.add(transcriptId);
+    try { sessionStorage.setItem(STORE_PREFIX + transcriptId, '1'); } catch { /* stockage indisponible : accord en mémoire seulement */ }
+}
+function dropGrant(transcriptId: string): void {
+    granted.delete(transcriptId);
+    try { sessionStorage.removeItem(STORE_PREFIX + transcriptId); } catch { /* rien à retirer */ }
+}
+
+/**
+ * La porte ne s'ouvre que par `accept()` (clic de la personne sur CET appareil) ou par un accord déjà mémorisé ici pour la
+ * même transcription. Ce que le serveur rapporte (`applyServer`) ne peut que la FERMER : une API compromise ne déclenche
+ * jamais le micro.
+ */
 export class ConsentGate {
     private state: ConsentState = 'pending';
     private transcriptId: string | null = null;
     private listeners = new Set<(open: boolean) => void>();
 
-    /** Nouvelle transcription : le consentement vaut pour cet appel seulement, on repart de « sans réponse ». */
+    /** Nouvelle transcription : repart de « sans réponse », sauf accord déjà donné ici pour ce même appel. */
     reset(transcriptId: string | null): void {
         this.transcriptId = transcriptId;
-        this.set('pending');
+        this.setState(transcriptId !== null && storedGrant(transcriptId) ? 'accepted' : 'pending');
     }
 
-    set(state: ConsentState): void {
+    /** Clic sur « Accepter » : seul chemin d'ouverture. */
+    accept(): void {
+        if (this.transcriptId === null) return;
+        storeGrant(this.transcriptId);
+        this.setState('accepted');
+    }
+
+    /** Retrait local (refus, refus de l'API) : ferme et oublie l'accord. */
+    close(state: Exclude<ConsentState, 'accepted'> = 'pending'): void {
+        if (this.transcriptId !== null) dropGrant(this.transcriptId);
+        this.setState(state);
+    }
+
+    /** Valeur renvoyée par le serveur : ferme la porte si elle diverge de « accepté », ne l'ouvre jamais. */
+    applyServer(state: ConsentState): void {
+        if (state !== 'accepted') this.close(state);
+    }
+
+    private setState(state: ConsentState): void {
         const was = this.isOpen();
         this.state = state;
         if (was !== this.isOpen()) for (const l of this.listeners) l(this.isOpen());
