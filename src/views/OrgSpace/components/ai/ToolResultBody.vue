@@ -135,9 +135,9 @@
         <EntityRow
             v-for="chap in docChapters" :key="chap.id"
             icon="bi-journals"
-            :title="chap.title"
-            :subtitle="chap.summary"
-            @click="openDoc(chap.id, chap.title)"
+            :title="chap.titre ?? chap.title"
+            :subtitle="chap.description ?? chap.summary"
+            @click="openDoc(chap.id, chap.titre ?? chap.title)"
         />
     </div>
 
@@ -192,6 +192,7 @@ import EntityRow from './EntityRow.vue';
 import Window from '@/components/windows/Window.vue';
 import MarkdownDocumentPreview from '../popup/MarkdownDocumentPreview.vue';
 import { readDocumentation, type DocSection } from '@/services/DocumentationService';
+import { stripFrontmatter } from '@/services/documentation/docCore';
 import { useToast } from '@/composables/useToast';
 import { openedOrg } from '@/assets/var';
 import { resultComponentFor } from '@/components/ai/results/toolDomains';
@@ -226,7 +227,8 @@ const flattenedTasks = computed<any[]>(() => {
 });
 
 // read_documentation renvoie soit un chapitre complet (`contenu` présent), soit
-// l'index (`chapitres`) quand l'IA n'a pas précisé de `docId`.
+// l'index (`chapitres`) quand l'IA n'a pas précisé de `docId`. Les résultats restent dans l'historique des
+// conversations : l'index se lit à l'ancien format (`title`, `summary`) comme au nouveau (`titre`, `description`).
 const readDoc = computed(() => (props.tool.name === 'read_documentation' && props.tool.result?.contenu ? props.tool.result : null));
 const docChapters = computed<any[]>(() => (!readDoc.value && Array.isArray(props.tool.result?.chapitres) ? props.tool.result.chapitres : []));
 const docSearchHits = computed<any[]>(() => (props.tool.name === 'search_documentation' ? props.tool.result?.resultats || [] : []));
@@ -242,7 +244,8 @@ const loadingDocId = ref<string | null>(null);
 
 async function openDoc(docId: string, title: string, content?: string) {
     if (content) {
-        openedDoc.value = { title, content };
+        // Un ancien résultat peut contenir le frontmatter YAML du chapitre, qui s'afficherait en texte.
+        openedDoc.value = { title, content: stripFrontmatter(content) };
         return;
     }
     loadingDocId.value = docId;

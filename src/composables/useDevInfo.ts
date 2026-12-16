@@ -138,6 +138,7 @@ async function collectApp(platform: DevicePlatform): Promise<InfoLine[]> {
         { label: 'Plateforme', value: PLATFORM_NAMES[platform] },
         { label: 'Version du build', value: __APP_BUILD__.version, mono: true },
         { label: 'Commit', value: shortSha(__APP_BUILD__.commit) ?? 'inconnu', mono: true },
+        { label: 'Documentation', value: __SYNCO_DOCS_VERSION__, mono: true, tone: /^v\d/.test(__SYNCO_DOCS_VERSION__) ? undefined : 'warn' },
         { label: 'Date du build', value: formatDate(__APP_BUILD__.builtAt) },
         { label: 'Mode', value: import.meta.env.DEV ? 'développement' : 'production', tone: import.meta.env.DEV ? 'warn' : undefined },
     ];

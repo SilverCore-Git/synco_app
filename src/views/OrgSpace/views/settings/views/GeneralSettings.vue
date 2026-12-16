@@ -14,7 +14,7 @@
                 <section class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Informations</h4>
                     
-                    <div class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
+                    <div data-setting="general-logo" class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
                         
                         <div class="relative flex flex-col sm:flex-row justify-between sm:items-center gap-6">
                             <div class="p-1.5 bg-(--bg) border border-(--border-color) rounded-2xl shadow-sm shrink-0 w-fit">
@@ -45,7 +45,7 @@
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="space-y-2">
+                        <div data-setting="general-name" class="space-y-2">
                             <label class="text-xs font-semibold text-(--text)">Nom de l'organisation</label>
                             <div class="relative group">
                                 <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2) group-focus-within:text-(--primary) transition-colors">
@@ -77,13 +77,13 @@
                     </div>
                 </section>
 
-                <section class="space-y-6">
+                <section data-setting="general-modules" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Modules & Fonctionnalités</h4>
                     
                     <div class="grid grid-cols-1 gap-6">
                         
                         <!-- Module Tâches -->
-                        <div 
+                        <div data-setting="general-module-todo" 
                             @click="toggleModule('todo')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -111,7 +111,7 @@
                         </div>
 
                         <!-- Module Fichiers -->
-                        <div 
+                        <div data-setting="general-module-files" 
                             @click="toggleModule('files')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -139,7 +139,7 @@
                         </div>
 
                         <!-- Module AI -->
-                        <div 
+                        <div data-setting="general-module-ai" 
                             @click="toggleModule('ai')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -167,7 +167,7 @@
                         </div>
                         
                         <!-- Module Agenda -->
-                        <div
+                        <div data-setting="general-module-agenda"
                             @click="toggleModule('agenda')"
                             class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
                             :class="[
@@ -193,10 +193,37 @@
                             </div>
                             <p class="text-xs text-(--text2) mt-2 pointer-events-none">Calendrier personnel et collaboratif avec invités, RSVP et rappels.</p>
                         </div>
+                        <!-- Module Tableau blanc -->
+                        <div data-setting="general-module-whiteboard"
+                            @click="toggleModule('whiteboard')"
+                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
+                            :class="[
+                                !openedOrg?.features?.includes('whiteboard') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
+                                orgData.whiteboardEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
+                            ]"
+                        >
+                            <div v-if="!openedOrg?.features?.includes('whiteboard')" class="absolute top-3 right-3">
+                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
+                            </div>
+                            <div class="flex items-center gap-4">
+                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
+                                    :class="orgData.whiteboardEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
+                                    <i class="bi bi-easel"></i>
+                                </div>
+                                <div class="flex-1 pointer-events-none">
+                                    <h4 class="font-bold text-sm text-(--text)">Tableau blanc</h4>
+                                </div>
+                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('whiteboard'), 'cursor-pointer': openedOrg?.features?.includes('whiteboard')}">
+                                    <input type="checkbox" v-model="orgData.whiteboardEnabled" :disabled="!openedOrg?.features?.includes('whiteboard')" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
+                                </label>
+                            </div>
+                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Tableaux blancs personnels chiffrés, ouverts depuis l'accueil, la barre Maj ou Ctrl+Maj+B.</p>
+                        </div>
                     </div>
                 </section>
 
-                <section class="space-y-6">
+                <section data-setting="general-delete" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-red-500 mb-4">Zone de Danger</h4>
 
                     <div class="p-6 rounded-2xl bg-red-500/5 border border-red-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
@@ -281,7 +308,8 @@ const orgData = ref({
     todoEnabled: openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false,
     filesEnabled: openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false,
     aiEnabled: openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false,
-    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false
+    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false,
+    whiteboardEnabled: openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false
 });
 
 watch(() => orgData.value.logo, async (newLogo) => {
@@ -292,12 +320,13 @@ watch(() => orgData.value.logo, async (newLogo) => {
     }
 }, { immediate: true });
 
-const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda') => {
+const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard') => {
     if (!openedOrg.value?.features?.includes(module)) return;
     if (module === 'todo') orgData.value.todoEnabled = !orgData.value.todoEnabled;
     if (module === 'files') orgData.value.filesEnabled = !orgData.value.filesEnabled;
     if (module === 'ai') orgData.value.aiEnabled = !orgData.value.aiEnabled;
     if (module === 'agenda') orgData.value.agendaEnabled = !orgData.value.agendaEnabled;
+    if (module === 'whiteboard') orgData.value.whiteboardEnabled = !orgData.value.whiteboardEnabled;
 };
 
 // Un autre admin a enregistré (ou le panel admin a changé les fonctionnalités) : on reprend le nouvel état
@@ -307,6 +336,7 @@ const moduleState = (org: typeof openedOrg.value) => ({
     filesEnabled: org?.features?.includes('files') ? (org?.activeModules?.files !== false) : false,
     aiEnabled: org?.features?.includes('ai') ? (org?.activeModules?.ai === true) : false,
     agendaEnabled: org?.features?.includes('agenda') ? (org?.activeModules?.agenda || false) : false,
+    whiteboardEnabled: org?.features?.includes('whiteboard') ? (org?.activeModules?.whiteboard || false) : false,
 });
 
 watch(
@@ -326,6 +356,7 @@ const hasChanges = computed(() => {
         || orgData.value.filesEnabled !== (openedOrg.value?.activeModules?.files !== false)
         || orgData.value.aiEnabled !== (openedOrg.value?.activeModules?.ai === true)
         || orgData.value.agendaEnabled !== (openedOrg.value?.activeModules?.agenda || false)
+        || orgData.value.whiteboardEnabled !== (openedOrg.value?.activeModules?.whiteboard || false)
     )
 });
 
@@ -336,6 +367,7 @@ const resetChanges = () => {
     orgData.value.filesEnabled = openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false;
     orgData.value.aiEnabled = openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false;
     orgData.value.agendaEnabled = openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false;
+    orgData.value.whiteboardEnabled = openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false;
 };
 
 const saveSettings = async () => {
@@ -358,7 +390,8 @@ const saveSettings = async () => {
                     todo: orgData.value.todoEnabled,
                     files: orgData.value.filesEnabled,
                     ai: orgData.value.aiEnabled,
-                    agenda: orgData.value.agendaEnabled
+                    agenda: orgData.value.agendaEnabled,
+                    whiteboard: orgData.value.whiteboardEnabled
                 }
             })
         }).then(res => res.json())
@@ -379,7 +412,8 @@ const saveSettings = async () => {
                 todo: orgData.value.todoEnabled,
                 files: orgData.value.filesEnabled,
                 ai: orgData.value.aiEnabled,
-                agenda: orgData.value.agendaEnabled
+                agenda: orgData.value.agendaEnabled,
+                whiteboard: orgData.value.whiteboardEnabled
             };
 
             const curentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);

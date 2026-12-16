@@ -1,16 +1,25 @@
 <template>
 
-    <div class="space-y-10">
+    <NotificationHistory v-if="showHistory" @back="showHistory = false" @close="emit('close')" />
+
+    <div v-else class="space-y-10">
 
         <div class="flex items-start justify-between gap-4 flex-wrap">
             <div class="min-w-0">
                 <h3 class="text-2xl font-black text-(--text) mb-1">Notifications</h3>
                 <p class="text-sm text-(--text2) max-w-2xl">{{ summary }}</p>
             </div>
-            <p class="saved-stamp text-sm" :class="saveState" aria-live="polite">
-                <template v-if="saveState === 'saving'"><i class="bi bi-arrow-repeat animate-spin" aria-hidden="true" /> Enregistrement…</template>
-                <template v-else-if="saveState === 'saved'"><i class="bi bi-check-circle-fill" aria-hidden="true" /> Enregistré</template>
-            </p>
+            <div class="flex items-center gap-4 flex-wrap">
+                <p class="saved-stamp text-sm" :class="saveState" aria-live="polite">
+                    <template v-if="saveState === 'saving'"><i class="bi bi-arrow-repeat animate-spin" aria-hidden="true" /> Enregistrement…</template>
+                    <template v-else-if="saveState === 'saved'"><i class="bi bi-check-circle-fill" aria-hidden="true" /> Enregistré</template>
+                </p>
+                <button type="button" class="mini-btn" @click="showHistory = true">
+                    <i class="bi bi-clock-history" aria-hidden="true" />
+                    Historique
+                    <span v-if="unreadCount > 0" class="count-pill">{{ unreadCount > 99 ? '99+' : unreadCount }}<span class="sr-only"> non lues</span></span>
+                </button>
+            </div>
         </div>
 
         <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-8 items-start">
@@ -166,7 +175,10 @@
                         </tbody>
                     </table>
                 </div>
-                <p class="text-sm text-(--text2)">Quand Synco est ouvert, tout s'affiche aussi dans la cloche, en haut à droite.</p>
+                <p class="text-sm text-(--text2)">
+                    Quand Synco est ouvert, tout s'affiche aussi dans la cloche, en haut à droite.
+                    <button type="button" class="inline-link" @click="showHistory = true">Revoir tout l'historique</button>
+                </p>
             </aside>
 
         </div>
@@ -184,6 +196,13 @@ import { useToast } from '@/composables/useToast';
 import { useNotificationMutes, type MuteKind } from '@/composables/useNotificationMutes';
 import { SoundService } from '@/services/SoundService';
 import SettingToggleRow from './SettingToggleRow.vue';
+import NotificationHistory from './NotificationHistory.vue';
+import { unreadCount } from '@/composables/useNotification';
+
+const emit = defineEmits<{ close: [] }>();
+
+// Vue « Historique » : toutes les notifications reçues, dans le même onglet.
+const showHistory = ref(false);
 
 type EmailMode = 'all' | 'mentions';
 interface Prefs { push: boolean; email: boolean; sound: boolean; mentionsOnly: boolean; emailMode: EmailMode }
@@ -465,6 +484,29 @@ const onUnmute = async (kind: MuteKind, id: string) => {
 .mini-btn:active:not(:disabled) { transform: scale(.95); }
 .mini-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .mini-btn:disabled { opacity: .6; cursor: wait; }
+
+.count-pill {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
+    color: var(--primary);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+.inline-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--primary);
+    font-weight: 600;
+    cursor: pointer;
+}
+.inline-link:hover { text-decoration: underline; }
+.inline-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 
 /* --- Tableau « ce qui vous parvient » --- */
 .matrix-row { border-top: 1px solid var(--border-color); }

@@ -39,3 +39,6 @@ graphify-out/.graphify_python
 
 # Build de share.synco.one (vite.share.config.ts)
 dist-share
+
+# Documentation embarquée : générée par scripts/fetch-docs.mjs depuis synco_docs (docs.lock)
+/doc/

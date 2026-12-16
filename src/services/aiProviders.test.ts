@@ -92,3 +92,11 @@ describe('plusieurs modèles par fournisseur', () => {
         expect(parseModelPrefs('[1]')).toEqual({});
     });
 });
+
+describe('consentement cloud externe', () => {
+    test('relu depuis la config enregistrée ; absent = non coché', () => {
+        const cfg = normalizeAiConfig({ defaultProvider: 'openai', providers: { openai: { enabled: true, modelId: 'gpt-4o', acceptedCloud: true }, mistral: { enabled: true, modelId: 'm' } } });
+        expect(cfg.providers.openai?.acceptedCloud).toBe(true);
+        expect(cfg.providers.mistral?.acceptedCloud).toBeUndefined();
+    });
+});

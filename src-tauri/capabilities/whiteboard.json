@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "whiteboard",
+  "description": "Fenêtres de tableau blanc détachées (whiteboard.html, whiteboardWindow/detachedBridge.ts) : seulement les évènements échangés avec la fenêtre principale et les contrôles de la barre de titre maison (déplacer, redimensionner, réduire, agrandir, fermer). Fermer passe par onCloseRequested (la dernière scène part d'abord), qui détruit ensuite la fenêtre : allow-destroy est nécessaire, sans lui la fenêtre ne se ferme pas. Ni commandes de l'app, ni trousseau : la fenêtre principale garde la session et les clés.",
+  "windows": [
+    "whiteboard-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-close",
+    "core:window:allow-destroy"
+  ]
+}

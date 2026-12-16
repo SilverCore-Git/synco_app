@@ -33,14 +33,12 @@
                     <h1 class="home-title">
                         {{ greeting }} <span class="text-(--primary)">{{ firstName }}</span>
                     </h1>
-                    <p class="home-finding">
-                        <template v-for="(part, i) in findingParts" :key="part.key">
-                            <span v-if="i > 0" class="text-(--text2)"> · </span>
-                            <span :class="part.tone === 'bad' ? 'text-red-500 font-semibold' : ''">
-                                <b v-if="part.strong" class="font-semibold" :class="part.tone === 'bad' ? '' : 'text-(--text)'">{{ part.strong }}</b>{{ part.rest }}
-                            </span>
-                        </template>
-                    </p>
+                    <!-- Le constat : un élément par ligne, dans l'ordre d'urgence -->
+                    <ul class="home-finding">
+                        <li v-for="part in findingParts" :key="part.key" :class="part.tone === 'bad' ? 'text-red-500 font-semibold' : ''">
+                            <b v-if="part.strong" class="font-semibold" :class="part.tone === 'bad' ? '' : 'text-(--text)'">{{ part.strong }}</b>{{ part.rest }}
+                        </li>
+                    </ul>
                     <div class="flex flex-wrap gap-2 mt-1">
                         <CreateTaskModal v-if="todoEnabled" @created="onTaskCreated">
                             <button class="home-quick"><i class="bi bi-plus-lg"></i> Nouvelle tâche</button>
@@ -50,6 +48,9 @@
                         </button>
                         <button v-if="aiEnabled" type="button" class="home-quick" @click="askSyncoHome()">
                             <i class="bi bi-stars"></i> Demander à l'IA
+                        </button>
+                        <button v-if="whiteboardEnabled" type="button" class="home-quick" title="Ouvrir un tableau blanc (Ctrl+Maj+B)" @click="orgId && openWhiteboard({ orgId })">
+                            <i class="bi bi-easel"></i> Tableau blanc
                         </button>
                     </div>
                 </div>
@@ -90,13 +91,14 @@
 <script lang="ts" setup>
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import { computed, getCurrentInstance, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
-import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, userCardHeight } from '@/assets/var';
+import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, whiteboardEnabled, userCardHeight } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { useStaggerReveal } from '@/composables/useStaggerReveal';
 import { useUpcomingAgenda } from '@/composables/useUpcomingAgenda';
 import { useEventPanels } from '@/composables/useEventPanels';
 import { useUsersBar } from '@/composables/useUsersBar';
 import { askSyncoHome } from '@/composables/useAskSynco';
+import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import CreateTaskModal from '../components/popup/CreateTaskModal.vue';
 import NotificationsCard from '../components/Home/NotificationsCard.vue';
 import UpcomingHoursCard from '../components/Home/UpcomingHoursCard.vue';
@@ -110,6 +112,7 @@ const revealing = useStaggerReveal();
 const { showUsersBar } = useUsersBar();
 
 const orgId = computed(() => openedOrg.value?.id);
+const { openWhiteboard } = useWhiteboardLauncher();
 
 const notificationsCard = useTemplateRef<InstanceType<typeof NotificationsCard>>('notificationsCard');
 const todosCard = useTemplateRef<InstanceType<typeof TodosCard>>('todosCard');
@@ -259,6 +262,9 @@ const findingParts = computed(() => {
 }
 
 .home-finding {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
     font-size: 1.05rem;
     line-height: 1.5;
     color: var(--text2);

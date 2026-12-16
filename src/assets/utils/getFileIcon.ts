@@ -93,7 +93,7 @@ const GROUPS: IconGroup[] = [
     { icon: 'bi-journal-text', color: 'text-teal-500', ext: ['tex', 'ltx', 'sty', 'cls', 'bib', 'bst', 'rst', 'adoc', 'asciidoc', 'org', 'textile', 'wiki', 'mediawiki', 'pod', 'man', 'texi', 'typ', 'qmd', 'rmd'] },
     { icon: 'bi-journal-code', color: 'text-orange-400', ext: ['ipynb', 'nb', 'mlx', 'livemd', 'zpln', 'dib'] },
     { icon: 'bi-journal-bookmark', color: 'text-(--text2)', ext: ['log', 'out', 'err', 'trace', 'dmp', 'mdmp', 'crash', 'etl', 'evtx', 'har'] },
-    { icon: 'bi-diagram-3', color: 'text-sky-500', ext: ['drawio', 'dio', 'vsdx', 'vsdm', 'puml', 'plantuml', 'mermaid', 'bpmn', 'graphml', 'gv', 'excalidraw', 'tldr', 'xmind', 'mm', 'opml', 'lucid', 'gliffy'] },
+    { icon: 'bi-diagram-3', color: 'text-sky-500', ext: ['drawio', 'dio', 'vsdx', 'vsdm', 'puml', 'plantuml', 'mermaid', 'bpmn', 'graphml', 'gv', 'tldr', 'xmind', 'mm', 'opml', 'lucid', 'gliffy'] },
 
     // Code source -------------------------------------------------------------
     { icon: 'bi-file-earmark-code', color: 'text-indigo-400', ext: [
@@ -155,7 +155,11 @@ const JSON_ICON: FileIconInfo = { icon: 'bi-filetype-json', color: 'text-yellow-
 const XML: FileIconInfo = { icon: 'bi-filetype-xml', color: 'text-orange-400' };
 const HTML: FileIconInfo = { icon: 'bi-filetype-html', color: 'text-orange-500' };
 
+// Tableau blanc (WHITEBOARD_FORMAT de textFileFormats.ts) : s'ouvre dans l'éditeur de tableau de Synco.
+const WHITEBOARD: FileIconInfo = { icon: 'bi-easel2', color: 'text-(--primary)' };
+
 const SPECIFIC: Record<string, FileIconInfo> = {
+    excalidraw: WHITEBOARD,
     // Images
     png: { icon: 'bi-filetype-png', color: 'text-(--primary)/60' },
     jpg: { icon: 'bi-filetype-jpg', color: 'text-(--primary)/60' },
@@ -290,6 +294,7 @@ const BY_MIME: [test: (mime: string) => boolean, info: FileIconInfo][] = [
     [(m) => m === 'text/calendar', { icon: 'bi-calendar-event', color: 'text-sky-400' }],
     [(m) => m.includes('vcard'), { icon: 'bi-person-vcard', color: 'text-sky-400' }],
     [(m) => m === 'text/markdown' || m === 'text/x-markdown', MARKDOWN],
+    [(m) => m === 'application/vnd.excalidraw+json', WHITEBOARD],
     [(m) => m.includes('json'), JSON_ICON],
     [(m) => m.includes('xml'), XML],
     [(m) => m.includes('javascript') || m.includes('typescript') || m.includes('x-sh') || m.includes('x-python') || m.startsWith('text/x-'), { icon: 'bi-file-earmark-code', color: 'text-indigo-400' }],

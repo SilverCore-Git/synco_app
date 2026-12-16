@@ -364,7 +364,7 @@
 
                 <!-- NOTIFICATIONS -->
                 <section v-if="activeTab === 'notifications'" class="animate-fade-in">
-                    <NotificationSettings />
+                    <NotificationSettings @close="emit('close')" />
                 </section>
 
                 <!-- RAPPORTS D'ACTIVITÉ -->

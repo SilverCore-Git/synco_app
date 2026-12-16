@@ -15,6 +15,7 @@ export const STAGES = [
   { key: 'publish-updater', label: 'Mise à jour auto des apps PC', jobName: 'Publication de la mise à jour (latest.json)' },
   { key: 'build-android-apk', label: 'Android (APK)', jobName: 'Build Android APK (debug)' },
   { key: 'build-docker-image', label: 'Image Docker (front web)', jobName: "Build et push de l'image Docker (front, prod)" },
+  { key: 'notify-docs', label: 'Documentation (tag app/v… dans synco_docs)', jobName: 'Notification de la doc (synco_docs)' },
 ];
 
 const COLORS = { success: '#22c55e', partial: '#f59e0b', failure: '#ef4444', cancelled: '#6b7280' };

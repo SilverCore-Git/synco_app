@@ -23,19 +23,19 @@
 
                 <div class="space-y-12" :class="{'opacity-50 pointer-events-none grayscale': !openedOrg?.features?.includes('ai')}">
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-local-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Local / Auto-hébergé</h4>
                         <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-cloud-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs API Cloud</h4>
                         <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-default-provider" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseur par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Utilisé tant qu'un membre n'a pas choisi un autre fournisseur dans l'assistant. Chaque membre peut
@@ -50,7 +50,7 @@
                         <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-personal-kinds" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
@@ -66,18 +66,19 @@
                         </div>
                     </section>
 
-                    <section class="space-y-4">
+                    <section data-setting="ai-web-search" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches passent
-                            par les serveurs de Synco ; avec un runtime, uniquement par lui. Chaque membre autorisé l'active ensuite
+                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches partent
+                            chez le service que vous reliez ci-dessous, avec votre clé ; avec un runtime, elles passent uniquement par lui. Chaque membre autorisé l'active ensuite
                             lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
                         </p>
                         <!-- La même politique que dans Sécurité (« Accès web »), réglable aussi ici. -->
                         <AISecuritySettings :features="['web_access']" embedded />
+                        <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
                     </section>
 
-                    <section class="space-y-6">
+                    <section data-setting="ai-reasoning" class="space-y-6">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Contrôle combien l'IA réfléchit avant de répondre. Chaque membre peut l'ajuster pour lui-même depuis
@@ -140,7 +141,7 @@
 
 <script lang="ts" setup>
 
-import { ref, reactive, computed, watch } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
@@ -149,6 +150,10 @@ import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import AISecuritySettings from './AISecuritySettings.vue';
+import WebSearchServiceCard, { type WebSearchForm } from './components/WebSearchServiceCard.vue';
+import { readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
+import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
+import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
     AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
@@ -184,7 +189,7 @@ const buildForms = (): Record<AiProviderId, ProviderForm> => {
             apiKey: '',
             hasApiKey: !!entry?.hasApiKey,
             removeKey: false,
-            acceptedCloud: false,
+            acceptedCloud: !!entry?.acceptedCloud,
         } satisfies ProviderForm];
     })) as Record<AiProviderId, ProviderForm>;
 };
@@ -199,16 +204,33 @@ const togglePersonalKind = (k: PersonalProviderKind) => {
     personalKinds.value = personalKinds.value.includes(k) ? personalKinds.value.filter(x => x !== k) : [...personalKinds.value, k];
 };
 
+// Service de recherche web de l'org (null = aucun) ; la clé n'est jamais relue, seulement `hasApiKey`.
+const storedWebSearch = computed(() => readOrgWebSearch(openedOrg.value?.activeModules?.aiConfig));
+const webSearchForm = reactive<WebSearchForm>({ provider: storedWebSearch.value?.provider ?? null, apiKey: '' });
+const webSearchChanged = computed(() => webSearchForm.provider !== (storedWebSearch.value?.provider ?? null) || webSearchForm.apiKey.trim() !== '');
+// Runtime actif : les recherches passent par lui seul (le réglage reste modifiable, il s'appliquera sans runtime).
+const webVia = ref<'runtime' | 'api' | null>(null);
+const loadWebVia = async () => {
+    const orgId = openedOrg.value?.id;
+    if (!orgId) return;
+    try {
+        webVia.value = (await fetchMyFeatures(runtimeDeps().api, orgId)).find(f => f.feature === 'web_access')?.via ?? null;
+    } catch {
+        webVia.value = null;
+    }
+};
+onMounted(loadWebVia);
+
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
 // Un défaut désactivé ou jamais choisi retombe sur le premier fournisseur activé.
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
 
-type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'models' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl'>;
+type SnapForm = Pick<ProviderForm, 'enabled' | 'modelId' | 'models' | 'lightModelId' | 'strongModelId' | 'endpointUrl' | 'gatewayUrl' | 'acceptedCloud'>;
 
 const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, effort: ReasoningEffort, kinds: readonly string[]) => JSON.stringify({
     def, effort, kinds: [...kinds].sort(),
-    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl]),
+    providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl, f[p.id].acceptedCloud]),
 });
 
 const hasChanges = computed(() => {
@@ -216,12 +238,12 @@ const hasChanges = computed(() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
             const e = cfg.providers[p.id];
-            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', models: [...(e?.models ?? [])], lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '' }];
+            return [p.id, { enabled: !!e?.enabled, modelId: e?.modelId || '', models: [...(e?.models ?? [])], lightModelId: e?.lightModelId || '', strongModelId: e?.strongModelId || '', endpointUrl: e?.endpointUrl || '', gatewayUrl: e?.gatewayUrl || '', acceptedCloud: !!e?.acceptedCloud }];
         })) as Record<AiProviderId, SnapForm>;
     })();
     const initial = initialConfig();
     const keysTouched = AI_PROVIDERS.some(p => forms[p.id].apiKey !== '' || forms[p.id].removeKey);
-    return keysTouched || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
+    return keysTouched || webSearchChanged.value || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
 });
 
 const resetChanges = () => {
@@ -229,6 +251,8 @@ const resetChanges = () => {
     defaultProvider.value = initialConfig().defaultProvider;
     reasoningEffort.value = initialConfig().reasoningEffort;
     personalKinds.value = [...allowedPersonalKinds(initialConfig())];
+    webSearchForm.provider = storedWebSearch.value?.provider ?? null;
+    webSearchForm.apiKey = '';
 };
 
 const validate = (): string | null => {
@@ -272,6 +296,8 @@ const saveSettings = async () => {
                 strongModelId: f.strongModelId,
                 endpointUrl: f.endpointUrl,
                 gatewayUrl: f.gatewayUrl,
+                // Case « J'accepte… » enregistrée : elle reste cochée au rechargement.
+                ...(f.acceptedCloud && { acceptedCloud: true }),
                 // undefined = clé inchangée, null = suppression explicite.
                 ...(f.apiKey ? { apiKey: f.apiKey } : f.removeKey ? { apiKey: null } : {}),
             }];
@@ -280,6 +306,8 @@ const saveSettings = async () => {
         const aiConfig = {
             defaultProvider: effectiveDefault.value, reasoningEffort: reasoningEffort.value, providers,
             personalProviders: { allowedKinds: personalKinds.value },
+            // Absent = inchangé ; envoyé seulement s'il a été touché (null = « Aucun », clés supprimées).
+            ...(webSearchChanged.value && { webSearch: webSearchPayload(webSearchForm.provider, webSearchForm.apiKey) }),
         };
         const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
 
@@ -313,7 +341,7 @@ const saveSettings = async () => {
     }
 };
 
-watch(() => openedOrg.value?.id, () => resetChanges());
+watch(() => openedOrg.value?.id, () => { resetChanges(); void loadWebVia(); });
 
 
 const unsaved = useUnsavedChanges(hasChanges);

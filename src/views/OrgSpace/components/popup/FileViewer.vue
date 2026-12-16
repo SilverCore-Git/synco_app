@@ -11,6 +11,22 @@
               </div>
 
               <div class="flex items-center gap-2">
+                <span
+                  v-if="boardLive"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                  :title="boardIsSaver ? 'Modification à plusieurs : ce poste enregistre le tableau automatiquement' : 'Modification à plusieurs : le tableau est enregistré automatiquement'"
+                >
+                  <i class="bi bi-broadcast" />
+                  En direct · {{ boardPeerCount + 1 }}
+                </span>
+                <span
+                  v-if="isWhiteboard && boardReady && !canEditBoard"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                  title="Vous n'avez pas le droit de modifier ce tableau"
+                >
+                  <i class="bi bi-eye" />
+                  Lecture seule
+                </span>
                 <div v-if="isMarkdown" class="flex items-center rounded-lg bg-(--bg2)/50 p-0.5 mr-1">
                   <button
                     @click="viewMode = 'preview'"
@@ -28,7 +44,7 @@
                   </button>
                 </div>
                 <button
-                  v-if="(isTextFile || isMarkdown) && fileContent !== originalFileContent"
+                  v-if="isDirty"
                   @click="saveContent"
                   class="primary !px-4 !py-2 text-sm gap-2"
                   :class="{ 'loader': isSaving }"
@@ -94,6 +110,34 @@
                 <iframe :src="fileUrl" class="w-full h-full border-none bg-white" @load="isLoading = false" @error="handleError"></iframe>
               </template>
 
+              <template v-else-if="isWhiteboard">
+                <div
+                  v-if="boardInitial"
+                  class="w-full h-full"
+                  @pointerdown.capture="boardTouched = true"
+                  @keydown.capture="boardTouched = true"
+                >
+                  <ExcalidrawHost
+                    :key="boardKey"
+                    :initial-data="boardInitial"
+                    :read-only="!canEditBoard"
+                    :name="boardName"
+                    :collaborating="boardLive"
+                    @ready="onBoardReady"
+                    @change="onBoardChange"
+                    @pointer="onBoardPointer"
+                  />
+                </div>
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi bi-easel2 text-6xl text-(--text2)" />
+                  <p class="text-(--text2)">{{ boardError || "Le tableau blanc n'a pas pu être ouvert." }}</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
+              </template>
+
               <template v-else-if="isMarkdown && viewMode === 'preview'">
                 <MarkdownDocumentPreview :content="fileContent" />
               </template>
@@ -145,6 +189,22 @@
       itemType="le fichier"
   />
 
+  <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
+    <template #title>Tableau modifié entre-temps</template>
+    <p class="text-(--text) text-sm">
+      Quelqu'un a enregistré <strong>{{ file.originalName }}</strong> pendant que vous le modifiiez.
+      Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
+    </p>
+    <p class="text-(--text2) text-sm mt-3">
+      Recharger le tableau affiche sa dernière version et abandonne vos modifications. Pour les garder,
+      exportez-les d'abord depuis le menu du tableau.
+    </p>
+    <template #footer>
+      <button @click="showBoardConflict = false" class="default">Continuer sans enregistrer</button>
+      <button @click="reloadBoard" class="danger">Recharger le tableau</button>
+    </template>
+  </Popup>
+
   <Popup :isOpen="showUnsavedConfirm" :z-index="2600" @close="showUnsavedConfirm = false">
     <template #title>Modifications non enregistrées</template>
     <p class="text-(--text) text-sm">
@@ -161,10 +221,10 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import { revealFileInFiles } from '@/composables/useReferenceNavigation';
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
-import { downloadFile, fetchDecryptedFile, fileErrorMessage, type FileMetadata } from '@/assets/utils/downloadFile';
+import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, type FileMetadata } from '@/assets/utils/downloadFile';
 import { replaceFileContent } from '@/assets/uploadFile';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -173,6 +233,18 @@ import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import Popup from '@/components/Popup.vue';
 import MarkdownDocumentPreview from './MarkdownDocumentPreview.vue';
 import { VueMonacoEditor, loader } from '@guolao/vue-monaco-editor';
+import { keycloak } from '@/assets/keycloak';
+import { usePermissions } from '@/composables/usePermissions';
+import { loadExcalidraw, type ExcalidrawRuntime } from '@/components/whiteboard/excalidrawLoader';
+import { BoardFileError, WHITEBOARD_MIME, encodeBoard, isWhiteboardFile, parseBoard } from '@/services/whiteboard/boardFile';
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
+import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
+import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
+import type { BoardSession } from '@/composables/useBoardSession';
+import { openedOrg } from '@/assets/var';
+
+// Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
+const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
 
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
@@ -282,6 +354,242 @@ const fileExtension = computed(() => {
 // fix peuvent avoir un mimeType incorrect (application/octet-stream) — on ne
 // veut pas dépendre de ça pour les reconnaître.
 const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.value));
+// Avant les fichiers texte : un .excalidraw importé peut avoir le MIME application/json.
+const isWhiteboard = computed(() => isWhiteboardFile(props.file.originalName, props.file.mimeType));
+
+// ── Tableau blanc ───────────────────────────────────────────────────────────
+const boardInitial = shallowRef<ExcalidrawInitialDataState | null>(null);
+const boardKey = ref(0); // change => ExcalidrawHost remonté (rechargement après conflit)
+const boardReady = ref(false);
+const boardError = ref('');
+const canEditBoard = ref(false);
+const showBoardConflict = ref(false);
+// Empreinte de la scène : courante, et celle du contenu enregistré.
+const boardFingerprint = ref('');
+const savedBoardFingerprint = ref('');
+// Tant que l'utilisateur n'a pas touché au tableau, les changements viennent d'Excalidraw lui-même
+// (polices chargées, textes remesurés) : ils deviennent la nouvelle référence, pas une modification.
+const boardTouched = ref(false);
+let boardApi: ExcalidrawImperativeAPI | null = null;
+let excalidrawRt: ExcalidrawRuntime | null = null;
+const boardName = computed(() => props.file.originalName.replace(/\.excalidraw$/i, ''));
+
+// Collaboration en direct (fichiers de space et de salon) : voir useBoardSession.
+const boardSession = shallowRef<BoardSession | null>(null);
+const boardLive = computed(() => boardSession.value?.live.value ?? false);
+const boardIsSaver = computed(() => boardSession.value?.isSaver.value ?? true);
+const boardPeerCount = computed(() => boardSession.value?.peers.value.size ?? 0);
+
+const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && boardFingerprint.value !== savedBoardFingerprint.value);
+// À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
+const isDirty = computed(() => isWhiteboard.value
+  ? isBoardDirty.value && (!boardLive.value || boardIsSaver.value)
+  : (isTextFile.value || isMarkdown.value) && fileContent.value !== originalFileContent.value);
+
+const fingerprintOf = (elements: readonly OrderedExcalidrawElement[], appState: Pick<AppState, 'viewBackgroundColor'>, files: BinaryFiles) =>
+  `${excalidrawRt!.excalidraw.hashElementsVersion(elements)}|${appState.viewBackgroundColor}|${Object.keys(files).length}`;
+
+/**
+ * Droit d'écrire, pour l'interface seulement (l'API refuse de toute façon) : même règle que
+ * canWriteStoredFile côté API. Propriétaire, sinon WRITE et UPLOAD sur le fichier ; une pièce
+ * jointe de message, de MP ou de support n'est modifiable que par son auteur.
+ */
+const resolveCanWrite = async (meta: FileMetadata): Promise<boolean> => {
+  const me = keycloak.userInfo?.sub ?? keycloak.subject;
+  if (me && props.file.ownerId === me) return true;
+  if (meta.messageId || meta.dmMessageId || meta.supportMessageId || meta.supportTicketId) return false;
+  if (!meta.orgId) return false;
+  const { fetchPermissions } = usePermissions(ref(meta.orgId));
+  const perms = await fetchPermissions(meta.workspaceId ?? undefined, undefined, meta.id);
+  return !!perms?.WRITE && !!perms?.UPLOAD;
+};
+
+const loadBoard = async () => {
+  isLoading.value = true;
+  boardReady.value = false;
+  boardError.value = '';
+  boardApi = null;
+  boardTouched.value = false;
+  try {
+    const [{ buffer, metadata }, rt] = await Promise.all([fetchDecryptedFile(props.file.id), loadExcalidraw()]);
+    excalidrawRt = rt;
+    loadedMeta.value = metadata;
+    // Tout fichier lu passe par restore : migration des anciens formats, champs manquants réparés.
+    const raw = parseBoard(new Uint8Array(buffer));
+    const restored = rt.excalidraw.restore(raw as unknown as Parameters<typeof rt.excalidraw.restore>[0], null, null, { repairBindings: true });
+    const { viewBackgroundColor, gridSize, gridStep, gridModeEnabled } = restored.appState;
+    canEditBoard.value = await resolveCanWrite(metadata);
+    savedBoardFingerprint.value = fingerprintOf(restored.elements, restored.appState, restored.files);
+    boardFingerprint.value = savedBoardFingerprint.value;
+    boardInitial.value = {
+      elements: restored.elements,
+      appState: { viewBackgroundColor, gridSize, gridStep, gridModeEnabled },
+      files: restored.files,
+      scrollToContent: true,
+    };
+    boardKey.value++;
+  } catch (err) {
+    console.error('[FileViewer] lecture du tableau blanc', err);
+    hasError.value = true;
+    boardInitial.value = null;
+    boardError.value = err instanceof BoardFileError ? err.message : fileErrorMessage(err, "Erreur lors du chargement du tableau blanc.");
+    toast.show(boardError.value, 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+const onBoardReady = (api: ExcalidrawImperativeAPI) => {
+  boardApi = api;
+  boardReady.value = true;
+  void startCollaboration();
+};
+
+const memberName = (userId: string): string => {
+  const member = openedOrg.value?.members?.find((m) => m.userId === userId);
+  const user = member?.user as { pseudo?: string; name?: string } | undefined;
+  return user?.pseudo || user?.name || 'Membre';
+};
+
+/** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
+const startCollaboration = async () => {
+  const meta = loadedMeta.value;
+  const api = boardApi;
+  const me = keycloak.userInfo?.sub ?? keycloak.subject;
+  if (!meta || !api || !excalidrawRt || !me || boardSession.value) return;
+  if (meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) return;
+  if (!meta.workspaceId && !meta.threadId) return;
+  // Chargé avec le tableau seulement (rien dans le bundle de démarrage).
+  const { useBoardSession } = await import('@/composables/useBoardSession');
+  if (boardApi !== api || boardSession.value) return; // tableau rechargé ou fermé entre-temps
+  const session = useBoardSession({
+    fileId: meta.id,
+    userId: me,
+    excalidraw: excalidrawRt.excalidraw,
+    api,
+    kekAt: (keyVersion) => fileKekOf({ ...loadedMeta.value!, keyVersion }),
+    keyVersion: () => loadedMeta.value!.keyVersion,
+    displayName: memberName,
+    onCanWrite: (canWrite) => { canEditBoard.value = canWrite; },
+    onEvicted: (reason) => {
+      boardSession.value = null;
+      canEditBoard.value = false;
+      toast.show(reason === 'deleted' ? 'Ce tableau a été supprimé.' : "Vous n'avez plus accès à ce tableau.", 'warning');
+    },
+    onFailure: (message) => {
+      boardSession.value = null;
+      toast.show(message, 'warning');
+    },
+    save: (reason) => saveBoard({ silent: reason === 'interval' }),
+    isDirty: () => isBoardDirty.value,
+    onPeerSaved: (fingerprint) => {
+      if (fingerprint === boardFingerprint.value) savedBoardFingerprint.value = fingerprint;
+    },
+    // Un changement reçu n'est pas un ajustement d'Excalidraw au chargement : il est à enregistrer.
+    onRemoteChange: () => { boardTouched.value = true; },
+  });
+  boardSession.value = session;
+  void session.start();
+};
+
+const onBoardPointer = (payload: Parameters<BoardSession['onPointer']>[0]) => boardSession.value?.onPointer(payload);
+
+/**
+ * Le fichier a été enregistré par quelqu'un d'autre pendant la session : sa version est fusionnée dans la
+ * scène (reconcileElements, la plus récente de chaque élément l'emporte) avant d'enregistrer à nouveau.
+ * Rien de ce qu'il contenait n'est écrasé.
+ */
+const mergeLatestBoard = async (api: ExcalidrawImperativeAPI) => {
+  const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+  const restored = excalidrawRt!.excalidraw.restore(parseBoard(new Uint8Array(buffer)) as unknown as Parameters<NonNullable<typeof excalidrawRt>['excalidraw']['restore']>[0], null, null, { repairBindings: true });
+  const merged = excalidrawRt!.excalidraw.reconcileElements(api.getSceneElementsIncludingDeleted(), restored.elements as RemoteExcalidrawElement[], api.getAppState());
+  api.updateScene({ elements: merged, captureUpdate: excalidrawRt!.excalidraw.CaptureUpdateAction.NEVER });
+  const files = Object.values(restored.files);
+  if (files.length) api.addFiles(files);
+  loadedMeta.value = metadata;
+};
+
+const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
+  if (!excalidrawRt) return;
+  boardSession.value?.onLocalChange(elements, appState, files);
+  const fingerprint = fingerprintOf(elements, appState, files);
+  if (fingerprint === boardFingerprint.value) return;
+  boardFingerprint.value = fingerprint;
+  if (!boardTouched.value) savedBoardFingerprint.value = fingerprint;
+};
+
+const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}): Promise<void> => {
+  const meta = loadedMeta.value;
+  const api = boardApi;
+  if (!meta || !api || !excalidrawRt || !isBoardDirty.value || isSaving.value) return;
+  // À plusieurs, seul l'élu enregistre (un autre enregistrement entrerait en conflit avec le sien).
+  if (boardLive.value && !boardIsSaver.value) return;
+
+  const elements = api.getSceneElementsIncludingDeleted();
+  const appState = api.getAppState();
+  const files = api.getFiles();
+  const fingerprint = fingerprintOf(elements, appState, files);
+  let bytes: Uint8Array;
+  try {
+    // Format d'Excalidraw (« local ») : éléments supprimés et images orphelines retirés.
+    const json = excalidrawRt.excalidraw.serializeAsJSON(api.getSceneElements(), appState, files, 'local');
+    bytes = encodeBoard(json, JSON.parse(json).files ?? {});
+  } catch (err) {
+    toast.show(err instanceof BoardFileError ? err.message : "Le tableau n'a pas pu être préparé.", 'error');
+    return;
+  }
+
+  isSaving.value = true;
+  try {
+    // Refusé par l'API (409 file_changed) si quelqu'un a enregistré depuis notre lecture : jamais d'écrasement.
+    const updatedMetadata = await replaceFileContent(
+      props.file.id,
+      new Blob([bytes as BlobPart], { type: WHITEBOARD_MIME }),
+      props.file.originalName,
+      { workspaceId: meta.workspaceId, dmPeerId: meta.dmPeerId, threadId: meta.threadId },
+      { expectedBlobId: meta.blobId },
+    );
+    loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+    savedBoardFingerprint.value = fingerprint;
+    if (!options.silent) toast.show('Tableau enregistré', 'success');
+    emit('updated', updatedMetadata);
+    void boardSession.value?.announceSaved(fingerprint);
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === 'file_changed') {
+      if (boardSession.value && !options.retried) {
+        // En session (même redevenu seul) : la version enregistrée par un autre participant est fusionnée,
+        // puis nouvel essai (une fois).
+        isSaving.value = false;
+        try {
+          await mergeLatestBoard(api);
+        } catch (mergeError) {
+          console.error('[FileViewer] fusion du tableau', mergeError);
+          showBoardConflict.value = true;
+          return;
+        }
+        return saveBoard({ ...options, retried: true });
+      }
+      showBoardConflict.value = true;
+    } else {
+      console.error('[FileViewer] sauvegarde du tableau', err);
+      toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+    }
+  } finally {
+    isSaving.value = false;
+  }
+};
+
+const stopCollaboration = () => {
+  boardSession.value?.stop();
+  boardSession.value = null;
+};
+
+const reloadBoard = () => {
+  showBoardConflict.value = false;
+  hasError.value = false;
+  stopCollaboration();
+  loadBoard();
+};
 const formatSize = (bytes: number | bigint) => {
     if (bytes === 0 || bytes === 0n) return '0 B';
     const k = 1024;
@@ -330,6 +638,7 @@ const loadPreview = async () => {
 };
 
 const saveContent = async () => {
+  if (isWhiteboard.value) return saveBoard();
   if (fileContent.value === originalFileContent.value || isSaving.value) return;
   const meta = loadedMeta.value;
   if (!meta) return;
@@ -377,7 +686,9 @@ const confirmDeleteFile = async () => {
 const load = () => {
   isLoading.value = true;
   hasError.value = false;
-  if (isTextFile.value || isMarkdown.value) {
+  if (isWhiteboard.value) {
+    loadBoard();
+  } else if (isTextFile.value || isMarkdown.value) {
     fetchTextContent();
   } else if (isImage.value || isPdf.value || isVideo.value || isAudio.value) {
     loadPreview();
@@ -403,8 +714,16 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeydown);
 });
 
-const closeViewer = () => {
-  if ((isTextFile.value || isMarkdown.value) && fileContent.value !== originalFileContent.value) {
+const closeViewer = async () => {
+  const session = boardSession.value;
+  if (session?.live.value) {
+    // Les dernières modifications partent aux autres ; l'élu enregistre avant de partir.
+    const othersWillSave = !session.isSaver.value;
+    await session.leave();
+    boardSession.value = null;
+    if (othersWillSave || !isDirty.value) return emit('close');
+  }
+  if (isDirty.value) {
     showUnsavedConfirm.value = true;
   } else {
     emit('close');
@@ -417,7 +736,11 @@ const confirmCloseWithoutSaving = () => {
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') closeViewer();
+  if (e.key === 'Escape') {
+    // Échap sert à Excalidraw (désélection, fermeture de ses menus) : il ne ferme pas la fenêtre.
+    if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;
+    closeViewer();
+  }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
     saveContent();
@@ -427,5 +750,6 @@ const handleKeydown = (e: KeyboardEvent) => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
   releasePreview();
+  stopCollaboration();
 });
 </script>

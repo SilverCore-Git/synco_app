@@ -1,5 +1,5 @@
 <template>
-    <div class="border rounded-2xl transition-all bg-(--bg2)"
+    <div :data-setting="`ai-provider-${meta.id}`" class="border rounded-2xl transition-all bg-(--bg2)"
         :class="form.enabled ? 'border-(--primary)/60 shadow-sm' : 'border-(--border-color)'">
 
         <div class="flex items-center gap-4 p-5 cursor-pointer select-none" @click="toggle">
@@ -42,6 +42,9 @@
                     {{ form.removeKey ? 'Annuler la suppression de la clé' : 'Supprimer la clé enregistrée' }}
                 </button>
             </div>
+
+            <ProviderAccountPanel v-if="accountProvider && form.hasApiKey && !form.removeKey" :provider="accountProvider" :name="meta.name"
+                :org-id="openedOrg?.id ?? ''" :console-url="PROVIDER_KEY_PAGES[accountProvider].url" />
 
             <div v-if="meta.id === 'custom'" class="space-y-2 pt-4">
                 <label class="text-xs font-semibold text-(--text)">URL de l'endpoint</label>
@@ -136,9 +139,11 @@
 import { computed, ref, useId, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';
-import { isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
+import { PROVIDER_KEY_PAGES, isConnectableKind, type AiProviderMeta, type ConnectableKind } from '@/services/aiProviders';
 import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
 import ModelListEditor from '@/components/windows/aiSettings/ModelListEditor.vue';
+import ProviderAccountPanel from './ProviderAccountPanel.vue';
+import { isAccountProvider, type AccountProvider } from '@/services/aiProviderAccount';
 import { useProviderModels } from '@/components/windows/aiSettings/useProviderModels';
 import type { ModelKeySource } from '@/services/aiPersonalProviders';
 
@@ -168,6 +173,8 @@ defineEmits<{ (e: 'learn-more'): void }>();
 
 const showKey = ref(false);
 const connectKind = computed<ConnectableKind | null>(() => (isConnectableKind(props.meta.id) ? props.meta.id : null));
+// Compte lisible pour les fournisseurs appelés par le serveur avec la clé de l'org (pas local, custom, passerelle).
+const accountProvider = computed<AccountProvider | null>(() => (isAccountProvider(props.meta.id) && isConnectableKind(props.meta.id) ? props.meta.id : null));
 const gatewayModels = ref<string[]>([]);
 const loadingModels = ref(false);
 const modelsError = ref('');

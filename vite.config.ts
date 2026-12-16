@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from 'node:url';
 import fs from 'fs';
 import path from 'path';
 import { execSync } from 'node:child_process';
+import { createWhiteboardModuleTest, excalidrawAssetsPlugin } from './vite/excalidraw';
 
 // https://vite.dev/config/
 // Check if HTTPS should be used based on VITE_USE_HTTPS in .env file
@@ -150,6 +151,16 @@ function buildInfo() {
   return { version, commit: commit || null, builtAt: new Date().toISOString() };
 }
 
+// Version de la documentation embarquée (doc/.version, écrit par scripts/fetch-docs.mjs : « vX.Y.Z » ou « local »).
+// Affichée dans la vue « Développeur » à côté de la version de l'app. Absente : doc/ n'a pas été préparé.
+function docsVersion(): string {
+  try {
+    return fs.readFileSync(path.resolve(process.cwd(), 'doc/.version'), 'utf-8').trim() || 'inconnue';
+  } catch {
+    return 'absente';
+  }
+}
+
 // Développement seulement : /l/<id> (adresse d'un lien de téléchargement) est servi par la page
 // publique, un serveur Vite à part (vite.share.config.ts, origine distincte de l'app). Une redirection
 // 302 garde le fragment #secret : le navigateur le reporte sur la nouvelle adresse, il n'est jamais
@@ -204,9 +215,13 @@ function shareLinkDevRedirectPlugin(): Plugin {
   };
 }
 
+// Modules propres au tableau blanc : hors du chunk `vendor` chargé au démarrage (vite/excalidraw.ts).
+const isWhiteboardModule = createWhiteboardModuleTest();
+
 export default defineConfig({
   define: {
     __APP_BUILD__: JSON.stringify(buildInfo()),
+    __SYNCO_DOCS_VERSION__: JSON.stringify(docsVersion()),
   },
   plugins: [
     vue(),
@@ -215,6 +230,7 @@ export default defineConfig({
     devLanCspPlugin(),
     firebaseSwPlugin(),
     shareLinkDevRedirectPlugin(),
+    excalidrawAssetsPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {
@@ -248,14 +264,19 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 1500, // Augmente la limite pour éviter les faux positifs (utile pour les app IA)
     rollupOptions: {
-      // Deux pages : l'app, et la pop-up d'appel entrant de l'app de bureau (useDesktopCallPopup.ts).
+      // Trois pages : l'app, la pop-up d'appel entrant de l'app de bureau (useDesktopCallPopup.ts) et la fenêtre de
+      // tableau blanc détachée (whiteboardWindow/detachedBridge.ts).
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         incomingCall: fileURLToPath(new URL('./incoming-call.html', import.meta.url)),
+        whiteboard: fileURLToPath(new URL('./whiteboard.html', import.meta.url)),
       },
       output: {
-        manualChunks(id) {
+        manualChunks(id, { getModuleInfo }) {
           if (id.includes('node_modules')) {
+            // Tableau blanc : découpage laissé à Rollup, derrière l'import paresseux.
+            if (isWhiteboardModule(id, getModuleInfo)) return undefined;
+
             // Séparation des grosses bibliothèques dans leurs propres chunks
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';

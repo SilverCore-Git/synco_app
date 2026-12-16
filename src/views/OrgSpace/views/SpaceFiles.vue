@@ -120,9 +120,14 @@
                             Nouveau dossier
                         </button>
 
-                        <button @click="showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button @click="newFileExt = undefined; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-file-earmark-plus" />
                             Nouveau fichier
+                        </button>
+
+                        <button @click="newFileExt = WHITEBOARD_FORMAT.ext; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                            <i class="bi bi-easel2" />
+                            Nouveau tableau blanc
                         </button>
 
                     </template>
@@ -436,11 +441,18 @@
                 Nouveau dossier
             </button>
             <button 
-                @click.stop.prevent="openCreateFilePrompt"
+                @click.stop.prevent="openCreateFilePrompt()"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
                 <i class="bi bi-file-earmark-plus" />
                 Nouveau fichier
+            </button>
+            <button 
+                @click.stop.prevent="openCreateFilePrompt(WHITEBOARD_FORMAT.ext)"
+                class="dropdown-item-annimate dropdown-item-style gap-2"
+            >
+                <i class="bi bi-easel2" />
+                Nouveau tableau blanc
             </button>
             <button 
                 @click.stop.prevent="openFileSearchPrompt"
@@ -469,6 +481,7 @@
 
     <CreateNewFile
         :show="showFileNamePrompt"
+        :initial-ext="newFileExt"
         @close="showFileNamePrompt = false"
         @save="createFile"
     />
@@ -651,7 +664,8 @@ import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.v
 import { openedOrg } from '@/assets/var';
 import CreateNewFolder from '../components/popup/CreateNewFolder.vue';
 import CreateNewFile from '../components/popup/CreateNewFile.vue';
-import { createFolderRequest, createTextFile } from '@/services/fileActions';
+import { createFolderRequest, createTextFile, createWhiteboardFile } from '@/services/fileActions';
+import { WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
 import VerifyWatermark from '../components/popup/VerifyWatermark.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { useToast } from '@/composables/useToast';
@@ -1060,7 +1074,8 @@ const openCreateFolderPrompt = () => {
     }, 10);
 };
 
-const openCreateFilePrompt = () => {
+const openCreateFilePrompt = (ext?: string) => {
+    newFileExt.value = ext;
     emptySpaceDropdown.value?.closeDropdown();
     setTimeout(() => {
         showFileNamePrompt.value = true;
@@ -1326,6 +1341,8 @@ const createFolder = async (name: string) => {
 };
 
 const showFileNamePrompt = ref<boolean>(false);
+// Extension présélectionnée dans « Créer un fichier » (« Nouveau tableau blanc » : excalidraw).
+const newFileExt = ref<string | undefined>(undefined);
 
 const createFile = async (payload: { name: string, ext: string }) => {
 
@@ -1336,19 +1353,24 @@ const createFile = async (payload: { name: string, ext: string }) => {
         isUploading.value = true;
         fileSendProgress.value = 0;
 
-        const newFile = await createTextFile({
+        const isWhiteboard = payload.ext === WHITEBOARD_FORMAT.ext;
+        const target = {
             spaceId: String(route.params.spaceId),
             name: payload.name,
-            ext: payload.ext,
             folderId: currentFolderId.value,
-            onProgress: (percent) => { fileSendProgress.value = percent; }
-        });
+            onProgress: (percent: number) => { fileSendProgress.value = percent; }
+        };
+        const newFile = isWhiteboard
+            ? await createWhiteboardFile(target)
+            : await createTextFile({ ...target, ext: payload.ext });
 
         if (!allFiles.value.some(f => f.id === newFile.id)) {
             allFiles.value.push(newFile);
         }
 
-        toast.show(`Fichier « ${newFile.originalName} » créé`, "success");
+        toast.show(`${isWhiteboard ? 'Tableau blanc' : 'Fichier'} « ${newFile.originalName} » créé`, "success");
+        // Un tableau neuf s'ouvre tout de suite : on le crée pour dessiner dedans.
+        if (isWhiteboard) selectedFileForViewer.value = newFile;
 
     } catch (e) {
         console.error("Erreur lors de la création du fichier:", e);
@@ -1362,8 +1384,21 @@ const createFile = async (payload: { name: string, ext: string }) => {
 
 
 
-const moveFile = async (fileId: string, folderId: string) => {
-    
+/** Motif lisible d'un déplacement refusé par l'API. */
+const moveFailureReason = async (res: Response, name: string): Promise<string> => {
+    if (res.status === 403) return `Vous n'avez pas le droit de déplacer « ${name} » ici`;
+    const body = await res.json().catch(() => null) as { error?: string } | null;
+    if (body?.error === 'Cannot move folder into itself') return `« ${name} » ne peut pas être déplacé dans lui-même ni dans un de ses sous-dossiers`;
+    // 409 : messages déjà rédigés pour l'utilisateur (contenu modifié pendant le déplacement…).
+    if (res.status === 409 && body?.error) return body.error;
+    return `Impossible de déplacer « ${name} »`;
+};
+
+/** Déplace un fichier ; renvoie le motif de l'échec, `null` s'il a réussi. */
+const moveFile = async (fileId: string, folderId: string): Promise<string | null> => {
+
+    const name = allFiles.value.find(f => f.id === fileId)?.originalName ?? 'ce fichier';
+
     try {
 
         const res = await sfetch(`/api/spaces/${route.params.spaceId}/files/move`, {
@@ -1371,16 +1406,17 @@ const moveFile = async (fileId: string, folderId: string) => {
             body: JSON.stringify({ fileId, folderId: folderId === 'root' ? null : folderId })
         });
 
-        if (res.ok) 
-        {
-            const fileIndex = allFiles.value.findIndex(f => f.id === fileId);
-            if (fileIndex !== -1) {
-                allFiles.value[fileIndex]!.folderId = folderId === 'root' ? undefined : folderId;
-            }
+        if (!res.ok) return await moveFailureReason(res, name);
+
+        const fileIndex = allFiles.value.findIndex(f => f.id === fileId);
+        if (fileIndex !== -1) {
+            allFiles.value[fileIndex]!.folderId = folderId === 'root' ? undefined : folderId;
         }
-        
+        return null;
+
     } catch (e) {
         console.error("Erreur lors du déplacement du fichier:", e);
+        return `Impossible de déplacer « ${name} »`;
     }
 
 };
@@ -1622,31 +1658,41 @@ const handleDrop = async (event: DragEvent, targetFolderId: string) => {
 
     if (!sourceId || sourceId === targetFolderId) return;
 
+    const failures: string[] = [];
+    const track = (reason: string | null) => { if (reason) failures.push(reason); };
+
     if (selectedItems.value.has(sourceId)) {
         const filesToMove = Array.from(selectedItems.value).filter(id => allFiles.value.some(f => f.id === id));
         for (const fId of filesToMove) {
-            await moveFile(fId, targetFolderId);
+            track(await moveFile(fId, targetFolderId));
         }
         
         const foldersToMove = Array.from(selectedItems.value).filter(id => allFolders.value.some(f => f.id === id));
         for (const foldId of foldersToMove) {
-            if (foldId !== targetFolderId) await moveFolder(foldId, targetFolderId);
+            if (foldId !== targetFolderId) track(await moveFolder(foldId, targetFolderId));
         }
         clearSelection();
     } else {
         if (type === 'file') {
-            await moveFile(sourceId, targetFolderId);
+            track(await moveFile(sourceId, targetFolderId));
         } else {
-            await moveFolder(sourceId, targetFolderId);
+            track(await moveFolder(sourceId, targetFolderId));
         }
     }
     
     draggedFileId.value = null;
     draggedSourceFolderId.value = null;
 
+    // Un refus était silencieux : l'élément restait en place sans explication.
+    if (failures.length === 1) toast.show(failures[0]!, 'error');
+    else if (failures.length > 1) toast.show(`${failures.length} éléments n'ont pas pu être déplacés. ${failures[0]}`, 'error');
+
 };
 
-const moveFolder = async (folderId: string, parentId: string) => {
+/** Déplace un dossier ; renvoie le motif de l'échec, `null` s'il a réussi. */
+const moveFolder = async (folderId: string, parentId: string): Promise<string | null> => {
+
+    const name = allFolders.value.find(f => f.id === folderId)?.name ?? 'ce dossier';
 
     try {
 
@@ -1655,16 +1701,17 @@ const moveFolder = async (folderId: string, parentId: string) => {
             body: JSON.stringify({ folderId, parentId: parentId === 'root' ? null : parentId })
         });
 
-        if (res.ok) 
-        {
-            const index = allFolders.value.findIndex(f => f.id === folderId);
-            if (index !== -1) {
-                allFolders.value[index]!.parentId = parentId === 'root' ? null : parentId;
-            }
+        if (!res.ok) return await moveFailureReason(res, name);
+
+        const index = allFolders.value.findIndex(f => f.id === folderId);
+        if (index !== -1) {
+            allFolders.value[index]!.parentId = parentId === 'root' ? null : parentId;
         }
+        return null;
 
     } catch (e) {
         console.error("Erreur déplacement dossier:", e);
+        return `Impossible de déplacer « ${name} »`;
     }
 
 };

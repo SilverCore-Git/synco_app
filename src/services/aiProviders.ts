@@ -63,6 +63,8 @@ export interface AiProviderEntry {
     endpointUrl?: string;
     gatewayUrl?: string;
     hasApiKey?: boolean;
+    /** Consentement de l'admin au traitement des données par ce fournisseur cloud externe. */
+    acceptedCloud?: boolean;
 }
 
 /** Nombre de modèles autorisés par fournisseur (miroir de l'API). */
@@ -132,6 +134,7 @@ const cleanEntry = (raw: any, forceEnabled = false): AiProviderEntry => {
         ...(str(raw?.endpointUrl) && { endpointUrl: str(raw.endpointUrl) }),
         ...(str(raw?.gatewayUrl) && { gatewayUrl: str(raw.gatewayUrl) }),
         ...(raw?.hasApiKey === true && { hasApiKey: true }),
+        ...(raw?.acceptedCloud === true && { acceptedCloud: true }),
     };
 };
 

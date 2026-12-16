@@ -13,7 +13,7 @@
                 <section class="flex flex-col gap-8">
 
                     <!-- Jauge globale -->
-                    <div class="w-full">
+                    <div data-setting="storage-usage" class="w-full">
                         <CapacityGauge 
                             :used="Number((openedOrg as any)?.stats?.totalStorageUsed || 0)"
                             :max="Number(openedOrg?.maxStorage || 0)"
@@ -25,7 +25,7 @@
                     </div>
 
                     <!-- Détails par espace de travail -->
-                    <div class="bg-(--bg2) border border-(--border-color) rounded-2xl p-6 shadow-sm flex flex-col gap-4 max-h-[420px]">
+                    <div data-setting="storage-spaces" class="bg-(--bg2) border border-(--border-color) rounded-2xl p-6 shadow-sm flex flex-col gap-4 max-h-[420px]">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <h4 class="text-sm font-bold text-(--text)">Détails par Espace de travail</h4>
@@ -63,7 +63,7 @@
 
                 </section>
 
-                <section class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section data-setting="storage-files" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
                     
                     <div class="p-6 border-b border-(--border-color) flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-(--bg3)/20">
 

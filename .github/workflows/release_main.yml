@@ -31,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      docs_version: ${{ steps.docs.outputs.version }}
     steps:
       - name: Checkout du code (historique complet pour les tags)
         uses: actions/checkout@v4
@@ -43,12 +44,19 @@ jobs:
           BUMP: ${{ inputs.bump || 'auto' }}
         run: node scripts/release-version.mjs next --bump "$BUMP"
 
+      # Version de synco_docs embarquée (docs.lock) : écrite dans les notes de release et envoyée à synco_docs
+      # par le job notify-docs, qui pose le tag app/v<version> sur la doc correspondante.
+      - name: Version de la documentation embarquée (docs.lock)
+        id: docs
+        run: echo "version=$(node -p "JSON.parse(require('fs').readFileSync('docs.lock', 'utf8')).version")" >> "$GITHUB_OUTPUT"
+
       - name: Création de la release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: "Synco ${{ steps.version.outputs.tag }}"
+          body: "Documentation : ${{ steps.docs.outputs.version }}"
           prerelease: true
           make_latest: false
           generate_release_notes: true
@@ -331,6 +339,33 @@ jobs:
           gh release upload "$RELEASE_TAG" latest.json --clobber
           gh release edit "$RELEASE_TAG" --prerelease=false --latest
 
+  # Prévient synco_docs que cette version de l'app est publiée : son workflow site.yml pose le tag app/v<version>
+  # sur le commit de la doc embarquée et reconstruit le site stable. Secret SYNCO_DOCS_DISPATCH_TOKEN : PAT
+  # fine-grained limité au dépôt synco_docs, permission Contents en lecture et écriture.
+  notify-docs:
+    name: Notification de la doc (synco_docs)
+    needs: [create-release, publish-updater]
+    runs-on: ubuntu-latest
+    steps:
+      - name: repository_dispatch app-released vers synco_docs
+        env:
+          TOKEN: ${{ secrets.SYNCO_DOCS_DISPATCH_TOKEN }}
+          APP_VERSION: ${{ needs.create-release.outputs.version }}
+          DOCS_VERSION: ${{ needs.create-release.outputs.docs_version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret SYNCO_DOCS_DISPATCH_TOKEN absent : synco_docs n'est pas prévenu de la release $APP_VERSION (doc $DOCS_VERSION)."
+            exit 1
+          fi
+          payload=$(node -e 'console.log(JSON.stringify({ event_type: "app-released", client_payload: { appVersion: process.env.APP_VERSION, docsVersion: process.env.DOCS_VERSION } }))')
+          curl --fail-with-body -sS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/SilverCore-Git/synco_docs/dispatches \
+            -d "$payload"
+          echo "synco_docs prévenu : app v$APP_VERSION, doc $DOCS_VERSION"
+
   build-docker-image:
     name: Build et push de l'image Docker (front, prod)
     # Après create-release : l'image embarque la même version que les applis natives.
@@ -384,7 +419,7 @@ jobs:
   # leur durée et l'étape en échec : à garder alignés en cas de renommage.
   report:
     name: Rapport de release sur Synco
-    needs: [create-release, build-android-apk, build-windows-msi, build-linux-appimage, build-macos-dmg, publish-updater, build-docker-image]
+    needs: [create-release, build-android-apk, build-windows-msi, build-linux-appimage, build-macos-dmg, publish-updater, notify-docs, build-docker-image]
     if: always()
     runs-on: ubuntu-latest
     permissions:

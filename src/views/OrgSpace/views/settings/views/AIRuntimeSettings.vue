@@ -25,7 +25,7 @@
                 </div>
             </div>
 
-            <section v-if="view.runtime" class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
+            <section data-setting="ai-runtime" v-if="view.runtime" class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
                 <div class="flex items-start gap-4">
                     <div class="w-12 h-12 rounded-2xl bg-(--primary)/15 text-(--primary) flex items-center justify-center shrink-0"><i class="bi bi-hdd-network text-2xl"></i></div>
                     <div class="flex-1 min-w-0">
@@ -50,7 +50,7 @@
                 </dl>
             </section>
 
-            <section v-else class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
+            <section data-setting="ai-runtime" v-else class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
                 <div>
                     <h4 class="text-lg font-black text-(--text)">Appairer un runtime</h4>
                     <p class="text-sm text-(--text2) mt-1">Saisissez l'adresse du runtime et le code d'appairage qu'il affiche au démarrage. Le code est comparé à l'empreinte de sa clé : s'il ne correspond pas, rien n'est enregistré.</p>
@@ -83,7 +83,7 @@
                 </div>
             </section>
 
-            <section class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-6">
+            <section data-setting="ai-runtime-policy" class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-6">
                 <div>
                     <h4 class="text-lg font-black text-(--text)">Politique du runtime</h4>
                     <p class="text-sm text-(--text2) mt-1">Qui peut s'en servir se règle dans la page Sécurité de Synco AI.</p>

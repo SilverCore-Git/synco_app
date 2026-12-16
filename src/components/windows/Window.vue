@@ -6,7 +6,7 @@
 
             <div
                 v-if="isOpen"
-                class="fixed inset-0 flex items-center justify-center p-2 sm:p-4 md:p-10 bg-black/60 backdrop-blur-sm"
+                class="fixed inset-0 flex items-center justify-center p-2 sm:p-3 md:p-4 bg-black/60 backdrop-blur-sm"
                 :style="{ zIndex: props.zIndex }"
                 @click.self="emit('close')"
             >
