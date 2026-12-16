@@ -25,7 +25,7 @@ const encryptionOpen = ref(false);
 
 <template>
 
-    <DropDown align="right" contentInerTW="!w-60">
+    <DropDown align="right">
 
         <template #trigger>
             <button
