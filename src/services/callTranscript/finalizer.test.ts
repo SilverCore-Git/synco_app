@@ -15,6 +15,7 @@ async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string } = {
         current: async () => ({ key: trk[1]!, version: 2 }),
         keyFor: async (v) => trk[v - 1] ?? null,
         refresh: async () => {},
+        noteRotation: async () => {},
     };
     const seg = async (id: number, speaker: string, seq: number, version: number, text: string, startMs: number, engine = 'Whisper base, WASM'): Promise<ApiSegment> => ({
         id, seq, speakerUserId: speaker, keyVersion: version,

@@ -11,6 +11,8 @@ import type { TranscriptKeys } from './uploader';
 export interface TranscriptKeyring extends TranscriptKeys {
     /** TrK d'une version donnée (courante ou ancienne, par la chaîne de rotation) ; `null` si indisponible. */
     keyFor(version: number): Promise<CryptoKey | null>;
+    /** La clé du salon vient d'être renouvelée (évènement de rotation) : invalide la clé en cache ; `current()` attend la nouvelle. */
+    noteRotation(): Promise<void>;
 }
 
 async function trkOf(threadKey: CryptoKey, threadId: string, transcriptId: string): Promise<CryptoKey> {
@@ -22,7 +24,18 @@ async function trkOf(threadKey: CryptoKey, threadId: string, transcriptId: strin
     }
 }
 
-export function createTranscriptKeyring(threadId: string, transcriptId: string, selfId: string): TranscriptKeyring {
+export interface KeyringDeps {
+    getThreadKey: typeof getThreadKey;
+    getThreadKeyAtVersion: typeof getThreadKeyAtVersion;
+    invalidateThreadKey: typeof invalidateThreadKey;
+    setCachedThreadKey: typeof setCachedThreadKey;
+    rotateKey: typeof rotateKey;
+}
+
+const defaultDeps: KeyringDeps = { getThreadKey, getThreadKeyAtVersion, invalidateThreadKey, setCachedThreadKey, rotateKey };
+
+export function createTranscriptKeyring(threadId: string, transcriptId: string, selfId: string, deps: KeyringDeps = defaultDeps): TranscriptKeyring {
+    const { getThreadKey, getThreadKeyAtVersion, invalidateThreadKey, setCachedThreadKey, rotateKey } = deps;
     const byVersion = new Map<number, Promise<CryptoKey>>();
     const remember = (version: number, make: () => Promise<CryptoKey>) => {
         let p = byVersion.get(version);
@@ -33,6 +46,8 @@ export function createTranscriptKeyring(threadId: string, transcriptId: string, 
 
     return {
         async current() {
+            // Rotation connue (évènement, refus de l'API) : jamais d'envoi sous l'ancienne clé, on attend le renouvellement.
+            if (refreshing) await refreshing.catch(() => {});
             const { key, version } = await getThreadKey(threadId);
             return { key: await remember(version, () => trkOf(key, threadId, transcriptId)), version };
         },
@@ -45,6 +60,7 @@ export function createTranscriptKeyring(threadId: string, transcriptId: string, 
                 return null;
             }
         },
+        noteRotation() { return this.refresh('key_rotated'); },
         refresh(code) {
             // Un seul renouvellement à la fois, même si plusieurs phrases reçoivent le même refus.
             if (refreshing) return refreshing;

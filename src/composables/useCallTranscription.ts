@@ -72,6 +72,7 @@ let mic: MicSource | null = null;
 let micTrack: MediaStreamTrack | null = null;
 let engineRun = 0;
 let socketHandler: ((e: unknown) => void) | null = null;
+let rotationHandler: ((e: unknown) => void) | null = null;
 let boundRoom: Room | null = null;
 let onLocalTrack: (() => void) | null = null;
 let finalizing = false;
@@ -366,6 +367,12 @@ async function onRoomConnected(b: RoomBinding) {
         const socket = (await useWSocket()).value;
         socketHandler = (e) => { void onSocketEvent(e); };
         socket?.on('voc:transcription', socketHandler);
+        // Rotation de la clé du salon : plus aucun envoi (canal direct compris) sous l'ancienne TrK, la clé est renouvelée avant.
+        rotationHandler = (e) => {
+            if ((e as { threadId?: string } | null)?.threadId === threadId.value) void keyring?.noteRotation().catch(() => {});
+        };
+        socket?.on('thread:key-rotated', rotationHandler);
+        socket?.on('keys-distributed', rotationHandler);
     } catch { /* sans socket, l'état vient du jeton et des relectures */ }
     try {
         const features = await fetchMyFeatures(runtimeDeps().api, b.orgId);
@@ -387,7 +394,11 @@ function onRoomLeft(signal = true) {
         try { boundRoom.unregisterTextStreamHandler(TRANSCRIPT_TOPIC); } catch { /* déjà retiré */ }
         if (onLocalTrack) boundRoom.off(RoomEvent.LocalTrackPublished, onLocalTrack);
     }
-    useWSocket().then(s => { if (socketHandler) s.value?.off('voc:transcription', socketHandler); socketHandler = null; }).catch(() => {});
+    useWSocket().then(s => {
+        if (socketHandler) s.value?.off('voc:transcription', socketHandler);
+        if (rotationHandler) { s.value?.off('thread:key-rotated', rotationHandler); s.value?.off('keys-distributed', rotationHandler); }
+        socketHandler = null; rotationHandler = null;
+    }).catch(() => {});
     boundRoom = null; onLocalTrack = null; room.value = null;
     // Départ pendant une transcription : l'API le note ; si c'est le dernier, elle passe en finalisation et CET appareil
     // (qui a les clés) peut écrire le dossier tout de suite.
