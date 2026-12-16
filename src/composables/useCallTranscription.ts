@@ -378,6 +378,7 @@ const whyUnavailable = (reason: string, detail?: unknown) =>
     console.info(`[Transcription] indisponible dans ce salon : ${reason}`, ...(detail === undefined ? [] : [detail]));
 
 async function onRoomConnected(b: RoomBinding) {
+    console.info('[Transcription] vérification de la disponibilité…', { org: b.orgId || null, thread: b.threadId, encrypted: b.encrypted });
     onRoomLeft(false);
     // Invité (sans organisation ni clé de salon) : jamais de transcription.
     if (!b.orgId) { whyUnavailable("pas d'organisation (invité)"); return; }

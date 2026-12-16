@@ -473,6 +473,18 @@ function useLiveKit()
 
             room.value = newRoom;
             isConnected.value = true;
+
+            // Transcription (CALL_TRANSCRIPTION_FEATURE.md) : jamais bloquante pour l'appel ; échec = pas de transcription.
+            // Lancée dès le chiffrement confirmé, AVANT micro / réduction de bruit / périphérique / métadonnées : une de ces
+            // étapes bloquée ou en échec empêchait toute initialisation (bouton absent, sans un mot). Le micro publié
+            // ensuite est rattaché par l'écoute de LocalTrackPublished.
+            useCallTranscription().onRoomConnected({
+                room: newRoom, orgId: openedOrg.value?.id ?? '', threadId, spaceId, roomName: opts.roomName ?? '',
+                encrypted: isCallE2EE.value && !!e2eeOptions, tokenTranscription: opts.transcription, canManage: opts.canManage,
+                unencryptedReason: !e2eeOptions
+                    ? 'salon sans clé de chiffrement, rejoint en clair'
+                    : !isCallE2EE.value ? 'chiffrement LiveKit non actif pour le participant local' : undefined,
+            }).catch((e) => console.error('[Transcription] initialisation :', e));
             startSpeakingDetector(newRoom);
 
             const prefs = getVoicePrefs();
@@ -516,15 +528,6 @@ function useLiveKit()
 
             syncLocalState();
             handleSync();
-
-            // Transcription (CALL_TRANSCRIPTION_FEATURE.md) : jamais bloquante pour l'appel ; échec = pas de transcription.
-            useCallTranscription().onRoomConnected({
-                room: newRoom, orgId: openedOrg.value?.id ?? '', threadId, spaceId, roomName: opts.roomName ?? '',
-                encrypted: isCallE2EE.value && !!e2eeOptions, tokenTranscription: opts.transcription, canManage: opts.canManage,
-                unencryptedReason: !e2eeOptions
-                    ? 'salon sans clé de chiffrement, rejoint en clair'
-                    : !isCallE2EE.value ? 'chiffrement LiveKit non actif pour le participant local' : undefined,
-            }).catch((e) => console.error('[Transcription] initialisation :', e));
         } 
         catch (error) 
         {
