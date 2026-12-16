@@ -21,21 +21,24 @@
         </div>
 
         <template #footer>
-            <button
-                type="button"
-                @click="onOpen"
-                class="px-4 py-2 rounded-xl text-sm font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors"
-            >
-                <i class="bi bi-folder2-open mr-1.5" aria-hidden="true" />Ouvrir
-            </button>
-            <button
-                type="button"
-                @click="onSummarize"
-                :disabled="!!summarizing"
-                class="px-4 py-2 rounded-xl text-sm font-medium bg-(--primary) text-white hover:bg-(--primary)/90 transition-colors disabled:opacity-50"
-            >
-                <i class="bi bi-robot mr-1.5" aria-hidden="true" />Résumer et extraire les tâches
-            </button>
+            <!-- Téléphone : les deux suites empilées en pleine largeur, l'action principale en haut. -->
+            <div class="w-full sm:w-auto flex flex-col-reverse sm:flex-row gap-2 sm:gap-3">
+                <button
+                    type="button"
+                    @click="onOpen"
+                    class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-xl text-sm font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors"
+                >
+                    <i class="bi bi-folder2-open" aria-hidden="true" />Ouvrir
+                </button>
+                <button
+                    type="button"
+                    @click="onSummarize"
+                    :disabled="!!summarizing"
+                    class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-xl text-sm font-medium bg-(--primary) text-white hover:bg-(--primary)/90 transition-colors disabled:opacity-50"
+                >
+                    <i class="bi bi-robot" aria-hidden="true" />Résumer et extraire les tâches
+                </button>
+            </div>
         </template>
     </Popup>
 </template>
