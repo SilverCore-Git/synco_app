@@ -46,7 +46,7 @@
                 >
                     <span class="font-semibold truncate">{{ b.occ.title }}</span>
                     <span v-if="b.height > 40" class="text-[11px] text-(--text2) truncate tabular-nums">
-                        {{ b.range }}<template v-if="b.occ.location"> · {{ b.occ.location }}</template>
+                        {{ b.range }}<template v-if="b.occ.thread?.accessible"> · <i :class="b.occ.thread.type === 'vocal' ? 'bi bi-volume-up' : 'bi bi-hash'"></i>{{ b.occ.thread.name }}</template><template v-if="b.occ.location"> · {{ b.occ.location }}</template>
                     </span>
                 </a>
 

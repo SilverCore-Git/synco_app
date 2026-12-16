@@ -41,6 +41,8 @@ export interface EventForm {
     title: string;
     description: string;
     location: string;
+    /** Salon (texte ou vocal) où se tient l'événement, en plus ou à la place du lieu. */
+    threadId: string | null;
     allDay: boolean;
     color: string | null;
     startDate: string;
@@ -103,6 +105,7 @@ function emptyForm(): EventForm {
         title: '',
         description: '',
         location: '',
+        threadId: null,
         allDay: false,
         color: null,
         startDate: '',
@@ -163,6 +166,7 @@ async function openEventById(orgId: string, eventId: string): Promise<CalendarEv
         title: event.title,
         description: event.description,
         location: event.location,
+        thread: event.thread ?? null,
         startAt: event.startAt,
         endAt: event.endAt,
         allDay: event.allDay,
@@ -183,12 +187,16 @@ function nextSlot(): EventRange {
     return { start, end: new Date(start.getTime() + 60 * 60000), allDay: false };
 }
 
-/** Nouvel événement : un brouillon s'ouvre dans le dock, créé en base dès qu'il a un titre. */
-function openEventDraft(orgId: string, range: EventRange = nextSlot(), title = '') {
+/**
+ * Nouvel événement : un brouillon s'ouvre dans le dock, créé en base dès qu'il a un titre.
+ * `preset.threadId` : planifié depuis un salon, l'événement s'y tient d'office.
+ */
+function openEventDraft(orgId: string, range: EventRange = nextSlot(), title = '', preset: { threadId?: string | null } = {}) {
     const state = newState(orgId, null);
     state.initialRange = range;
     Object.assign(state.form, {
         title,
+        threadId: preset.threadId ?? null,
         allDay: !!range.allDay,
         startDate: dateStr(range.start),
         startTime: timeStr(range.start),
@@ -243,6 +251,7 @@ async function hydrateFromOccurrence(state: EventPanelState) {
         title: occ.title,
         description: occ.description || '',
         location: occ.location || '',
+        threadId: ev?.threadId ?? occ.thread?.id ?? null,
         allDay: occ.allDay,
         color: occ.color,
         startDate: dateStr(start),
@@ -298,6 +307,7 @@ async function saveEvent(state: EventPanelState): Promise<void> {
             title: f.title.trim(),
             description: f.description.trim() || null,
             location: f.location.trim() || null,
+            threadId: f.threadId,
             startAt: f.allDay ? toISO(f.startDate, '00:00') : toISO(f.startDate, f.startTime || '09:00'),
             endAt: f.allDay ? toISO(endDate, '23:59') : toISO(endDate, f.endTime || '10:00'),
             allDay: f.allDay,
