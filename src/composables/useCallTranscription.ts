@@ -369,12 +369,19 @@ export interface RoomBinding {
     /** `transcription` de la réponse de `POST /api/livekit/token`. */
     tokenTranscription?: unknown;
     canManage?: boolean;
+    /** Pourquoi `encrypted` est faux (journal de diagnostic seulement). */
+    unencryptedReason?: string;
 }
+
+// Diagnostic : le bouton « Transcrire l'appel » est simplement masqué quand une condition manque ; ce journal dit laquelle.
+const whyUnavailable = (reason: string, detail?: unknown) =>
+    console.info(`[Transcription] indisponible dans ce salon : ${reason}`, ...(detail === undefined ? [] : [detail]));
 
 async function onRoomConnected(b: RoomBinding) {
     onRoomLeft(false);
     // Invité (sans organisation ni clé de salon) : jamais de transcription.
-    if (!b.orgId || !b.encrypted) return;
+    if (!b.orgId) { whyUnavailable("pas d'organisation (invité)"); return; }
+    if (!b.encrypted) { whyUnavailable(`appel non chiffré de bout en bout (${b.unencryptedReason ?? 'raison inconnue'})`); return; }
     room.value = b.room; boundRoom = b.room;
     orgId.value = b.orgId; threadId.value = b.threadId; spaceId.value = b.spaceId; roomName.value = b.roomName;
     callEncrypted.value = b.encrypted;
@@ -395,11 +402,22 @@ async function onRoomConnected(b: RoomBinding) {
     } catch { /* sans socket, l'état vient du jeton et des relectures */ }
     try {
         const features = await fetchMyFeatures(runtimeDeps().api, b.orgId);
-        policyAllowed.value = features.some(f => f.feature === 'call_transcription' && f.allowed);
-    } catch { policyAllowed.value = false; }
+        const f = features.find(x => x.feature === 'call_transcription');
+        policyAllowed.value = !!f?.allowed;
+        if (!f) whyUnavailable("l'API ne renvoie pas la politique call_transcription (API pas à jour ?)", features.map(x => x.feature));
+        else if (!f.allowed) whyUnavailable("la politique de l'organisation ne vous autorise pas (Paramètres > Sécurité IA)");
+    } catch (e) {
+        policyAllowed.value = false;
+        whyUnavailable('lecture de la politique call_transcription en échec (GET …/ai/feature-policies/me)', e);
+    }
     void loadPrevious();
     const tok = parseTokenTranscription(b.tokenTranscription);
     if (tok) await adopt(tok, tok.consent);
+    if (policyAllowed.value && transcript.value) {
+        console.info(`[Transcription] bouton masqué : une transcription existe déjà dans ce salon (statut ${transcript.value.status}).`);
+    } else if (policyAllowed.value) {
+        console.info('[Transcription] disponible : bouton « Transcrire l\'appel » affiché.');
+    }
 }
 
 function onRoomLeft(signal = true) {

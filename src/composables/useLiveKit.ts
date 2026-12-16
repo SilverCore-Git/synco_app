@@ -521,6 +521,9 @@ function useLiveKit()
             useCallTranscription().onRoomConnected({
                 room: newRoom, orgId: openedOrg.value?.id ?? '', threadId, spaceId, roomName: opts.roomName ?? '',
                 encrypted: isCallE2EE.value && !!e2eeOptions, tokenTranscription: opts.transcription, canManage: opts.canManage,
+                unencryptedReason: !e2eeOptions
+                    ? 'salon sans clé de chiffrement, rejoint en clair'
+                    : !isCallE2EE.value ? 'chiffrement LiveKit non actif pour le participant local' : undefined,
             }).catch((e) => console.error('[Transcription] initialisation :', e));
         } 
         catch (error) 
