@@ -286,16 +286,12 @@
                 @toggleScreenShare="onToggleScreenShare"
                 @toggleDeafen="toggleDeafen(!isDeafened)"
                 @endCall="leaveRoom(props.thread?.id || '', String(route.params.spaceId))"
-                @invite="voiceInviteModalRef?.openModal()"
-                :canTranscribe="canStartTranscription"
                 :transcriptionPanelAvailable="!!transcript || previous.length > 0"
                 :transcriptionPanelOpen="panelOpen"
-                @startTranscription="startTranscription"
                 @togglePanel="togglePanel"
             />
         </div>
 
-        <VoiceInviteModal v-if="props.thread" ref="voiceInviteModalRef" :thread="props.thread" />
 
     </div>
 
@@ -359,7 +355,6 @@ import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import VideoTrack from '../components/common/VideoTrack.vue';
 import CallControls from '@/components/peer/CallControls.vue';
-import VoiceInviteModal from '../components/popup/VoiceInviteModal.vue';
 import VoiceParticipantMenu from '../components/dropdown/VoiceParticipantMenu.vue';
 import type { Thread } from '@/types/types';
 import { openedOrg, user } from '@/assets/var';
@@ -374,7 +369,6 @@ const props = defineProps<{
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
-const voiceInviteModalRef = ref<any>(null);
 
 const orgId = computed(() => String(route.params.orgId || ''));
 const spaceId = computed(() => String(route.params.spaceId || ''));
@@ -404,7 +398,7 @@ const {
     toggleNoiseSuppression
 } = useLiveKit();
 
-const { transcript, previous, panelOpen, canStart: canStartTranscription, start: startTranscription, togglePanel } = useCallTranscription();
+const { transcript, previous, panelOpen, togglePanel } = useCallTranscription();
 
 const userFocused = ref<any>(null);
 const isConnecting = ref(false);

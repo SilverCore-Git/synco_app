@@ -32,6 +32,7 @@
             
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
                 <PinnedMessagesButton v-if="thread && !isVoice" />
+                <VoiceCallMenu v-if="thread && isVoice" :thread="thread" />
                 <UsersBarToggle />
             </div>
 
@@ -120,6 +121,7 @@ import { openedOrg } from '@/assets/var';
 import SpinLoader from '@/components/SpinLoader.vue';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
+import VoiceCallMenu from '@/views/OrgSpace/components/dropdown/VoiceCallMenu.vue';
 
 const route = useRoute();
 

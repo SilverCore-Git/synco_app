@@ -151,7 +151,6 @@
                                 :isCamOn="isCamOn"
                                 :isScreenSharing="isScreenSharing"
                                 :isDeafened="isDeafened"
-                                :showInvite="false"
                                 :switchDevice="switchDevice"
                                 :applyVideoQuality="applyVideoQuality"
                                 @toggleMic="toggleMic"

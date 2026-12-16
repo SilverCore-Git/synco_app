@@ -164,16 +164,7 @@
             </DropDown>
         </div>
 
-        <!-- Transcription de l'appel (salons vocaux chiffrés seulement) -->
-        <button
-            v-if="canTranscribe"
-            @click="emit('startTranscription')"
-            class="rounded-xl w-12 h-12 text-xl bg-(--white)/10 hover:bg-(--white)/20 text-(--white) transition-all"
-            title="Transcrire l'appel"
-            aria-label="Transcrire l'appel"
-        >
-            <i class="bi bi-journal-text" />
-        </button>
+        <!-- Panneau de transcription (le démarrage est dans le menu ⋯ de l'en-tête, VoiceCallMenu.vue) -->
         <button
             v-if="transcriptionPanelAvailable"
             @click="emit('togglePanel')"
@@ -184,16 +175,6 @@
             :aria-pressed="transcriptionPanelOpen"
         >
             <i class="bi bi-layout-sidebar-inset-reverse" />
-        </button>
-
-        <!-- Invite Button -->
-        <button
-            v-if="showInvite"
-            @click="handleInvite"
-            class="rounded-xl w-12 h-12 text-xl bg-(--white)/10 hover:bg-(--white)/20 text-(--white) transition-all"
-            title="Inviter un membre"
-        >
-            <i class="bi bi-person-plus-fill" />
         </button>
 
         <!-- End Call Button -->
@@ -235,29 +216,25 @@ interface Props {
         source: 'camera' | 'screenshare',
         options: { resolution: { width: number; height: number }; frameRate: number }
     ) => void | Promise<void>;
-    showInvite?: boolean;
     // Optionnel : seul useLiveKit.ts (salons vocaux) l'implémente. useSecurePeer.ts
     // (appels privés, WebRTC brut) ne passe pas ces props, donc le bouton reste caché.
     noiseSuppressionEnabled?: boolean;
     toggleNoiseSuppression?: (en: boolean) => void | Promise<void>;
-    // Transcription des appels : seul le salon vocal les passe (jamais les appels privés).
-    canTranscribe?: boolean;
+    // Panneau de transcription : seul le salon vocal le passe (jamais les appels privés). Inviter et transcrire
+    // sont dans le menu ⋯ de l'en-tête du salon (VoiceCallMenu.vue).
     transcriptionPanelAvailable?: boolean;
     transcriptionPanelOpen?: boolean;
 }
 
-const props = withDefaults(defineProps<Props>(), {
-    showInvite: true,
-});
+const props = defineProps<Props>();
 
-const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall', 'invite', 'startTranscription', 'togglePanel']);
+const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall', 'togglePanel']);
 
 const toggleMic = () => emit('toggleMic');
 const toggleCam = () => emit('toggleCam');
 const toggleScreenShare = () => emit('toggleScreenShare');
 const toggleDeafen = () => emit('toggleDeafen');
 const handleEndCall = () => emit('endCall');
-const handleInvite = () => emit('invite');
 
 const prefs = ref(getVoicePrefs());
 const micDevices = ref<MediaDeviceInfo[]>([]);
