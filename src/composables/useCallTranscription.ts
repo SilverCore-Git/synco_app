@@ -20,6 +20,7 @@ import {
     type TranscriptDetail, type TranscriptListItem, type TranscriptState, type TranscriptStatus,
 } from '@/services/callTranscript/api';
 import { ConsentGate } from '@/services/callTranscript/consent';
+import { announcePresence } from '@/services/callTranscript/presence';
 import { TRANSCRIPT_TOPIC, openChannelMessage, sealChannelMessage } from '@/services/callTranscript/channel';
 import type { TranscriptContext } from '@/services/callTranscript/crypto';
 import { VoicePipeline } from '@/services/callTranscript/pipeline';
@@ -74,6 +75,8 @@ let engineRun = 0;
 let socketHandler: ((e: unknown) => void) | null = null;
 let rotationHandler: ((e: unknown) => void) | null = null;
 let boundRoom: Room | null = null;
+/** Transcriptions où la présence de cet appareil est déjà inscrite (I2). */
+const announced = new Set<string>();
 let onLocalTrack: (() => void) | null = null;
 let finalizing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -249,6 +252,18 @@ function stopEngine(resetStatus = true) {
 }
 
 // --- Adoption d'une transcription (jeton, socket, démarrage) --------------------------------------------------------------
+/**
+ * I2 : l'API n'inscrit un participant que sur présence confirmée par LiveKit, accord ou non (le dossier revient à tous
+ * les présents, G10). Sans inscription, `GET /:id` et les segments sont refusés : à faire avant toute lecture d'état.
+ */
+async function ensurePresence(id: string): Promise<void> {
+    if (announced.has(id) || !boundRoom) return;
+    const ok = await announcePresence(() => api.presence(orgId.value, threadId.value, id, true), {
+        stillWanted: () => !!boundRoom,
+    });
+    if (ok) announced.add(id);
+}
+
 async function adopt(state: TranscriptState, consent: ConsentState) {
     if (transcript.value?.transcriptId === state.transcriptId) { transcript.value = state; return; }
     stopEngine();
@@ -261,7 +276,10 @@ async function adopt(state: TranscriptState, consent: ConsentState) {
     gate.reset(state.transcriptId); // rouvre seulement un accord déjà donné ici pour cet appel
     showServerConsent(consent);
     keyring = createTranscriptKeyring(threadId.value, state.transcriptId, me());
-    if (state.status === 'active') panelOpen.value = true;
+    if (state.status === 'active') {
+        panelOpen.value = true;
+        await ensurePresence(state.transcriptId);
+    }
     await refreshDetail();
     await loadHistory();
     if (state.status === 'active' && gate.isOpen()) void startEngine();
@@ -319,6 +337,7 @@ async function onSocketEvent(raw: unknown) {
     if (!e || e.threadId !== threadId.value || typeof e.transcriptId !== 'string') return;
     const t = transcript.value;
     if (e.type === 'started' && t?.transcriptId !== e.transcriptId) {
+        await ensurePresence(e.transcriptId);
         const res = await api.state(orgId.value, threadId.value, e.transcriptId);
         if (res.ok) await adopt(res.value, res.value.participants.find(p => p.userId === me())?.consent ?? 'pending');
         return;
@@ -399,7 +418,7 @@ function onRoomLeft(signal = true) {
         if (rotationHandler) { s.value?.off('thread:key-rotated', rotationHandler); s.value?.off('keys-distributed', rotationHandler); }
         socketHandler = null; rotationHandler = null;
     }).catch(() => {});
-    boundRoom = null; onLocalTrack = null; room.value = null;
+    boundRoom = null; onLocalTrack = null; room.value = null; announced.clear();
     // Départ pendant une transcription : l'API le note ; si c'est le dernier, elle passe en finalisation et CET appareil
     // (qui a les clés) peut écrire le dossier tout de suite.
     if (signal && had && wasActive) {
