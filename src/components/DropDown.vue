@@ -25,10 +25,10 @@
                     v-if="isOpen || show"
                     ref="dropdownContentRef"
                     class="
-                        fixed mt-2 w-56 rounded-xl border border-(--border-color)
+                        fixed mt-2 rounded-xl border border-(--border-color)
                         bg-(--bg) shadow-xl ring-1 ring-(--text)/5 focus:outline-none
                     "
-                    :class="props.contentInerTW || ''"
+                    :class="[widthClass, props.contentInerTW || '']"
                     :style="{ ...getDropdownPosition(), zIndex: props.zIndex ?? 1000 }"
                 >
                     <div class="p-1.5 sdropdown" @click="closeDropdown">
@@ -44,7 +44,7 @@
 
 <script setup lang="ts">
 
-import { ref, onMounted, onUnmounted, reactive, watch, watchEffect } from 'vue';
+import { ref, computed, onMounted, onUnmounted, reactive, watch, watchEffect } from 'vue';
 
 const props = defineProps<{
   align?: 'left' | 'right' | 'mouse' | 'top';
@@ -57,6 +57,13 @@ const props = defineProps<{
   // (ex. 2100) quand ce DropDown s'ouvre depuis l'intérieur d'une Popup.
   zIndex?: number;
 }>();
+
+// Largeur par défaut : 14rem, élargie légèrement (jusqu'à 18rem) si un
+// libellé l'exige, au-delà le texte passe à la ligne. Une largeur imposée
+// via contentInerTW (w-64, !w-80…) reste prioritaire et fixe.
+const widthClass = computed(() =>
+    /(^|\s)!?w-/.test(props.contentInerTW ?? '') ? '' : 'w-max min-w-56 max-w-72'
+);
 
 const triggerRef = ref<HTMLElement | null>(null);
 const dropdownContentRef = ref<HTMLElement | null>(null);
