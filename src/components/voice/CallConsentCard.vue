@@ -90,7 +90,7 @@ watch(() => transcript.value?.transcriptId, () => { more.value = false; });
 }
 
 .consent-card-enter-active { transition: opacity 0.24s ease-out, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.consent-card-leave-active { transition: opacity 0.16s ease-in, transform 0.16s ease-in; }
+.consent-card-leave-active { transition: opacity 0.16s ease-out, transform 0.16s ease-out; }
 .consent-card-enter-from { opacity: 0; transform: translateY(-12px) scale(0.97); }
 .consent-card-leave-to { opacity: 0; transform: translateY(-6px) scale(0.98); }
 </style>

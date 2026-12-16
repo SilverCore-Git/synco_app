@@ -12,8 +12,9 @@ import { useCallTranscription } from '@/composables/useCallTranscription';
 const props = defineProps<{ thread: Thread }>();
 
 const { canStart, busy, start, transcript, previous, panelOpen, togglePanel } = useCallTranscription();
-// Panneau de transcription (Direct / Précédentes) : proposé dès qu'il a quelque chose à montrer.
-const panelAvailable = computed(() => !!transcript.value || previous.value.length > 0);
+// Panneau de transcription (Direct / Précédentes) : proposé dès qu'il a quelque chose à montrer ou à démarrer
+// (même condition que CallTranscriptPanel.vue).
+const panelAvailable = computed(() => !!transcript.value || previous.value.length > 0 || canStart.value);
 
 // Les pop-ups vivent HORS du contenu du menu : montées dedans, elles seraient
 // démontées avec lui au premier clic (cf. ThreadBarDropDown.vue).

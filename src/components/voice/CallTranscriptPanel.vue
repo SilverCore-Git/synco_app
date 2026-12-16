@@ -1,229 +1,206 @@
 <template>
     <Transition name="call-panel" :css="animationsEnabled">
     <aside
-        v-if="panelOpen && (transcript || previous.length)"
+        v-if="panelOpen && available"
         class="
-            z-30 flex flex-col bg-(--bg2) border-(--border-color) text-(--text)
-            fixed inset-x-0 bottom-0 h-[70vh] rounded-t-2xl border-t
-            md:static md:h-auto md:w-80 xl:w-96 md:shrink-0 md:rounded-none md:border-t-0 md:border-l
+            z-30 flex flex-col bg-(--bg3) text-(--text) border-(--border-color)
+            fixed inset-x-0 bottom-0 h-[75vh] rounded-t-2xl border-t shadow-2xl
+            md:static md:h-auto md:w-80 xl:w-96 md:shrink-0 md:rounded-none md:border-t-0 md:border-l md:shadow-none
         "
-        aria-label="Transcription de l'appel"
+        aria-labelledby="tr-title"
     >
-        <header class="shrink-0 flex items-center gap-2 px-4 py-3 border-b border-(--border-color)">
-            <h2 class="text-sm font-semibold flex-1">Transcription</h2>
-            <button type="button" @click="togglePanel()" class="w-7 h-7 rounded-lg text-(--text2) hover:bg-(--text)/10 hover:text-(--text) transition-colors" title="Replier le panneau" aria-label="Replier le panneau">
-                <i class="bi bi-x-lg text-xs" />
+        <div class="md:hidden flex justify-center pt-2 bg-(--bg2) rounded-t-2xl" aria-hidden="true">
+            <span class="w-10 h-1.5 rounded-full bg-(--text)/15" />
+        </div>
+
+        <!-- En-tête : même gabarit que la barre des membres (UsersBar.vue). L'état et la durée, puis Fermer. -->
+        <header class="shrink-0 min-h-14 px-4 flex items-center gap-3 border-b border-(--border-color) bg-(--bg2)">
+            <div class="flex-1 min-w-0">
+                <h2 id="tr-title" class="text-sm font-semibold text-(--text)">Transcription</h2>
+                <p class="flex items-center gap-1.5 text-xs text-(--text2) tabular-nums">
+                    <!-- Point fixe : la pastille en haut de l'appel porte déjà la seule pulsation de l'écran. -->
+                    <span v-if="status === 'active'" class="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+                    <span class="truncate">{{ statusLine }}</span>
+                </p>
+            </div>
+            <button
+                type="button"
+                @click="togglePanel()"
+                class="w-8 h-8 shrink-0 rounded-lg text-(--text) hover:bg-(--text)/5 transition-colors"
+                title="Masquer la transcription"
+                aria-label="Masquer la transcription"
+            >
+                <i class="bi bi-layout-sidebar-inset-reverse" />
             </button>
         </header>
 
-        <div class="shrink-0 flex gap-1 px-3 pt-2" role="tablist">
+        <div class="shrink-0 flex gap-5 px-4 border-b border-(--border-color)" role="tablist" aria-label="Transcription">
             <button
-                v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id"
+                v-for="t in tabs" :key="t.id" type="button" role="tab"
+                :id="`tr-tab-${t.id}`" :aria-selected="tab === t.id" :aria-controls="`tr-pane-${t.id}`"
                 @click="tab = t.id"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
-                :class="tab === t.id ? 'bg-(--text)/10 text-(--text)' : 'text-(--text2) hover:text-(--text)'"
+                class="relative h-10 text-xs font-medium transition-colors"
+                :class="tab === t.id ? 'text-(--text)' : 'text-(--text2) hover:text-(--text)'"
             >
-                {{ t.label }}
+                {{ t.label }}<span v-if="t.count" class="ml-1.5 text-(--text2) tabular-nums">{{ t.count }}</span>
+                <span v-if="tab === t.id" class="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-(--text)" aria-hidden="true" />
             </button>
         </div>
 
-        <section v-if="tab === 'live'" class="flex-1 min-h-0 flex flex-col">
+        <!-- Direct -->
+        <div v-if="tab === 'live'" id="tr-pane-live" role="tabpanel" aria-labelledby="tr-tab-live" class="flex-1 min-h-0 flex flex-col">
 
-            <div v-if="transcript" class="shrink-0 px-4 py-3 text-xs text-(--text2) space-y-2">
-                <template v-if="transcript.status === 'active'">
-                    <p v-if="myConsent === 'accepted'" class="flex items-start gap-2">
-                        <i class="bi mt-0.5" :class="engineStatus === 'unable' || engineStatus === 'error' ? 'bi-exclamation-circle text-amber-500' : 'bi-mic'" aria-hidden="true" />
-                        <span class="flex-1">{{ engineText }}</span>
-                    </p>
-                    <p v-else-if="myConsent === 'refused'">Vous ne transcrivez pas votre voix.</p>
-                    <p v-else>Répondez à la carte pour que votre voix soit transcrite.</p>
-                    <div v-if="engineProgress !== null" class="h-1 rounded-full bg-(--text)/10 overflow-hidden" role="progressbar" :aria-valuenow="engineProgress" aria-valuemin="0" aria-valuemax="100">
-                        <div class="h-full bg-(--primary)" :class="animationsEnabled ? 'transition-[width] duration-500 ease-out' : ''" :style="{ width: engineProgress + '%' }" />
-                    </div>
-                    <button
-                        v-if="myConsent === 'accepted'" type="button" @click="answer(false)"
-                        class="px-3 py-1.5 rounded-lg text-xs font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors"
-                    >
-                        Arrêter de transcrire ma voix
-                    </button>
-                    <button
-                        v-else-if="myConsent === 'refused'" type="button" @click="answer(true)"
-                        class="px-3 py-1.5 rounded-lg text-xs font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors"
-                    >
-                        Reprendre
-                    </button>
-                </template>
-                <ul v-if="notes.length" class="space-y-0.5">
-                    <li v-for="n in notes" :key="n">{{ n }}</li>
-                </ul>
-            </div>
-
-            <div ref="scroller" @scroll.passive="onScroll" class="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3" aria-live="polite">
-                <p v-if="!rows.length" class="py-6 text-center text-xs text-(--text2)">
-                    {{ transcript?.status === 'active' ? 'Les paroles apparaîtront ici dès que quelqu\'un parlera.' : 'Aucune parole transcrite.' }}
+            <!-- Rien à suivre : on démarre d'ici, ou on dit pourquoi on ne peut pas. -->
+            <div v-if="!hasFeed" class="px-4 py-5 space-y-3">
+                <h3 class="text-sm font-medium text-(--text)">Transcrire cet appel</h3>
+                <p class="text-xs text-(--text2) leading-relaxed">
+                    Chaque personne choisit si sa voix est transcrite. Le texte est produit sur chaque appareil, chiffré de bout en bout,
+                    puis rangé dans les fichiers du salon pour les personnes présentes.
                 </p>
-                <article v-for="r in rows" :key="r.key + (r.final ? '' : ':d')" class="flex gap-2.5">
-                    <img :src="avatarOf(r.speakerUserId)" alt="" class="w-7 h-7 rounded-full shrink-0 mt-0.5" />
-                    <div class="min-w-0 flex-1">
-                        <p class="text-[11px] text-(--text2)">
-                            <span class="font-medium text-(--text)">{{ nameOf(r.speakerUserId) }}</span>
-                            <span class="ml-1.5 tabular-nums">{{ clockOf(r) }}</span>
+                <button v-if="canStart" type="button" @click="start()" :disabled="busy" class="tr-btn tr-btn-primary">
+                    <i class="bi bi-record-circle" aria-hidden="true" />Démarrer la transcription
+                </button>
+                <p v-else class="text-xs text-(--text)">{{ cannotStart }}</p>
+                <button v-if="previous.length" type="button" @click="tab = 'previous'" class="block text-xs font-medium text-(--primary) hover:underline">
+                    Voir {{ previous.length > 1 ? `les ${previous.length} transcriptions précédentes` : 'la transcription précédente' }}
+                </button>
+            </div>
+
+            <template v-else>
+                <TranscriptMyVoice v-if="status === 'active'" />
+                <div v-if="status === 'active'" class="mt-3 border-t border-(--border-color)">
+                    <TranscriptPeople />
+                </div>
+                <TranscriptFeed />
+
+                <!-- Pied : l'action qui correspond à l'état de la transcription. -->
+                <footer class="shrink-0 px-4 py-3 border-t border-(--border-color) bg-(--bg2) text-xs">
+                    <div v-if="status === 'active'" class="flex items-center gap-3">
+                        <span class="flex-1 min-w-0 truncate text-(--text2)">Démarrée par {{ nameOf(transcript!.startedBy) }}</span>
+                        <button v-if="canStop" type="button" @click="stop()" :disabled="busy" class="tr-btn tr-btn-danger">
+                            <i class="bi bi-stop-fill" aria-hidden="true" />Arrêter
+                        </button>
+                    </div>
+                    <div v-else-if="status === 'finalizing'" class="flex items-center gap-2">
+                        <i
+                            class="bi shrink-0"
+                            :class="[finalizeStatus === 'error' ? 'bi-exclamation-circle text-amber-500' : 'bi-arrow-repeat text-(--text2)', { 'animate-spin': animationsEnabled && finalizeStatus !== 'error' }]"
+                            aria-hidden="true"
+                        />
+                        <span class="flex-1 min-w-0 text-(--text)">
+                            {{ finalizeStatus === 'error' ? "L'enregistrement dans les fichiers a échoué." : 'Enregistrement dans les fichiers…' }}
+                        </span>
+                        <button v-if="finalizeStatus === 'error'" type="button" @click="retryFinalize()" class="tr-btn">Réessayer</button>
+                    </div>
+                    <div v-else class="space-y-2">
+                        <p class="flex items-center gap-1.5 text-(--text)">
+                            <i class="bi" :class="status === 'lost' ? 'bi-exclamation-circle text-amber-500' : 'bi-check2 text-green-500'" aria-hidden="true" />
+                            {{ status === 'lost' ? "Transcription perdue : aucun appareil ne l'a enregistrée." : 'Enregistrée dans les fichiers du salon.' }}
                         </p>
-                        <p class="text-sm leading-snug break-words" :class="r.final ? 'text-(--text)' : 'text-(--text2) italic'">{{ r.text }}</p>
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <button v-if="folderId" type="button" @click="openFolder(folderId)" class="tr-link">
+                                <i class="bi bi-folder2-open" aria-hidden="true" />Ouvrir
+                            </button>
+                            <button v-if="folderId" type="button" @click="summarize(folderId, transcript!.transcriptId)" :disabled="!!summarizing" class="tr-link">
+                                <i class="bi bi-robot" aria-hidden="true" />{{ summarizing ? 'Ouverture…' : 'Résumer et extraire les tâches' }}
+                            </button>
+                            <button v-if="canStart" type="button" @click="start()" :disabled="busy" class="tr-link">
+                                <i class="bi bi-record-circle" aria-hidden="true" />Nouvelle transcription
+                            </button>
+                        </div>
                     </div>
-                </article>
-            </div>
+                </footer>
+            </template>
+        </div>
 
-            <button
-                v-if="!following" type="button" @click="jumpToLive"
-                class="shrink-0 mx-4 mb-3 px-3 py-1.5 rounded-lg text-xs font-medium bg-(--primary) text-white hover:bg-(--primary)/90 transition-colors"
-            >
-                Revenir au direct
-            </button>
-
-            <div v-if="transcript?.status === 'done' && finalizedFolderId" class="shrink-0 px-4 py-3 border-t border-(--border-color) flex items-center gap-2 text-xs">
-                <span class="flex-1 text-(--text2)">Transcription enregistrée dans les fichiers.</span>
-                <button type="button" @click="openFolder(finalizedFolderId!)" class="px-3 py-1.5 rounded-lg font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors">Ouvrir</button>
-            </div>
-        </section>
-
-        <section v-else class="flex-1 min-h-0 overflow-y-auto px-3 py-3">
-            <p v-if="previousLoading && !previous.length" class="py-6 text-center text-xs text-(--text2)">Chargement…</p>
-            <p v-else-if="!previous.length" class="py-6 text-center text-xs text-(--text2)">
-                Aucune transcription de ce salon à laquelle vous avez participé.
-            </p>
-            <ul v-else class="space-y-2">
-                <li v-for="p in previous" :key="p.transcriptId" class="p-3 rounded-xl border border-(--border-color) bg-(--bg)">
-                    <div class="flex items-center gap-2">
-                        <p class="flex-1 min-w-0 text-sm font-medium truncate">{{ whenOf(p) }}</p>
-                        <span v-if="p.lost" class="px-1.5 h-4 inline-flex items-center rounded-full text-[9px] font-medium bg-amber-500/15 text-amber-400">transcription perdue</span>
-                    </div>
-                    <p class="mt-0.5 text-[11px] text-(--text2)">
-                        {{ p.lost ? "Aucun appareil n'est revenu pour l'enregistrer : les phrases ont été supprimées au bout de 30 jours." : `Démarrée par ${nameOf(p.startedBy)}` }}
-                    </p>
-                    <div v-if="!p.lost && p.folderId" class="mt-2 flex flex-wrap gap-2">
-                        <button type="button" @click="openFolder(p.folderId!)" class="px-3 py-1.5 rounded-lg text-xs font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors">
-                            <i class="bi bi-folder2-open mr-1" aria-hidden="true" />Ouvrir le dossier
-                        </button>
-                        <button type="button" @click="summarize(p)" :disabled="summarizing === p.transcriptId" class="px-3 py-1.5 rounded-lg text-xs font-medium text-(--text) border border-(--border-color) hover:bg-(--text)/5 transition-colors disabled:opacity-50">
-                            <i class="bi bi-robot mr-1 text-(--primary)" aria-hidden="true" />Résumer et extraire les tâches
-                        </button>
-                    </div>
-                </li>
-            </ul>
-        </section>
+        <!-- Précédentes -->
+        <TranscriptHistory v-else id="tr-pane-previous" role="tabpanel" aria-labelledby="tr-tab-previous" />
     </aside>
     </Transition>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
-import { openedOrg, user } from '@/assets/var';
-import { defaultAvatar } from '@/assets/utils/defaultAvatar';
-import { useToast } from '@/composables/useToast';
-import { useAgentDock } from '@/composables/useAgentDock';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
-import type { TranscriptListItem } from '@/services/callTranscript/api';
-import { formatClock, formatDuration, MERGED_FILE_NAME } from '@/services/callTranscript/markdown';
-import { findMergedFile } from '@/services/callTranscript/spaceFiles';
-import { voiceStatusOf, type TranscriptLine } from '@/services/callTranscript/types';
+import TranscriptMyVoice from './transcript/TranscriptMyVoice.vue';
+import TranscriptPeople from './transcript/TranscriptPeople.vue';
+import TranscriptFeed from './transcript/TranscriptFeed.vue';
+import TranscriptHistory from './transcript/TranscriptHistory.vue';
+import { useTranscriptActions } from './transcript/useTranscriptActions';
 
 const {
-    transcript, participants, lines, drafts, previous, previousLoading, panelOpen, myConsent, engineStatus, engineProgress, engineLabel,
-    finalizedFolderId, orgId, spaceId, nameOf, answer, togglePanel,
+    transcript, lines, previous, panelOpen, canStart, canStop, busy, finalizeStatus, finalizedFolderId,
+    callEncrypted, policyAllowed, nameOf, start, stop, retryFinalize, togglePanel,
 } = useCallTranscription();
 const { animationsEnabled } = useMotion();
+const { openFolder, summarize, summarizing } = useTranscriptActions();
 
-const router = useRouter();
-const toast = useToast();
-const TABS = [{ id: 'live', label: 'Direct' }, { id: 'previous', label: 'Précédentes' }] as const;
-const tab = ref<'live' | 'previous'>('live');
+const status = computed(() => transcript.value?.status ?? null);
+/** Le panneau a quelque chose à montrer : une transcription, l'historique, ou la possibilité d'en démarrer une. */
+const available = computed(() => !!transcript.value || previous.value.length > 0 || canStart.value);
+/** Un fil à afficher : la transcription en cours, ou celle qui vient de se terminer ici (ses phrases sont encore là). */
+const hasFeed = computed(() => status.value === 'active' || status.value === 'finalizing' || (!!transcript.value && lines.value.length > 0));
+const folderId = computed(() => (status.value === 'done' ? finalizedFolderId.value ?? transcript.value?.folderId ?? null : null));
 
-const rows = computed<TranscriptLine[]>(() => {
-    const out = [...lines.value];
-    for (const d of Object.values(drafts.value)) out.push(d);
-    return out.sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
-});
+type Tab = 'live' | 'previous';
+const tab = ref<Tab>('live');
+const tabs = computed(() => [
+    { id: 'live' as const, label: 'Direct', count: 0 },
+    { id: 'previous' as const, label: 'Précédentes', count: previous.value.length },
+]);
+// À l'ouverture : le direct s'il y a quelque chose à suivre ou à démarrer, sinon l'historique.
+watch(panelOpen, (o) => { if (o) tab.value = hasFeed.value || canStart.value ? 'live' : 'previous'; }, { immediate: true });
+// Une transcription démarre (ici ou par quelqu'un d'autre) : on la montre.
+watch(() => transcript.value?.transcriptId, (id) => { if (id && status.value === 'active') tab.value = 'live'; });
 
-const engineText = computed(() => {
-    switch (engineStatus.value) {
-        case 'downloading': return engineProgress.value === null ? 'Chargement du modèle vocal…' : `Téléchargement du modèle vocal (${engineProgress.value} %). Il reste ensuite sur cet appareil.`;
-        case 'testing': return "Test de votre appareil…";
-        case 'unable': return 'Votre appareil ne peut pas transcrire votre voix. Les autres personnes le voient.';
-        case 'error': return "Le moteur de transcription n'a pas pu démarrer sur cet appareil.";
-        case 'running': return `Votre voix est transcrite sur cet appareil (${engineLabel.value}).`;
-        default: return 'Préparation de la transcription de votre voix…';
+// --- Durée qui défile, et ligne d'état de l'en-tête ------------------------------------------------------------------------
+const now = ref(Date.now());
+let timer: ReturnType<typeof setInterval> | null = null;
+watch(status, (s) => {
+    if (s === 'active' && !timer) timer = setInterval(() => { now.value = Date.now(); }, 1000);
+    if (s !== 'active' && timer) { clearInterval(timer); timer = null; }
+}, { immediate: true });
+onBeforeUnmount(() => { if (timer) clearInterval(timer); });
+
+const two = (n: number) => String(n).padStart(2, '0');
+const clock = (ms: number) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(s / 3600);
+    return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+};
+const statusLine = computed(() => {
+    const t = transcript.value;
+    switch (status.value) {
+        case 'active': return `En direct · ${clock(now.value - t!.startedAtMs)}`;
+        case 'finalizing': return 'Enregistrement…';
+        case 'done': return t?.endedAtMs ? `Terminée · ${clock(t.endedAtMs - t.startedAtMs)}` : 'Terminée';
+        case 'lost': return 'Perdue';
+        default: return canStart.value ? 'Aucune en cours' : 'Indisponible';
     }
 });
 
-/** Mentions bornées : jamais une ligne par membre de l'org, au plus 8 personnes de l'appel. */
-const notes = computed(() => {
-    const out: string[] = [];
-    let more = 0;
-    for (const p of Object.values(participants.value)) {
-        if (p.userId === user.value?.id) continue;
-        const s = voiceStatusOf(p);
-        const line = s === 'refused' ? `${nameOf(p.userId)} n'a pas souhaité être transcrit` : s === 'device_unable' ? `${nameOf(p.userId)} : voix non transcrite (appareil)` : null;
-        if (!line) continue;
-        if (out.length < 8) out.push(line); else more++;
-    }
-    if (more) out.push(`et ${more} autre${more > 1 ? 's' : ''}`);
-    return out;
+/** Pourquoi on ne peut pas démarrer, dit simplement. */
+const cannotStart = computed(() => {
+    if (status.value === 'finalizing') return "La transcription précédente s'enregistre ; vous pourrez en démarrer une autre dans un instant.";
+    if (!callEncrypted.value) return "Rejoignez l'appel pour démarrer une transcription.";
+    if (!policyAllowed.value) return "Votre organisation n'autorise pas la transcription des appels.";
+    return 'La transcription ne peut pas démarrer pour le moment.';
 });
-
-const avatarOf = (userId: string): string => {
-    const u = openedOrg.value?.members?.find(m => String(m.userId) === userId)?.user;
-    return u?.avatarUrl || defaultAvatar(u?.name || '');
-};
-const clockOf = (l: TranscriptLine): string => (transcript.value ? formatClock(transcript.value.startedAtMs + l.startMs) : '');
-const whenOf = (p: TranscriptListItem): string => {
-    const d = new Date(p.startedAtMs).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    return p.endedAtMs ? `${d} (${formatDuration(p.endedAtMs - p.startedAtMs)})` : d;
-};
-
-// Défilement automatique, suspendu quand on remonte.
-const scroller = ref<HTMLElement | null>(null);
-const following = ref(true);
-const onScroll = () => {
-    const el = scroller.value;
-    if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-};
-const jumpToLive = () => { following.value = true; scroller.value?.scrollTo({ top: scroller.value.scrollHeight }); };
-watch(rows, async () => {
-    if (!following.value) return;
-    await nextTick();
-    scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
-}, { deep: false });
-
-const openFolder = (folderId: string) => {
-    router.push({ name: 'SpaceFiles', params: { orgId: orgId.value, spaceId: spaceId.value }, query: { showView: '1', folderId } });
-};
-
-const summarizing = ref('');
-const summarize = async (p: TranscriptListItem) => {
-    if (!p.folderId || summarizing.value) return;
-    summarizing.value = p.transcriptId;
-    try {
-        const file = await findMergedFile(spaceId.value, p.folderId, MERGED_FILE_NAME);
-        if (!file) { toast.show("La transcription complète est introuvable dans les fichiers", 'error'); return; }
-        // Une conversation Synco AI avec le fichier joint ; les tâches passent par les outils habituels et leur carte de plan.
-        useAgentDock().openConversation({
-            orgId: orgId.value,
-            title: 'Résumé de la transcription',
-            context: { kind: 'file', id: file.id, name: file.originalName, spaceId: spaceId.value, detail: 'Transcription d\'appel' },
-            prompt: 'Résume cette transcription d\'appel, puis propose les tâches à créer.',
-        });
-    } catch {
-        toast.show("Impossible d'ouvrir la conversation", 'error');
-    } finally {
-        summarizing.value = '';
-    }
-};
 </script>
 
 <style scoped>
+@reference "@/style.css";
+
+.tr-btn {
+    @apply inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors disabled:opacity-50;
+}
+.tr-btn-primary { @apply bg-(--primary) text-white hover:bg-(--primary)/90; }
+.tr-btn-danger { @apply text-red-500 bg-red-500/10 hover:bg-red-500/20; }
+.tr-link {
+    @apply inline-flex items-center gap-1.5 text-xs font-medium text-(--text) hover:text-(--primary) transition-colors disabled:opacity-50;
+}
+
 /* Comme les barres de Synco (threads-bar, slide-in-right-20) : pas de fondu, la barre glisse hors de l'écran et
    la place qu'elle occupait se replie (marge négative = sa largeur), l'appel reprend la largeur en même temps.
    Téléphone : la feuille du bas descend. */

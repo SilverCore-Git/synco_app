@@ -23,12 +23,12 @@ const props = defineProps<{ userId: string }>();
 const { transcript, participants } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 
-const LABEL: Record<VoiceStatus, string> = { transcribed: 'transcrit', refused: 'refusé', pending: 'en attente', device_unable: 'non transcrit (appareil)' };
+const LABEL: Record<VoiceStatus, string> = { transcribed: 'transcrit', refused: 'non transcrit', pending: 'en attente', device_unable: 'non transcrit (appareil)' };
 const TITLE: Record<VoiceStatus, string> = {
-    transcribed: 'Sa voix est transcrite sur son appareil', refused: "N'a pas souhaité être transcrit", pending: "N'a pas encore répondu",
+    transcribed: 'Sa voix est transcrite sur son appareil', refused: "Sa voix n'est pas transcrite (refus ou pause)", pending: "N'a pas encore répondu",
     device_unable: 'Son appareil ne peut pas transcrire sa voix',
 };
-const ICON: Record<VoiceStatus, string> = { transcribed: 'bi-check2', refused: 'bi-x', pending: 'bi-hourglass-split', device_unable: 'bi-cpu' };
+const ICON: Record<VoiceStatus, string> = { transcribed: 'bi-check2', refused: 'bi-mic-mute', pending: 'bi-hourglass-split', device_unable: 'bi-cpu' };
 const CLASS: Record<VoiceStatus, string> = {
     transcribed: 'bg-green-500/15 text-green-400', refused: 'bg-(--text)/15 text-(--text2)',
     pending: 'bg-amber-500/15 text-amber-400', device_unable: 'bg-(--text)/15 text-(--text2)',
@@ -43,6 +43,6 @@ const status = computed<VoiceStatus | null>(() => {
 
 <style scoped>
 .voice-pill-enter-active { transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
-.voice-pill-leave-active { transition: opacity 0.12s ease-in, transform 0.12s ease-in; }
+.voice-pill-leave-active { transition: opacity 0.12s ease-out, transform 0.12s ease-out; }
 .voice-pill-enter-from, .voice-pill-leave-to { opacity: 0; transform: scale(0.85); }
 </style>

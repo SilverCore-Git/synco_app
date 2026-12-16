@@ -113,11 +113,11 @@ watch(() => transcript.value?.transcriptId, () => { open.value = false; });
 // Une erreur d'enregistrement se montre d'elle-même : il y a une action à faire.
 watch(finalizeStatus, (s) => { if (s === 'error') open.value = true; });
 
-const COUNT_META: Array<{ status: VoiceStatus; label: string; icon: string }> = [
-    { status: 'transcribed', label: 'transcrits', icon: 'bi-check2 text-green-400' },
-    { status: 'pending', label: 'en attente', icon: 'bi-hourglass-split text-amber-400' },
-    { status: 'refused', label: 'refusés', icon: 'bi-x' },
-    { status: 'device_unable', label: 'sans transcription', icon: 'bi-cpu' },
+const COUNT_META: Array<{ status: VoiceStatus; one: string; many: string; icon: string }> = [
+    { status: 'transcribed', one: 'transcrit', many: 'transcrits', icon: 'bi-check2 text-green-400' },
+    { status: 'pending', one: 'en attente', many: 'en attente', icon: 'bi-hourglass-split text-amber-400' },
+    { status: 'refused', one: 'non transcrit', many: 'non transcrits', icon: 'bi-mic-mute' },
+    { status: 'device_unable', one: 'appareil incompatible', many: 'appareils incompatibles', icon: 'bi-cpu' },
 ];
 const counts = computed(() => {
     const n: Partial<Record<VoiceStatus, number>> = {};
@@ -125,12 +125,12 @@ const counts = computed(() => {
         const s = voiceStatusOf(p);
         n[s] = (n[s] ?? 0) + 1;
     }
-    return COUNT_META.filter(m => n[m.status]).map(m => ({ ...m, n: n[m.status]! }));
+    return COUNT_META.filter(m => n[m.status]).map(m => ({ ...m, n: n[m.status]!, label: n[m.status]! > 1 ? m.many : m.one }));
 });
 </script>
 
 <style scoped>
 .call-chip-enter-active { transition: opacity 0.22s ease-out, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.call-chip-leave-active { transition: opacity 0.16s ease-in, transform 0.16s ease-in; }
+.call-chip-leave-active { transition: opacity 0.16s ease-out, transform 0.16s ease-out; }
 .call-chip-enter-from, .call-chip-leave-to { opacity: 0; transform: translateY(-8px) scale(0.96); }
 </style>
