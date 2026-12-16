@@ -29,8 +29,13 @@ export function createSpaceFiles(opts: { spaceId: string; orgId: string; threadI
             folders.push(created);
             return created.id;
         },
-        async createFolder(name, parentId) {
-            return (await createFolderRequest(opts.spaceId, opts.orgId, name, parentId)).id;
+        async clearFolder(folderId) {
+            // Listing frais (pas celui mis en cache) : les restes d'une tentative interrompue viennent d'être écrits.
+            const { files } = await fetchSpaceListing(opts.spaceId);
+            for (const f of files.filter(x => x.folderId === folderId)) {
+                const res = await sfetch(`/api/cdn/${encodeURIComponent(f.id)}`, { method: 'DELETE' });
+                if (!res.ok && res.status !== 404) throw new Error(`clear_${res.status}`);
+            }
         },
         async uploadText(name, content, folderId) {
             const file = new File([content], name, { type: 'text/markdown' });

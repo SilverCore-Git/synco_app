@@ -17,19 +17,21 @@ import { voiceStatusOf } from './types';
 export interface FinalizerFiles {
     /** Dossier de ce nom sous `parentId` (`null` : racine de l'espace) ; créé s'il n'existe pas. */
     findOrCreateFolder(name: string, parentId: string | null): Promise<string>;
-    /** Nouveau dossier (toujours créé). */
-    createFolder(name: string, parentId: string): Promise<string>;
+    /** Supprime les fichiers déjà présents dans le dossier de l'appel (restes périmés d'une tentative interrompue). */
+    clearFolder(folderId: string): Promise<void>;
     /** Dépose un fichier texte, chiffré sous la ThreadKey du salon (la clé du salon prime sur celle de l'espace). */
     uploadText(name: string, content: string, folderId: string): Promise<void>;
 }
 
 export interface FinalizerDeps {
-    api: Pick<CallTranscriptApi, 'state' | 'segments' | 'claimFinalizer' | 'finalize'>;
+    api: Pick<CallTranscriptApi, 'state' | 'segments' | 'claimFinalizer' | 'folder' | 'finalize'>;
     keys: TranscriptKeyring;
     files: FinalizerFiles;
     ctx: TranscriptContext & { roomName: string; spaceName: string; selfId: string };
     nameOf: (userId: string) => string;
     now?: () => number;
+    /** Période de renouvellement du bail pendant l'écriture (le bail dure 5 min). */
+    renewEveryMs?: number;
 }
 
 export type FinalizeOutcome =
@@ -37,6 +39,7 @@ export type FinalizeOutcome =
     | { kind: 'not_finalizer' }
     | { kind: 'error'; code: string };
 
+export const LEASE_RENEW_MS = 2 * 60_000;
 const MAX_PAGES = 60; // 20 000 segments au plus, 500 par page
 const RETRY_CODES = new Set(['key_rotated', 'key_rotation_required', 'folder_invalid']);
 
@@ -88,9 +91,11 @@ function speakersOf(detail: TranscriptDetail, nameOf: (id: string) => string): S
     }));
 }
 
+/** Le bail est-il perdu pour de bon ? (une coupure réseau passagère ne le prouve pas) */
+const leaseGone = (code: string): boolean => code !== 'network' && code !== 'api_error' && code !== 'bad_response';
+
 async function attempt(deps: FinalizerDeps): Promise<FinalizeOutcome> {
-    const { ctx, api, keys, files } = deps;
-    const now = deps.now ?? Date.now;
+    const { ctx, api } = deps;
 
     const state = await api.state(ctx.orgId, ctx.threadId, ctx.transcriptId);
     if (!state.ok) return { kind: 'error', code: state.code };
@@ -102,9 +107,31 @@ async function attempt(deps: FinalizerDeps): Promise<FinalizeOutcome> {
     const lease = await api.claimFinalizer(ctx.orgId, ctx.threadId, ctx.transcriptId);
     if (!lease.ok) return lease.code === 'lease_held' ? { kind: 'not_finalizer' } : { kind: 'error', code: lease.code };
 
+    // Le bail (5 min) est renouvelé pendant toute la lecture et l'écriture ; s'il est perdu, on s'arrête là : un autre
+    // appareil reprend, réutilise le même dossier et remplace les fichiers.
+    let lost: string | null = null;
+    const timer = setInterval(() => {
+        void api.claimFinalizer(ctx.orgId, ctx.threadId, ctx.transcriptId).then((r) => {
+            if (!r.ok && leaseGone(r.code)) lost = r.code;
+        }, () => { /* coupure passagère : au prochain tour */ });
+    }, deps.renewEveryMs ?? LEASE_RENEW_MS);
+    try {
+        return await writeFolder(deps, detail, () => lost);
+    } finally {
+        clearInterval(timer);
+    }
+}
+
+const stopped = (code: string): FinalizeOutcome => (code === 'lease_held' || code === 'not_finalizer' ? { kind: 'not_finalizer' } : { kind: 'error', code });
+
+async function writeFolder(deps: FinalizerDeps, detail: TranscriptDetail, lostCode: () => string | null): Promise<FinalizeOutcome> {
+    const { ctx, api, keys, files } = deps;
+    const now = deps.now ?? Date.now;
+
     const read = await readAll(deps);
     if (!read.ok) return { kind: 'error', code: read.code };
     const { utterances } = read.value;
+    if (lostCode()) return stopped(lostCode()!);
 
     const speakers = speakersOf(detail, deps.nameOf);
     const meta: CallMeta = {
@@ -117,22 +144,38 @@ async function attempt(deps: FinalizerDeps): Promise<FinalizeOutcome> {
         endedByName: detail.endedBy ? deps.nameOf(detail.endedBy) : null,
     };
 
-    // Dossiers : `Transcriptions d'appels` / `<salon>` (ordinaires, créés au besoin) puis le dossier de l'appel (neuf).
+    // Parents ordinaires (`Transcriptions d'appels` / `<salon>`), puis le dossier de l'appel : créé PAR L'API avec les droits
+    // des participants déjà posés (jamais ouvert à l'espace), et rendu tel quel à chaque reprise.
     const root = await files.findOrCreateFolder(ROOT_FOLDER_NAME, null);
     const room = await files.findOrCreateFolder(safeName(ctx.roomName), root);
-    const folderId = await files.createFolder(callFolderName(meta), room);
+    const created = await api.folder(ctx.orgId, ctx.threadId, ctx.transcriptId, { parentId: room, name: callFolderName(meta), keyVersion: (await keys.current()).version });
+    if (!created.ok) return stopped(created.code);
+    const folderId = created.value.folderId;
+    // Reprise : ce que la tentative précédente a laissé est périmé (autre version de clé, autre contenu).
+    await files.clearFolder(folderId);
+    if (lostCode()) return stopped(lostCode()!);
 
     const nameOf = deps.nameOf;
-    await files.uploadText(INFO_FILE_NAME, buildInfoMarkdown(meta, speakers, utterances, id => engineOfSpeaker(utterances, id)), folderId);
-    await files.uploadText(MERGED_FILE_NAME, buildMergedMarkdown(meta, utterances, nameOf), folderId);
-    const used = new Set<string>();
-    for (const s of speakers.filter(x => x.status === 'transcribed')) {
-        // Deux personnes de même nom : le second fichier porte un suffixe, jamais d'écrasement.
-        let name = speakerFileName(s.name);
-        for (let n = 2; used.has(name); n++) name = speakerFileName(`${s.name} (${n})`);
-        used.add(name);
-        await files.uploadText(name, buildSpeakerMarkdown(meta, s, utterances), folderId);
+    const put = async (name: string, content: string) => {
+        if (lostCode()) throw new LeaseLost(lostCode()!);
+        await files.uploadText(name, content, folderId);
+    };
+    try {
+        await put(INFO_FILE_NAME, buildInfoMarkdown(meta, speakers, utterances, id => engineOfSpeaker(utterances, id)));
+        await put(MERGED_FILE_NAME, buildMergedMarkdown(meta, utterances, nameOf));
+        const used = new Set<string>();
+        for (const s of speakers.filter(x => x.status === 'transcribed')) {
+            // Deux personnes de même nom : le second fichier porte un suffixe, jamais d'écrasement.
+            let name = speakerFileName(s.name);
+            for (let n = 2; used.has(name); n++) name = speakerFileName(`${s.name} (${n})`);
+            used.add(name);
+            await put(name, buildSpeakerMarkdown(meta, s, utterances));
+        }
+    } catch (e) {
+        if (e instanceof LeaseLost) return stopped(e.code);
+        throw e;
     }
+    if (lostCode()) return stopped(lostCode()!);
 
     // Les fichiers viennent d'être chiffrés sous la version COURANTE : c'est elle que l'API compare.
     const { version } = await keys.current();
@@ -141,7 +184,12 @@ async function attempt(deps: FinalizerDeps): Promise<FinalizeOutcome> {
     return { kind: 'done', folderId };
 }
 
-/** Une reprise si la clé du salon a changé pendant l'écriture (le dossier abandonné reste, vide de droits). */
+class LeaseLost extends Error {
+    readonly code: string;
+    constructor(code: string) { super(code); this.code = code; }
+}
+
+/** Une reprise si la clé du salon a changé pendant l'écriture (l'API rend le même dossier, ses fichiers périmés sont remplacés). */
 export async function finalizeTranscript(deps: FinalizerDeps): Promise<FinalizeOutcome> {
     let out = await attempt(deps);
     if (out.kind === 'error' && RETRY_CODES.has(out.code)) {

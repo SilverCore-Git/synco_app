@@ -140,6 +140,12 @@ export const callTranscriptApi = {
         }),
     claimFinalizer: (orgId: string, threadId: string, id: string) =>
         call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/finalizer`, {}, (j) => (isObj(j) ? { segmentCount: typeof j.segmentCount === 'number' ? j.segmentCount : 0 } : null)),
+    /**
+     * Dossier de l'appel, créé PAR L'API sous `parentId` (le salon) avec les droits des participants déjà posés ; idempotent :
+     * un second appel (reprise) rend le même dossier, le nom est alors ignoré. Réservé au finaliseur au bail valide.
+     */
+    folder: (orgId: string, threadId: string, id: string, body: { parentId: string; name: string; keyVersion: number }) =>
+        call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/folder`, body, (j) => (isObj(j) && typeof j.folderId === 'string' && j.folderId ? { folderId: j.folderId } : null)),
     finalize: (orgId: string, threadId: string, id: string, folderId: string, keyVersion: number) =>
         call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/finalize`, { folderId, keyVersion }, nothing),
 };

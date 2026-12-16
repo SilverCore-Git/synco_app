@@ -9,7 +9,7 @@ const ctx: TranscriptContext & { roomName: string; spaceName: string; selfId: st
 };
 const start = new Date(2026, 11, 15, 10, 42, 0).getTime();
 
-async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string } = {}) {
+async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string; finalizeErrorOnce?: string; renewCode?: string; uploadMs?: number } = {}) {
     const trk = await Promise.all([1, 2].map(n => deriveTranscriptKey(Uint8Array.from({ length: 32 }, (_, i) => i + n), ctx.threadId, ctx.transcriptId)));
     const keys: TranscriptKeyring = {
         current: async () => ({ key: trk[1]!, version: 2 }),
@@ -34,6 +34,9 @@ async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string } = {
     const log: string[] = [];
     const uploaded: Array<{ name: string; content: string; folderId: string }> = [];
     const folders: Array<{ name: string; parent: string | null }> = [];
+    const folderCalls: Array<{ parentId: string; name: string; keyVersion: number }> = [];
+    let claims = 0;
+    let once = opts.finalizeErrorOnce;
     const ok = <T>(value: T): ApiResult<T> => ({ ok: true, value });
     const deps: FinalizerDeps = {
         ctx,
@@ -42,17 +45,30 @@ async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string } = {
         now: () => start + 36 * 60000,
         api: {
             state: async () => ok(detail),
-            claimFinalizer: async () => { log.push('claim'); return opts.lease === 'held' ? { ok: false, status: 409, code: 'lease_held' } : ok({ segmentCount: 3 }); },
+            claimFinalizer: async () => {
+                log.push('claim');
+                if (opts.lease === 'held') return { ok: false, status: 409, code: 'lease_held' };
+                if (++claims > 1 && opts.renewCode) return { ok: false, status: 409, code: opts.renewCode };
+                return ok({ segmentCount: 3 });
+            },
+            folder: async (_o, _t, _i, body) => { log.push('folder'); folderCalls.push(body); return ok({ folderId: 'f:call' }); },
             segments: async (_o, _t, _i, after) => { log.push(`segments:${after ?? 0}`); return after === undefined ? ok({ segments: all.slice(0, 2), next: 2 }) : ok({ segments: all.slice(2), next: null }); },
-            finalize: async (_o, _t, _i, folderId, v) => { log.push(`finalize:${folderId}:v${v}`); return opts.finalizeError ? { ok: false, status: 409, code: opts.finalizeError } : ok(true as const); },
+            finalize: async (_o, _t, _i, folderId, v) => {
+                log.push(`finalize:${folderId}:v${v}`);
+                if (once) { const code = once; once = undefined; return { ok: false, status: 409, code }; }
+                return opts.finalizeError ? { ok: false, status: 409, code: opts.finalizeError } : ok(true as const);
+            },
         },
         files: {
             findOrCreateFolder: async (name, parent) => { folders.push({ name, parent }); return `f:${name}`; },
-            createFolder: async (name, parent) => { folders.push({ name, parent }); return 'f:call'; },
-            uploadText: async (name, content, folderId) => { log.push(`upload:${name}`); uploaded.push({ name, content, folderId }); },
+            clearFolder: async (folderId) => { log.push(`clear:${folderId}`); },
+            uploadText: async (name, content, folderId) => {
+                if (opts.uploadMs) await new Promise(r => setTimeout(r, opts.uploadMs));
+                log.push(`upload:${name}`); uploaded.push({ name, content, folderId });
+            },
         },
     };
-    return { deps, log, uploaded, folders };
+    return { deps, log, uploaded, folders, folderCalls };
 }
 
 describe('finalisation du dossier de l’appel', () => {
@@ -60,11 +76,11 @@ describe('finalisation du dossier de l’appel', () => {
         const w = await world();
         const out = await finalizeTranscript(w.deps);
         expect(out).toEqual({ kind: 'done', folderId: 'f:call' });
-        expect(w.folders.map(f => f.name)).toEqual([
-            "Transcriptions d'appels", 'Point budget', "Transcription de l'appel — Point budget — 15-12-2026, 10h42 → 11h17 (35 min)",
-        ]);
+        // Parents ordinaires seulement : le dossier de l'appel est créé par l'API (avec ses droits), sous le salon.
+        expect(w.folders.map(f => f.name)).toEqual(["Transcriptions d'appels", 'Point budget']);
         expect(w.folders[0]!.parent).toBeNull();
         expect(w.folders[1]!.parent).toBe("f:Transcriptions d'appels");
+        expect(w.folderCalls).toEqual([{ parentId: 'f:Point budget', name: "Transcription de l'appel — Point budget — 15-12-2026, 10h42 → 11h17 (35 min)", keyVersion: 2 }]);
         // Informations + fusionnée + un fichier par personne TRANSCRITE (pas c qui a refusé, pas d sans réponse).
         expect(w.uploaded.map(u => u.name)).toEqual(["Informations de l'appel.md", 'Transcription complète.md', 'Transcription — Marie Dupont.md', 'Transcription — Paul.md']);
         expect(w.uploaded.every(u => u.folderId === 'f:call')).toBe(true);
@@ -101,5 +117,37 @@ describe('finalisation du dossier de l’appel', () => {
         await finalizeTranscript(w.deps);
         const names = w.uploaded.map(u => u.name).filter(n => n.startsWith('Transcription — '));
         expect(new Set(names).size).toBe(names.length);
+    });
+
+    test('le dossier vient de l\'API avant toute écriture ; les restes périmés sont supprimés d\'abord', async () => {
+        const w = await world();
+        await finalizeTranscript(w.deps);
+        expect(w.log.indexOf('folder')).toBeGreaterThan(w.log.indexOf('segments:2'));
+        expect(w.log.indexOf('folder')).toBeLessThan(w.log.indexOf('clear:f:call'));
+        expect(w.log.indexOf('clear:f:call')).toBeLessThan(w.log.findIndex(l => l.startsWith('upload:')));
+    });
+
+    test('reprise après rotation : même dossier, vidé puis rempli de nouveau', async () => {
+        const w = await world({ finalizeErrorOnce: 'key_rotated' });
+        expect(await finalizeTranscript(w.deps)).toEqual({ kind: 'done', folderId: 'f:call' });
+        expect(w.log.filter(l => l === 'folder').length).toBe(2);
+        expect(w.log.filter(l => l === 'clear:f:call').length).toBe(2);
+        expect(w.uploaded.length).toBe(8); // 4 fichiers, deux fois
+        expect(w.uploaded.every(u => u.folderId === 'f:call')).toBe(true);
+    });
+
+    test('le bail est renouvelé pendant l\'écriture', async () => {
+        const w = await world({ uploadMs: 30 });
+        w.deps.renewEveryMs = 10;
+        await finalizeTranscript(w.deps);
+        expect(w.log.filter(l => l === 'claim').length).toBeGreaterThan(2);
+    });
+
+    test('bail perdu pendant l\'écriture : on s\'arrête sans finaliser', async () => {
+        const w = await world({ uploadMs: 30, renewCode: 'not_finalizer' });
+        w.deps.renewEveryMs = 10;
+        expect(await finalizeTranscript(w.deps)).toEqual({ kind: 'not_finalizer' });
+        expect(w.log.some(l => l.startsWith('finalize'))).toBe(false);
+        expect(w.uploaded.length).toBeLessThan(4);
     });
 });
