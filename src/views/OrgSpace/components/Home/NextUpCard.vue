@@ -15,7 +15,7 @@
             <div class="min-w-0">
                 <h2 class="next-title">{{ next.title }}</h2>
                 <p class="text-sm text-(--text2) truncate tabular-nums mt-0.5">
-                    {{ timeRange }}<template v-if="metaLine"> · {{ metaLine }}</template>
+                    {{ timeRange }}<template v-if="eventThread"> · <i :class="eventThreadIcon"></i> {{ eventThread.name }}</template><template v-if="metaLine"> · {{ metaLine }}</template>
                 </p>
             </div>
             <div class="flex items-center justify-between gap-3 flex-wrap">
@@ -34,9 +34,18 @@
                         class="-ml-2 w-7 h-7 rounded-full border-2 border-(--bg2) bg-(--bg3) text-[11px] font-bold text-(--text2) grid place-items-center"
                     >+{{ extraAttendees }}</span>
                 </div>
-                <a :href="router.resolve(eventLink).href" class="next-btn" @click.prevent="next && openEvent(orgId!, next)">
-                    Voir l'évènement
-                </a>
+                <div class="flex items-center gap-2">
+                    <a :href="router.resolve(eventLink).href" class="next-btn" @click.prevent="next && openEvent(orgId!, next)">
+                        Voir l'évènement
+                    </a>
+                    <!-- L'évènement se tient dans un salon : y aller d'ici -->
+                    <button v-if="eventThread?.option && joinNow" class="next-join" @click="goToEventThread(eventThread)">
+                        <i class="bi bi-headset"></i> Rejoindre
+                    </button>
+                    <button v-else-if="eventThread?.option" class="next-btn" @click="goToEventThread(eventThread, { join: false })">
+                        Ouvrir le salon
+                    </button>
+                </div>
             </div>
         </template>
 
@@ -100,6 +109,7 @@ import { openedOrg } from '@/assets/var';
 import { useVoicePresence } from '@/composables/useVoicePresence';
 import { useEventPanels } from '@/composables/useEventPanels';
 import { joinVoiceThread } from '@/composables/useVoiceJoin';
+import { useEventThread } from '@/composables/useEventThread';
 import type { OccurrenceInstance } from '@/types/agenda';
 import type { Thread } from '@/types/types';
 
@@ -170,6 +180,20 @@ const metaLine = computed(() => {
     if (n > 0) parts.push(`${n} participant${n > 1 ? 's' : ''}`);
     return parts.join(' · ');
 });
+
+// --- Salon de l'évènement ---
+// « Rejoindre » ne s'affiche qu'à l'approche d'un salon vocal (15 min avant,
+// et pendant) ; avant, ou pour un salon texte, on ouvre simplement le salon.
+
+const { describeEventThread, goToEventThread } = useEventThread();
+const eventThread = computed(() => describeEventThread(props.next?.thread));
+const eventThreadIcon = computed(() =>
+    !eventThread.value?.accessible ? 'bi bi-lock' : eventThread.value.type === 'vocal' ? 'bi bi-volume-up' : 'bi bi-hash'
+);
+const joinNow = computed(() =>
+    eventThread.value?.type === 'vocal' && !!props.next && !props.next.allDay
+    && props.now >= startMs.value - 15 * 60_000 && props.now < endMs.value
+);
 
 // Clic : l'évènement s'ouvre dans le dock (useEventPanels). Le lien vers
 // l'agenda (?eventId=, même chemin que les notifications) reste pour
