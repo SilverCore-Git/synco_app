@@ -85,7 +85,7 @@ export class SegmentUploader {
 
     private async sendOne(p: Pending): Promise<'sent' | 'dropped' | 'held'> {
         const expired = this.now() - p.since > this.holdMs;
-        let payload: TranscriptPayload = { v: 1, text: p.u.text, lang: p.u.lang, startMs: p.u.startMs, endMs: p.u.endMs };
+        let payload: TranscriptPayload = { v: 1, text: p.u.text, lang: p.u.lang, startMs: p.u.startMs, endMs: p.u.endMs, ...(p.u.engine ? { engine: p.u.engine } : {}) };
         if (expired || p.gapNext) {
             // Délai dépassé : le texte est abandonné, seul l'intervalle perdu est consigné.
             payload = { v: 1, text: '', lang: p.u.lang, startMs: p.u.startMs, endMs: p.u.endMs, gap: true };

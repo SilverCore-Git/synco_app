@@ -48,4 +48,6 @@ export interface LocalUtterance {
     lang: string;
     startMs: number;
     endMs: number;
+    /** Moteur de l'appareil (« Whisper base, WASM »), joint aux phrases définitives envoyées à l'API. */
+    engine?: string;
 }
