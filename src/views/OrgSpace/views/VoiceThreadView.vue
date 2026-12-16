@@ -293,10 +293,7 @@
             />
         </div>
 
-
     </div>
-
-    <CallTranscriptPanel />
 
     </div>
 
@@ -351,7 +348,6 @@ import { joinVoiceThread } from '@/composables/useVoiceJoin';
 import CallE2EEBadge from '@/components/voice/CallE2EEBadge.vue';
 import CallTranscriptBanner from '@/components/voice/CallTranscriptBanner.vue';
 import CallConsentCard from '@/components/voice/CallConsentCard.vue';
-import CallTranscriptPanel from '@/components/voice/CallTranscriptPanel.vue';
 import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
 import VideoTrack from '../components/common/VideoTrack.vue';
 import CallControls from '@/components/peer/CallControls.vue';

@@ -1,20 +1,18 @@
 <script setup lang="ts">
 
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import type { Thread } from '@/types/types';
 import DropDown from '@/components/DropDown.vue';
 import VoiceInviteModal from '../popup/VoiceInviteModal.vue';
 import InviteLinkModal from '../popup/InviteLinkModal.vue';
+import TranscriptPanelToggle from '@/components/voice/TranscriptPanelToggle.vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 
 // Actions ponctuelles du salon vocal (inviter, liens d'invitation, transcrire), rangées dans l'en-tête du salon
 // pour que la barre de contrôles ne garde que ce qui sert en continu (micro, caméra, écran…).
 const props = defineProps<{ thread: Thread }>();
 
-const { canStart, busy, start, transcript, previous, panelOpen, togglePanel } = useCallTranscription();
-// Panneau de transcription (Direct / Précédentes) : proposé dès qu'il a quelque chose à montrer ou à démarrer
-// (même condition que CallTranscriptPanel.vue).
-const panelAvailable = computed(() => !!transcript.value || previous.value.length > 0 || canStart.value);
+const { canStart, busy, start } = useCallTranscription();
 
 // Les pop-ups vivent HORS du contenu du menu : montées dedans, elles seraient
 // démontées avec lui au premier clic (cf. ThreadBarDropDown.vue).
@@ -25,18 +23,7 @@ const linksModal = ref<InstanceType<typeof InviteLinkModal> | null>(null);
 
 <template>
 
-    <button
-        v-if="panelAvailable"
-        type="button"
-        @click="togglePanel()"
-        class="p-1 hover:text-(--text) transition-colors"
-        :class="panelOpen ? 'text-(--text)' : ''"
-        :title="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
-        :aria-label="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
-        :aria-pressed="panelOpen"
-    >
-        <i class="bi bi-layout-sidebar-inset-reverse" />
-    </button>
+    <TranscriptPanelToggle />
 
     <DropDown align="right" contentInerTW="!w-60">
 

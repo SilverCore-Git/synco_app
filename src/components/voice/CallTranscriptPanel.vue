@@ -1,20 +1,29 @@
 <template>
-    <Transition name="call-panel" :css="animationsEnabled">
+    <Transition name="fade">
+        <div
+            v-if="shown && isLittleScreen"
+            @click="togglePanel()"
+            class="fixed inset-0 z-[51] bg-black/60 backdrop-blur-sm"
+            aria-hidden="true"
+        />
+    </Transition>
+
+    <Transition :name="isLittleScreen ? 'call-panel-sheet' : 'call-panel-side'" :css="animationsEnabled">
     <aside
-        v-if="panelOpen && available"
-        class="
-            z-30 flex flex-col bg-(--bg3) text-(--text) border-(--border-color)
-            fixed inset-x-0 bottom-0 h-[75vh] rounded-t-2xl border-t shadow-2xl
-            md:static md:h-auto md:w-80 xl:w-96 md:shrink-0 md:rounded-none md:border-t-0 md:border-l md:shadow-none
-        "
+        v-if="shown"
+        class="flex flex-col bg-(--bg3) text-(--text) border-(--border-color)"
+        :class="isLittleScreen
+            ? 'fixed inset-x-0 bottom-0 z-[52] h-[75vh] rounded-t-2xl border-t shadow-2xl'
+            : ['relative h-full w-80 xl:w-96 shrink-0 border-l', isDesktopApp() ? 'border-t' : '']"
         aria-labelledby="tr-title"
     >
-        <div class="md:hidden flex justify-center pt-2 bg-(--bg2) rounded-t-2xl" aria-hidden="true">
+        <div v-if="isLittleScreen" class="flex justify-center pt-2 bg-(--bg2) rounded-t-2xl" aria-hidden="true">
             <span class="w-10 h-1.5 rounded-full bg-(--text)/15" />
         </div>
 
-        <!-- En-tête : même gabarit que la barre des membres (UsersBar.vue). L'état et la durée, puis Fermer. -->
-        <header class="shrink-0 min-h-14 px-4 flex items-center gap-3 border-b border-(--border-color) bg-(--bg2)">
+        <!-- En-tête : 56 px comme celui du salon (ThreadLayout.vue), qu'il prolonge ; même gabarit que la barre des
+             membres (UsersBar.vue), dont il reprend aussi le bouton qui referme le panneau. -->
+        <header class="shrink-0 h-14 px-4 flex items-center gap-3 border-b border-(--border-color) bg-(--bg2)">
             <div class="flex-1 min-w-0">
                 <h2 id="tr-title" class="text-sm font-semibold text-(--text)">Transcription</h2>
                 <p class="flex items-center gap-1.5 text-xs text-(--text2) tabular-nums">
@@ -26,7 +35,7 @@
             <button
                 type="button"
                 @click="togglePanel()"
-                class="w-8 h-8 shrink-0 rounded-lg text-(--text) hover:bg-(--text)/5 transition-colors"
+                class="shrink-0 text-(--text) hover:text-(--text2) transition-colors"
                 title="Masquer la transcription"
                 aria-label="Masquer la transcription"
             >
@@ -123,6 +132,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { isLittleScreen } from '@/assets/var';
+import isDesktopApp from '@/assets/isDesktopApp';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import TranscriptMyVoice from './transcript/TranscriptMyVoice.vue';
@@ -133,14 +145,18 @@ import { useTranscriptActions } from './transcript/useTranscriptActions';
 
 const {
     transcript, lines, previous, panelOpen, canStart, canStop, busy, finalizeStatus, finalizedFolderId,
-    callEncrypted, policyAllowed, nameOf, start, stop, retryFinalize, togglePanel,
+    callEncrypted, policyAllowed, panelAvailable, threadId, nameOf, start, stop, retryFinalize, togglePanel,
 } = useCallTranscription();
+const route = useRoute();
 const { animationsEnabled } = useMotion();
 const { openFolder, summarize, summarizing } = useTranscriptActions();
 
 const status = computed(() => transcript.value?.status ?? null);
-/** Le panneau a quelque chose à montrer : une transcription, l'historique, ou la possibilité d'en démarrer une. */
-const available = computed(() => !!transcript.value || previous.value.length > 0 || canStart.value);
+/**
+ * Monté dans OrgLayout, à gauche de la barre des membres : il ne s'affiche que dans le salon de l'appel en cours
+ * (c'est lui qu'il transcrit), quand il a quelque chose à montrer.
+ */
+const shown = computed(() => panelOpen.value && panelAvailable.value && !!threadId.value && route.params.threadId === threadId.value);
 /** Un fil à afficher : la transcription en cours, ou celle qui vient de se terminer ici (ses phrases sont encore là). */
 const hasFeed = computed(() => status.value === 'active' || status.value === 'finalizing' || (!!transcript.value && lines.value.length > 0));
 const folderId = computed(() => (status.value === 'done' ? finalizedFolderId.value ?? transcript.value?.folderId ?? null : null));
@@ -203,18 +219,20 @@ const cannotStart = computed(() => {
     @apply inline-flex items-center gap-1.5 text-xs font-medium text-(--text) hover:text-(--primary) transition-colors disabled:opacity-50;
 }
 
-/* Comme les barres de Synco (threads-bar, slide-in-right-20) : pas de fondu, la barre glisse hors de l'écran et
-   la place qu'elle occupait se replie (marge négative = sa largeur), l'appel reprend la largeur en même temps.
-   Téléphone : la feuille du bas descend. */
-.call-panel-enter-active, .call-panel-leave-active {
-    transition: margin-right 0.38s cubic-bezier(0.32, 0.72, 0, 1), translate 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+/* Ordinateur : comme les barres de Synco (threads-bar, barre des membres), la barre glisse vers la droite hors de
+   l'écran et la place qu'elle occupait se replie (marge négative = sa largeur) — sans fondu. La rangée d'OrgLayout
+   masque le débord. */
+.call-panel-side-enter-active, .call-panel-side-leave-active {
+    transition: margin-right 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.call-panel-enter-from, .call-panel-leave-to { translate: 0 100%; }
-@media (min-width: 768px) {
-    /* La marge négative suffit : la boîte se retrouve juste au-delà du bord droit (le parent masque le débord). */
-    .call-panel-enter-from, .call-panel-leave-to { translate: none; margin-right: -20rem; }
-}
+.call-panel-side-enter-from, .call-panel-side-leave-to { margin-right: -20rem; }
 @media (min-width: 1280px) {
-    .call-panel-enter-from, .call-panel-leave-to { margin-right: -24rem; }
+    .call-panel-side-enter-from, .call-panel-side-leave-to { margin-right: -24rem; }
 }
+
+/* Écran étroit : la feuille du bas monte et redescend. */
+.call-panel-sheet-enter-active, .call-panel-sheet-leave-active {
+    transition: translate 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.call-panel-sheet-enter-from, .call-panel-sheet-leave-to { translate: 0 100%; }
 </style>

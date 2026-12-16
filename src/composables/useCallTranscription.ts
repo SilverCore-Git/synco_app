@@ -92,6 +92,8 @@ const canStart = computed(() => {
     const s = transcript.value?.status;
     return policyAllowed.value && callEncrypted.value && (!s || s === 'done' || s === 'lost');
 });
+/** Le panneau de transcription a quelque chose à montrer : une transcription, l'historique, ou de quoi en démarrer une. */
+const panelAvailable = computed(() => !!transcript.value || previous.value.length > 0 || canStart.value);
 const canStop = computed(() => {
     const t = transcript.value;
     return !!t && t.status === 'active' && (t.startedBy === me() || canManageRoom.value);
@@ -541,7 +543,7 @@ export function useCallTranscription() {
     return {
         transcript, myConsent, participants, lines, drafts, policyAllowed, panelOpen, busy, previous, previousLoading,
         engineStatus, engineProgress, engineLabel, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
-        isActive, canStart, canStop, nameOf,
+        isActive, canStart, canStop, panelAvailable, nameOf,
         orgId, threadId, spaceId,
         onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious, setLanguage,
         retryFinalize: () => { void maybeFinalize(); },
