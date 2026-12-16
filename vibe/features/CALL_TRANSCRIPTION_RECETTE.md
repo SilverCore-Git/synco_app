@@ -41,3 +41,14 @@ ouverte (Paramètres > Synco AI > Sécurité), salon vocal chiffré, trois compt
 - [ ] Onglet Précédentes : dossier ouvrable ; transcription jamais finalisée marquée « transcription perdue ».
 - [ ] « Résumer et extraire les tâches » : conversation Synco AI avec la transcription complète jointe ; les tâches passent par la carte de plan.
 - [ ] Un fichier de salon rangé dans un dossier d'espace se lit par le chemin des ressources de Synco AI (local, `server`, runtime avec la ThreadKey déléguée) : à vérifier.
+
+## Issus de la revue de sécurité (2026-12-16)
+
+- [ ] Une personne qui refuse ou ne répond pas reçoit quand même le dossier (lecture et écriture), comme celles qui ont accepté.
+- [ ] Un membre du salon qui ne rejoint pas l'appel (simple demande de jeton, ou `POST …/presence` sans être dans la salle) n'est pas inscrit : `403 not_in_call`, pas de segments, pas de dossier.
+- [ ] Pendant la finalisation, le dossier de l'appel est déjà invisible aux membres de l'espace absents de l'appel ; ils ne peuvent rien y déposer.
+- [ ] Le propriétaire de l'org, absent de l'appel, ne voit pas le dossier.
+- [ ] Rotation de clé pendant la finalisation : un seul dossier à la fin, aucun dossier orphelin.
+- [ ] Suppression du salon : le dossier de l'appel disparaît en entier, y compris un fichier ordinaire qu'on y aurait déposé.
+- [ ] Non-régression `deleteFolder` : un membre sans « Supprimer les fichiers des autres » ne peut pas supprimer un dossier ordinaire qu'il a créé et qui contient les fichiers d'autres personnes.
+- [ ] Après la mise à jour, chaque appareil re-télécharge une fois les modèles Whisper (révision épinglée).
