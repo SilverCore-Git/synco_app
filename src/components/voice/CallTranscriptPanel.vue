@@ -32,15 +32,9 @@
                     <span class="truncate">{{ statusLine }}</span>
                 </p>
             </div>
-            <button
-                type="button"
-                @click="togglePanel()"
-                class="shrink-0 text-(--text) hover:text-(--text2) transition-colors"
-                title="Masquer la transcription"
-                aria-label="Masquer la transcription"
-            >
-                <i class="bi bi-layout-sidebar-inset-reverse" />
-            </button>
+            <!-- Le groupe ⋯ / Transcription / Membres de l'en-tête du salon passe ici quand le panneau est ouvert : les
+                 deux en-têtes forment une seule ligne, les boutons toujours à son extrémité droite. -->
+            <VoiceHeaderActions v-if="panelThread" :thread="panelThread" class="shrink-0" />
         </header>
 
         <div class="shrink-0 flex gap-5 px-4 border-b border-(--border-color)" role="tablist" aria-label="Transcription">
@@ -132,7 +126,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
 import { isLittleScreen } from '@/assets/var';
 import isDesktopApp from '@/assets/isDesktopApp';
 import { useCallTranscription } from '@/composables/useCallTranscription';
@@ -141,13 +134,14 @@ import TranscriptMyVoice from './transcript/TranscriptMyVoice.vue';
 import TranscriptPeople from './transcript/TranscriptPeople.vue';
 import TranscriptFeed from './transcript/TranscriptFeed.vue';
 import TranscriptHistory from './transcript/TranscriptHistory.vue';
+import VoiceHeaderActions from './VoiceHeaderActions.vue';
+import { useTranscriptPanelHere } from './transcript/useTranscriptPanelHere';
 import { useTranscriptActions } from './transcript/useTranscriptActions';
 
 const {
     transcript, lines, previous, panelOpen, canStart, canStop, busy, finalizeStatus, finalizedFolderId,
-    callEncrypted, policyAllowed, panelAvailable, threadId, nameOf, start, stop, retryFinalize, togglePanel,
+    callEncrypted, policyAllowed, nameOf, start, stop, retryFinalize, togglePanel,
 } = useCallTranscription();
-const route = useRoute();
 const { animationsEnabled } = useMotion();
 const { openFolder, summarize, summarizing } = useTranscriptActions();
 
@@ -156,7 +150,7 @@ const status = computed(() => transcript.value?.status ?? null);
  * Monté dans OrgLayout, à gauche de la barre des membres : il ne s'affiche que dans le salon de l'appel en cours
  * (c'est lui qu'il transcrit), quand il a quelque chose à montrer.
  */
-const shown = computed(() => panelOpen.value && panelAvailable.value && !!threadId.value && route.params.threadId === threadId.value);
+const { shown, thread: panelThread } = useTranscriptPanelHere();
 /** Un fil à afficher : la transcription en cours, ou celle qui vient de se terminer ici (ses phrases sont encore là). */
 const hasFeed = computed(() => status.value === 'active' || status.value === 'finalizing' || (!!transcript.value && lines.value.length > 0));
 const folderId = computed(() => (status.value === 'done' ? finalizedFolderId.value ?? transcript.value?.folderId ?? null : null));

@@ -1,13 +1,15 @@
 <template>
     <Transition name="transcript-toggle" :css="animationsEnabled">
         <button
-            v-if="shown"
+            v-if="here"
             v-bind="$attrs"
             type="button"
             @click="togglePanel()"
-            class="hover:text-(--text) transition-colors"
-            title="Afficher la transcription"
-            aria-label="Afficher la transcription"
+            class="transition-colors"
+            :class="panelOpen ? 'text-(--text) hover:text-(--text2)' : 'hover:text-(--text)'"
+            :title="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
+            :aria-label="panelOpen ? 'Masquer la transcription' : 'Afficher la transcription'"
+            :aria-pressed="panelOpen"
         >
             <i class="bi bi-layout-sidebar-inset-reverse" />
         </button>
@@ -15,22 +17,18 @@
 </template>
 
 <script setup lang="ts">
-// Bouton « Transcription » de l'en-tête du salon vocal, au comportement de UsersBarToggle.vue : visible seulement
-// quand le panneau est fermé. Panneau ouvert, le bouton vit dans son propre en-tête (CallTranscriptPanel.vue) et sert
-// à le refermer ; il « revient » ici quand le panneau se ferme.
-import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+// Bouton « Transcription », au comportement du bouton « Membres » (UsersBarToggle.vue / UsersBar.vue) : il est dans
+// l'en-tête du salon quand le panneau est fermé, et dans l'en-tête du panneau (en clair, il le referme) quand il est
+// ouvert — c'est tout le groupe de boutons (VoiceHeaderActions.vue) qui passe de l'un à l'autre.
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
+import { useTranscriptPanelHere } from './transcript/useTranscriptPanelHere';
 
 defineOptions({ inheritAttrs: false });
 
-const route = useRoute();
-const { panelOpen, panelAvailable, threadId, togglePanel } = useCallTranscription();
+const { panelOpen, togglePanel } = useCallTranscription();
+const { here } = useTranscriptPanelHere();
 const { animationsEnabled } = useMotion();
-
-// Seulement dans le salon de l'appel en cours : c'est lui que le panneau transcrit.
-const shown = computed(() => !panelOpen.value && panelAvailable.value && !!threadId.value && route.params.threadId === threadId.value);
 </script>
 
 <style scoped>

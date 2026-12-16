@@ -3,7 +3,7 @@
     <div class="flex flex-col h-full relative overflow-hidden w-full">
 
         <header
-            class="h-14 flex items-center px-4 border-b border-(--border-color) bg-(--bg2) backdrop-blur-md z-10"
+            class="h-14 shrink-0 flex items-center px-4 border-b border-(--border-color) bg-(--bg2) backdrop-blur-md z-10"
         >
 
             <div v-if="thread && openedOrg" class="flex items-center gap-2">
@@ -21,6 +21,7 @@
                      sessions éphémères) : au clic, explique le chiffrement de
                      ce salon plutôt que d'afficher un badge texte en continu. -->
                 <button
+                    v-if="!isVoice"
                     @click="showEncryptionInfo = true"
                     class="p-1.5 rounded-lg text-green-500 hover:bg-(--text)/5 transition-colors shrink-0"
                     title="Chiffré de bout en bout (en savoir plus)"
@@ -31,9 +32,15 @@
             </div>
             
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
-                <PinnedMessagesButton v-if="thread && !isVoice" />
-                <VoiceCallMenu v-if="thread && isVoice" :thread="thread" />
-                <UsersBarToggle />
+                <template v-if="isVoice">
+                    <!-- Salon vocal : ⋯, Transcription, Membres. Panneau de transcription ouvert, ce groupe passe à
+                         droite de l'en-tête du panneau, qui prolonge celui-ci (CallTranscriptPanel.vue). -->
+                    <VoiceHeaderActions v-if="thread && !transcriptShown" :thread="thread" />
+                </template>
+                <template v-else>
+                    <PinnedMessagesButton v-if="thread" />
+                    <UsersBarToggle />
+                </template>
             </div>
 
         </header>
@@ -52,58 +59,7 @@
             </div>
         </template>
 
-        <Popup :isOpen="showEncryptionInfo" @close="showEncryptionInfo = false">
-            <template #title>Chiffrement de bout en bout</template>
-
-            <div class="space-y-5 text-sm text-(--text2) leading-relaxed">
-
-                <div class="flex items-start gap-3">
-                    <i class="bi bi-key-fill text-lg text-(--primary) mt-0.5 shrink-0" />
-                    <div>
-                        <p class="text-(--text) font-semibold mb-1">Une clé propre à ce salon</p>
-                        <p>
-                            Ce salon a sa propre clé de chiffrement, distribuée à chaque membre
-                            chiffrée individuellement avec sa clé publique RSA — seuls les membres
-                            du salon peuvent la reconstituer.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="flex items-start gap-3">
-                    <i class="bi" :class="thread?.type === 'text' ? 'bi-chat-left-text-fill text-lg text-(--primary) mt-0.5 shrink-0' : 'bi-mic-fill text-lg text-(--primary) mt-0.5 shrink-0'" />
-                    <div>
-                        <p class="text-(--text) font-semibold mb-1">
-                            {{ thread?.type === 'text' ? 'Vos messages' : 'Votre voix et votre image' }}
-                        </p>
-                        <p v-if="thread?.type === 'text'">
-                            Chaque message est chiffré avec cette clé directement sur votre
-                            appareil avant d'être envoyé. Le serveur ne stocke et ne relaie que du
-                            contenu chiffré — il ne peut jamais le lire.
-                        </p>
-                        <p v-else>
-                            Le son (et la vidéo) sont chiffrés directement sur votre appareil avec
-                            cette même clé avant d'être envoyés. Le serveur qui relaie l'appel
-                            entre les participants ne peut jamais le déchiffrer.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="flex items-start gap-3 pt-3 border-t border-(--border-color)">
-                    <i class="bi bi-hourglass-split text-lg text-(--text2) mt-0.5 shrink-0" />
-                    <div>
-                        <p class="text-(--text) font-semibold mb-1">Historique conservé, contenu illisible</p>
-                        <p>
-                            Contrairement à un appel privé ou une session éphémère, ce salon garde
-                            un historique — mais toujours sous forme chiffrée : même en cas d'accès
-                            à la base de données, son contenu reste illisible sans les clés privées
-                            des membres.
-                        </p>
-                    </div>
-                </div>
-
-            </div>
-
-        </Popup>
+        <ThreadEncryptionInfo v-model:open="showEncryptionInfo" :thread="thread" />
 
     </div>
 
@@ -115,18 +71,20 @@ import { useRoute } from 'vue-router';
 import VoiceThreadView from './VoiceThreadView.vue';
 import ThreadView from './ThreadView.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
-import Popup from '@/components/Popup.vue';
 import type { Thread, WorkSpace } from '@/types/types';
 import { openedOrg } from '@/assets/var';
 import SpinLoader from '@/components/SpinLoader.vue';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
-import VoiceCallMenu from '@/views/OrgSpace/components/dropdown/VoiceCallMenu.vue';
+import VoiceHeaderActions from '@/components/voice/VoiceHeaderActions.vue';
+import ThreadEncryptionInfo from '@/components/common/ThreadEncryptionInfo.vue';
+import { useTranscriptPanelHere } from '@/components/voice/transcript/useTranscriptPanelHere';
 
 const route = useRoute();
 
 const isVoice = computed<boolean>(() => route.query.type == 'vocal');
 const showEncryptionInfo = ref<boolean>(false);
+const { shown: transcriptShown } = useTranscriptPanelHere();
 
 const thread = computed(() => {
 

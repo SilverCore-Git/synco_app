@@ -5,25 +5,25 @@ import type { Thread } from '@/types/types';
 import DropDown from '@/components/DropDown.vue';
 import VoiceInviteModal from '../popup/VoiceInviteModal.vue';
 import InviteLinkModal from '../popup/InviteLinkModal.vue';
-import TranscriptPanelToggle from '@/components/voice/TranscriptPanelToggle.vue';
+import ThreadEncryptionInfo from '@/components/common/ThreadEncryptionInfo.vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 
-// Actions ponctuelles du salon vocal (inviter, liens d'invitation, transcrire), rangées dans l'en-tête du salon
+// Actions ponctuelles du salon vocal (inviter, liens d'invitation, transcrire, chiffrement), rangées dans l'en-tête du salon
 // pour que la barre de contrôles ne garde que ce qui sert en continu (micro, caméra, écran…).
 const props = defineProps<{ thread: Thread }>();
 
-const { canStart, busy, start } = useCallTranscription();
+// « Transcrire l'appel » seulement dans le salon de l'appel en cours : c'est lui que l'on transcrirait.
+const { canStart, busy, start, threadId } = useCallTranscription();
 
 // Les pop-ups vivent HORS du contenu du menu : montées dedans, elles seraient
 // démontées avec lui au premier clic (cf. ThreadBarDropDown.vue).
 const inviteModal = ref<InstanceType<typeof VoiceInviteModal> | null>(null);
 const linksModal = ref<InstanceType<typeof InviteLinkModal> | null>(null);
+const encryptionOpen = ref(false);
 
 </script>
 
 <template>
-
-    <TranscriptPanelToggle />
 
     <DropDown align="right" contentInerTW="!w-60">
 
@@ -55,12 +55,19 @@ const linksModal = ref<InstanceType<typeof InviteLinkModal> | null>(null);
             </button>
 
             <button
-                v-if="canStart"
+                v-if="canStart && threadId === props.thread.id"
                 @click="start()"
                 :disabled="busy"
                 class="dropdown-item-annimate dropdown-item-style disabled:opacity-50 disabled:pointer-events-none"
             >
                 <i class="bi bi-journal-text mr-2" /> Transcrire l'appel
+            </button>
+
+            <button
+                @click="encryptionOpen = true"
+                class="dropdown-item-annimate dropdown-item-style"
+            >
+                <i class="bi bi-shield-lock-fill mr-2 text-green-500" /> Chiffrement de bout en bout
             </button>
 
         </template>
@@ -69,5 +76,6 @@ const linksModal = ref<InstanceType<typeof InviteLinkModal> | null>(null);
 
     <VoiceInviteModal ref="inviteModal" :thread="props.thread" />
     <InviteLinkModal ref="linksModal" :thread="props.thread" />
+    <ThreadEncryptionInfo v-model:open="encryptionOpen" :thread="props.thread" />
 
 </template>
