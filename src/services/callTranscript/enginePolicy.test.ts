@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    capabilityTestAudio, capabilityVerdict, planFor, shouldRecycleWorker,
-    WEBGPU_RECYCLE_AFTER_AUDIO_SECONDS, WEBGPU_RECYCLE_AFTER_RUNS,
+    capabilityTestAudio, capabilityVerdict, planFor, recycleStage,
+    WEBGPU_FORCE_SWAP_AFTER_RUNS, WEBGPU_PREPARE_SPARE_AFTER_RUNS,
 } from './enginePolicy';
 
 describe('moteur', () => {
@@ -11,11 +11,12 @@ describe('moteur', () => {
         expect(planFor('wasm')).toMatchObject({ model: 'onnx-community/whisper-base', device: 'wasm', label: 'Whisper base, WASM' });
     });
 
-    test('contournement #1739 : le worker WebGPU est recyclé, jamais le WASM', () => {
-        expect(shouldRecycleWorker({ device: 'webgpu', runs: WEBGPU_RECYCLE_AFTER_RUNS - 1, audioSeconds: 10 })).toBe(false);
-        expect(shouldRecycleWorker({ device: 'webgpu', runs: WEBGPU_RECYCLE_AFTER_RUNS, audioSeconds: 10 })).toBe(true);
-        expect(shouldRecycleWorker({ device: 'webgpu', runs: 1, audioSeconds: WEBGPU_RECYCLE_AFTER_AUDIO_SECONDS })).toBe(true);
-        expect(shouldRecycleWorker({ device: 'wasm', runs: 10_000, audioSeconds: 1e6 })).toBe(false);
+    test('contournement #1739 : relève WebGPU préparée en arrière-plan, rarement ; jamais en WASM', () => {
+        expect(recycleStage({ device: 'webgpu', runs: 6 })).toBe('none'); // l'ancien seuil bloquant
+        expect(recycleStage({ device: 'webgpu', runs: WEBGPU_PREPARE_SPARE_AFTER_RUNS - 1 })).toBe('none');
+        expect(recycleStage({ device: 'webgpu', runs: WEBGPU_PREPARE_SPARE_AFTER_RUNS })).toBe('prepare');
+        expect(recycleStage({ device: 'webgpu', runs: WEBGPU_FORCE_SWAP_AFTER_RUNS })).toBe('wait');
+        expect(recycleStage({ device: 'wasm', runs: 1e6 })).toBe('none');
     });
 
     test('verdict de capacité : brouillons, phrases seules, incapable', () => {

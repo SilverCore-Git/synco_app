@@ -33,21 +33,30 @@ export function planFor(device: EngineDevice): EnginePlan {
 }
 
 // --- Contournement de la fuite mémoire GPU de Whisper (transformers.js #1739, encore ouvert le 2026-12-16) ---------------
-// L'inférence WebGPU de Whisper garde ~100 à 650 Mo de mémoire GPU par fenêtre de 30 s. Aucune version publiée n'est
-// corrigée (reproduit sur 4.3.2). Le seul moyen sûr de rendre cette mémoire est de TERMINER le worker (le navigateur
-// libère alors le contexte GPU) puis d'en créer un neuf : les fichiers du modèle viennent du cache du navigateur.
-// En WASM (mémoire CPU, bornée par le tas du worker), pas de fuite connue : jamais recyclé.
-export const WEBGPU_RECYCLE_AFTER_RUNS = 6;
-export const WEBGPU_RECYCLE_AFTER_AUDIO_SECONDS = 120;
+// La fuite mesurée (100 à 650 Mo par fenêtre de 30 s) touche les horodatages (`return_timestamps`) : le cache clé-valeur
+// gardé pour eux n'est jamais libéré (PR #1968). Ce worker n'en demande pas (`return_timestamps: false`), mode où la
+// croissance n'a pas été reproduite (627 → 584 Mo sur 18 fenêtres). Par prudence, le worker WebGPU est quand même
+// renouvelé (terminer un worker rend sa mémoire GPU), mais RAREMENT et SANS ARRÊT : un worker neuf est préparé en
+// arrière-plan (modèle depuis le cache du navigateur) pendant que l'ancien continue, puis prend le relais entre deux
+// calculs. Seule une limite haute, si le neuf n'est toujours pas prêt, fait attendre. Chaque calcul encode une fenêtre
+// de 30 s complète (Whisper complète l'audio), d'où un compte en calculs. En WASM (mémoire CPU), jamais renouvelé.
+//
+// Avant : renouvellement BLOQUANT tous les 6 calculs — avec un brouillon toutes les 2 s, le modèle était rechargé toutes
+// les ~12 s de parole (plusieurs secondes sans transcription, « Préparation de votre voix » réaffichée).
+export const WEBGPU_PREPARE_SPARE_AFTER_RUNS = 300;
+export const WEBGPU_FORCE_SWAP_AFTER_RUNS = 600;
 
 export interface EngineStats {
     device: EngineDevice;
+    /** Calculs faits par le worker courant. */
     runs: number;
-    audioSeconds: number;
 }
 
-export function shouldRecycleWorker(s: EngineStats): boolean {
-    return s.device === 'webgpu' && (s.runs >= WEBGPU_RECYCLE_AFTER_RUNS || s.audioSeconds >= WEBGPU_RECYCLE_AFTER_AUDIO_SECONDS);
+/** `prepare` : lancer un worker de relève en arrière-plan ; `wait` : ne plus calculer sur l'ancien, attendre la relève. */
+export function recycleStage(s: EngineStats): 'none' | 'prepare' | 'wait' {
+    if (s.device !== 'webgpu') return 'none';
+    if (s.runs >= WEBGPU_FORCE_SWAP_AFTER_RUNS) return 'wait';
+    return s.runs >= WEBGPU_PREPARE_SPARE_AFTER_RUNS ? 'prepare' : 'none';
 }
 
 // --- Test de capacité -------------------------------------------------------------------------------------------------

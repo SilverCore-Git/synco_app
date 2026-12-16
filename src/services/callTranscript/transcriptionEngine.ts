@@ -1,11 +1,11 @@
 /**
- * Contrôleur du moteur Whisper local (§4.3) : choix WebGPU/WASM, worker neuf pour le repli, recyclage contre la fuite
- * GPU #1739, test de capacité. Le modèle n'est téléchargé qu'au premier `load()` (première acceptation), jamais au lancement.
+ * Contrôleur du moteur Whisper local (§4.3) : choix WebGPU/WASM, worker neuf pour le repli, relève en arrière-plan contre
+ * la fuite GPU #1739, test de capacité. Le modèle n'est téléchargé qu'au premier `load()` (première acceptation), jamais au lancement.
  */
 import TranscriptionWorker from '@/workers/transcription.worker.ts?worker';
 import type { WorkerIn, WorkerOut } from '@/workers/transcription.worker';
 import {
-    CAPABILITY_TEST_SECONDS, capabilityTestAudio, planFor, readCapability, shouldRecycleWorker, writeCapability,
+    CAPABILITY_TEST_SECONDS, capabilityTestAudio, planFor, readCapability, recycleStage, writeCapability,
     type CapabilityVerdict, type EngineDevice, type EnginePlan,
 } from './enginePolicy';
 
@@ -30,7 +30,9 @@ export class TranscriptionEngine {
     private nextId = 1;
     private jobs = new Map<number, { resolve: (t: string) => void; reject: (e: Error) => void }>();
     private runs = 0;
-    private audioSeconds = 0;
+    /** Worker de relève (#1739) en cours de chargement, et le même une fois prêt. */
+    private spare: Promise<Worker> | null = null;
+    private spareReady: Worker | null = null;
     private disposed = false;
     private chain: Promise<unknown> = Promise.resolve();
 
@@ -58,41 +60,49 @@ export class TranscriptionEngine {
         return this.ready.then(() => this._plan!);
     }
 
-    private start(plan: EnginePlan): Promise<void> {
+    /** Premier chargement : la progression est montrée (téléchargement du modèle). */
+    private async start(plan: EnginePlan): Promise<void> {
         this.killWorker();
-        const w = new TranscriptionWorker() as Worker;
-        this.worker = w;
         this._plan = plan;
+        this.worker = await this.spawn(plan, true);
         this.runs = 0;
-        this.audioSeconds = 0;
+    }
+
+    /**
+     * Un worker neuf, modèle chargé. `report` : progression transmise à l'interface (premier chargement seulement ; une
+     * relève se fait en silence, l'utilisateur n'a pas à voir « Préparation » réapparaître).
+     */
+    private spawn(plan: EnginePlan, report: boolean): Promise<Worker> {
+        const w = new TranscriptionWorker() as Worker;
         // Progression du téléchargement : `progress` est PAR FICHIER (config, tokenizer, encodeur, décodeur… chargés en
         // parallèle) — l'afficher telle quelle faisait sauter la barre d'un fichier à l'autre (50 → 70 → 50…). On suit
         // `progress_total` (octets de tous les fichiers, tailles connues d'avance par pipeline()), sans jamais reculer.
         let shown = -1;
         let sawTotal = false;
-        const report = (pct: number, file?: string) => {
+        const progress = (pct: number, file?: string) => {
+            if (!report) return;
             const p = Math.max(shown, Math.min(100, Math.floor(pct)));
             if (p === shown) return;
             shown = p;
             this.hooks.onProgress?.(p, file);
         };
-        return new Promise<void>((resolve, reject) => {
+        return new Promise<Worker>((resolve, reject) => {
             w.onmessage = (e: MessageEvent<WorkerOut>) => {
                 const m = e.data;
                 if (m.type === 'progress') {
                     if (typeof m.progress !== 'number') return;
-                    if (m.status === 'progress_total') { sawTotal = true; report(m.progress); }
-                    else if (m.status === 'progress' && !sawTotal) report(m.progress, m.file); // repli : bibliothèque sans agrégat
+                    if (m.status === 'progress_total') { sawTotal = true; progress(m.progress); }
+                    else if (m.status === 'progress' && !sawTotal) progress(m.progress, m.file); // repli : bibliothèque sans agrégat
                 } else if (m.type === 'loaded') {
-                    this.hooks.onProgress?.(null);
+                    if (report) this.hooks.onProgress?.(null);
                     w.onmessage = (ev: MessageEvent<WorkerOut>) => this.onRun(ev.data);
-                    resolve();
+                    resolve(w);
                 } else if (m.type === 'load_error') {
-                    this.killWorker();
+                    w.terminate();
                     reject(new Error(m.error));
                 }
             };
-            w.onerror = (ev) => { this.killWorker(); reject(new Error(ev.message || 'worker_error')); };
+            w.onerror = (ev) => { w.terminate(); reject(new Error(ev.message || 'worker_error')); };
             w.postMessage({ type: 'load', plan } satisfies WorkerIn);
         });
     }
@@ -109,14 +119,44 @@ export class TranscriptionEngine {
         this.jobs.clear();
     }
 
-    /** Un calcul à la fois ; le worker WebGPU est recyclé entre deux calculs quand la politique l'exige (#1739). */
+    private dropSpare(): void {
+        const pending = this.spare;
+        this.spare = null;
+        this.spareReady = null;
+        void pending?.then(w => w.terminate(), () => {});
+    }
+
+    /**
+     * Relève du worker WebGPU (#1739), entre deux calculs : préparée en arrière-plan, elle remplace l'ancien dès qu'elle
+     * est prête ; on ne l'attend que passé la limite haute.
+     */
+    private async maybeSwap(): Promise<void> {
+        const plan = this._plan;
+        if (!plan) return;
+        const stage = recycleStage({ device: plan.device, runs: this.runs });
+        if (stage === 'none' && !this.spareReady) return;
+        if (!this.spare && stage !== 'none') {
+            const p = this.spawn(plan, false);
+            this.spare = p;
+            p.then(w => { if (this.spare === p) this.spareReady = w; else w.terminate(); }, () => { if (this.spare === p) this.spare = null; });
+        }
+        let next = this.spareReady;
+        if (!next && stage === 'wait' && this.spare) next = await this.spare.catch(() => null);
+        if (!next || this.disposed) return;
+        // Entre deux calculs (chaîne sérialisée) : aucun travail en cours sur l'ancien worker.
+        this.killWorker();
+        this.worker = next;
+        this.spare = null;
+        this.spareReady = null;
+        this.runs = 0;
+    }
+
+    /** Un calcul à la fois ; la relève du worker WebGPU se fait entre deux calculs, sans les retarder (#1739). */
     transcribe(audio: Float32Array, lang: string): Promise<string> {
         const run = this.chain.then(async () => {
             if (this.disposed) throw new Error('engine_disposed');
             await this.load();
-            if (this._plan && shouldRecycleWorker({ device: this._plan.device, runs: this.runs, audioSeconds: this.audioSeconds })) {
-                await this.start(this._plan);
-            }
+            await this.maybeSwap();
             const w = this.worker;
             if (!w) throw new Error('engine_disposed');
             const id = this.nextId++;
@@ -127,7 +167,6 @@ export class TranscriptionEngine {
                 w.postMessage({ type: 'transcribe', id, audio: copy, lang } satisfies WorkerIn, [copy.buffer]);
             });
             this.runs++;
-            this.audioSeconds += audio.length / 16000;
             return text;
         });
         this.chain = run.catch(() => undefined);
@@ -148,6 +187,7 @@ export class TranscriptionEngine {
 
     dispose(): void {
         this.disposed = true;
+        this.dropSpare();
         this.killWorker();
         this.ready = null;
     }

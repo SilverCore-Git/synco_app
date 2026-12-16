@@ -20,7 +20,8 @@ export async function startMicSource(track: MediaStreamTrack, pipeline: VoicePip
         getStream: async () => clone(),
         pauseStream: async () => {},
         resumeStream: async () => clone(),
-        redemptionMs: 800,
+        // Silence qui clôt une phrase : 600 ms (au lieu de 800) avancent d'autant la phrase définitive, sans couper aux respirations.
+        redemptionMs: 600,
         positiveSpeechThreshold: 0.5,
         negativeSpeechThreshold: 0.35,
         onSpeechStart: () => pipeline.onSpeechStart(),

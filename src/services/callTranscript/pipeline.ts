@@ -65,7 +65,8 @@ export class VoicePipeline {
     private split = false;
 
     constructor(options: PipelineOptions) {
-        this.o = { draftEveryMs: 2000, maxTurnMs: 28_000, rtfDraftLimit: 0.7, ...options };
+        // Un brouillon par seconde au plus : le moteur occupé les espace de lui-même (un seul calcul à la fois).
+        this.o = { draftEveryMs: 1000, maxTurnMs: 28_000, rtfDraftLimit: 0.7, ...options };
         this.now = options.now ?? Date.now;
         this.draftsEnabled = options.draftsEnabled ?? true;
         this.seq = Math.max(0, Math.floor(options.firstSeq ?? 0));
