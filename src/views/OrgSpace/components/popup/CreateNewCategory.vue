@@ -1,6 +1,6 @@
 <template>
 
-  <div @click.stop="isOpen = true; $emit('opened')">
+  <div v-if="$slots.default" @click.stop="open">
     <slot />
   </div>
 
@@ -74,6 +74,17 @@ import { useToast } from '@/composables/useToast';
 
 const route = useRoute();
 const isOpen = ref<boolean>(false);
+
+const emit = defineEmits<{ (e: 'opened'): void }>();
+
+// Ouvrable sans déclencheur (slot vide) : un menu déroulant ne doit pas
+// héberger la pop-up, il se fermerait au premier clic dedans et la
+// démonterait avec lui — cf. ThreadBarDropDown.vue.
+const open = () => {
+    isOpen.value = true;
+    emit('opened');
+};
+defineExpose({ open });
 const loading = ref<boolean>(false);
 const nameInput = ref<HTMLInputElement | null>(null);
 const toast = useToast();
