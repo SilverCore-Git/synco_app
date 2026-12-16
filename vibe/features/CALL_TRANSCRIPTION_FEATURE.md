@@ -209,7 +209,8 @@ Modèles Prisma (`prisma db push`, lancé par l'utilisateur) :
 - Le finaliseur relit tous les segments (`GET …/segments`), les déchiffre avec `TrK`, puis :
   1. crée (si besoin) `Transcriptions d'appels` puis `<salon>` dans les fichiers de l'espace du salon ;
   2. crée le dossier de l'appel, nommé
-     `Transcription de l'appel — <salon> — 15/12/2026, 10:42 → 11:17 (35 min)` ;
+     `Transcription de l'appel — <salon> — 15-12-2026, 10h42 → 11h17 (35 min)` (l'API refuse `/` et `:` dans un
+     nom de dossier ; le nom du salon est nettoyé de même) ;
   3. y dépose, chiffrés sous la `ThreadKey` :
      - `Informations de l'appel.md`
      - `Transcription complète.md`
@@ -218,7 +219,7 @@ Modèles Prisma (`prisma db push`, lancé par l'utilisateur) :
 - L'API vérifie que le dossier contient bien ces fichiers, pose les droits (ci-dessous), passe la
   transcription en `done`, puis **supprime les segments temporaires**.
 - Segments jamais finalisés (aucun participant ne revient) : purge des segments après **30 jours**, avec un
-  marqueur « transcription perdue » dans l'onglet Précédentes. *(Borne proposée, à confirmer.)*
+  marqueur « transcription perdue » dans l'onglet Précédentes. *(Validé par l'utilisateur le 2026-12-16.)*
 
 **Droits du dossier (G10).**
 - `FolderPermission` posée **par l'API**, pas par le client : pour chaque `CallTranscriptParticipant`,
@@ -348,7 +349,6 @@ Deux lots Sonnet en parallèle (le contrat du §4 suffit), chacun dans son workt
 
 ## 9. Points encore ouverts
 
-- Borne de 30 jours pour des segments jamais finalisés (§4.7).
 - Migration de l'option LiveKit `e2ee` → `encryption` (chiffrement des données par LiveKit) : lot séparé,
   non requis ici.
 
