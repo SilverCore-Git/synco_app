@@ -1,9 +1,11 @@
 import { pipeline, env } from '@huggingface/transformers';
+import { selfHostOnnxRuntime } from '@/services/callTranscript/speechAssets';
 
 // Utiliser le CDN Xenova (Hugging Face)
 env.allowRemoteModels = true;
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+selfHostOnnxRuntime(env as never);
 
 class PipelineSingleton {
     static task = 'feature-extraction' as const;
@@ -32,7 +34,7 @@ class PipelineSingleton {
                 console.error("Failed to clear bad cache", e);
             }
 
-            this.instance = pipeline(this.task, this.model, { progress_callback });
+            this.instance = pipeline(this.task, this.model, { progress_callback: progress_callback as never });
         }
         return this.instance;
     }

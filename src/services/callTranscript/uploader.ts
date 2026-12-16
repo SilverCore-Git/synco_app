@@ -46,7 +46,10 @@ export class SegmentUploader {
     /** Version sous laquelle le dernier envoi a réussi (pour les tests et l'affichage). */
     lastKeyVersion = 0;
 
-    constructor(private readonly o: UploaderOptions) {
+    private readonly o: UploaderOptions;
+
+    constructor(o: UploaderOptions) {
+        this.o = o;
         this.now = o.now ?? Date.now;
         this.holdMs = o.holdMs ?? ROTATION_HOLD_MS;
     }

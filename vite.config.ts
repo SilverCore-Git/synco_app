@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { execSync } from 'node:child_process';
 import { createWhiteboardModuleTest, excalidrawAssetsPlugin } from './vite/excalidraw';
+import { speechAssetsPlugin } from './vite/speechAssets';
 
 // https://vite.dev/config/
 // Check if HTTPS should be used based on VITE_USE_HTTPS in .env file
@@ -231,6 +232,7 @@ export default defineConfig({
     firebaseSwPlugin(),
     shareLinkDevRedirectPlugin(),
     excalidrawAssetsPlugin(),
+    speechAssetsPlugin(),
   ].filter(Boolean),
   resolve: {
     alias: {
