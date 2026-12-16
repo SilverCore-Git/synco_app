@@ -6,6 +6,7 @@ import SpaceBar from './components/layouts/SpaceBar.vue';
 import UserCard from './components/layouts/UserCard.vue';
 import UsersBar from './components/layouts/UsersBar.vue';
 import CallTranscriptPanel from '@/components/voice/CallTranscriptPanel.vue';
+import CallTranscriptDoneModal from '@/components/voice/CallTranscriptDoneModal.vue';
 import { isLittleScreen, isWhiteboardModuleOn, openedOrg, organizations, user } from '@/assets/var';
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import sfetch from '@/assets/utils/sfetch';
@@ -921,6 +922,7 @@ onBeforeUnmount(async () => {
             <!-- Panneau de transcription de l'appel : à gauche de la barre des membres, sur toute la hauteur, son en-tête
                  dans le prolongement de celui du salon vocal (il ne s'affiche que dans ce salon). -->
             <CallTranscriptPanel />
+            <CallTranscriptDoneModal />
 
             <Transition name="fade">
                 <div 
