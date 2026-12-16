@@ -7,14 +7,10 @@
             </span>
             <div class="min-w-0 flex-1">
                 <h3 id="tr-my-voice" class="text-sm font-medium text-(--text)">{{ view.title }}</h3>
-                <p class="text-xs text-(--text2)">{{ view.detail }}</p>
+                <p class="text-xs text-(--text2)" :class="view.live ? 'truncate' : ''" :title="view.live ? view.detail : undefined">{{ view.detail }}</p>
             </div>
-            <div class="flex shrink-0 items-center gap-1.5">
-                <template v-if="myConsent === 'pending'">
-                    <button type="button" @click="answer(false)" class="tr-btn">Refuser</button>
-                    <button type="button" @click="answer(true)" class="tr-btn tr-btn-primary">Accepter</button>
-                </template>
-                <button v-else-if="myConsent === 'refused'" type="button" @click="answer(true)" class="tr-btn">
+            <div v-if="myConsent !== 'pending'" class="flex shrink-0 items-center gap-1.5">
+                <button v-if="myConsent === 'refused'" type="button" @click="answer(true)" class="tr-btn">
                     <i class="bi bi-mic-fill" aria-hidden="true" />Activer
                 </button>
                 <button v-else-if="engineStatus === 'error'" type="button" @click="answer(true)" class="tr-btn">Réessayer</button>
@@ -22,6 +18,12 @@
                     <i class="bi bi-pause-fill" aria-hidden="true" />Pause
                 </button>
             </div>
+        </div>
+
+        <!-- En attente de ma réponse : les deux choix sur leur ligne, le titre garde toute la largeur. -->
+        <div v-if="myConsent === 'pending'" class="flex justify-end gap-1.5">
+            <button type="button" @click="answer(false)" class="tr-btn">Refuser</button>
+            <button type="button" @click="answer(true)" class="tr-btn tr-btn-primary">Accepter</button>
         </div>
 
         <!-- Téléchargement du modèle : une seule barre, globale, qui ne recule jamais (transcriptionEngine.ts). -->

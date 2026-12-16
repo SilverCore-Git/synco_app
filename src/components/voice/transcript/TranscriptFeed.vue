@@ -80,7 +80,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import { useToast } from '@/composables/useToast';
@@ -170,6 +170,17 @@ watch(rows, async () => {
     scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
     seenFinals.value = finals.value.length;
 });
+// À l'ouverture du panneau (ou de l'onglet Direct) : on arrive sur la dernière phrase. Ensuite, tant qu'on suit le
+// direct, le fil reste collé en bas quand sa hauteur change (liste des participants dépliée, carte « Ma voix » qui
+// grandit pendant le téléchargement, panneau redimensionné).
+const pinToBottom = () => { if (following.value && !needle.value) scroller.value?.scrollTo({ top: scroller.value.scrollHeight }); };
+let resize: ResizeObserver | null = null;
+onMounted(() => {
+    scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
+    seenFinals.value = finals.value.length;
+    if (scroller.value) { resize = new ResizeObserver(pinToBottom); resize.observe(scroller.value); }
+});
+onBeforeUnmount(() => resize?.disconnect());
 // Recherche effacée : retour en bas, au direct.
 watch(needle, (n) => { if (!n) void nextTick(jumpToLive); });
 

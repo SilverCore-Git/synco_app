@@ -93,19 +93,21 @@
                         <button v-if="finalizeStatus === 'error'" type="button" @click="retryFinalize()" class="tr-btn">Réessayer</button>
                     </div>
                     <div v-else class="space-y-2">
-                        <p class="flex items-center gap-1.5 text-(--text)">
-                            <i class="bi" :class="status === 'lost' ? 'bi-exclamation-circle text-amber-500' : 'bi-check2 text-green-500'" aria-hidden="true" />
-                            {{ status === 'lost' ? "Transcription perdue : aucun appareil ne l'a enregistrée." : 'Enregistrée dans les fichiers du salon.' }}
-                        </p>
-                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-                            <button v-if="folderId" type="button" @click="openFolder(folderId)" class="tr-link">
+                        <div class="flex items-center gap-3">
+                            <p class="flex-1 min-w-0 flex items-center gap-1.5 text-(--text) truncate">
+                                <i class="bi shrink-0" :class="status === 'lost' ? 'bi-exclamation-circle text-amber-500' : 'bi-check2 text-green-500'" aria-hidden="true" />
+                                {{ status === 'lost' ? 'Perdue' : 'Enregistrée' }}
+                            </p>
+                            <button v-if="canStart" type="button" @click="start()" :disabled="busy" class="tr-btn shrink-0">
+                                <i class="bi bi-record-circle" aria-hidden="true" />Nouvelle transcription
+                            </button>
+                        </div>
+                        <div v-if="folderId" class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <button type="button" @click="openFolder(folderId)" class="tr-link">
                                 <i class="bi bi-folder2-open" aria-hidden="true" />Ouvrir
                             </button>
-                            <button v-if="folderId" type="button" @click="summarize(folderId, transcript!.transcriptId)" :disabled="!!summarizing" class="tr-link">
+                            <button type="button" @click="summarize(folderId, transcript!.transcriptId)" :disabled="!!summarizing" class="tr-link">
                                 <i class="bi bi-robot" aria-hidden="true" />{{ summarizing ? 'Ouverture…' : 'Résumer et extraire les tâches' }}
-                            </button>
-                            <button v-if="canStart" type="button" @click="start()" :disabled="busy" class="tr-link">
-                                <i class="bi bi-record-circle" aria-hidden="true" />Nouvelle transcription
                             </button>
                         </div>
                     </div>
