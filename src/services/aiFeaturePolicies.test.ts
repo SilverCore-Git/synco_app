@@ -184,6 +184,14 @@ describe('accès web de l’agent (12 §11.3, PC92)', () => {
         expect(one.text).toContain("Inès utilise l'accès web de l'agent");
     });
 
+    test('la politique call_transcription est connue, affichée sur l\'écran Sécurité et annoncée au retrait', async () => {
+        expect(POLICY_FEATURES).toContain('call_transcription');
+        expect(SECURITY_SCREEN_FEATURES).toContain('call_transcription');
+        const { api } = fakeApi(() => ({ status: 200, body: { features: [{ feature: 'call_transcription', allowed: true, enabled: false, warningVersion: null }] } }));
+        expect((await fetchMyFeatures(api, 'o1'))[0]).toMatchObject({ feature: 'call_transcription', allowed: true });
+        expect(policyAnnouncement(change({ feature: 'call_transcription', enabledCount: 0 })).text ?? '').not.toContain('undefined');
+    });
+
     test("l'écran Sécurité affiche toutes les politiques, sous-agents et mémoire compris", () => {
         expect(SECURITY_SCREEN_FEATURES).toContain('subagents');
         expect(SECURITY_SCREEN_FEATURES).toContain('agent_memory');

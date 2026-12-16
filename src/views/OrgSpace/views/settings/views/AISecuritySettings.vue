@@ -78,7 +78,7 @@ const orgId = computed(() => openedOrg.value?.id ?? '');
  */
 const props = withDefaults(defineProps<{ features?: readonly PolicyFeature[]; embedded?: boolean }>(), { features: undefined, embedded: false });
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
-const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés' };
+const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels' };
 
 /**
  * Service de recherche de l'org (`GET /me`, champ `provider`) : celui du runtime actif, sinon celui relié dans

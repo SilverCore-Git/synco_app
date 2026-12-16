@@ -19,7 +19,7 @@ export type ConfigKind = (typeof CONFIG_KINDS)[number];
 export const isConfigKind = (k: string): k is ConfigKind => (CONFIG_KINDS as readonly string[]).includes(k);
 
 export const MODULES = ['todo', 'files', 'ai', 'agenda'] as const;
-export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers'] as const;
+export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers', 'call_transcription'] as const;
 export const OPT_IN_FEATURES = ['autonomous_mode', 'web_access'] as const;
 export type OptInFeature = (typeof OPT_IN_FEATURES)[number];
 export const LIMIT_KEYS = [
