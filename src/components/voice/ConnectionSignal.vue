@@ -1,6 +1,6 @@
 <template>
     <span
-        v-tooltip="label"
+        :title="label"
         role="img"
         :aria-label="label"
         class="inline-flex items-end shrink-0"
