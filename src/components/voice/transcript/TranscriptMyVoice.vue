@@ -60,7 +60,7 @@ import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
 
-const { myConsent, engineStatus, engineProgress, engineLabel, voiceLang, answer, setLanguage } = useCallTranscription();
+const { myConsent, engineStatus, engineProgress, engineLabel, voiceLang, answer, setLanguage, isPaused } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 
 const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
@@ -69,6 +69,7 @@ const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
 const view = computed<{ title: string; detail: string; icon: string; live?: boolean }>(() => {
     if (myConsent.value === 'pending') return { title: 'Transcrire votre voix ?', detail: 'Rien n\'est transcrit tant que vous n\'avez pas répondu.', icon: 'bi-mic text-(--text2)' };
     if (myConsent.value === 'refused') return { title: 'Votre voix n\'est pas transcrite', detail: 'Vous pouvez changer d\'avis à tout moment.', icon: 'bi-mic-mute text-(--text2)' };
+    if (isPaused.value) return { title: 'Transcription en pause', detail: 'Rien n\'est transcrit ; votre accord tient pour la reprise.', icon: 'bi-pause-fill text-amber-500' };
     switch (engineStatus.value) {
         case 'downloading': return { title: 'Préparation de votre voix', detail: 'Téléchargement du modèle vocal', icon: 'bi-cloud-arrow-down text-(--text2)' };
         case 'testing': return { title: 'Préparation de votre voix', detail: 'Test de votre appareil…', icon: 'bi-cpu text-(--text2)' };

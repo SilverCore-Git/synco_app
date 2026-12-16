@@ -112,6 +112,7 @@ const liveContext = (): string => buildCallContext({
         status: transcript.value.status,
         startedBy: nameOf(transcript.value.startedBy),
         startedAtMs: transcript.value.startedAtMs,
+        paused: transcript.value.paused,
         lines: lines.value.filter(l => l.final).map(l => ({ atMs: transcript.value!.startedAtMs + l.startMs, speaker: nameOf(l.speakerUserId), text: l.text })),
     } : null,
     nowMs: Date.now(),

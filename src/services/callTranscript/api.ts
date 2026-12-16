@@ -15,6 +15,8 @@ export interface TranscriptState {
     endedAtMs: number | null;
     endedBy: string | null;
     folderId: string | null;
+    /** Active mais en pause (aucun appareil ne capte) ; faux pour une API antérieure à la pause. */
+    paused: boolean;
 }
 
 export interface TranscriptParticipantRow {
@@ -52,6 +54,7 @@ export function parseState(raw: unknown): TranscriptState | null {
     return {
         transcriptId: raw.transcriptId, status, startedBy: raw.startedBy, startedAtMs,
         endedAtMs: ms(raw.endedAt), endedBy: str(raw.endedBy), folderId: str(raw.folderId),
+        paused: status === 'active' && raw.paused === true,
     };
 }
 
@@ -109,6 +112,9 @@ export const callTranscriptApi = {
     /** `keyVersion` : version de la ThreadKey détenue (garde de rotation, comme un message). */
     start: (orgId: string, threadId: string, keyVersion: number) => call('POST', root(orgId, threadId), { keyVersion }, parseState),
     stop: (orgId: string, threadId: string, id: string) => call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/stop`, {}, parseState),
+    /** Pause et reprise de la MÊME transcription (accords et document gardés) ; mêmes droits que l'arrêt. */
+    pause: (orgId: string, threadId: string, id: string) => call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/pause`, {}, parseState),
+    resume: (orgId: string, threadId: string, id: string) => call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/resume`, {}, parseState),
     state: (orgId: string, threadId: string, id: string) => call('GET', `${root(orgId, threadId)}/${encodeURIComponent(id)}`, undefined, parseDetail),
     list: (orgId: string, threadId: string, before?: string) => call('GET', `${root(orgId, threadId)}${before ? `?before=${encodeURIComponent(before)}` : ''}`, undefined, (j): { items: TranscriptListItem[]; next: string | null } | null => {
         if (!isObj(j) || !Array.isArray(j.transcriptions)) return null;

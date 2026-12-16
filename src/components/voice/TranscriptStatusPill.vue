@@ -36,7 +36,8 @@ const CLASS: Record<VoiceStatus, string> = {
 
 const status = computed<VoiceStatus | null>(() => {
     const t = transcript.value;
-    if (!t || t.status !== 'active') return null;
+    // En pause, personne n'est transcrit : pas de pastille.
+    if (!t || t.status !== 'active' || t.paused) return null;
     return voiceStatusOf(participants.value[props.userId]);
 });
 </script>

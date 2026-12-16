@@ -12,7 +12,11 @@
                 :aria-expanded="open"
                 aria-controls="call-transcript-details"
             >
-                <template v-if="isActive">
+                <template v-if="isPaused">
+                    <i class="bi bi-pause-fill text-xs text-amber-500 shrink-0" aria-hidden="true" />
+                    <span class="text-(--text) font-medium whitespace-nowrap">Transcription en pause</span>
+                </template>
+                <template v-else-if="isActive">
                     <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
                         <span v-if="animationsEnabled" class="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-60 animate-ping" />
                         <span class="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
@@ -61,11 +65,19 @@
                             <div v-if="canStop" class="flex items-center gap-2 pt-0.5">
                                 <button
                                     type="button"
+                                    @click="isPaused ? resume() : pause()"
+                                    :disabled="busy"
+                                    class="px-2.5 py-1 rounded-lg font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors disabled:opacity-50"
+                                >
+                                    {{ isPaused ? 'Reprendre' : 'Pause' }}
+                                </button>
+                                <button
+                                    type="button"
                                     @click="stop()"
                                     :disabled="busy"
                                     class="px-2.5 py-1 rounded-lg font-medium text-red-500 bg-red-500/10 hover:bg-red-500/20 transition-colors disabled:opacity-50"
                                 >
-                                    Arrêter
+                                    Terminer
                                 </button>
                             </div>
                         </template>
@@ -95,7 +107,7 @@
 <script setup lang="ts">
 // Pastille compacte, centrée en haut de l'appel, posée par-dessus la grille (elle ne la pousse plus).
 // Un clic la déroule : qui a lancé la transcription, où en sont les participants (des totaux, jamais une
-// rangée par personne : salons de centaines de membres), et Arrêter. Pas de commentaire HTML en racine du
+// rangée par personne : salons de centaines de membres), Pause / Reprendre et Terminer. Pas de commentaire HTML en racine du
 // template : il en ferait un fragment.
 import { computed, ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
@@ -103,7 +115,7 @@ import useMotion from '@/composables/useMotion';
 import { voiceStatusOf, type VoiceStatus } from '@/services/callTranscript/types';
 
 const {
-    transcript, participants, isActive, canStop, busy, finalizeStatus, nameOf, stop, retryFinalize,
+    transcript, participants, isActive, isPaused, canStop, busy, finalizeStatus, nameOf, stop, pause, resume, retryFinalize,
 } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 

@@ -86,6 +86,10 @@ const nameOf = (userId: string): string => openedOrg.value?.members?.find(m => S
 const ctxOf = (): TranscriptContext | null => (transcript.value ? { orgId: orgId.value, threadId: threadId.value, transcriptId: transcript.value.transcriptId } : null);
 
 const isActive = computed(() => transcript.value?.status === 'active');
+/** Active mais en pause : personne ne capte, la reprise continue la même transcription. */
+const isPaused = computed(() => isActive.value && !!transcript.value?.paused);
+/** La capture tourne seulement sur une transcription active et pas en pause. */
+const capturing = () => transcript.value?.status === 'active' && !transcript.value.paused;
 // Une seule transcription active par salon (l'API libère le salon dès l'arrêt) : on peut en relancer une dès que la
 // précédente est enregistrée (`done`) ou perdue — pas pendant sa finalisation, que CET appareil peut être en train d'écrire.
 const canStart = computed(() => {
@@ -159,7 +163,7 @@ async function refreshDetail(): Promise<TranscriptDetail | null> {
     const res = await api.state(orgId.value, threadId.value, t.transcriptId);
     if (!res.ok) return null;
     const d = res.value;
-    transcript.value = { transcriptId: d.transcriptId, status: d.status, startedBy: d.startedBy, startedAtMs: d.startedAtMs, endedAtMs: d.endedAtMs, endedBy: d.endedBy, folderId: d.folderId };
+    transcript.value = { transcriptId: d.transcriptId, status: d.status, startedBy: d.startedBy, startedAtMs: d.startedAtMs, endedAtMs: d.endedAtMs, endedBy: d.endedBy, folderId: d.folderId, paused: d.paused };
     for (const p of d.participants) setParticipant(p.userId, { consent: p.consent, deviceUnable: p.deviceUnable });
     const mine = d.participants.find(p => p.userId === me());
     if (mine) showServerConsent(mine.consent);
@@ -215,7 +219,7 @@ async function onUtterance(u: LocalUtterance) {
 async function startEngine() {
     const t = transcript.value;
     const c = ctxOf();
-    if (!t || !c || !keyring || engine || !gate.isOpen()) return;
+    if (!t || !c || !keyring || engine || !gate.isOpen() || !capturing()) return;
     const run = ++engineRun;
     const lang = getTranscriptionLang();
     engine = new TranscriptionEngine({ onProgress: (p) => { engineProgress.value = p; engineStatus.value = p === null ? 'testing' : 'downloading'; } });
@@ -223,7 +227,7 @@ async function startEngine() {
     try {
         const cap = await engine.capability(lang);
         // L'accord a pu être retiré, ou l'appel terminé, pendant le téléchargement.
-        if (run !== engineRun || !gate.isOpen()) { stopEngine(); return; }
+        if (run !== engineRun || !gate.isOpen() || !capturing()) { stopEngine(); return; }
         engineLabel.value = cap.plan.label;
         if (cap.verdict === 'unable') {
             engineStatus.value = 'unable';
@@ -300,7 +304,7 @@ async function adopt(state: TranscriptState, consent: ConsentState) {
     }
     await refreshDetail();
     await loadHistory();
-    if (state.status === 'active' && gate.isOpen()) void startEngine();
+    if (capturing() && gate.isOpen()) void startEngine();
     if (transcript.value?.status === 'finalizing') void maybeFinalize();
 }
 
@@ -348,7 +352,7 @@ async function runFinalization() {
 }
 
 // --- Socket `voc:transcription` ------------------------------------------------------------------------------------------
-interface WireEvent { type?: string; threadId?: string; transcriptId?: string; status?: TranscriptStatus; userId?: string; consent?: ConsentState; deviceUnable?: boolean; folderId?: string | null }
+interface WireEvent { type?: string; threadId?: string; transcriptId?: string; status?: TranscriptStatus; userId?: string; consent?: ConsentState; deviceUnable?: boolean; folderId?: string | null; paused?: boolean }
 
 async function onSocketEvent(raw: unknown) {
     const e = raw as WireEvent;
@@ -363,6 +367,8 @@ async function onSocketEvent(raw: unknown) {
     if (!t || t.transcriptId !== e.transcriptId) return;
     if (e.type === 'consent' && e.userId) {
         setParticipant(e.userId, { consent: e.consent ?? 'pending', deviceUnable: e.deviceUnable === true });
+    } else if ((e.type === 'paused' || e.type === 'resumed') && t.status === 'active') {
+        setPausedLocally(e.type === 'paused');
     } else if (e.type === 'stopped' || e.type === 'finalizing') {
         stopEngine();
         await refreshDetail();
@@ -505,6 +511,33 @@ async function stop() {
     } finally { busy.value = false; }
 }
 
+/** Coupe la capture de cet appareil (pause) ou la relance si mon accord tient (reprise). */
+function setPausedLocally(paused: boolean) {
+    const t = transcript.value;
+    if (!t || t.status !== 'active' || t.paused === paused) return;
+    transcript.value = { ...t, paused };
+    if (paused) stopEngine();
+    else if (gate.isOpen()) void startEngine();
+}
+
+/** Pause ou reprise de la transcription pour tout l'appel (auteur du démarrage ou gestionnaire du salon). */
+async function setPaused(paused: boolean) {
+    const t = transcript.value;
+    if (!t || !canStop.value || busy.value || t.paused === paused) return;
+    busy.value = true;
+    try {
+        const res = paused ? await api.pause(orgId.value, threadId.value, t.transcriptId) : await api.resume(orgId.value, threadId.value, t.transcriptId);
+        // Déjà dans l'état demandé (quelqu'un d'autre a cliqué en même temps) : on s'aligne.
+        if (!res.ok && res.code !== (paused ? 'transcription_paused' : 'transcription_not_paused')) {
+            useToast().show(paused ? 'Impossible de mettre la transcription en pause' : 'Impossible de reprendre la transcription', 'error');
+            return;
+        }
+        setPausedLocally(paused);
+    } finally { busy.value = false; }
+}
+const pause = () => setPaused(true);
+const resume = () => setPaused(false);
+
 /** Accord ou refus de transcrire SA voix, pour cet appel. L'accord ouvre la porte de l'appareil APRÈS l'enregistrement. */
 async function answer(accepted: boolean) {
     const t = transcript.value;
@@ -546,9 +579,9 @@ export function useCallTranscription() {
     return {
         transcript, myConsent, participants, lines, drafts, policyAllowed, panelOpen, busy, previous, previousLoading,
         engineStatus, engineProgress, engineLabel, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
-        isActive, canStart, canStop, panelAvailable, nameOf,
+        isActive, isPaused, canStart, canStop, panelAvailable, nameOf,
         orgId, threadId, spaceId,
-        voiceLang, onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious, setLanguage,
+        voiceLang, onRoomConnected, onRoomLeft, start, stop, pause, resume, answer, loadPrevious, setLanguage,
         retryFinalize: () => { void maybeFinalize(); },
         togglePanel: () => { panelOpen.value = !panelOpen.value; },
     };

@@ -17,6 +17,8 @@ export interface CallSnapshot {
         status: 'active' | 'finalizing' | 'done' | 'lost';
         startedBy: string;
         startedAtMs: number;
+        /** En pause : rien de ce qui se dit maintenant n'est transcrit. */
+        paused?: boolean;
         /** Phrases définitives, dans l'ordre. */
         lines: CallLineSnapshot[];
     } | null;
@@ -43,7 +45,9 @@ export function buildCallContext(s: CallSnapshot): string {
     if (!t) {
         body.push("Transcription : aucune. Tu n'as pas accès à ce qui se dit dans l'appel ; dis-le si on te le demande et propose d'activer la transcription.");
     } else {
-        const state = t.status === 'active'
+        const state = t.status === 'active' && t.paused
+            ? `en pause (démarrée il y a ${minutes(s.nowMs - t.startedAtMs)} min) : ce qui se dit en ce moment n'est pas transcrit`
+            : t.status === 'active'
             ? `en cours depuis ${minutes(s.nowMs - t.startedAtMs)} min`
             : t.status === 'finalizing' ? 'arrêtée, en cours d\'enregistrement' : t.status === 'done' ? 'terminée' : 'perdue';
         body.push(`Transcription : ${state}, démarrée par ${oneLine(t.startedBy)}. Seules les voix des personnes qui ont accepté sont transcrites.`);

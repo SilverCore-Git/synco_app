@@ -23,7 +23,7 @@ async function world(opts: { lease?: 'ok' | 'held'; finalizeError?: string; fina
     });
     const all = [await seg(1, 'a', 0, 1, 'Bonjour', 1000), await seg(2, 'b', 0, 1, 'Salut', 3000), await seg(3, 'a', 1, 2, 'On commence ?', 6000)];
     const detail: TranscriptDetail = {
-        transcriptId: 'x1', status: 'finalizing', startedBy: 'a', startedAtMs: start, endedAtMs: start + 35 * 60000, endedBy: null, folderId: null,
+        transcriptId: 'x1', status: 'finalizing', startedBy: 'a', startedAtMs: start, endedAtMs: start + 35 * 60000, endedBy: null, folderId: null, paused: false,
         segmentCount: 3, finalizerUserId: 'a', finalizerLeaseUntilMs: start + 1, participants: [
             { userId: 'a', consent: 'accepted', deviceUnable: false, present: true, firstJoinedAt: null, lastLeftAt: null },
             { userId: 'b', consent: 'accepted', deviceUnable: false, present: true, firstJoinedAt: null, lastLeftAt: null },

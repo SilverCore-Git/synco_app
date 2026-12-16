@@ -28,7 +28,7 @@
                 <h2 id="vc-title" class="text-sm font-semibold text-(--text)">Appel en cours</h2>
                 <p class="flex items-center gap-1.5 text-xs text-(--text2) tabular-nums">
                     <!-- Point fixe : la pastille en haut de l'appel porte déjà la seule pulsation de l'écran. -->
-                    <span v-if="status === 'active'" class="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+                    <span v-if="status === 'active'" class="h-2 w-2 shrink-0 rounded-full" :class="transcript?.paused ? 'bg-amber-500' : 'bg-red-500'" aria-hidden="true" />
                     <span class="truncate">{{ statusLine }}</span>
                 </p>
             </div>
@@ -132,6 +132,7 @@ const clock = (ms: number) => {
 const statusLine = computed(() => {
     const n = allParticipants.value.length;
     const people = `${n} participant${n > 1 ? 's' : ''}`;
+    if (status.value === 'active' && transcript.value!.paused) return `${people} · transcription en pause`;
     if (status.value === 'active') return `${people} · transcription ${clock(now.value - transcript.value!.startedAtMs)}`;
     if (status.value === 'finalizing') return `${people} · enregistrement de la transcription…`;
     return people;

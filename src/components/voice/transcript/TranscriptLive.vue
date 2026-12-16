@@ -25,11 +25,22 @@
 
             <!-- Pied : l'action qui correspond à l'état de la transcription. -->
             <footer class="shrink-0 px-4 py-3 border-t border-(--border-color) bg-(--bg2) text-xs">
-                <div v-if="status === 'active'" class="flex items-center gap-3">
-                    <span class="flex-1 min-w-0 truncate text-(--text2)">Démarrée par {{ nameOf(transcript!.startedBy) }}</span>
-                    <button v-if="canStop" type="button" @click="stop()" :disabled="busy" class="tr-btn tr-btn-danger">
-                        <i class="bi bi-stop-fill" aria-hidden="true" />Arrêter
-                    </button>
+                <div v-if="status === 'active'" class="flex items-center gap-2">
+                    <span class="flex-1 min-w-0 truncate" :class="isPaused ? 'text-(--text)' : 'text-(--text2)'">
+                        <template v-if="isPaused"><i class="bi bi-pause-fill text-amber-500" aria-hidden="true" /> En pause</template>
+                        <template v-else>Démarrée par {{ nameOf(transcript!.startedBy) }}</template>
+                    </span>
+                    <template v-if="canStop">
+                        <button v-if="isPaused" type="button" @click="resume()" :disabled="busy" class="tr-btn tr-btn-primary" title="Reprendre la même transcription">
+                            <i class="bi bi-play-fill" aria-hidden="true" />Reprendre
+                        </button>
+                        <button v-else type="button" @click="pause()" :disabled="busy" class="tr-btn" title="Mettre en pause pour tout l'appel">
+                            <i class="bi bi-pause-fill" aria-hidden="true" />Pause
+                        </button>
+                        <button type="button" @click="stop()" :disabled="busy" class="tr-btn tr-btn-danger" title="Terminer et enregistrer dans les fichiers">
+                            <i class="bi bi-stop-fill" aria-hidden="true" />Terminer
+                        </button>
+                    </template>
                 </div>
                 <div v-else-if="status === 'finalizing'" class="flex items-center gap-2">
                     <i
@@ -68,7 +79,7 @@
 
 <script setup lang="ts">
 // Onglet « Transcription » de la barre de l'appel (VoiceCallPanel.vue) : démarrer, suivre le direct (ma voix, les
-// participants, le fil), puis l'arrêt, l'enregistrement et les suites (ouvrir, résumer).
+// participants, le fil), la pause et la reprise, puis l'arrêt, l'enregistrement et les suites (ouvrir, résumer).
 import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
@@ -81,7 +92,7 @@ const emit = defineEmits<{ (e: 'show-previous'): void }>();
 
 const {
     transcript, lines, previous, canStart, canStop, busy, finalizeStatus, finalizedFolderId,
-    callEncrypted, policyAllowed, nameOf, start, stop, retryFinalize,
+    callEncrypted, policyAllowed, nameOf, start, stop, pause, resume, retryFinalize, isPaused,
 } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 const { openFolder, summarize, summarizing } = useTranscriptActions();
