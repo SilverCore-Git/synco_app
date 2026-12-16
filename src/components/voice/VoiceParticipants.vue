@@ -15,12 +15,7 @@
             </label>
         </div>
 
-        <p class="shrink-0 px-4 pt-3 pb-1 text-[11px] text-(--text2) tabular-nums">
-            Dans l'appel · {{ people.length }}
-            <template v-if="muted"> · {{ muted }} micro{{ muted > 1 ? 's' : '' }} coupé{{ muted > 1 ? 's' : '' }}</template>
-        </p>
-
-        <ul class="flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-label="Participants de l'appel">
+        <ul class="flex-1 min-h-0 overflow-y-auto px-2 py-2" aria-label="Participants de l'appel">
             <li
                 v-for="p in shown"
                 :key="p.identity"
@@ -58,8 +53,10 @@
                     <ConnectionSignal :quality="p.quality" size="sm" />
                 </span>
 
+                <!-- Ma ligne n'a pas de menu : la place est gardée pour que les icônes restent alignées en colonne. -->
+                <span v-if="p.self" class="w-7 shrink-0" aria-hidden="true" />
                 <button
-                    v-if="!p.self"
+                    v-else
                     type="button"
                     @click="openMenu($event, p.identity)"
                     class="shrink-0 w-7 h-7 rounded-lg text-(--text2) hover:text-(--text) hover:bg-(--text)/10 transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100"
@@ -132,7 +129,6 @@ const people = computed<Row[]>(() => {
         }))
         .sort((a, b) => Number(b.self) - Number(a.self) || nameOf(a.identity).localeCompare(nameOf(b.identity), 'fr'));
 });
-const muted = computed(() => people.value.filter(p => !p.mic).length);
 
 const query = ref('');
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

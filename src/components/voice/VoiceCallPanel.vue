@@ -102,7 +102,7 @@ const status = computed(() => transcript.value?.status ?? null);
 type Tab = 'people' | 'transcript' | 'ai';
 const tab = ref<Tab>('people');
 const tabs = computed(() => [
-    { id: 'people' as const, label: 'Participants', count: allParticipants.value.length, live: false },
+    { id: 'people' as const, label: 'Participants', count: 0, live: false },
     { id: 'transcript' as const, label: 'Transcription', count: 0, live: status.value === 'active' },
     { id: 'ai' as const, label: 'Synco AI', count: 0, live: false },
 ]);

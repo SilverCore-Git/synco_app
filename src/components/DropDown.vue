@@ -67,6 +67,8 @@ const pos = reactive({ x: 0, y: 0 });
 // laissait déborder sous la fenêtre les menus plus hauts (ex. grille
 // d'icônes de liens du profil) au lieu de les ouvrir vers le haut.
 const contentHeight = ref(0);
+// Largeur réelle, pour garder dans la fenêtre un menu ouvert à la souris près du bord droit.
+const contentWidth = ref(0);
 let resizeObserver: ResizeObserver | null = null;
 
 watch(dropdownContentRef, (el) => {
@@ -74,7 +76,8 @@ watch(dropdownContentRef, (el) => {
     resizeObserver = null;
     if (!el) return;
     contentHeight.value = el.offsetHeight;
-    resizeObserver = new ResizeObserver(() => { contentHeight.value = el.offsetHeight; });
+    contentWidth.value = el.offsetWidth;
+    resizeObserver = new ResizeObserver(() => { contentHeight.value = el.offsetHeight; contentWidth.value = el.offsetWidth; });
     resizeObserver.observe(el);
 }, { flush: 'post' });
 
@@ -131,6 +134,8 @@ const getDropdownPosition = () => {
         left = pos.x - 70 + window.scrollX;
         const maxTop = viewportHeight + window.scrollY - dropdownHeight - MARGIN;
         if (top > maxTop) top = Math.max(window.scrollY + MARGIN, maxTop);
+        const maxLeft = window.innerWidth + window.scrollX - (contentWidth.value || 224) - MARGIN;
+        if (left > maxLeft) left = Math.max(window.scrollX + MARGIN, maxLeft);
     }
     
     return {

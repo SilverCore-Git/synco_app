@@ -5,7 +5,7 @@
          via la méthode `open()` exposée ci-dessous. display:none la sort entièrement du flux
          (grid/flex) pour ne pas perturber la mise en page des tuiles. -->
     <div class="hidden">
-    <DropDown ref="dropdownRef" align="mouse">
+    <DropDown ref="dropdownRef" align="mouse" contentInerTW="!w-64">
 
         <template #trigger>
             <span />
