@@ -87,3 +87,27 @@ export async function openManifestV3(encryptedFileKey: string, dek: CryptoKey): 
     if (parsed?.v !== 3 || typeof parsed.name !== 'string' || typeof parsed.mime !== 'string' || !Number.isSafeInteger(parsed.size) || parsed.size < 0) throw new Error('Invalid file manifest');
     return parsed as FileManifest;
 }
+
+/**
+ * Même `encryptedFileKey` v3, manifeste rescellé sous la DEK avec un nouveau nom : à envoyer avec
+ * tout renommage, sinon le nom de l'enregistrement ne correspond plus au manifeste et le
+ * téléchargement est refusé (FileSubstitutedError). `fileUid` et l'emballage de la DEK sont
+ * conservés tels quels : le serveur vérifie que seul le manifeste change.
+ */
+export async function resealManifestV3(encryptedFileKey: string, kek: CryptoKey, name: string): Promise<string> {
+    const { raw, fileUid } = await unwrapFileKeyV3(encryptedFileKey, kek);
+    const dek = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    new Uint8Array(raw).fill(0);
+    const manifest = await openManifestV3(encryptedFileKey, dek);
+    const sealed = await seal(dek, aad('synco-manifest-v3', fileUid), enc.encode(JSON.stringify({ ...manifest, name })));
+    const prefix = encryptedFileKey.slice(0, encryptedFileKey.lastIndexOf(':') + 1);
+    return `${prefix}${toB64(sealed)}`;
+}
+
+/** Nom porté par le manifeste d'un `encryptedFileKey` v3 (sans contrôle contre l'enregistrement). */
+export async function manifestNameV3(encryptedFileKey: string, kek: CryptoKey): Promise<string> {
+    const { raw } = await unwrapFileKeyV3(encryptedFileKey, kek);
+    const dek = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    new Uint8Array(raw).fill(0);
+    return (await openManifestV3(encryptedFileKey, dek)).name;
+}

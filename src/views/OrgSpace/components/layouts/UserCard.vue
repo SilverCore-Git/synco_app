@@ -19,17 +19,15 @@
 
                 <div class="flex items-center gap-2 px-1 min-w-0">
 
-                    <span class="relative flex h-2 w-2 shrink-0">
-                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                        <span class="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-                    </span>
+                    <!-- Qualité de ma connexion, en barres ; la latence au survol. -->
+                    <ConnectionSignal :quality="quality" :ping="ping" class="text-(--text2)" />
 
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="text-[10px] font-bold uppercase leading-none text-green-500 truncate">
                             En vocal
                         </span>
                         <span class="text-[9px] text-(--text2) truncate font-medium mt-0.5">
-                            {{ activeThreadName || room?.name }} • <span :class="connectionColor">{{ ping }}ms</span>
+                            {{ activeThreadName || room?.name }}
                         </span>
                     </div>
 
@@ -177,7 +175,7 @@ import { onMounted, ref, computed, onUnmounted } from 'vue';
 import UserDropDown from '../dropdown/UserDropDown.vue';
 import { openedOrg, userCardHeight } from '@/assets/var';
 import useLiveKit from '@/composables/useLiveKit';
-import { ConnectionQuality } from 'livekit-client';
+import ConnectionSignal from '@/components/voice/ConnectionSignal.vue';
 import { useRoute } from 'vue-router';
 import UserSettings from '@/components/windows/UserSettings.vue';
 import { keycloak } from '@/assets/keycloak';
@@ -242,12 +240,9 @@ const toggleUserSettings = () => {
     showUserSettings.value = !showUserSettings.value;
 };
 
-const connectionColor = computed(() => {
-    const quality = room.value?.localParticipant.connectionQuality;
-    if (quality === ConnectionQuality.Excellent || quality === ConnectionQuality.Good) return 'text-green-500';
-    if (quality === ConnectionQuality.Poor) return 'text-yellow-500';
-    return 'text-red-500';
-});
+// Qualité de ma connexion : relevée avec le ping (l'objet LiveKit n'est pas réactif — lue directement dans un
+// computed, elle ne se mettait jamais à jour).
+const quality = ref<string>('unknown');
 
 let pingInterval: any;
 onMounted(async () => {
@@ -257,6 +252,7 @@ onMounted(async () => {
         if (isConnected.value && room.value)
         {
             ping.value = room.value.localParticipant.engine.client?.rtt || 1;
+            quality.value = room.value.localParticipant.connectionQuality;
         }
 
     }, 2000);

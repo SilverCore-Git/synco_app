@@ -1,6 +1,6 @@
 <script setup lang="ts">
 
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { openedOrg } from '@/assets/var';
 import type { WorkSpace } from '@/types/types';
@@ -11,6 +11,15 @@ import CreateNewThread from '../popup/CreateNewThread.vue';
 import { useHerePermissions } from '@/composables/useHerePermissions';
 
 const { canHere } = useHerePermissions();
+
+// Plusieurs racines (menu + pop-ups) : la classe passée par ThreadsBar va au menu.
+defineOptions({ inheritAttrs: false });
+
+// Les pop-ups vivent HORS du contenu du menu : montées dedans, le menu (resté
+// ouvert derrière) prenait le premier clic dans la pop-up pour un clic
+// extérieur, se fermait et la démontait avec lui.
+const categoryModal = ref<InstanceType<typeof CreateNewCategory> | null>(null);
+const threadModal = ref<InstanceType<typeof CreateNewThread> | null>(null);
 
 
 const route = useRoute();
@@ -26,7 +35,7 @@ const currentWorkspace = computed(() => {
 
 <template>
 
-    <DropDown align="mouse" click="right">
+    <DropDown v-bind="$attrs" align="mouse" click="right">
 
         <template #trigger>
             <slot name="trigger" />
@@ -34,29 +43,39 @@ const currentWorkspace = computed(() => {
 
         <template #content>
 
-            <CreateNewCategory
+            <button
                 v-if="canHere('CATEGORY_MANAGE')"
-                :index="(currentWorkspace?.categories?.length || 0) + 1"
-                :key="'createNewCategory-' + currentWorkspace?.id"
+                @click="categoryModal?.open()"
+                class="dropdown-item-annimate dropdown-item-style"
             >
-                <button @click="" class="dropdown-item-annimate dropdown-item-style">
-                    <i class="bi bi-folder-plus mr-2" /> Créer une catégorie
-                </button>
-            </CreateNewCategory>
+                <i class="bi bi-folder-plus mr-2" /> Créer une catégorie
+            </button>
 
-            <CreateNewThread
+            <button
                 v-if="canHere('THREAD_CREATE')"
-                :index="(currentWorkspace?.threads?.length || 0) + 1"
-                :categoryId="currentWorkspace?.categories?.[0]?.id || ''"
-                :key="'createNewThread-' + currentWorkspace?.id"
+                @click="threadModal?.open()"
+                class="dropdown-item-annimate dropdown-item-style"
             >
-                <button @click="" class="dropdown-item-annimate dropdown-item-style">
-                    <i class="bi bi-plus-circle mr-2" /> Créer un salon
-                </button>
-            </CreateNewThread>
+                <i class="bi bi-plus-circle mr-2" /> Créer un salon
+            </button>
 
         </template>
 
     </Dropdown>
+
+    <CreateNewCategory
+        v-if="canHere('CATEGORY_MANAGE')"
+        ref="categoryModal"
+        :index="(currentWorkspace?.categories?.length || 0) + 1"
+        :key="'createNewCategory-' + currentWorkspace?.id"
+    />
+
+    <CreateNewThread
+        v-if="canHere('THREAD_CREATE')"
+        ref="threadModal"
+        :index="(currentWorkspace?.threads?.length || 0) + 1"
+        :categoryId="currentWorkspace?.categories?.[0]?.id || ''"
+        :key="'createNewThread-' + currentWorkspace?.id"
+    />
 
 </template>

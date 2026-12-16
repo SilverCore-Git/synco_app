@@ -2,11 +2,20 @@
 
     <div
         v-if="isConnected"
-        class="relative w-full h-full flex flex-col overflow-hidden"
+        class="relative w-full h-full flex overflow-hidden"
     >
+
+    <div class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
 
         <!-- État réel du chiffrement de l'appel (audit FC3) -->
         <CallE2EEBadge :encrypted="isCallE2EE" class="absolute top-3 left-3 z-10" />
+
+        <!-- Transcription : pastille et carte d'accord posées par-dessus l'appel, en haut au centre — elles ne
+             décalent plus la grille en apparaissant. -->
+        <div class="absolute top-10 lg:top-3 inset-x-3 z-20 flex flex-col items-center gap-2 pointer-events-none">
+            <CallTranscriptBanner />
+            <CallConsentCard />
+        </div>
 
         <div class="flex-1 min-h-0 overflow-y-auto">
 
@@ -72,12 +81,15 @@
                 >
                     <i v-if="userFocused.isScreenShareEnabled" class="bi bi-display text-blue-400 text-sm" />
                     <span class="text-sm font-bold text-white">{{ getMeta(userFocused).name || 'Anonyme' }}</span>
+                    <TranscriptStatusPill :userId="userFocused.identity" />
+                    <i v-if="mutedForMe.has(userFocused.identity)" class="bi bi-volume-mute text-white/70 text-sm" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(userFocused.identity)" class="bi bi-eye-slash text-white/70 text-sm" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                     <i v-if="!userFocused.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-sm" />
                 </div>
 
                 <div class="absolute top-4 right-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div class="bg-black/50 backdrop-blur-md px-2 py-1 rounded-md text-xs font-medium text-white/80 border border-white/10">
-                        {{ userFocused.connectionQuality }}
+                    <div class="bg-black/50 backdrop-blur-md h-7 px-2 flex items-center rounded-md text-white/80 border border-white/10">
+                        <ConnectionSignal :quality="userFocused.connectionQuality" />
                     </div>
                     <button
                         @click.stop="toggleFullscreen(userFocused.identity)"
@@ -152,6 +164,9 @@
                     >
                         <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-[10px]" />
                         <span class="text-[10px] font-bold text-white truncate">{{ getMeta(p).name || 'Anonyme' }}</span>
+                        <TranscriptStatusPill :userId="p.identity" />
+                    <i v-if="mutedForMe.has(p.identity)" class="bi bi-volume-mute text-white/70 text-xs" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(p.identity)" class="bi bi-eye-slash text-white/70 text-xs" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                         <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-[10px]" />
                     </div>
 
@@ -230,12 +245,15 @@
                 >
                     <i v-if="p.isScreenShareEnabled" class="bi bi-display text-blue-400 text-xs" />
                     <span class="text-xs font-bold text-white">{{ getMeta(p).name || 'Anonyme' }}</span>
+                    <TranscriptStatusPill :userId="p.identity" />
+                    <i v-if="mutedForMe.has(p.identity)" class="bi bi-volume-mute text-white/70 text-xs" title="Son coupé pour vous" aria-label="Son coupé pour vous" />
+                    <i v-if="hiddenForMe.has(p.identity)" class="bi bi-eye-slash text-white/70 text-xs" title="Vidéo masquée pour vous" aria-label="Vidéo masquée pour vous" />
                     <i v-if="!p.isMicrophoneEnabled" class="bi bi-mic-mute-fill text-red-500 text-xs" />
                 </div>
 
                 <div class="absolute top-4 right-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div class="bg-black/50 backdrop-blur-md px-2 py-1 rounded-md text-[10px] font-medium text-white/80 border border-white/10">
-                        {{ p.connectionQuality }}
+                    <div class="bg-black/50 backdrop-blur-md h-6 px-1.5 flex items-center rounded-md text-white/80 border border-white/10">
+                        <ConnectionSignal :quality="p.connectionQuality" size="sm" />
                     </div>
                     <button
                         @click.stop="toggleFullscreen(p.identity)"
@@ -278,11 +296,10 @@
                 @toggleScreenShare="onToggleScreenShare"
                 @toggleDeafen="toggleDeafen(!isDeafened)"
                 @endCall="leaveRoom(props.thread?.id || '', String(route.params.spaceId))"
-                @invite="voiceInviteModalRef?.openModal()"
             />
         </div>
 
-        <VoiceInviteModal v-if="props.thread" ref="voiceInviteModalRef" :thread="props.thread" />
+    </div>
 
     </div>
 
@@ -335,9 +352,12 @@ import { Track } from 'livekit-client';
 import useLiveKit from '@/composables/useLiveKit';
 import { joinVoiceThread } from '@/composables/useVoiceJoin';
 import CallE2EEBadge from '@/components/voice/CallE2EEBadge.vue';
+import ConnectionSignal from '@/components/voice/ConnectionSignal.vue';
+import CallTranscriptBanner from '@/components/voice/CallTranscriptBanner.vue';
+import CallConsentCard from '@/components/voice/CallConsentCard.vue';
+import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
 import VideoTrack from '../components/common/VideoTrack.vue';
 import CallControls from '@/components/peer/CallControls.vue';
-import VoiceInviteModal from '../components/popup/VoiceInviteModal.vue';
 import VoiceParticipantMenu from '../components/dropdown/VoiceParticipantMenu.vue';
 import type { Thread } from '@/types/types';
 import { openedOrg, user } from '@/assets/var';
@@ -352,7 +372,6 @@ const props = defineProps<{
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
-const voiceInviteModalRef = ref<any>(null);
 
 const orgId = computed(() => String(route.params.orgId || ''));
 const spaceId = computed(() => String(route.params.spaceId || ''));
@@ -379,8 +398,11 @@ const {
     switchDevice,
     applyVideoQuality,
     isNoiseSuppressionEnabled,
-    toggleNoiseSuppression
+    toggleNoiseSuppression,
+    mutedForMe,
+    hiddenForMe,
 } = useLiveKit();
+
 
 const userFocused = ref<any>(null);
 const isConnecting = ref(false);

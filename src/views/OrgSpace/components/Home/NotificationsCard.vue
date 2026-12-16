@@ -141,11 +141,16 @@ const unreadDMs = computed<DashItem[]>(() => {
                 count: 1,
                 latestAt: n.createdAt,
                 dmUserId,
+                // Route posée par l'API (dm.ts) : /<orgId>/chat/<OrgMember.id>?select=<messageId>
+                route: n.data?.route as string | undefined,
                 notifId: n.id
             });
         } else {
             existing.count++;
-            if (new Date(n.createdAt) > new Date(existing.latestAt)) existing.latestAt = n.createdAt;
+            if (new Date(n.createdAt) > new Date(existing.latestAt)) {
+                existing.latestAt = n.createdAt;
+                existing.route = (n.data?.route as string | undefined) ?? existing.route;
+            }
         }
     }
 
@@ -303,7 +308,17 @@ function openItem(item: DashItem) {
     if (!orgId) return;
 
     if (item.kind === 'dm' && item.dmUserId) {
-        router.push({ name: 'OrgThreadChat', params: { orgId, userId: item.dmUserId } });
+        // Le paramètre :userId de OrgThreadChat est l'OrgMember.id du
+        // correspondant (cf. ChatView.vue), pas son User.id — or dmUserId est
+        // un User.id. La route serveur (message ciblé) n'est reprise que si
+        // elle vise l'org ouverte : un DM est commun à toutes les orgs
+        // partagées, l'API en choisit une arbitrairement.
+        if (item.route?.startsWith(`/${orgId}/chat/`)) {
+            router.push(item.route);
+            return;
+        }
+        const peerMemberId = openedOrg.value?.members?.find(m => m.userId === item.dmUserId)?.id;
+        if (peerMemberId) router.push({ name: 'OrgThreadChat', params: { orgId, userId: peerMemberId } });
         return;
     }
     if (item.kind === 'thread' && item.threadId) {

@@ -1,395 +1,383 @@
-# Transcription des appels — conception (L18, D9)
+# Transcription des appels — conception
 
-> Lot L18 de la refonte Synco AI, 2026-12-08. Document de conception uniquement : aucun code.
-> Il prépare la **porte G** (décision D9) et découpe **L19**.
-> Sources : code de `synco_app`, `synco_api` et `synco_ai_runtime` lu le 2026-12-08 ; recherches web du
-> 2026-12-08, citées au §9 avec leur date.
+> Conception L18 (2026-12-08), sortie de la refonte Synco AI (PC163), puis reprise et tranchée le
+> 2026-12-15 avec l'utilisateur (porte G). Document de conception : aucun code.
+> Branches : `feat/call-transcription` dans `synco_app` et `synco_api` (worktrees dans
+> `~/.cache/synco-worktrees/`).
+> Sources : code de `synco_app` et `synco_api` lu le 2026-12-08 et le 2026-12-15 ; recherches web citées
+> au §10 avec leur date.
 
-## 0. Résumé
+## 0. Résumé des décisions (2026-12-15)
 
-- Les appels de salon sont chiffrés de bout en bout (E2EE) avec une **clé partagée unique**, dérivée de la
-  clé du salon. Le serveur LiveKit n'entend rien : pour transcrire, il faut détenir cette clé.
-- On compare trois options : **A** (chaque appareil transcrit son propre micro), **B** (un worker du runtime
-  rejoint l'appel comme participant) et **C** (A par défaut, B en option).
-- **Recommandation : C comme cible, mais seulement A dans L19.** B demande un nouveau type de processus
-  dans le runtime : réseau WebRTC vers le serveur LiveKit, profil de bac à sable dédié, SDK LiveKit Rust
-  dont l'E2EE a encore des bogues ouverts en novembre 2026. C'est trop lourd pour un L19 en mode économie
-  de tokens (PC162). La conception de B reste ici (§5) pour un lot ultérieur.
-- A respecte le consentement par construction : **chaque voix est transcrite par l'appareil de la personne
-  qui parle, ou pas du tout**. La diarisation est exacte (un micro = une personne). Aucune clé ne quitte les
-  appareils humains.
-- Point faible de A : le matériel. Firefox sous Linux n'a toujours pas WebGPU par défaut (le navigateur de
-  l'utilisateur), donc on retombe sur WASM avec un petit modèle. D'où un repli **fermé par défaut** : un
-  membre peut envoyer **sa propre voix** au fournisseur cloud choisi par l'org, ou au sien (PC138, PC143), par
-  le régime `server`.
+| # | Sujet | Décision |
+|---|---|---|
+| G1 | Architecture | **Chacun transcrit sa propre voix, sur son appareil** (option A). Pas de bot du runtime (option B abandonnée). |
+| G2 | Repli cloud | **Aucun.** Local seulement. Un appareil trop lent ne transcrit pas, et sa voix est marquée « non transcrite ». |
+| G3 | Consentement | **Accord explicite de chacun** : carte Accepter / Refuser, rien n'est transcrit tant que la personne n'a pas répondu. Bandeau visible par tous. |
+| G4 | Démarrage | Nouvelle politique d'org **`call_transcription`** (tous / personne / liste), **ouverte par défaut** (décision du 2026-12-16 : le chiffrement de bout en bout est préservé et chacun donne son accord). |
+| G5 | Temps réel | La transcription s'affiche **en direct** dans le salon vocal : **brouillon en gris** pendant que la personne parle (toutes les ~2 s), puis **phrase définitive**. |
+| G6 | Interface | **Panneau latéral droit**, repliable (feuille du bas sur mobile) ; pastille « transcrit » sur les tuiles. |
+| G7 | Stockage | Un **dossier** par appel transcrit, dans `Transcriptions d'appels / <salon>` des fichiers de l'espace. |
+| G8 | Nom du dossier | Complet : `Transcription de l'appel — <salon> — <date>, <début> → <fin> (<durée>)`. |
+| G9 | Contenu | Un fichier **d'informations de l'appel** + une **transcription fusionnée** + **un fichier par personne transcrite**. Format **Markdown**. |
+| G10 | Droits | **Lecture et écriture pour les seules personnes présentes dans l'appel** pendant la transcription, y compris celles qui ont refusé d'être transcrites. |
+| G11 | Chiffrement | Droits du dossier (contrôle serveur) **et** fichiers chiffrés sous la **clé du salon** (`ThreadKey`) : même un serveur qui triche ne donne le contenu qu'aux membres du salon. |
+| G12 | Durée | **Sans expiration** : le dossier reste jusqu'à ce qu'un participant le supprime (ou que le salon soit supprimé, §4.9). |
+| G13 | Effacement de sa voix | Supprimer son fichier personnel **ne modifie pas** la transcription fusionnée. |
+
+Ce qui ne change pas par rapport à L18 : la dérivation de clé `TrK`, l'AAD des segments, les gardes de
+rotation, l'exclusion des salons sans clé, des invités, des réunions privées et des appels de MP.
 
 ## 1. État actuel (vérifié dans le code)
 
 | Élément | Constat | Où |
 |---|---|---|
-| Clé média des appels de salon | `HKDF-SHA256(ThreadKey_v, sel 0³², info "synco-livekit-media-v1:<threadId>")`, **une clé partagée** posée par `ExternalE2EEKeyProvider.setKey` ; échec fermé si la clé manque | `synco_app/src/composables/useLiveKit.ts` (`deriveMediaKey`, `unwrapRoomKey`, `connectToRoom`) |
-| Clé servie avec le jeton | `e2eeKey`, `e2eeKeyVersion`, enveloppe FC4 (`creatorId`, `commitment`, `signature`) ; `e2eeRequired` dès qu'un membre a une `ThreadKey` | `synco_api/src/routes/LiveKit.ts` |
-| Rotation (L21) | Ouvrir un appel chiffré est une **écriture** : `guardThreadWrite` refuse pendant une rotation exigée. Un appel en cours garde sa clé jusqu'à la fin (limite connue), et le membre retiré est sorti de la salle (PC120) | `routes/LiveKit.ts` ; `synco_ai_runtime/docs/plan/14-rotation-des-cles.md` §4.2 |
-| Appels invités | L'invité n'a pas de `ThreadKey`. Un salon chiffré le refuse ; un salon sans clé se rejoint **en clair au niveau applicatif** (DTLS-SRTP seulement, badge jaune) | `synco_app/src/views/GuestVoiceView.vue` |
-| Réunions privées | P2P PeerJS, **texte et fichiers seulement** (aucun `getUserMedia`) : rien à transcrire | `usePrivatMeet.ts`, `views/OrgSpace/views/PrivateMeetView.vue` |
-| Appels de MP | WebRTC P2P séparé (`useSecurePeer.ts`), hors LiveKit | — |
-| Reconnaissance vocale existante | `STTService.ts` + `workers/stt.worker.ts` : `@xenova/transformers` 2.x, `whisper-tiny`, français. **Branché nulle part** (code mort) | `synco_app/src/services/STTService.ts` |
-| Politique d'org | `runtime_transcription` **réservée** (PC42) : défaut `none`, `PUT` → `409 feature_reserved` | `synco_api/src/services/aiRuntime/featurePolicyContract.ts`, `featurePolicy.ts` |
-| Worker du runtime | **Aucun réseau IP** (espace de noms sans interface, seccomp `AF_UNIX`), 512 Mio, 1 CPU ; seul accès sortant : le mandataire LLM et les proxys `web` et `cdn` du superviseur | `synco_ai_runtime/docs/plan/10-bac-a-sable.md` §1, §4 |
-| Superviseur | Seul détenteur de la clé privée ; transmet au worker, par pipe, les clés de **sa** conversation | `docs/plan/06-superviseur-worker.md` §2, §6 |
-| Régime `server` | `synco_api` appelle lui-même OpenAI, Mistral, Gemini et Anthropic avec les clés de l'org ou les clés personnelles : le contenu transite en clair par l'API le temps de l'appel | `services/ai/orgAiConfig.ts` (`SERVER_ORCHESTRATED_PROVIDERS`), `aiTurnRunner.ts` |
-| Ressources (L16) | Le type `call_transcript` est déjà réservé, « dépend de D9 » | `docs/plan/15-agentique.md` §3.1 |
+| Clé média des appels de salon | `HKDF-SHA256(ThreadKey_v, sel 0³², info "synco-livekit-media-v1:<threadId>")`, **une clé partagée** posée par `ExternalE2EEKeyProvider.setKey` ; échec fermé si la clé manque | `src/composables/useLiveKit.ts` (`deriveMediaKey`, `connectToRoom`) |
+| Option E2EE de LiveKit | L'app passe l'option **dépréciée `e2ee`** à `new Room` (`livekit-client` 2.18.1). Avec elle, les **messages de données ne sont pas chiffrés** ; seule l'option `encryption` les chiffre [L6] | `useLiveKit.ts` l. 305-308 |
+| Clé servie avec le jeton | `e2eeKey`, `e2eeKeyVersion`, enveloppe FC4 ; `e2eeRequired` dès qu'un membre a une `ThreadKey` | `synco_api/src/routes/LiveKit.ts` |
+| Rotation (L21) | Ouvrir un appel chiffré est une **écriture** (`guardThreadWrite`) ; un appel en cours garde sa clé média jusqu'à la fin ; le membre retiré est sorti de la salle (PC120) | `routes/LiveKit.ts` ; `synco_ai_runtime/docs/plan/14-rotation-des-cles.md` §4.2 |
+| Vue du salon vocal | Grille de tuiles (ou une tuile en focus + grille), badge E2EE en haut à gauche ; **aucune zone de texte** | `src/views/OrgSpace/views/VoiceThreadView.vue` |
+| Appels invités | L'invité n'a pas de `ThreadKey` : un salon chiffré le refuse ; un salon sans clé se rejoint en clair applicatif | `src/views/GuestVoiceView.vue` |
+| Réunions privées / MP | P2P, texte et fichiers seulement (réunions privées) ; appels de MP par `useSecurePeer.ts`, hors LiveKit | — |
+| Reconnaissance vocale existante | `STTService.ts` + `workers/stt.worker.ts` : `@xenova/transformers` 2.x, `whisper-tiny`. **Branché nulle part** (code mort) | `src/services/STTService.ts` |
+| Dossiers et droits | `Folder` (arborescence `parentId`, `workspaceId`) ; droits par rôle **ou par utilisateur** : `FolderPermission { folderId, roleId?, userId?, permission, value: ALLOW/DENY/INHERIT }`, priorité sur l'espace ; `FilePermission` au-dessus | `synco_api/prisma/schema.prisma` (`Folder`, `FolderPermission`) ; `services/filesService.ts` |
+| Clé d'un fichier | DEK par fichier (format v3 par morceaux), emballée par une **KEK selon le contexte** : espace → clé d'espace ; DM → clé de conversation ; **salon → `ThreadKey`** (avec la chaîne des versions de rotation) ; ticket → clé du canal. **`workspaceId` passe avant `threadId`** dans la résolution | `src/assets/utils/fileKeys.ts` (`resolveFileKek`, `resolveFileKekAtVersion`) ; `downloadFile.ts` (`fileKekOf`) |
+| Scellement par utilisateur | Seulement en RSA-OAEP (mémoire de l'agent, tableaux perso) ; **aucune clé ML-KEM par utilisateur** | `src/services/whiteboard/personalBoardCrypto.ts` |
+| Politique d'org | `runtime_transcription` réservée (PC42) | `synco_api/src/services/aiRuntime/featurePolicyContract.ts` |
 
-Conséquence directe : la clé média étant **partagée** (pas une clé par participant), un bot LiveKit peut
-déchiffrer l'audio avec le mode « clé partagée » documenté par LiveKit (§9, [L1]). Aucun obstacle de
-principe à B. Les obstacles sont dans le runtime (§5).
+## 2. Contraintes
 
-## 2. Contraintes reprises
+1. **E2EE** : ni le serveur LiveKit ni `synco_api` n'obtiennent jamais l'audio ni le texte en clair.
+2. **Rotation (L21, PC113, PC114, PC120)** : toute écriture sous la clé du salon est gardée comme un message.
+3. **RGPD** : aucun audio stocké, nulle part ; consentement de chaque orateur ; rien d'indexé côté serveur.
+4. **Orgs de 1 000 membres et plus** : aucune ligne par membre de l'org. Tout est borné par appel.
+5. **Politiques nouvelles fermées par défaut (PC146)**, sauf `call_transcription`, ouverte par décision du 2026-12-16.
+6. **Crypto post-quantique pour le neuf** : AES-256-GCM, HKDF-SHA-256 ; aucun RSA/ECDH ajouté.
+7. **Aucune fenêtre native** (`alert`, `confirm`) ; style visuel copié des composants voisins.
 
-1. **E2EE** : celui qui transcrit détient la clé du salon. Ni le serveur LiveKit ni `synco_api` ne
-   l'obtiennent, sauf le régime `server` de repli, explicite et fermé par défaut (§4.4).
-2. **Rotation (L21, PC113, PC114, PC120)** : toute écriture d'une transcription est gardée comme un
-   message. Le serveur IA ne renouvelle jamais lui-même une clé.
-3. **RGPD** : minimisation (jamais d'audio stocké, rien d'indexé côté serveur en v1), durée bornée,
-   effacement par la personne qui parle, catalogue C2.
-4. **Orgs de 1 000 membres et plus** : aucune ligne par membre de l'org. Tout est borné par appel (nombre
-   de participants, nombre de segments).
-5. **Politiques nouvelles fermées par défaut (PC146).**
-6. **Fournisseurs** : l'org choisit ses fournisseurs. Les fournisseurs personnels sont permis seulement en
-   local et dans le régime `server`, jamais par le runtime en v1 (PC138, PC143).
-7. **Mode économie de tokens (PC162)** : L19 en un ou deux lots Sonnet, une seule revue Opus.
-
-## 3. Options comparées
-
-| Critère | **A. Appareil de chaque participant** | **B. Runtime de l'org (bot)** | **C. Hybride** |
-|---|---|---|---|
-| Qui détient la clé | Les participants seulement (rien de nouveau) | Le runtime, par délégation de la `ThreadKey` du salon (P5) | Selon le mode actif |
-| Qualité en français | Dépend de l'appareil : Whisper `base`/`small` en WASM (faible) à Parakeet v3 en WebGPU (WER FLEURS fr 5,15 %, [M3]). Repli cloud : Voxtral Mini Transcribe V2, `gpt-4o-mini-transcribe`… | La meilleure possible : gros modèle sur GPU (Voxtral Small 24B, WER fr ≈ 3,9 ; Canary-1B-v2 ≈ 4,8 ; Parakeet v3 ≈ 5,3 [M4]) | A, ou B quand B est actif |
-| Coût | 0 € en local ; repli cloud 0,003 à 0,006 $/min de parole [M1][M5] | Serveur GPU de l'org, un flux par participant qui parle | Les deux |
-| Matériel | Chaque appareil télécharge un modèle de 120 à 500 Mo une fois. WebGPU absent par défaut sur Firefox Linux [W3], incertain dans les WebView Android et Tauri Linux | Un GPU côté client ; nouveau processus réseau dans le runtime | Les deux |
-| Confidentialité | Meilleure : chaque voix reste sur l'appareil de la personne qui parle. Repli cloud : seulement sa propre voix, chez un fournisseur autorisé | Un runtime compromis entend tous les appels où il est invité (risque déjà assumé en 03 §2 pour le texte) | — |
-| Consentement | **Par construction** : un refus = l'appareil ne transcrit pas, rien à faire respecter par un tiers | Le bot doit ignorer les pistes des personnes qui refusent : on fait confiance au runtime | — |
-| Diarisation | Exacte (un micro = une personne). Limite : une salle de réunion avec un seul micro donne une seule étiquette | Bonne (une piste LiveKit par participant) ; même limite | — |
-| Robustesse | Un appareil faible ou qui quitte l'appel laisse un trou pour sa voix (marqué « non transcrit ») | Un seul point de panne ; marche même si les appareils sont faibles | — |
-| Complexité | App : moteur, VAD, chiffrement des segments, UI. API : tables, routes, politique, relais cloud. **Tient en 2 lots Sonnet** | Runtime : processus WebRTC, profil réseau, SDK LiveKit Rust, route STT du mandataire, nouveau type de délégation, jeton LiveKit de bot. API et app en plus. **3 lots et plus, plusieurs revues Opus** | Somme des deux |
-| Dépend de | — | L05/L06 (superviseur, bac à sable) | — |
-
-**Recommandation : C comme cible, A seul dans L19, B dans un lot ultérieur après recette de A.**
-Pourquoi : A ne touche à aucune clé nouvelle et respecte le consentement par construction ; il tient dans
-le budget de PC162. B apporte surtout la qualité sur matériel faible, et le repli cloud de A couvre déjà
-ce besoin pour les orgs qui l'acceptent.
-
-## 4. Conception retenue pour L19 (option A)
-
-### 4.1 Vue d'ensemble
+## 3. Vue d'ensemble
 
 ```
-appareil de chaque participant (micro local, avant chiffrement LiveKit)
-  VAD (détection de parole) → morceaux de 5 à 30 s
-     ├─ moteur local (Worker : transformers.js v4, WebGPU sinon WASM)
-     └─ repli cloud, si autorisé : POST synco_api /api/ai/call-transcription/chunk → fournisseur
-  texte du segment → chiffré sous TrK (dérivée de la ThreadKey) → POST segment (gardé comme un message)
-lecture : tout membre du salon qui détient la ThreadKey → recompose par horodatage
+                    appareil de chaque participant qui a accepté
+micro local ─► VAD (Silero) ─► Whisper local (WebGPU, sinon WASM, dans un Worker)
+                                  │
+              ┌───────────────────┴─────────────────────────┐
+         brouillon (~2 s)                          phrase définitive
+              │ chiffré sous TrK                           │ chiffrée sous TrK
+              ▼                                            ├──────────────► POST segment (API, table temporaire)
+   canal de données LiveKit ◄─────────────────────────────┘
+   (sujet « synco-transcript »)
+              │
+              ▼
+   panneau latéral de tous les participants (déchiffrent avec TrK)
+
+fin de l'appel : un appareil « finaliseur » relit les segments, écrit le dossier
+(infos + fusionnée + un fichier par personne, chiffrés sous ThreadKey), puis l'API purge les segments.
 ```
 
-- Le moteur lit la **piste micro locale**, déjà disponible en clair sur l'appareil (`MediaStreamTrack` du
-  `localParticipant`). L'audio ne repasse jamais par le réseau pour la transcription locale.
-- Aucun audio n'est **stocké**, ni sur l'appareil ni sur le serveur. Le relais cloud le traite en mémoire.
+## 4. Conception
 
-### 4.2 Moteur local
+### 4.1 Démarrage et état
 
-Choix technique proposé (sans question à la porte G, à confirmer par la recette) :
+- Bouton « Transcrire l'appel » dans les contrôles d'appel, visible si la politique `call_transcription`
+  autorise l'utilisateur **et** si le salon est chiffré (`ThreadKey`). Sinon, le bouton n'apparaît pas.
+- `POST /api/orgs/:orgId/threads/:threadId/call-transcriptions` → crée un `CallTranscript` actif (un seul
+  actif par salon : `409 transcription_active` sinon). Gardé par `guardThreadWrite`.
+- L'état fait foi côté API. Il est :
+  - renvoyé avec le jeton LiveKit (`transcription: { transcriptId, startedBy, startedAt } | null`), pour
+    qu'un arrivant le voie **avant** que son micro soit capté ;
+  - diffusé par socket `voc:transcription` (démarrage, arrêt, accords et refus) aux participants de la salle.
+- Arrêt : celui qui a démarré, ou un gestionnaire du salon (`POST …/:transcriptId/stop`). Arrêt automatique
+  à la fin de l'appel (dernier participant parti) ou après 4 h.
 
-- **`@huggingface/transformers` v4** (successeur de `@xenova/transformers`, déjà dans le dépôt en 2.x
-  pour le code mort `STTService`) avec Whisper : `device: 'webgpu'` si l'adaptateur existe (en
-  `powerPreference: 'high-performance'`), sinon WASM [W1][W2].
-  - WebGPU : `whisper-small` (ou `large-v3-turbo` quantifié si l'appareil le tient, à mesurer).
-  - WASM : `whisper-base`. C'est le cas de Firefox sous Linux, où WebGPU n'est activé par défaut que dans
-    Nightly [W3].
-  - Pourquoi Whisper plutôt que Parakeet : une seule bibliothèque officielle couvre WebGPU **et** WASM,
-    donc Firefox Linux. `parakeet.js` est un projet communautaire, WebGPU seulement en pratique, et
-    certaines quantifications échouent en WebGPU [W4][W5]. Parakeet v3 (CC-BY-4.0, meilleur en français)
-    reste la piste d'amélioration si la recette juge Whisper trop faible.
-  - Version épinglée, publiée depuis au moins 7 jours (règle maison). Le code mort `STTService.ts` et
-    `stt.worker.ts` est remplacé, pas conservé à côté.
-- **VAD** obligatoire : sans parole, on n'envoie rien au modèle. C'est le principal remède aux
-  hallucinations de Whisper sur le silence [W6].
-- Langue : réglage « Langue de ma voix » par participant (défaut : langue de l'app, sinon détection
-  automatique). Chaque appareil transcrit sa propre langue : un appel bilingue marche sans réglage commun.
-- Test de capacité au premier usage : on mesure le facteur temps réel sur 10 s d'audio. Sous 1,5×, on
-  propose le repli cloud s'il est autorisé, sinon « Votre appareil ne peut pas transcrire votre voix ».
-- Mobile (Capacitor) et desktop (Tauri) : même moteur dans la WebView en v1. Le support WebGPU des WebView
-  Android et WebKitGTK n'est pas documenté par la source de référence [W3] : **à vérifier en recette**. Un
-  moteur natif (whisper.cpp tourne sur iOS et Android [N1]) est hors L19.
+### 4.2 Consentement (G3)
 
-### 4.3 Clés et format des segments
+- À chaque participant (y compris l'auteur du démarrage), une carte « Transcrire ma voix ? » avec Accepter et
+  Refuser, sans choix par défaut. Tant qu'il n'a pas répondu, **son appareil ne transcrit pas**.
+- Il peut changer d'avis à tout moment depuis le panneau (« Arrêter de transcrire ma voix » / « Reprendre »).
+- La réponse est enregistrée côté API (`POST …/:transcriptId/consent { accepted }`), seulement pour
+  l'affichage et le fichier d'informations. **La garantie vient de l'appareil** : un appareil qui n'a pas
+  l'accord ne lance pas le moteur.
+- L'API refuse un segment d'un orateur qui n'a pas accepté (`403 consent_required`), en défense en
+  profondeur.
+- Le consentement vaut pour cet appel seulement.
 
-- **Clé de transcription** dérivée, comme la clé média :
+### 4.3 Moteur local (G1, G2)
+
+- **`@huggingface/transformers` v4.3.x** (version épinglée, publiée depuis au moins 7 jours), Whisper,
+  dans un Web Worker : `device: 'webgpu'` si l'adaptateur existe (`powerPreference: 'high-performance'`),
+  sinon WASM [W1].
+  - WebGPU : `whisper-small` (ou `large-v3-turbo` quantifié si la mesure le permet).
+  - WASM : `whisper-base`. C'est le cas de **Firefox Linux stable**, toujours sans WebGPU par défaut en
+    novembre 2026 [W3].
+  - **Fuite mémoire GPU connue** de Whisper en WebGPU (≈ 650 Mo par morceau de 30 s, #1739 [W7]) : vérifier
+    la version retenue ; sinon recréer le pipeline périodiquement ou rester en WASM. **Bloquant à lever en
+    L19b.**
+  - Une session WebGPU refusée empoisonne le worker [W7] : le repli WASM se fait dans un **nouveau** worker.
+- Le code mort `STTService.ts` et `stt.worker.ts` est remplacé, et `@xenova/transformers` retiré.
+- **VAD obligatoire** : `@ricky0123/vad-web` (Silero, ≈ 2 Mo, version épinglée ≥ 7 jours) [V1]. Sans parole,
+  rien n'est envoyé au modèle (principal remède aux hallucinations de Whisper sur le silence [W6]).
+- **Brouillons (G5)** : pendant un tour de parole, toutes les ~2 s, le moteur retranscrit la fenêtre en cours
+  (≤ 30 s) et produit un brouillon. À la fin du tour (fin de parole détectée par la VAD, ou 30 s), il produit
+  la phrase définitive.
+  - Si l'appareil est trop lent pour tenir les brouillons (facteur temps réel mesuré), il passe
+    automatiquement en **phrases définitives seules**.
+- **Test de capacité** au premier usage (10 s d'audio, résultat gardé localement par appareil). Sous le
+  seuil, même pour les phrases seules : « Votre appareil ne peut pas transcrire votre voix ». La tuile et
+  le fichier d'informations indiquent alors « non transcrit (appareil) ». **Pas de repli cloud** (G2).
+- Langue : réglage « Langue de ma voix » (défaut : langue de l'app). Chaque appareil transcrit sa langue.
+- Le modèle (≈ 75 à 250 Mo) se télécharge **à la première acceptation**, avec une progression visible ;
+  jamais au lancement de l'app.
+- Le moteur lit la **piste micro locale** (`MediaStreamTrack` du `localParticipant`), en clair sur
+  l'appareil, avec l'annulation d'écho du navigateur. Micro coupé = rien à transcrire.
+- Mobile (Capacitor) et desktop (Tauri) : même moteur dans la WebView ; support WebGPU des WebView à mesurer
+  en recette. Moteur natif hors périmètre.
+
+### 4.4 Clés et formats
+
+- **Clé de transcription en direct** :
   `TrK_v = HKDF-SHA256(ThreadKey_v, sel 0³², info "synco-call-transcript-v1:<threadId>:<transcriptId>")`.
-  Elle est déterministe : tout détenteur de `ThreadKey_v` l'obtient sans échange. C'est une clé
-  **distincte** de la clé de messages et de la clé média (pas de réutilisation entre protocoles, audit FC3 §4).
-- Segment : AES-256-GCM, IV aléatoire de 12 octets, format `gcm1` comme les souvenirs.
-  AAD = `synco-call-transcript-v1:<orgId>:<threadId>:<transcriptId>:<seq>:<speakerUserId>:<keyVersion>`.
-  Le serveur ne peut donc ni réattribuer un segment à un autre orateur, ni le déplacer vers un autre appel,
-  ni le rejouer à une autre position.
-- Texte clair, en JCS : `{ v: 1, text, lang, startMs, endMs, engine: "local" | "cloud:<providerId>" }`,
-  plafonné à 4 Kio. `startMs` et `endMs` sont relatifs au début de la transcription.
-- L'API impose `speakerUserId = utilisateur authentifié` : un membre ne peut écrire que sa propre voix.
-- Vecteurs de test générés depuis le TS (`tests/vectors/call-transcript.json`). Ils serviront tels quels
-  au runtime le jour de B.
+  Distincte de la clé de messages et de la clé média (pas de réutilisation entre protocoles, audit FC3 §4).
+- **Message chiffré** (brouillon ou définitif) : AES-256-GCM, IV aléatoire de 12 octets, format `gcm1`.
+  - AAD = `synco-call-transcript-v1:<orgId>:<threadId>:<transcriptId>:<kind>:<seq>:<speakerUserId>:<keyVersion>`,
+    avec `kind` = `draft` ou `final`.
+  - Clair en JCS : `{ v: 1, text, lang, startMs, endMs }`, plafonné à 4 Kio. `startMs`/`endMs` relatifs à
+    `startedAt` du `CallTranscript`.
+- **Canal de données** : `room.localParticipant.sendText(chiffré, { topic: "synco-transcript" })`.
+  - On chiffre **nous-mêmes** sous `TrK`, sans dépendre de l'option LiveKit : avec l'option `e2ee` actuelle
+    les données passent en clair au serveur LiveKit [L6]. Passer à `encryption` est souhaitable (lot LiveKit
+    séparé), mais ne lierait pas l'orateur.
+  - Le récepteur vérifie que `speakerUserId` de l'AAD est bien l'identité LiveKit de l'émetteur ; sinon il
+    ignore le message.
+- **Phrases définitives** : envoyées par le canal (affichage immédiat) **et** par
+  `POST …/:transcriptId/segments` (table temporaire, §4.6), pour les arrivants en cours d'appel et la
+  finalisation. L'API impose `speakerUserId = utilisateur authentifié`.
+- **Brouillons** : canal de données seulement, **jamais stockés**.
+- **Fichiers du dossier** : chiffrement de fichier habituel (DEK par fichier, format v3), DEK emballée par la
+  **`ThreadKey` courante** du salon (G11).
+  - Le fichier porte **à la fois** `workspaceId` (rangement dans l'espace) et `threadId` (clé). Il faut
+    changer la résolution de `fileKeys.ts`/`fileKekOf` : **`threadId` l'emporte quand il est présent**.
+    L'API doit renvoyer `threadId` dans les métadonnées du fichier et vérifier que la `keyVersion` est celle
+    du salon.
+- Vecteurs de test générés depuis le TS : `tests/vectors/call-transcript.json` (dérivation, AAD, brouillon,
+  définitif).
 
-### 4.4 Repli cloud (régime `server`, fermé par défaut)
+### 4.5 Interface (G5, G6)
 
-- Route `POST /api/ai/call-transcription/:transcriptId/chunk` : audio Opus/WebM de **sa propre voix**,
-  30 s au plus et 1 Mio au plus, avec `providerId`. L'API vérifie que l'appelant est dans l'appel, que la
-  transcription est active, que la politique et la liste des moteurs l'autorisent, et qu'il n'a pas refusé.
-  Elle appelle alors l'API de transcription du fournisseur et renvoie le texte. Rien n'est stocké ni
-  journalisé (ni audio, ni texte, ni taille fine).
-- Fournisseurs : ceux de l'org qui ont une API de transcription (OpenAI, Mistral ; Gemini si son adaptateur
-  le permet ; pas Anthropic, dont l'adaptateur Messages ne traite pas l'audio). S'y ajoutent les
-  fournisseurs personnels du membre si `personal_ai_providers` est ouvert (PC138). Jamais via le runtime (PC143).
-- Avertissement à la première activation, comme pour un fournisseur cloud : « Votre voix sera envoyée à
-  <fournisseur>, qui pourra l'entendre. » C'est le risque déjà assumé en 03 §2 pour le contenu envoyé à un
-  LLM cloud.
-- Chiffrement : le **client** reçoit le texte et le chiffre sous `TrK` comme en local. L'API ne le stocke
-  pas en clair.
+Composants copiés des voisins (style expressif existant, icônes Bootstrap) ; aucune fenêtre native.
 
-### 4.5 Politique et réglages
+- **Bandeau** en haut de la scène : point rouge animé, « Transcription en cours — démarrée par X », bouton
+  « Arrêter » pour qui en a le droit.
+- **Carte d'accord** (§4.2), au-dessus de la scène, impossible à ignorer.
+- **Tuiles** : pastille « transcrit » (accepté et appareil capable), « refusé », « en attente », « non
+  transcrit (appareil) ».
+- **Panneau latéral droit** (`CallTranscriptPanel.vue`), repliable, ouvert par défaut quand la transcription
+  démarre ; sur mobile, feuille qui monte du bas.
+  - Onglet **Direct** : fil chronologique (avatar, nom, heure, texte). Le brouillon d'une personne s'affiche
+    en gris et en italique, à sa place, puis est remplacé par la phrase définitive. Défilement automatique,
+    suspendu si l'utilisateur remonte (bouton « Revenir au direct »).
+  - Les arrivants chargent l'historique par `GET …/segments` (paginé par 500), puis suivent le direct.
+  - Mention « Y n'a pas souhaité être transcrit », « Z : voix non transcrite (appareil) ».
+  - Onglet **Précédentes** : liste des dossiers de transcription de ce salon auxquels l'utilisateur a droit
+    (ouvre le dossier dans les fichiers).
+  - Bouton « Résumer et extraire les tâches » sur une transcription terminée (§4.10).
+- Contrôles d'appel : bouton « Transcrire l'appel » (§4.1) et bouton d'ouverture du panneau.
 
-- Nouvelle politique active **`call_transcription`** (`all` / `none` / `list`, défaut **`none`**, PC146) :
-  qui peut **démarrer** une transcription. Elle passe dans `ACTIVE_FEATURES`. `runtime_transcription` reste
-  réservée pour B.
-- `aiConfig.transcription` (lecture rétrocompatible : absent = valeurs par défaut) :
-  `{ engines: ["local"] | ["local", "provider:<id>", …], retentionDays: 90 }`. Bornes de durée :
-  7 à 365 jours (catalogue C2).
-- Écran « Sécurité de Synco AI » : la politique s'ajoute à `SECURITY_SCREEN_FEATURES`. Synco AI peut la
-  régler par la conversation (PC147), avec validation (PC149) et la hausse de pouvoir affichée en rouge.
+### 4.6 Données côté API (L19a)
 
-### 4.6 Consentement
-
-- **Démarrer** : un participant que la politique autorise clique sur « Transcrire l'appel ». Il faut un salon
-  chiffré (avec `ThreadKey`) : voir §4.9.
-- **Indicateur visible par tous** : bandeau « Transcription en cours — démarrée par X » et pastille sur la
-  tuile de chaque personne transcrite. L'état fait foi côté API ; il est renvoyé avec le jeton LiveKit
-  (`transcription: { transcriptId, startedBy } | null`) et diffusé par socket `voc:transcription` aux
-  participants de la salle. Ceux qui arrivent en cours d'appel le voient **avant** que leur micro soit capté.
-- **Accord individuel explicite (recommandé, Q3)** : chaque participant reçoit une carte « Transcrire ma
-  voix ? » avec deux boutons, Accepter et Refuser, sans choix par défaut. Tant qu'il n'a pas répondu, sa
-  voix n'est pas transcrite. Il peut changer d'avis à tout moment. Le refus est enregistré dans la
-  transcription (liste bornée aux participants) pour être affiché : « Y n'a pas souhaité être transcrit ».
-- **Arrêter** : celui qui a démarré, ou un gestionnaire du salon. La transcription s'arrête aussi
-  d'elle-même à la fin de l'appel, ou après 4 h.
-- Aucune fenêtre native (`confirm()`) : cartes et fenêtres de l'app, style expressif conservé.
-
-### 4.7 Stockage et droits
-
-Modèles Prisma (L19a ; `prisma db push`) :
+Modèles Prisma (`prisma db push`, lancé par l'utilisateur) :
 
 - `CallTranscript` : `id`, `orgId`, `threadId`, `livekitRoom`, `startedBy`, `startedAt`, `endedAt?`,
-  `status` (`active` | `ended`), `expiresAt`, `refusals` (JSON, ≤ 100 identifiants, participants seulement),
+  `status` (`active` | `finalizing` | `done`), `folderId?`, `finalizerUserId?`, `finalizerLeaseUntil?`,
   `segmentCount`.
-- `CallTranscriptSegment` : `transcriptId`, `seq`, `speakerUserId`, `keyVersion`, `ciphertext` (≤ 6 Kio),
-  `createdAt` ; unicité `(transcriptId, speakerUserId, seq)`. Au plus 20 000 segments par transcription.
-  Lecture paginée par 500.
-- **Droit de lecture** : les membres du salon qui ont accès au salon (`requireThreadAccess`) et la clé de la
-  version du segment, comme pour les messages (recommandé, Q4). Une carte « Transcription de l'appel du … »
-  apparaît dans le fil.
-- **Effacement** :
-  - chaque orateur efface **ses** segments (droit d'effacement sur sa voix) ;
-  - celui qui a démarré ou un gestionnaire du salon efface la transcription entière ;
-  - la purge à `expiresAt` se fait par lots bornés ;
-  - la suppression du salon supprime ses transcriptions ;
-  - le départ de l'org suit la règle des messages (C2).
-- **Minimisation** : aucune indexation (ni recherche sémantique, ni index serveur) en v1, aucun audio, aucun
-  texte en clair côté serveur hors repli cloud transitoire.
-- Catalogue RGPD (C2) : deux entrées. Finalité : compte rendu d'appel. Base légale : consentement de chaque
-  orateur. Durée : `retentionDays`. Sous-traitants : seulement le fournisseur cloud du repli s'il est utilisé.
+- `CallTranscriptParticipant` : `transcriptId`, `userId`, `firstJoinedAt`, `lastLeftAt?`,
+  `consent` (`pending` | `accepted` | `refused`), `deviceUnable` (bool). Unicité `(transcriptId, userId)`.
+  Au plus 200 par transcription. Alimenté par la route du jeton LiveKit (présence pendant une transcription
+  active) et par les signaux du client (arrivée, départ).
+- `CallTranscriptSegment` (temporaire) : `transcriptId`, `seq`, `speakerUserId`, `keyVersion`,
+  `ciphertext` (≤ 6 Kio), `createdAt` ; unicité `(transcriptId, speakerUserId, seq)` ; au plus 20 000 par
+  transcription. Lecture : participants seulement.
+- Aucune ligne par membre de l'org ; tout est borné par appel.
 
-### 4.8 Rotation des clés (L21)
+### 4.7 Fin d'appel et dossier (G7 à G10)
 
-- Démarrer une transcription et écrire un segment sont des **écritures sous la clé du salon** : même garde
-  `guardThreadWrite` et mêmes codes (`409 key_rotation_required` / `key_rotated`, 14 §4.2).
-- Retrait d'un membre en cours d'appel : l'API le sort de la salle (PC120) et la rotation est exigée.
-  - Les appareils restants prennent le bail (PC113), renouvellent la clé, puis **rechiffrent les segments
-    suivants sous `TrK_{n+1}`** (`keyVersion` du segment). Le membre retiré ne peut pas lire ce qui suit
-    son retrait, même s'il récupère les chiffrés.
-  - Pendant le renouvellement, les segments restent en mémoire sur l'appareil (au plus 5 min) puis sont
-    envoyés. Au-delà, l'appareil insère un marqueur « trou ».
-- Limite héritée, inchangée : la **clé média** d'un appel en cours n'est pas renouvelée avant la fin de
-  l'appel (14 §4.2). Un ex-membre qui aurait gardé une copie du flux chiffré pourrait encore le déchiffrer.
-  Hors périmètre de L19 ; à traiter dans un lot LiveKit (renouvellement de la clé média à la rotation).
+**Finalisation.**
+- À l'arrêt, l'API passe la transcription en `finalizing` et confie un **bail de finalisation** (5 min,
+  renouvelable) à un appareil participant encore connecté : l'auteur du démarrage s'il est là, sinon le
+  dernier participant présent ayant la `ThreadKey`. Si personne n'est connecté, le bail revient au premier
+  participant qui rouvre le salon.
+- Le finaliseur relit tous les segments (`GET …/segments`), les déchiffre avec `TrK`, puis :
+  1. crée (si besoin) `Transcriptions d'appels` puis `<salon>` dans les fichiers de l'espace du salon ;
+  2. crée le dossier de l'appel, nommé
+     `Transcription de l'appel — <salon> — 15-12-2026, 10h42 → 11h17 (35 min)` (l'API refuse `/` et `:` dans un
+     nom de dossier ; le nom du salon est nettoyé de même) ;
+  3. y dépose, chiffrés sous la `ThreadKey` :
+     - `Informations de l'appel.md`
+     - `Transcription complète.md`
+     - `Transcription — <Nom>.md`, un par personne transcrite ;
+  4. appelle `POST …/:transcriptId/finalize { folderId }`.
+- L'API vérifie que le dossier contient bien ces fichiers, pose les droits (ci-dessous), passe la
+  transcription en `done`, puis **supprime les segments temporaires**.
+- Segments jamais finalisés (aucun participant ne revient) : purge des segments après **30 jours**, avec un
+  marqueur « transcription perdue » dans l'onglet Précédentes. *(Validé par l'utilisateur le 2026-12-16.)*
 
-### 4.9 Cas particuliers
+**Droits du dossier (G10).**
+- `FolderPermission` posée **par l'API**, pas par le client : pour chaque `CallTranscriptParticipant`,
+  `userId` + lecture et écriture `ALLOW` ; pour tous les rôles de l'espace, `DENY`. Clés exactes du
+  `PERMISSION_REGISTRY` à vérifier dans `filesService.ts` en L19a.
+- Participants = **toutes les personnes présentes pendant la transcription**, qu'elles aient accepté,
+  refusé ou pas répondu.
+- Un membre du salon qui n'était pas dans l'appel ne voit pas le dossier (droits), et un serveur qui
+  tricherait ne le donnerait qu'aux membres du salon (clé, G11). Un non-membre du salon ne peut rien
+  déchiffrer.
+- Le nom du dossier est un champ `@encrypted` côté serveur (comme tous les noms de dossier), pas E2EE :
+  le serveur voit le nom du salon et les horaires. Les fichiers, eux, sont E2EE.
+- Les dossiers parents `Transcriptions d'appels` et `<salon>` gardent les droits ordinaires de l'espace.
 
-- **Salons sans `ThreadKey`** (appels en clair) : **pas de transcription en v1**, puisqu'aucune clé ne
-  permet de la chiffrer. On ne veut pas d'une transcription en clair côté serveur.
-- **Appels invités** (`GuestVoiceView.vue`) : un invité n'entre que dans un salon sans clé, donc jamais
-  pendant une transcription en v1. Si un jour un invité entre dans un salon chiffré : il n'a pas la clé, sa
-  voix n'est pas transcrite et un libellé « invité non transcrit » l'indique.
-- **Réunions privées** : pas d'audio, sans objet. **Appels de MP** (P2P) : hors v1. La clé d'un MP n'est
-  jamais déléguée ni partagée (D8-6), et A pourrait s'y appliquer plus tard sans serveur.
+**Fichiers Markdown (G9).** Chacun commence par un en-tête YAML que l'app relit pour un affichage riche
+(`synco: call-transcript`, `v: 1`, `transcriptId`, `kind: info | merged | speaker`).
+
+`Informations de l'appel.md` :
+- salon, espace, date ; début, fin, durée ;
+- démarrée par ; arrêtée par (ou « fin de l'appel ») ;
+- participants : nom, arrivée, départ, statut (transcrit / a refusé / pas de réponse / appareil incapable) ;
+- langues, moteur et modèle utilisés par chacun (ex. « Whisper base, WASM ») ;
+- nombre de répliques ; trous éventuels (rotation, coupure).
+
+`Transcription complète.md` : `**[10:42:13] Marie Dupont** : On valide le budget ?`, une réplique par
+paragraphe, ordre chronologique (`startMs`, puis orateur, puis `seq`).
+
+`Transcription — Marie Dupont.md` : mêmes lignes, filtrées sur l'orateur.
+
+### 4.8 Durée et effacement (G12, G13)
+
+- **Aucune expiration automatique** du dossier. Il reste jusqu'à suppression par un participant (droit
+  d'écriture), ou suppression du salon (§4.9).
+- Supprimer son fichier personnel **ne touche pas** la transcription fusionnée (G13). L'interface le dit au
+  moment de la suppression : « Vos répliques restent dans la transcription complète. »
+- Un participant peut supprimer le dossier entier.
+- Départ de l'org : règle des fichiers (C2).
+- **Point RGPD à signaler** : pas de durée de conservation bornée. La durée est « jusqu'à suppression par
+  un participant ou du salon » ; c'est à inscrire tel quel au registre (C2) et dans la politique de
+  confidentialité.
+
+### 4.9 Rotation, suppression du salon, cas particuliers
+
+- **Rotation (L21)** : démarrer, écrire un segment, finaliser sont des écritures gardées
+  (`guardThreadWrite`, `409 key_rotation_required` / `key_rotated`).
+  - Retrait d'un membre en cours d'appel : il est sorti de la salle (PC120). Les appareils restants
+    renouvellent la clé (bail PC113) et chiffrent les segments suivants sous `TrK_{n+1}`. Pendant le
+    renouvellement, les segments attendent en mémoire (5 min au plus), puis un marqueur « trou » est inséré.
+  - Le membre retiré reste dans la liste des participants pour ce qui précède son départ, mais il ne
+    peut plus déchiffrer les fichiers (écrits sous la version courante, après rotation). Il perd aussi le
+    droit sur le dossier (l'API retire sa `FolderPermission`).
+  - Les fichiers déjà écrits suivent la chaîne des versions de la `ThreadKey` comme les autres fichiers de
+    salon.
+- **Suppression du salon** : sans `ThreadKey`, les fichiers deviennent illisibles. Le dossier de
+  transcription est supprimé avec le salon (et l'interface de suppression du salon le signale).
+- **Salons sans `ThreadKey`** : pas de transcription.
+- **Invités** : n'entrent que dans un salon sans clé, donc jamais dans un appel transcrit.
+- **Réunions privées** (pas d'audio) et **appels de MP** : hors périmètre.
 - **Salle de réunion avec un seul micro** : une seule étiquette d'orateur (limite documentée).
-- **Écho sans casque** : l'annulation d'écho du navigateur reste active sur la piste captée. Le risque d'un
-  doublon (la voix de B transcrite aussi par A) est à vérifier en recette.
+- **Écho sans casque** : doublon possible (voix de B captée par le micro de A), à mesurer en recette.
 
 ### 4.10 Lien avec Synco AI
 
-- La transcription devient une **ressource** de type `call_transcript` (15 §3.1), attachable par « Demander à
-  Synco AI » depuis la carte de transcription, par `@` ou par « Joindre ». Elle se lit à la demande avec les
-  droits **actuels** (15 §3.3 B), par plages et par recherche dans la ressource.
-- Après l'appel, la carte propose **« Résumer et extraire les tâches »**. Ce bouton ouvre une conversation
-  avec la ressource attachée et une consigne prête. Les tâches passent par les outils existants, avec la
-  carte de plan et la validation habituelles : aucune création silencieuse.
-- Régimes : en local et en `server`, l'appareil déchiffre et fournit le texte, comme pour les autres
-  ressources E2EE (L17-res). En `runtime`, le runtime lit les segments chiffrés avec la `ThreadKey`
-  déléguée (périmètre `thread` existant) par une route du canal interne. Cette route est à ajouter avec B,
-  ou dans L19a si le coût est faible.
+- `Transcription complète.md` est un fichier de salon ordinaire : il s'attache comme **ressource** à une
+  conversation (« Joindre », `@`), avec les droits actuels de l'utilisateur (le dossier n'est visible que
+  des participants).
+- Bouton **« Résumer et extraire les tâches »** (panneau, onglet Précédentes, et carte du fichier) : ouvre
+  une conversation avec le fichier attaché et une consigne prête. Les tâches passent par les outils
+  existants avec la carte de plan habituelle : aucune création silencieuse.
+- Le type de ressource réservé `call_transcript` (15 §3.1) n'est plus nécessaire : c'est un fichier.
+  À vérifier en L19b : un fichier de salon placé dans un dossier d'espace est bien lisible par le chemin
+  des ressources (local, `server`, et runtime avec la `ThreadKey` déléguée).
 
-## 5. Option B, conçue pour plus tard (hors L19)
+### 4.11 Politique et réglages
 
-À reprendre dans un lot dédié si la porte G retient C, après la recette de A.
+- Politique **`call_transcription`** (`all` / `none` / `list`, défaut `all`) dans `ACTIVE_FEATURES` et
+  `SECURITY_SCREEN_FEATURES` ; réglable par Synco AI dans la conversation (PC147) avec validation (PC149).
+- `runtime_transcription` reste réservée et sans usage (option B abandonnée).
+- Pas de réglage de moteur ni de durée côté org.
+- Réglage personnel : « Langue de ma voix ».
 
-1. **Nouveau processus `call-worker`**, distinct du worker de conversation : l'agent de conversation ne
-   reçoit jamais de flux audio. Il obtient du superviseur, par pipe, la seule `ThreadKey` du salon et en
-   dérive la clé média et `TrK`. Il ne détient jamais la clé privée du runtime (mesure 7).
-2. **Réseau** : WebRTC exige de l'UDP ou du TCP vers le serveur LiveKit et TURN. C'est incompatible avec le
-   worker sans interface de 10 §4. Il faut un **profil de bac à sable dédié** : espace de noms réseau avec
-   veth et nftables limité aux adresses de `LIVEKIT_HOST`, ou TURN/TLS forcé derrière un relais du
-   superviseur. C'est une décision de sécurité à faire revoir par Opus.
-3. **SDK** : crate LiveKit Rust, E2EE à clé partagée pris en charge ([L3]). Bogue ouvert le 2026-11-22 sur la
-   vidéo E2EE ([L4]) ; on s'abonne seulement à l'audio. Côté LiveKit Agents (Python/Node), des rapports de
-   2026 montrent des agents qui ne produisent rien quand la clé E2EE manque ou est mal passée ([L2], [L5]) :
-   il faut un test de bout en bout.
-4. **Modèle** : hébergé chez le client, joint par une nouvelle route du mandataire (`/audio/transcriptions`
-   au format OpenAI) vers un serveur d'inférence de l'org (Voxtral Mini 4B Realtime, Apache 2.0 [M1] ;
-   faster-whisper ; Parakeet). Le worker reste à 512 Mio, car l'inférence est externe.
-5. **Jeton LiveKit de bot** émis par l'API : `canSubscribe` seulement, pas de publication, identité
-   « Synco AI (transcription) » visible dans la liste des participants.
-6. **Délégation** : type `thread` existant, avec une expiration égale à la durée maximale de l'appel. Le
-   délégant est celui qui démarre. Politique `runtime_transcription` (réservée aujourd'hui) ouverte par
-   l'admin, fermée par défaut.
-7. **Consentement** : le bot ignore les pistes des personnes qui ont refusé ou pas encore accepté. On fait
-   confiance au runtime, ce qui est moins fort que A ; c'est écrit dans l'avertissement.
-8. **Rotation** : le bot ne renouvelle jamais (PC114). Ses écritures attendent, le délégant est notifié, et
-   au-delà de 5 min de tampon un marqueur « trou » est inséré.
+## 5. Option B (abandonnée)
 
-## 6. Risques et limites (v1)
+Le bot du runtime qui rejoint l'appel n'est pas retenu (G1). La conception de L18 (processus `call-worker`,
+profil réseau dédié, SDK LiveKit Rust) reste dans l'historique git de ce fichier (commit `b1a8f03`).
 
-- Qualité en local sur matériel faible et sous Firefox Linux (WASM) : transcription médiocre possible. Le
-  repli cloud couvre ce cas s'il est autorisé ; sinon la transcription est marquée « qualité réduite ».
-- Taille du modèle (120 à 500 Mo) : téléchargé à la demande, avec une progression visible, jamais au
-  lancement de l'app.
-- Batterie et chaleur sur mobile : on propose le repli cloud, ou on désactive le moteur sous un seuil de
-  batterie (recette).
-- Forte dépendance à la qualité de la VAD.
-- Le repli cloud fait passer la voix en clair par `synco_api` et le fournisseur : risque assumé, affiché, et
-  fermé par défaut.
+## 6. Risques et limites
 
-## 7. Recette manuelle prévue (L19)
+- **Qualité sous Firefox Linux (WASM, `whisper-base`)** : sans repli cloud, elle peut être médiocre. C'est
+  le navigateur de l'utilisateur principal : mesurer en premier.
+- **Fuite mémoire GPU de Whisper en WebGPU** (#1739) : à neutraliser avant toute recette WebGPU.
+- **Brouillons coûteux** : retranscrire toutes les 2 s multiplie le calcul ; bascule automatique en phrases
+  seules sur appareil lent.
+- Batterie et chaleur sur mobile.
+- Dépendance à la qualité de la VAD.
+- Finalisation dépendante d'un appareil : si personne ne revient, segments perdus après 30 jours.
+- Nom du dossier visible du serveur (champ chiffré au repos, pas E2EE).
+- Pas de durée de conservation bornée (§4.8).
+- Clé média d'un appel en cours non renouvelée à la rotation (limite héritée de L21).
 
-Firefox Linux (WASM), Chromium (WebGPU), Android, iOS 26, Tauri Linux. Cas à couvrir :
+## 7. Recette manuelle (L19)
 
-- appel à 3 personnes, dont une qui refuse ;
-- arrivée en cours d'appel ;
-- retrait d'un membre en cours d'appel (rotation, segments sous `v+1`) ;
-- repli cloud OpenAI et Mistral ;
-- effacement de ses segments ;
-- purge à l'échéance ;
-- résumé par Synco AI dans les trois régimes ;
-- facteur temps réel mesuré par appareil.
+Firefox Linux (WASM), Chromium (WebGPU), Android, iOS 26, Tauri Linux. Cas :
 
-## 8. Découpage de L19 (PC162 : Sonnet regroupé, une seule revue Opus)
+- appel à 3 personnes : une accepte, une refuse, une ne répond pas ;
+- brouillons puis phrases définitives visibles en direct chez tous ;
+- arrivée en cours d'appel (historique chargé, puis direct) ;
+- appareil incapable (marqué « non transcrit ») ;
+- retrait d'un membre en cours d'appel (rotation, segments sous `v+1`, droits du dossier retirés) ;
+- fin de l'appel : dossier créé, nom complet, 3 types de fichiers, droits limités aux participants ;
+- un membre du salon absent de l'appel ne voit pas le dossier ;
+- finaliseur parti brutalement : reprise par un autre participant ;
+- suppression de son fichier personnel (la fusionnée reste) ;
+- « Résumer et extraire les tâches » ;
+- facteur temps réel mesuré par appareil ; mémoire GPU stable sur un appel de 30 min.
 
-Le contrat d'API du §4 est assez précis pour lancer les deux lots **en parallèle**.
+## 8. Découpage de L19
 
-| Lot | Modèle | Dépôts | Contenu | Arrêt |
-|---|---|---|---|---|
-| **L19a** | Sonnet | `synco_api` | Modèles `CallTranscript` et `CallTranscriptSegment` ; routes : démarrer, arrêter, accepter ou refuser, écrire et lire les segments (paginées), effacer (ses segments ou le tout) ; garde `guardThreadWrite` ; `speakerUserId` = appelant ; politique `call_transcription` (fermée) et `aiConfig.transcription` rétrocompatible ; état ajouté à la réponse `LiveKit` et socket `voc:transcription` ; relais cloud `…/chunk` (fournisseurs d'org et personnels, rien journalisé) ; purge bornée et suppression avec le salon ; entrées du catalogue RGPD ; tests (dont un test qui échoue sans chaque garde) | avant `db push` (utilisateur) |
-| **L19b** | Sonnet | `synco_app` | Migration de `@xenova/transformers` 2.x vers `@huggingface/transformers` v4 (date ≥ 7 j, épinglée) et suppression de `STTService` ; worker de transcription (WebGPU sinon WASM, VAD, test de capacité) ; capture de la piste micro locale ; dérivation de `TrK`, segments `gcm1` et AAD, vecteurs `call-transcript.json` ; bandeau, pastilles et carte d'accord ; carte de transcription dans le fil (lecture, effacement) ; réglages (politique, moteurs, durée) ; ressource `call_transcript` et bouton « Résumer et extraire les tâches » ; checklist de recette | — |
-| **Revue** | Opus | les deux | Une seule revue de sécurité : AAD et dérivation, gardes de rotation, consentement côté API et côté appareil, relais cloud (ni journal ni stockage, droits), purge, absence d'audio persisté | — |
+Deux lots Sonnet en parallèle (le contrat du §4 suffit), chacun dans son worktree, sur
+`feat/call-transcription`, puis une revue Opus.
 
-Si la porte G préfère **un seul agent** : L19 = L19a puis L19b, à la suite, avec le même agent Sonnet (cache
-chaud), puis la même revue Opus. Option B : lot séparé ultérieur (`L19-rt`, Sonnet, avec revue Opus du
-profil réseau), seulement si C est retenu.
+| Lot | Dépôt | Contenu | Arrêt |
+|---|---|---|---|
+| **L19a** | `synco_api` | Modèles `CallTranscript`, `CallTranscriptParticipant`, `CallTranscriptSegment` ; routes démarrer, arrêter, consentement, segments (écrire, lire paginé), bail et finalisation ; gardes `guardThreadWrite`, `speakerUserId` = appelant, `consent_required` ; état dans la réponse `LiveKit` et socket `voc:transcription` ; présence des participants ; droits du dossier (`FolderPermission` ALLOW participants, DENY rôles) ; `threadId` dans les métadonnées de fichier pour un fichier de salon rangé dans un dossier d'espace ; purge des segments (finalisation, 30 jours) ; suppression avec le salon ; politique `call_transcription` ; entrées du catalogue RGPD ; tests (dont un qui échoue sans chaque garde) | avant `db push` (utilisateur) |
+| **L19b** | `synco_app` | `@huggingface/transformers` v4 (épinglée, ≥ 7 j) et `@ricky0123/vad-web`, suppression de `STTService` ; worker de transcription (WebGPU sinon WASM dans un nouveau worker, VAD, brouillons, test de capacité, contournement de #1739) ; dérivation `TrK`, AAD, vecteurs ; canal `synco-transcript` ; `fileKeys.ts` : `threadId` prioritaire ; bandeau, carte d'accord, pastilles, `CallTranscriptPanel.vue` (Direct, Précédentes, mobile) ; finaliseur (dossier, 3 fichiers Markdown) ; bouton « Résumer et extraire les tâches » ; politique dans l'écran Sécurité ; checklist de recette | — |
+| **Revue** | les deux | Opus : dérivation et AAD, vérification de l'orateur sur le canal, consentement (appareil et API), gardes de rotation, droits du dossier et KEK des fichiers, finalisation (bail, purge), absence d'audio et de clair côté serveur | — |
 
-## 9. Sources (consultées le 2026-12-08)
+## 9. Points encore ouverts
 
-- [L1] LiveKit, « E2EE with agents » — l'agent est un participant, il lui faut la clé partagée ;
-  `ctx.connect` avec `E2EEOptions` ; clé par participant ou rotation = fournisseur de clés sur mesure.
-  https://docs.livekit.io/transport/encryption/agents/ (page rendue le 2026-12-08)
-- [L2] livekit/agents #5231 (2026-03-26) : agent STT sans transcription quand l'E2EE est actif côté client
-  (livekit-agents 1.4.4). https://github.com/livekit/agents/issues/5231
-- [L3] LiveKit, « Get started with encryption » (exemple Rust à clé partagée) ; livekit-ffi v0.14.0 (règles
-  plus strictes sur `SetSharedKey`). https://docs.livekit.io/transport/encryption/start/ ·
-  https://github.com/pabloFuente/livekit-server-sdk-dotnet/pull/185
-- [L4] livekit/rust-sdks #1716 (2026-11-22) : vidéo E2EE à clé partagée brouillée jusqu'à la prochaine image
-  clé ; correctif #1717 en revue. https://github.com/livekit/rust-sdks/issues/1716
-- [L5] livekit/livekit #5132 (2026-11-03) : en E2EE, la transcription publiée par un agent au nom d'un
-  utilisateur est attribuée à l'agent (serveur 1.13.11) ; livekit/agents #4991 : les pistes de données ne
-  sont pas chiffrées. https://github.com/livekit/livekit/issues/5132 ·
-  https://github.com/livekit/agents/issues/4991
-- [W1] Transformers.js v4 (février 2026) : Whisper via ONNX Runtime Web, WebGPU avec repli WASM.
-  https://blog.logrocket.com/voice-ai-agent-browser/ · https://github.com/xenova/whisper-web
-- [W2] Retours de 2026 : WebGPU n'est pas toujours plus rapide (iGPU Intel : CPU 3,5× plus rapide) ;
-  conseil `powerPreference: 'high-performance'` ; chemin ONNX WebGPU instable sous Firefox.
-  https://dev.to/luizpixthru/running-whisper-in-the-browser-what-broke-and-how-i-fixed-it-j90 ·
-  https://offlinetts.com/blog/browser-speech-recognition-whisper-comparison/ (août 2026)
-- [W3] gpuweb, Implementation Status (édité le 2026-10-02) : Firefox Linux = Nightly seulement ; Firefox
-  Windows 141, macOS 145/147 ; Chrome Android 121 ; iOS 26. Issue gpuweb #6331 (2026-07-09) : Firefox 152
-  Linux derrière `dom.webgpu.enabled`. https://github.com/gpuweb/gpuweb/wiki/Implementation-Status ·
-  https://github.com/gpuweb/gpuweb/issues/6331
-- [W4] parakeet.js (ONNX Runtime Web, encodeur WebGPU et décodeur WASM). https://github.com/ysdede/parakeet.js
-- [W5] localai.tools, Parakeet TDT 3 dans le navigateur : FP16 WebGPU réussi, INT8 et FP32 WebGPU en échec
-  (parakeet.js 1.4.4). https://localai.tools/models/speech-to-text/parakeet-tdt-v3
-- [W6] whisper.cpp et ses guides : temps réel par morceaux (2 à 5 s de délai), VAD recommandée contre les
-  hallucinations sur le silence. https://github.com/ggml-org/whisper.cpp
-- [N1] whisper.cpp : iOS et Android pris en charge, applications d'exemple ; `large-v3-turbo` quantifié de
-  536 à 874 Mo. https://github.com/ggml-org/whisper.cpp ·
-  https://github.com/handy-computer/transcribe.cpp/blob/main/docs/models/whisper-large-v3-turbo.md
-- [M1] Mistral, « Voxtral Transcribe 2 » (2026-02-04) : Mini Transcribe V2 (API, 0,003 $/min,
-  diarisation) ; Realtime ≈ 4 B, Apache 2.0, 0,006 $/min, délai réglable sous 200 ms ; 13 langues dont le
-  français. https://mistral.ai/news/voxtral-transcribe-2/
-- [M3] NVIDIA, carte de `parakeet-tdt-0.6b-v3` (2025-08-14) : CC-BY-4.0, 25 langues européennes ; WER fr
-  FLEURS 5,15 %, MLS 4,97 %. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
-- [M4] Open ASR Leaderboard, classement français (Voxtral Small 24B 3,91 ; Canary-1B-v2 4,79 ; Parakeet
-  v3 5,4 ; Voxtral Mini 3B 5,93 ; Whisper large-v3 6,24 ; large-v3-turbo 6,74 ; Voxtral Mini 4B Realtime
-  7,8) et article (arXiv 2510.06961 v4, Interspeech 2026).
-  https://paperswithcode.co/benchmark/open-asr-leaderboard-french · https://arxiv.org/html/2510.06961v4
-- [M5] OpenAI : `gpt-4o-transcribe-diarize` à 0,006 $/min (2026-11-06), seul modèle OpenAI avec
-  diarisation, fin prévue le 2027-02-26 ; `gpt-transcribe` 0,0045 $/min sans diarisation ;
-  `gpt-4o-mini-transcribe` 0,003 $/min. https://models.litellm.ai/models/gpt-4o-transcribe-diarize ·
-  https://costgoat.com/pricing/openai-transcription
+- Migration de l'option LiveKit `e2ee` → `encryption` (chiffrement des données par LiveKit) : lot séparé,
+  non requis ici.
 
-Non trouvé : aucun WER français publié pour Whisper `base` ou `small`, ni pour Voxtral Mini Transcribe V2
-(chiffres seulement en graphiques). Ces valeurs sont à mesurer en recette.
+## 10. Sources
 
-## 10. Questions pour la porte G
+Consultées le 2026-12-15 :
 
-**Q1. Quelle architecture pour la transcription ?**
-1. *(recommandé)* C comme cible, A seul dans L19, B plus tard après la recette de A. — A respecte le
-   consentement sans clé nouvelle et tient dans le budget de PC162.
-2. C complet tout de suite (A et B dans L19). — Meilleure qualité dès la v1, mais 3 lots ou plus et un
-   nouveau profil réseau dans le runtime.
-3. B seulement (bot du runtime). — Qualité constante, mais rien pour les orgs sans runtime ni GPU.
+- [W1] Transformers.js, releases (v4.0.0 : nouveau runtime WebGPU ; v4.3 : WebGPU Safari 26+, correctifs
+  Whisper). https://github.com/huggingface/transformers.js/releases
+- [W3] WebGPU, état des navigateurs (novembre 2026) : Firefox Linux = Nightly, pas activé par défaut en
+  stable. https://threejsresources.com/webgpu/browser-support ·
+  https://www.kishan.design/read/webgpu-browser-support-2026
+- [W7] transformers.js #1739 : fuite de ≈ 650 Mo de mémoire GPU par morceau de 30 s (Whisper, WebGPU, 4.2.0).
+  https://github.com/huggingface/transformers.js/issues/1739 ; browser-whisper (^4.3.1, 2026-10-10) :
+  `whisper-tiny` OK en WebGPU sous Chrome et en WASM sous Firefox ; « une session WebGPU refusée empoisonne
+  le worker ». https://github.com/tanpreetjolly/browser-whisper/pull/21
+- [L6] LiveKit, « Encryption overview » / « Get started » : les données (texte, flux) ne sont chiffrées
+  qu'avec l'option `encryption` ; `e2ee` est dépréciée. https://docs.livekit.io/transport/encryption/ ·
+  https://docs.livekit.io/transport/encryption/start/
+- [V1] `@ricky0123/vad-web` (Silero VAD, ONNX Runtime Web), guide navigateur.
+  https://github.com/ricky0123/vad/blob/master/docs/user-guide/browser.md ·
+  https://micdrop.dev/blog/voice-activity-detection-browser
 
-**Q2. Un appareil qui ne peut pas transcrire en local peut-il envoyer sa propre voix à un fournisseur cloud ?**
-1. *(recommandé)* Oui : fournisseurs de l'org et fournisseurs personnels autorisés, chacun fermé par défaut,
-   avec un avertissement. — Sans ça, Firefox Linux et les mobiles faibles donnent des trous, et chacun
-   n'expose que sa propre voix.
-2. Oui, mais fournisseurs de l'org seulement. — Plus simple à auditer ; ignore PC138.
-3. Non, local seulement en v1. — Confidentialité maximale, qualité et couverture faibles.
+Consultées le 2026-12-08 (L18) :
 
-**Q3. Comment recueillir le consentement de chaque participant ?**
-1. *(recommandé)* Accord explicite de chacun (carte Accepter ou Refuser, rien tant qu'il n'a pas répondu),
-   bandeau visible par tous, démarrage par un membre autorisé. — C'est le choix le plus sûr au regard du
-   RGPD, et A le fait respecter sur l'appareil même.
-2. Opposition : tout le monde est transcrit sauf ceux qui refusent, après le bandeau. — Transcriptions plus
-   complètes, base légale plus fragile.
-3. Unanimité : rien ne démarre tant que tous n'ont pas accepté. — Bloque les grands appels.
-
-**Q4. Qui lit la transcription, et combien de temps la garde-t-on ?**
-1. *(recommandé)* Les membres du salon (même clé que les messages), 90 jours par défaut, réglable par l'org
-   de 7 à 365 jours. — Pas de nouvelle distribution de clés, et une durée bornée (C2).
-2. Les participants de l'appel seulement, 90 jours. — Plus minimal, mais il faut une clé scellée par
-   participant (lot plus gros).
-3. Les membres du salon, aussi longtemps que les messages. — Plus simple, mais aucune minimisation de durée.
+- [W2] Retours de 2026 sur Whisper dans le navigateur (WebGPU pas toujours plus rapide ;
+  `powerPreference: 'high-performance'`). https://dev.to/luizpixthru/running-whisper-in-the-browser-what-broke-and-how-i-fixed-it-j90
+- [W6] whisper.cpp : temps réel par morceaux, VAD recommandée contre les hallucinations.
+  https://github.com/ggml-org/whisper.cpp
+- [M3] NVIDIA `parakeet-tdt-0.6b-v3` (piste d'amélioration si Whisper est trop faible en français).
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+- [M4] Open ASR Leaderboard, français. https://paperswithcode.co/benchmark/open-asr-leaderboard-french

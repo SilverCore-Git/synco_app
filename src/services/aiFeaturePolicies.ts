@@ -5,7 +5,7 @@
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
 
-export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers'] as const;
+export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers', 'call_transcription'] as const;
 export type PolicyFeature = (typeof POLICY_FEATURES)[number];
 
 /** Politiques affichées, dans l'ordre, par l'écran « Sécurité de Synco AI » : toutes, chacune fermée par défaut (PC146). */
@@ -269,6 +269,7 @@ const CONSEQUENCE: Record<PolicyFeature, string> = {
     subagents: 'Leurs sous-tâches en cours sont arrêtées.',
     agent_memory: "L'agent ne se souvient plus de rien pour elles.",
     personal_ai_providers: 'Leurs fournisseurs privés sont retirés et leurs clés effacées.',
+    call_transcription: 'Elles ne peuvent plus démarrer de transcription d\'appel ; une transcription en cours continue jusqu\'à son arrêt.',
 };
 const CONSEQUENCE_ONE: Record<PolicyFeature, string> = {
     autonomous_mode: 'ses conversations reprennent en mode plan',
@@ -278,6 +279,7 @@ const CONSEQUENCE_ONE: Record<PolicyFeature, string> = {
     subagents: 'ses sous-tâches en cours sont arrêtées',
     agent_memory: "l'agent ne se souvient plus de rien pour elle",
     personal_ai_providers: 'ses fournisseurs privés sont retirés et ses clés effacées',
+    call_transcription: 'elle ne peut plus démarrer de transcription d\'appel',
 };
 const FEATURE_LABEL: Record<PolicyFeature, string> = {
     autonomous_mode: 'le mode autonome',
@@ -287,6 +289,7 @@ const FEATURE_LABEL: Record<PolicyFeature, string> = {
     subagents: 'les sous-agents',
     agent_memory: 'la mémoire de l\'agent',
     personal_ai_providers: 'les fournisseurs IA privés',
+    call_transcription: 'la transcription des appels',
 };
 
 /**

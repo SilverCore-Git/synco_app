@@ -25,10 +25,10 @@
                     v-if="isOpen || show"
                     ref="dropdownContentRef"
                     class="
-                        fixed mt-2 w-56 rounded-xl border border-(--border-color)
+                        fixed mt-2 rounded-xl border border-(--border-color)
                         bg-(--bg) shadow-xl ring-1 ring-(--text)/5 focus:outline-none
                     "
-                    :class="props.contentInerTW || ''"
+                    :class="[widthClass, props.contentInerTW || '']"
                     :style="{ ...getDropdownPosition(), zIndex: props.zIndex ?? 1000 }"
                 >
                     <div class="p-1.5 sdropdown" @click="closeDropdown">
@@ -44,7 +44,7 @@
 
 <script setup lang="ts">
 
-import { ref, onMounted, onUnmounted, reactive, watch, watchEffect } from 'vue';
+import { ref, computed, onMounted, onUnmounted, reactive, watch, watchEffect } from 'vue';
 
 const props = defineProps<{
   align?: 'left' | 'right' | 'mouse' | 'top';
@@ -58,6 +58,13 @@ const props = defineProps<{
   zIndex?: number;
 }>();
 
+// Largeur par défaut : 14rem, élargie légèrement (jusqu'à 18rem) si un
+// libellé l'exige, au-delà le texte passe à la ligne. Une largeur imposée
+// via contentInerTW (w-64, !w-80…) reste prioritaire et fixe.
+const widthClass = computed(() =>
+    /(^|\s)!?w-/.test(props.contentInerTW ?? '') ? '' : 'w-max min-w-56 max-w-72'
+);
+
 const triggerRef = ref<HTMLElement | null>(null);
 const dropdownContentRef = ref<HTMLElement | null>(null);
 const isOpen = ref<boolean>(false);
@@ -67,6 +74,8 @@ const pos = reactive({ x: 0, y: 0 });
 // laissait déborder sous la fenêtre les menus plus hauts (ex. grille
 // d'icônes de liens du profil) au lieu de les ouvrir vers le haut.
 const contentHeight = ref(0);
+// Largeur réelle, pour garder dans la fenêtre un menu ouvert à la souris près du bord droit.
+const contentWidth = ref(0);
 let resizeObserver: ResizeObserver | null = null;
 
 watch(dropdownContentRef, (el) => {
@@ -74,7 +83,8 @@ watch(dropdownContentRef, (el) => {
     resizeObserver = null;
     if (!el) return;
     contentHeight.value = el.offsetHeight;
-    resizeObserver = new ResizeObserver(() => { contentHeight.value = el.offsetHeight; });
+    contentWidth.value = el.offsetWidth;
+    resizeObserver = new ResizeObserver(() => { contentHeight.value = el.offsetHeight; contentWidth.value = el.offsetWidth; });
     resizeObserver.observe(el);
 }, { flush: 'post' });
 
@@ -131,6 +141,8 @@ const getDropdownPosition = () => {
         left = pos.x - 70 + window.scrollX;
         const maxTop = viewportHeight + window.scrollY - dropdownHeight - MARGIN;
         if (top > maxTop) top = Math.max(window.scrollY + MARGIN, maxTop);
+        const maxLeft = window.innerWidth + window.scrollX - (contentWidth.value || 224) - MARGIN;
+        if (left > maxLeft) left = Math.max(window.scrollX + MARGIN, maxLeft);
     }
     
     return {

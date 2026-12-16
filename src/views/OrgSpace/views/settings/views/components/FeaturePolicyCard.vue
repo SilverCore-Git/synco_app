@@ -119,6 +119,13 @@ const METAS: Record<PolicyFeature, Meta> = {
         all: 'Chaque membre peut ajouter les siens', none: 'Valeur conseillée, administrateurs compris',
         noneNote: "Personne ne peut utiliser un fournisseur privé ; ceux déjà ajoutés sont retirés et leurs clés effacées à l'enregistrement.",
     },
+    call_transcription: {
+        title: 'Transcription des appels', icon: 'bi-mic', showUsage: false,
+        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. La transcription se fait sur son appareil ; le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est envoyé ni conservé.",
+        all: 'Chaque membre peut démarrer une transcription', none: 'Aucune transcription possible',
+        noneNote: "Personne ne peut démarrer de transcription d'appel. Les dossiers déjà enregistrés restent accessibles à leurs participants.",
+    },
 };
 
 /** `note` : précision propre à l'org (ex. service de recherche déclaré par le runtime), texte seulement. */

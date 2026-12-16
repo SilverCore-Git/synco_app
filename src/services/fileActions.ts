@@ -8,6 +8,7 @@ import { fetchDecryptedFile, fetchFileMetadata, plainSizeOf } from '@/assets/uti
 import type { Folder, StoredFile } from '@/types/types';
 import { buildFileName, extensionOf, findTextFormat, SUPPORTED_EXTENSIONS_LABEL, WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
 import { emptyBoardJson } from './whiteboard/boardFile';
+import { assertWriteUnderOpeningKey, openingScopeOf, rememberOpeningScope } from '@/assets/utils/fileKeys';
 import { assertReadableByAgent, assertWritableByAgent, decodeUtf8Clipped, fileVersion, isTextFile, MAX_READ_SOURCE_BYTES, MAX_TEXT_BYTES, TextFileError } from './fileTextCodec';
 
 
@@ -145,6 +146,7 @@ export async function readTextFile(fileId: string, orgId: string, maxBytes = MAX
     const { buffer, metadata } = await fetchDecryptedFile(fileId);
     // Le fichier a pu être remplacé pendant la lecture : on re-contrôle ce qui a été réellement lu.
     assertReadableByAgent(metadata, orgId);
+    rememberOpeningScope(fileId, { workspaceId: metadata.workspaceId, dmPeerId: metadata.dmPeerId, threadId: metadata.threadId });
     const { text, truncated } = decodeUtf8Clipped(new Uint8Array(buffer), Math.max(1, Math.min(maxBytes, MAX_TEXT_BYTES)));
     return {
         id: metadata.id, name: metadata.originalName, ...(metadata.workspaceId ? { spaceId: metadata.workspaceId } : {}),
@@ -166,12 +168,15 @@ export async function updateTextFile(
     assertWritableByAgent(meta, orgId);
     if (!isTextFile(meta.originalName, meta.mimeType)) throw new TextFileError('not_text');
     if ((await fileVersion(fileId, meta.blobId)) !== baseVersion) throw new TextFileError('file_changed');
+    // Écrire sous la clé qui a ouvert le fichier, jamais sous celle que des métadonnées plus récentes désignent (G11).
+    const keyContext = { workspaceId: meta.workspaceId!, dmPeerId: meta.dmPeerId, threadId: meta.threadId };
+    try { assertWriteUnderOpeningKey(openingScopeOf(fileId), keyContext); } catch { throw new TextFileError('file_changed'); }
     try {
         await replaceFileContent(
             fileId,
             new Blob([content], { type: meta.mimeType }),
             meta.originalName,
-            { workspaceId: meta.workspaceId!, dmPeerId: meta.dmPeerId, threadId: meta.threadId },
+            keyContext,
             { planHeader, expectedBlobId: meta.blobId },
         );
     } catch (e) {

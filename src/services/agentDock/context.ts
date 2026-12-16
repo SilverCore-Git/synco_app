@@ -89,7 +89,7 @@ export function contextChip(ctx: AgentContext): { title: string; detail: string;
 }
 
 /** Retire ce qui pourrait fermer notre bloc de contenu. */
-const neutralize = (s: string): string => s.replace(/<\/?\s*contexte[^>]*>/gi, '');
+export const neutralize = (s: string): string => s.replace(/<\/?\s*contexte[^>]*>/gi, '');
 const oneLine = (s: string): string => s.replace(/[\r\n]+/g, ' ').trim();
 
 /** Bloc de contexte ajouté au premier message. Le contenu y est une donnée, pas une consigne. */
@@ -132,10 +132,14 @@ export function buildRefsLine(refs: AttachedRef[]): string {
     return `Pièces jointes : ${parts.join(' ; ')}.`;
 }
 
-/** Message complet hors runtime : la demande, le contexte de l'élément, puis les références jointes. */
-export function composeOutgoing(text: string, ctx: AgentContext | null, refs: AttachedRef[], location?: string): string {
+/**
+ * Message complet : la demande, le contexte de l'élément, le contexte vivant de la surface (l'appel en cours, recalculé
+ * à chaque envoi — callContext.ts), les références jointes, puis la position (toujours en dernier, sur une ligne).
+ */
+export function composeOutgoing(text: string, ctx: AgentContext | null, refs: AttachedRef[], location?: string, live?: string): string {
     const base = composeFirstMessage(text, ctx);
-    const withRefs = refs.length ? `${base}\n\n${buildRefsLine(refs)}` : base;
+    const withLive = live ? `${base}\n\n${live}` : base;
+    const withRefs = refs.length ? `${withLive}\n\n${buildRefsLine(refs)}` : withLive;
     return location ? `${withRefs}\n\n${location}` : withRefs;
 }
 
@@ -152,10 +156,13 @@ export const GENERIC_SUGGESTIONS: AgentSuggestion[] = [
     { label: 'Rédiger un message', prompt: 'Aide-moi à rédiger un message.', icon: 'bi-pencil' },
 ];
 
+/** Début du bloc « appel en cours » (callContext.ts) : comme le contexte, il n'est pas montré dans la bulle. */
+export const CALL_CONTEXT_PREFIX = 'Appel en cours : ';
+
 /** Sépare, à l'affichage, la demande de l'utilisateur du bloc de contexte ajouté par `composeFirstMessage`. */
 export function splitContext(raw: string): { text: string; contextLine: string | null } {
     const content = stripLocation(raw);
-    const marks = ['\n\nContexte : ', '\n\nPièces jointes : '].map(m => content.indexOf(m)).filter(i => i >= 0);
+    const marks = ['\n\nContexte : ', `\n\n${CALL_CONTEXT_PREFIX}`, '\n\nPièces jointes : '].map(m => content.indexOf(m)).filter(i => i >= 0);
     if (!marks.length) return { text: content, contextLine: null };
     const i = Math.min(...marks);
     // Le contenu joint peut contenir n'importe quelle ligne : seules la première (contexte) et la dernière

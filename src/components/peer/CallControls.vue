@@ -164,16 +164,6 @@
             </DropDown>
         </div>
 
-        <!-- Invite Button -->
-        <button
-            v-if="showInvite"
-            @click="handleInvite"
-            class="rounded-xl w-12 h-12 text-xl bg-(--white)/10 hover:bg-(--white)/20 text-(--white) transition-all"
-            title="Inviter un membre"
-        >
-            <i class="bi bi-person-plus-fill" />
-        </button>
-
         <!-- End Call Button -->
         <button
             @click="handleEndCall"
@@ -213,25 +203,21 @@ interface Props {
         source: 'camera' | 'screenshare',
         options: { resolution: { width: number; height: number }; frameRate: number }
     ) => void | Promise<void>;
-    showInvite?: boolean;
     // Optionnel : seul useLiveKit.ts (salons vocaux) l'implémente. useSecurePeer.ts
     // (appels privés, WebRTC brut) ne passe pas ces props, donc le bouton reste caché.
     noiseSuppressionEnabled?: boolean;
     toggleNoiseSuppression?: (en: boolean) => void | Promise<void>;
 }
 
-const props = withDefaults(defineProps<Props>(), {
-    showInvite: true,
-});
+const props = defineProps<Props>();
 
-const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall', 'invite']);
+const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall']);
 
 const toggleMic = () => emit('toggleMic');
 const toggleCam = () => emit('toggleCam');
 const toggleScreenShare = () => emit('toggleScreenShare');
 const toggleDeafen = () => emit('toggleDeafen');
 const handleEndCall = () => emit('endCall');
-const handleInvite = () => emit('invite');
 
 const prefs = ref(getVoicePrefs());
 const micDevices = ref<MediaDeviceInfo[]>([]);

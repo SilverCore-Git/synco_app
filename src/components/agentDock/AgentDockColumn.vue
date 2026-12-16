@@ -74,6 +74,8 @@ import { barState } from '@/services/agentDock/barState';
 import { recordSteps, stepsProgressOf } from '@/services/agentDock/stepsProgress';
 import { currentTurnSteps, progressLabel } from '@/services/agent/steps';
 import { pendingNudges } from '@/services/agentDock/nudges';
+import { bindSessionsSync } from '@/services/agentDock/sessionsSync';
+import useWSocket from '@/composables/useWSocket';
 import { nudgeAllowed, readAgentNotifPrefs } from '@/services/aiAgentNotifications';
 import AgentDockPanel from './AgentDockPanel.vue';
 
@@ -124,9 +126,12 @@ watch(orgId, id => {
 }, { immediate: true });
 
 // ── Synchro des conversations (statuts) et bulles PC80 ────────────────────
-const POLL_MS = 30_000;
-let timer: ReturnType<typeof setInterval> | null = null;
-const poll = () => { if (aiEnabled.value && orgId.value && document.visibilityState === 'visible') void fetchSessions(); };
+// Poussée par le serveur (`ai:sessions-changed`, sessionsSync.ts), plus de sondage : un chargement à
+// l'ouverture de l'org ou à l'activation de l'IA, puis seulement quand une conversation change.
+const syncedOrgId = () => (aiEnabled.value ? orgId.value : null);
+watch(syncedOrgId, id => { if (id) void fetchSessions(); }, { immediate: true });
+let stopSocketSync: (() => void) | null = null;
+let unmounted = false;
 
 /** Préférences « Agent IA » (PC25) : un cas désactivé n'allume pas de bulle. */
 const agentPrefs = computed(() => readAgentNotifPrefs(user.value?.notificationPreferences));
@@ -170,12 +175,18 @@ function onKeydown(e: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
-  timer = setInterval(poll, POLL_MS);
-  poll();
+  void useWSocket().then(socket => {
+    if (unmounted) return;
+    // L'instance socket est recréée après une déconnexion forcée : on rebranche sur la nouvelle.
+    stopSocketSync = watch(socket, (s, _old, onCleanup) => {
+      if (s) onCleanup(bindSessionsSync(s, syncedOrgId, () => void fetchSessions()));
+    }, { immediate: true });
+  });
 });
 onBeforeUnmount(() => {
+  unmounted = true;
   window.removeEventListener('keydown', onKeydown);
-  if (timer) clearInterval(timer);
+  stopSocketSync?.();
 });
 
 // ── Glisser une barre vers la droite la ferme ─────────────────────────────

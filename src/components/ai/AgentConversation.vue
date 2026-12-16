@@ -344,7 +344,12 @@ const props = withDefaults(defineProps<{
    * qu'un évènement : elle est appelée même si la surface a été démontée pendant le tour.
    */
   bindSession?: ((sessionId: string, title: string) => void) | null;
-}>(), { variant: 'page', context: null, initialPrompt: '', bindSession: null });
+  /**
+   * Contexte vivant de la surface, recalculé à chaque envoi et joint au message (ex. l'appel en cours dans la barre de
+   * l'appel : participants, transcription). Contrairement à `context`, il n'est pas consommé par le premier message.
+   */
+  liveContext?: (() => string) | null;
+}>(), { variant: 'page', context: null, initialPrompt: '', bindSession: null, liveContext: null });
 
 const emit = defineEmits<{
   /** Le contexte joint est parti avec un message. */
@@ -999,7 +1004,7 @@ const sendMessage = async () => {
     const text = inputMsg.value.trim();
     if (!text) return;
     inputMsg.value = '';
-    if (!(await runtime.send(composeOutgoing(text, props.context ?? null, [], locationLine())))) inputMsg.value = text;
+    if (!(await runtime.send(composeOutgoing(text, props.context ?? null, [], locationLine(), props.liveContext?.() || undefined)))) inputMsg.value = text;
     else if (props.context) emit('context-used');
     await scrollToBottom();
     return;
@@ -1014,7 +1019,7 @@ const sendMessage = async () => {
   // avec ses outils). Un extrait de MP n'y est jamais copié : il n'est proposé que sur le runtime.
   // Un extrait resté d'un passage sur le runtime est retiré sans être envoyé.
   const taken = takeDraft(activeSessionId.value);
-  const text = composeOutgoing(typed, props.context ?? null, taken.refs, locationLine());
+  const text = composeOutgoing(typed, props.context ?? null, taken.refs, locationLine(), props.liveContext?.() || undefined);
   taken.commit();
   if (props.context) emit('context-used');
 

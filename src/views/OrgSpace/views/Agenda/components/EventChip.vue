@@ -47,9 +47,12 @@ const timeLabel = computed(() => {
 });
 
 const tooltip = computed(() => {
-    const base = props.occurrence.location
-        ? `${props.occurrence.title} — ${props.occurrence.location}`
-        : props.occurrence.title;
+    const thread = props.occurrence.thread;
+    const place = [
+        thread?.accessible ? `${thread.type === 'vocal' ? 'salon vocal' : 'salon'} ${thread.name}` : null,
+        props.occurrence.location
+    ].filter(Boolean).join(', ');
+    const base = place ? `${props.occurrence.title} — ${place}` : props.occurrence.title;
     return isDeadline.value ? `Échéance — ${base}` : base;
 });
 

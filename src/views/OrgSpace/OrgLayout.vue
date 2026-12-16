@@ -5,6 +5,8 @@ import ThreadsBar from './components/layouts/ThreadsBar.vue';
 import SpaceBar from './components/layouts/SpaceBar.vue';
 import UserCard from './components/layouts/UserCard.vue';
 import UsersBar from './components/layouts/UsersBar.vue';
+import VoiceCallPanel from '@/components/voice/VoiceCallPanel.vue';
+import CallTranscriptDoneModal from '@/components/voice/CallTranscriptDoneModal.vue';
 import { isLittleScreen, isWhiteboardModuleOn, openedOrg, organizations, user } from '@/assets/var';
 import useWhiteboardLauncher from '@/composables/useWhiteboardLauncher';
 import sfetch from '@/assets/utils/sfetch';
@@ -916,6 +918,11 @@ onBeforeUnmount(async () => {
                     </RouterView>
                 </div>
             </Transition>
+
+            <!-- Barre de l'appel (participants, transcription, Synco AI) : à gauche de la barre des membres, sur toute la hauteur, son en-tête
+                 dans le prolongement de celui du salon vocal (il ne s'affiche que dans ce salon). -->
+            <VoiceCallPanel />
+            <CallTranscriptDoneModal />
 
             <Transition name="fade">
                 <div 
