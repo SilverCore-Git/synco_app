@@ -17,10 +17,8 @@
         </div>
 
         <template v-else>
+            <!-- L'état de chacun (transcrit, en attente…) est dans l'onglet Participants. -->
             <TranscriptMyVoice v-if="status === 'active'" />
-            <div v-if="status === 'active'" class="mt-3 border-t border-(--border-color)">
-                <TranscriptPeople />
-            </div>
             <TranscriptFeed />
 
             <!-- Pied : l'action qui correspond à l'état de la transcription. -->
@@ -84,7 +82,6 @@ import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import TranscriptMyVoice from './TranscriptMyVoice.vue';
-import TranscriptPeople from './TranscriptPeople.vue';
 import TranscriptFeed from './TranscriptFeed.vue';
 import { useTranscriptActions } from './useTranscriptActions';
 

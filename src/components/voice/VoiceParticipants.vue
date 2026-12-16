@@ -36,7 +36,19 @@
                     <span class="block truncate text-sm text-(--text)">
                         {{ nameOf(p.identity) }}<span v-if="p.self" class="text-(--text2)"> (vous)</span>
                     </span>
-                    <span v-if="notes(p).length" class="block truncate text-[11px] text-(--text2)">{{ notes(p).join(' · ') }}</span>
+                    <span v-if="voiceOf(p) || notes(p).length" class="flex items-center gap-1 min-w-0 text-[11px] text-(--text2)">
+                        <!-- État de transcription de sa voix, seulement pendant une transcription qui capte. -->
+                        <span
+                            v-if="voiceOf(p)"
+                            class="inline-flex shrink-0 items-center gap-1"
+                            :class="VOICE[voiceOf(p)!].tone"
+                            :title="VOICE[voiceOf(p)!].title"
+                        >
+                            <i class="bi" :class="VOICE[voiceOf(p)!].icon" aria-hidden="true" />{{ VOICE[voiceOf(p)!].label }}
+                        </span>
+                        <span v-if="voiceOf(p) && notes(p).length" aria-hidden="true">·</span>
+                        <span v-if="notes(p).length" class="truncate">{{ notes(p).join(' · ') }}</span>
+                    </span>
                 </span>
 
                 <!-- États, de gauche à droite : vidéo, partage, son coupé pour moi, micro. -->
@@ -84,7 +96,7 @@
 
 <script setup lang="ts">
 // Onglet « Participants » de la barre de l'appel (VoiceCallPanel.vue) : qui est là, qui parle, micros, caméras et
-// partages, qualité de connexion. Le menu ⋯ (ou un clic droit) de chaque ligne est celui des tuiles
+// partages, qualité de connexion, et — pendant une transcription — si sa voix est transcrite. Le menu ⋯ (ou un clic droit) de chaque ligne est celui des tuiles
 // (VoiceParticipantMenu.vue) : volume, couper le son ou masquer la vidéo pour moi, et — selon les droits vocaux de
 // l'espace — couper le micro pour tous ou expulser.
 import { computed, ref } from 'vue';
@@ -94,6 +106,8 @@ import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import useLiveKit from '@/composables/useLiveKit';
 import { usePermissions } from '@/composables/usePermissions';
 import VoiceParticipantMenu from '@/views/OrgSpace/components/dropdown/VoiceParticipantMenu.vue';
+import { useCallTranscription } from '@/composables/useCallTranscription';
+import { voiceStatusOf, type VoiceStatus } from '@/services/callTranscript/types';
 import ConnectionSignal from './ConnectionSignal.vue';
 
 /** Au-delà, une recherche apparaît au-dessus de la liste. */
@@ -136,6 +150,20 @@ const shown = computed(() => {
     const q = fold(query.value.trim());
     return q ? people.value.filter(p => fold(nameOf(p.identity)).includes(q)) : people.value;
 });
+
+// --- Transcription : l'état de la voix de chacun, tant qu'une transcription capte (ni en pause, ni terminée) ---
+const { transcript, participants: voices } = useCallTranscription();
+const VOICE: Record<VoiceStatus, { label: string; title: string; icon: string; tone: string }> = {
+    transcribed: { label: 'transcrit', title: 'Sa voix est transcrite sur son appareil', icon: 'bi-check2', tone: 'text-green-500' },
+    pending: { label: 'en attente', title: "N'a pas encore répondu à la demande de transcription", icon: 'bi-hourglass-split', tone: 'text-amber-500' },
+    refused: { label: 'non transcrit', title: "A refusé que sa voix soit transcrite", icon: 'bi-mic-mute', tone: 'text-(--text2)' },
+    device_unable: { label: 'non transcrit (appareil)', title: 'Son appareil ne peut pas transcrire sa voix', icon: 'bi-cpu', tone: 'text-(--text2)' },
+};
+const voiceOf = (p: Row): VoiceStatus | null => {
+    const t = transcript.value;
+    if (!t || t.status !== 'active' || t.paused) return null;
+    return voiceStatusOf(voices.value[p.identity]);
+};
 
 /** Ce qui ne se voit pas dans les icônes : ce que j'ai choisi pour cette personne. */
 const notes = (p: Row): string[] => {
