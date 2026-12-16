@@ -2,7 +2,7 @@
 
 Complète le §7 de `CALL_TRANSCRIPTION_FEATURE.md`. Navigateurs et appareils : Firefox Linux (WASM), Chromium (WebGPU),
 Android, iOS 26, Tauri Linux. Prérequis : l'API L19a déployée, `prisma db push` fait, politique `call_transcription`
-ouverte (Paramètres > Synco AI > Sécurité), salon vocal chiffré, trois comptes.
+ouverte (par défaut ; Paramètres > Synco AI > Sécurité pour la fermer), salon vocal chiffré, trois comptes.
 
 ## Moteur et consentement
 

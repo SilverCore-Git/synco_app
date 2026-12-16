@@ -14,7 +14,7 @@
 | G1 | Architecture | **Chacun transcrit sa propre voix, sur son appareil** (option A). Pas de bot du runtime (option B abandonnée). |
 | G2 | Repli cloud | **Aucun.** Local seulement. Un appareil trop lent ne transcrit pas, et sa voix est marquée « non transcrite ». |
 | G3 | Consentement | **Accord explicite de chacun** : carte Accepter / Refuser, rien n'est transcrit tant que la personne n'a pas répondu. Bandeau visible par tous. |
-| G4 | Démarrage | Nouvelle politique d'org **`call_transcription`** (tous / personne / liste), **fermée par défaut**. |
+| G4 | Démarrage | Nouvelle politique d'org **`call_transcription`** (tous / personne / liste), **ouverte par défaut** (décision du 2026-12-16 : le chiffrement de bout en bout est préservé et chacun donne son accord). |
 | G5 | Temps réel | La transcription s'affiche **en direct** dans le salon vocal : **brouillon en gris** pendant que la personne parle (toutes les ~2 s), puis **phrase définitive**. |
 | G6 | Interface | **Panneau latéral droit**, repliable (feuille du bas sur mobile) ; pastille « transcrit » sur les tuiles. |
 | G7 | Stockage | Un **dossier** par appel transcrit, dans `Transcriptions d'appels / <salon>` des fichiers de l'espace. |
@@ -51,7 +51,7 @@ rotation, l'exclusion des salons sans clé, des invités, des réunions privées
 2. **Rotation (L21, PC113, PC114, PC120)** : toute écriture sous la clé du salon est gardée comme un message.
 3. **RGPD** : aucun audio stocké, nulle part ; consentement de chaque orateur ; rien d'indexé côté serveur.
 4. **Orgs de 1 000 membres et plus** : aucune ligne par membre de l'org. Tout est borné par appel.
-5. **Politiques nouvelles fermées par défaut (PC146).**
+5. **Politiques nouvelles fermées par défaut (PC146)**, sauf `call_transcription`, ouverte par décision du 2026-12-16.
 6. **Crypto post-quantique pour le neuf** : AES-256-GCM, HKDF-SHA-256 ; aucun RSA/ECDH ajouté.
 7. **Aucune fenêtre native** (`alert`, `confirm`) ; style visuel copié des composants voisins.
 
@@ -295,7 +295,7 @@ paragraphe, ordre chronologique (`startMs`, puis orateur, puis `seq`).
 
 ### 4.11 Politique et réglages
 
-- Politique **`call_transcription`** (`all` / `none` / `list`, défaut `none`) dans `ACTIVE_FEATURES` et
+- Politique **`call_transcription`** (`all` / `none` / `list`, défaut `all`) dans `ACTIVE_FEATURES` et
   `SECURITY_SCREEN_FEATURES` ; réglable par Synco AI dans la conversation (PC147) avec validation (PC149).
 - `runtime_transcription` reste réservée et sans usage (option B abandonnée).
 - Pas de réglage de moteur ni de durée côté org.
