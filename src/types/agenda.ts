@@ -33,6 +33,14 @@ export interface RecurrenceRule {
 export type RsvpStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'TENTATIVE';
 
 // ============================================
+// Salon où se tient l'événement (CalendarEvent.threadId), résolu par l'API
+// pour le lecteur : sans accès au salon, il sait seulement qu'il y en a un.
+// ============================================
+export type EventThreadRef =
+  | { id: string; accessible: true; name: string; type: 'text' | 'vocal'; spaceId: string | null }
+  | { id: string; accessible: false };
+
+// ============================================
 // Événement de calendrier (racine ou exception d'occurrence)
 // ============================================
 export interface CalendarEvent {
@@ -40,6 +48,9 @@ export interface CalendarEvent {
   title: string;
   description: string | null;
   location: string | null;
+  // Absents d'une API antérieure au salon d'événement.
+  threadId?: string | null;
+  thread?: EventThreadRef | null;
   startAt: string;
   endAt: string;
   allDay: boolean;
@@ -112,6 +123,8 @@ export interface OccurrenceInstance {
   title: string;
   description: string | null;
   location: string | null;
+  // Attribut de la série : identique pour toutes ses occurrences.
+  thread?: EventThreadRef | null;
   startAt: string; // ISO
   endAt: string;   // ISO
   allDay: boolean;
@@ -145,6 +158,7 @@ export interface CreateEventDTO {
   title: string;
   description?: string | null;
   location?: string | null;
+  threadId?: string | null;
   startAt: string;
   endAt: string;
   allDay?: boolean;

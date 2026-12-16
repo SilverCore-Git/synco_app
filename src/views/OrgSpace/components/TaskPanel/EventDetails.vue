@@ -116,6 +116,70 @@
                     />
                 </label>
 
+                <!-- Salon : l'événement se tient dans un salon texte ou vocal de l'org, en plus ou à la place du lieu -->
+                <div class="prop-row" :class="{ 'is-active': activeSection === 'thread' }">
+                    <span class="prop-k"><i class="bi bi-chat-square-text"></i> Salon</span>
+                    <span class="prop-v">
+                        <button
+                            type="button"
+                            class="flex-1 min-w-0 flex items-center gap-1.5 h-9 text-left"
+                            :aria-expanded="activeSection === 'thread'"
+                            @click="toggleSection('thread')"
+                        >
+                            <template v-if="eventThread">
+                                <i :class="threadIcon(eventThread.type, eventThread.accessible)" class="text-(--text2)"></i>
+                                <span class="truncate">{{ eventThread.name }}</span>
+                                <span v-if="eventThread.placeName" class="truncate text-(--text2)">· {{ eventThread.placeName }}</span>
+                            </template>
+                            <span v-else class="text-(--text2)">Aucun</span>
+                        </button>
+                        <button
+                            v-if="eventThread?.option && state.eventId"
+                            type="button"
+                            class="file-action shrink-0"
+                            @click="goToEventThread(eventThread)"
+                        >
+                            <i :class="eventThread.type === 'vocal' ? 'bi bi-headset' : 'bi bi-box-arrow-up-right'"></i>
+                            {{ eventThread.type === 'vocal' ? 'Rejoindre' : 'Ouvrir' }}
+                        </button>
+                    </span>
+                </div>
+                <div v-if="activeSection === 'thread'" class="prop-editor">
+                    <div class="relative mb-2">
+                        <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-sm"></i>
+                        <input
+                            v-model="threadSearch"
+                            placeholder="Rechercher un salon..."
+                            class="w-full bg-(--surface-sunken) border border-(--text)/20 rounded-xl pl-9 pr-4 py-2 text-sm text-(--text) placeholder:text-(--text2) focus:outline-none focus:border-(--primary)/50"
+                        />
+                    </div>
+                    <div class="max-h-52 overflow-y-auto flex flex-col gap-1">
+                        <button
+                            v-if="f.threadId"
+                            type="button"
+                            class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left text-(--text2) hover:bg-(--text)/5 hover:text-(--text) transition-colors"
+                            @click="pickThread(null)"
+                        >
+                            <i class="bi bi-x-lg w-4 text-center"></i>
+                            <span class="truncate flex-1">Retirer le salon</span>
+                        </button>
+                        <button
+                            v-for="o in filteredThreadOptions"
+                            :key="o.thread.id"
+                            type="button"
+                            class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors"
+                            :class="o.thread.id === f.threadId ? 'bg-(--primary)/10 text-(--primary) font-bold' : 'text-(--text) hover:bg-(--text)/5'"
+                            @click="pickThread(o.thread.id)"
+                        >
+                            <i :class="threadIcon(o.thread.type, true)" class="w-4 text-center"></i>
+                            <span class="truncate">{{ o.thread.name }}</span>
+                            <span class="truncate flex-1 text-xs font-normal text-(--text2)">{{ o.placeName }}</span>
+                            <i v-if="o.thread.id === f.threadId" class="bi bi-check-lg"></i>
+                        </button>
+                        <p v-if="filteredThreadOptions.length === 0" class="text-xs text-center text-(--text2) py-2">Aucun salon</p>
+                    </div>
+                </div>
+
                 <button type="button" class="prop-row" :class="{ 'is-active': activeSection === 'attendees' }" @click="toggleSection('attendees')">
                     <span class="prop-k"><i class="bi bi-people"></i> Invités</span>
                     <span class="prop-v">
@@ -331,6 +395,7 @@ import { openedOrg, user } from '@/assets/var';
 import useSettingsItem from '@/composables/useSettingsItem';
 import { useCalendarAccess } from '@/composables/useCalendarAccess';
 import { useEventPanels, type EventFreq, type EventPanelState } from '@/composables/useEventPanels';
+import { useEventThread } from '@/composables/useEventThread';
 
 const props = withDefaults(defineProps<{
     panelId: string;
@@ -397,7 +462,7 @@ onMounted(() => nextTick(() => {
 watch(() => props.state.loading, loading => { if (!loading) nextTick(autoGrow); });
 
 // ── Sections ───────────────────────────────────────────────────────────
-type Section = 'when' | 'repeat' | 'attendees' | 'reminders' | 'color' | 'calendar';
+type Section = 'when' | 'repeat' | 'thread' | 'attendees' | 'reminders' | 'color' | 'calendar';
 const activeSection = ref<Section | null>(null);
 const toggleSection = (key: Section) => {
     activeSection.value = activeSection.value === key ? null : key;
@@ -459,6 +524,32 @@ const recurrenceSummary = computed(() => {
 });
 
 const isRecurringSeries = computed(() => !!props.state.occurrence?.isRecurring);
+
+// ── Salon ──────────────────────────────────────────────────────────────
+const { orgThreadOptions, describeEventThread, goToEventThread } = useEventThread();
+const threadSearch = ref('');
+
+// L'API renvoie le salon résolu pour moi ; un salon que je n'ai pas chargé
+// (privé, autre espace) reste affiché « Salon privé ».
+const eventThread = computed(() => {
+    const apiRef = props.state.details?.threadId === f.threadId ? props.state.details?.thread : null;
+    return describeEventThread(apiRef, f.threadId);
+});
+
+const filteredThreadOptions = computed(() => {
+    const s = threadSearch.value.trim().toLowerCase();
+    if (!s) return orgThreadOptions.value;
+    return orgThreadOptions.value.filter(o => o.thread.name.toLowerCase().includes(s) || o.placeName.toLowerCase().includes(s));
+});
+
+const threadIcon = (type: 'text' | 'vocal', accessible: boolean) =>
+    !accessible ? 'bi bi-lock' : type === 'vocal' ? 'bi bi-volume-up' : 'bi bi-hash';
+
+const pickThread = (threadId: string | null) => {
+    f.threadId = threadId;
+    threadSearch.value = '';
+    activeSection.value = null;
+};
 
 // ── Invités ────────────────────────────────────────────────────────────
 const attendeeSearch = ref('');
