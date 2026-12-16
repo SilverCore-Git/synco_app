@@ -86,8 +86,8 @@
                 </div>
 
                 <div class="absolute top-4 right-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div class="bg-black/50 backdrop-blur-md px-2 py-1 rounded-md text-xs font-medium text-white/80 border border-white/10">
-                        {{ userFocused.connectionQuality }}
+                    <div class="bg-black/50 backdrop-blur-md h-7 px-2 flex items-center rounded-md text-white/80 border border-white/10">
+                        <ConnectionSignal :quality="userFocused.connectionQuality" />
                     </div>
                     <button
                         @click.stop="toggleFullscreen(userFocused.identity)"
@@ -246,8 +246,8 @@
                 </div>
 
                 <div class="absolute top-4 right-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div class="bg-black/50 backdrop-blur-md px-2 py-1 rounded-md text-[10px] font-medium text-white/80 border border-white/10">
-                        {{ p.connectionQuality }}
+                    <div class="bg-black/50 backdrop-blur-md h-6 px-1.5 flex items-center rounded-md text-white/80 border border-white/10">
+                        <ConnectionSignal :quality="p.connectionQuality" size="sm" />
                     </div>
                     <button
                         @click.stop="toggleFullscreen(p.identity)"
@@ -346,6 +346,7 @@ import { Track } from 'livekit-client';
 import useLiveKit from '@/composables/useLiveKit';
 import { joinVoiceThread } from '@/composables/useVoiceJoin';
 import CallE2EEBadge from '@/components/voice/CallE2EEBadge.vue';
+import ConnectionSignal from '@/components/voice/ConnectionSignal.vue';
 import CallTranscriptBanner from '@/components/voice/CallTranscriptBanner.vue';
 import CallConsentCard from '@/components/voice/CallConsentCard.vue';
 import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
