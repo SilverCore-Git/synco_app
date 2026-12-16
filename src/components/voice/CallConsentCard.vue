@@ -6,23 +6,31 @@
             role="group"
             aria-labelledby="call-consent-title"
         >
-            <div class="flex items-center gap-3">
-                <div class="flex-1 min-w-0">
-                    <h3 id="call-consent-title" class="text-sm font-semibold text-(--text)">Transcrire votre voix ?</h3>
-                    <p class="flex items-center gap-1 text-xs text-(--text2)">
-                        <span class="truncate">Demandé par {{ nameOf(transcript.startedBy) }}</span>
-                        <span aria-hidden="true">·</span>
-                        <button
-                            type="button"
-                            @click="more = !more"
-                            class="shrink-0 text-(--primary) hover:underline"
-                            :aria-expanded="more"
-                            aria-controls="call-consent-more"
-                        >
-                            {{ more ? 'Moins' : 'En savoir plus' }}
-                        </button>
-                    </p>
-                </div>
+            <div class="min-w-0">
+                <h3 id="call-consent-title" class="text-sm font-semibold text-(--text)">Transcrire votre voix ?</h3>
+                <p class="flex items-center gap-1 text-xs text-(--text2)">
+                    <span class="truncate">Demandé par {{ nameOf(transcript.startedBy) }}</span>
+                    <span aria-hidden="true">·</span>
+                    <button
+                        type="button"
+                        @click="more = !more"
+                        class="shrink-0 text-(--primary) hover:underline"
+                        :aria-expanded="more"
+                        aria-controls="call-consent-more"
+                    >
+                        {{ more ? 'Moins' : 'En savoir plus' }}
+                    </button>
+                </p>
+            </div>
+
+            <!-- La langue de ma voix est toujours visible : on la corrige avant d'accepter, sans rien déplier. -->
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs text-(--text2)">
+                    Langue de ma voix
+                    <select :value="voiceLang" @change="onLang" class="voice-select">
+                        <option v-for="l in TRANSCRIPTION_LANGS" :key="l.code" :value="l.code">{{ l.label }}</option>
+                    </select>
+                </label>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button
                         type="button"
@@ -54,12 +62,6 @@
                         <p>Rien n'est transcrit tant que vous n'avez pas répondu.</p>
                         <p>Votre voix est transcrite sur votre appareil : aucun audio ne le quitte ni n'est conservé.</p>
                         <p>Le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes, vous compris si vous refusez.</p>
-                        <label class="flex items-center gap-2 pt-1">
-                            Langue de ma voix
-                            <select v-model="lang" @change="saveLang" class="voice-select">
-                                <option v-for="l in TRANSCRIPTION_LANGS" :key="l.code" :value="l.code">{{ l.label }}</option>
-                            </select>
-                        </label>
                     </div>
                 </div>
             </div>
@@ -71,12 +73,11 @@
 import { ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
-import { getTranscriptionLang, saveVoicePrefs, TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
+import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
 
-const { transcript, myConsent, nameOf, answer } = useCallTranscription();
+const { transcript, myConsent, voiceLang, nameOf, answer, setLanguage } = useCallTranscription();
 const { animationsEnabled } = useMotion();
-const lang = ref(getTranscriptionLang());
-const saveLang = () => saveVoicePrefs({ transcriptionLang: lang.value });
+const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
 
 const more = ref(false);
 watch(() => transcript.value?.transcriptId, () => { more.value = false; });

@@ -47,7 +47,7 @@
 
         <label class="flex items-center gap-2 text-xs text-(--text2)">
             Langue de ma voix
-            <select :value="lang" @change="onLang" class="tr-select">
+            <select :value="voiceLang" @change="onLang" class="tr-select">
                 <option v-for="l in TRANSCRIPTION_LANGS" :key="l.code" :value="l.code">{{ l.label }}</option>
             </select>
         </label>
@@ -55,19 +55,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
-import { getTranscriptionLang, TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
+import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
 
-const { myConsent, engineStatus, engineProgress, engineLabel, answer, setLanguage } = useCallTranscription();
+const { myConsent, engineStatus, engineProgress, engineLabel, voiceLang, answer, setLanguage } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 
-const lang = ref(getTranscriptionLang());
-const onLang = (e: Event) => {
-    lang.value = (e.target as HTMLSelectElement).value;
-    setLanguage(lang.value);
-};
+const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
 
 /** Ce que la carte dit de ma voix : un titre, un détail, une icône. */
 const view = computed<{ title: string; detail: string; icon: string; live?: boolean }>(() => {

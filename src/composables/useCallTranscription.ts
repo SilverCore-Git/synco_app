@@ -329,8 +329,8 @@ async function runFinalization() {
         if (out.kind === 'done') {
             finalizeStatus.value = 'done';
             finalizedFolderId.value = out.folderId;
+            // La fin est annoncée par la pop-up de récapitulatif (CallTranscriptDoneModal.vue), pour tout le monde.
             if (transcript.value) transcript.value = { ...transcript.value, status: 'done', folderId: out.folderId };
-            useToast().show('Transcription enregistrée dans les fichiers', 'success');
         } else if (out.kind === 'not_finalizer') {
             finalizeStatus.value = 'idle';
             // Un autre appareil écrit le dossier ; s'il disparaît, son bail expire et on reprend.
@@ -523,8 +523,11 @@ async function answer(accepted: boolean) {
     void startEngine();
 }
 
+/** Langue de ma voix, partagée par la carte d'accord et la carte « Ma voix » du panneau. */
+const voiceLang = ref(getTranscriptionLang());
 /** Langue de ma voix : enregistrée pour les prochains appels et appliquée tout de suite (le modèle est multilingue). */
 function setLanguage(code: string) {
+    voiceLang.value = code;
     saveVoicePrefs({ transcriptionLang: code });
     pipeline?.setLang(code);
 }
@@ -545,7 +548,7 @@ export function useCallTranscription() {
         engineStatus, engineProgress, engineLabel, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
         isActive, canStart, canStop, panelAvailable, nameOf,
         orgId, threadId, spaceId,
-        onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious, setLanguage,
+        voiceLang, onRoomConnected, onRoomLeft, start, stop, answer, loadPrevious, setLanguage,
         retryFinalize: () => { void maybeFinalize(); },
         togglePanel: () => { panelOpen.value = !panelOpen.value; },
     };
