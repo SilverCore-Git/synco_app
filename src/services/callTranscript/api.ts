@@ -111,9 +111,9 @@ export const callTranscriptApi = {
     stop: (orgId: string, threadId: string, id: string) => call('POST', `${root(orgId, threadId)}/${encodeURIComponent(id)}/stop`, {}, parseState),
     state: (orgId: string, threadId: string, id: string) => call('GET', `${root(orgId, threadId)}/${encodeURIComponent(id)}`, undefined, parseDetail),
     list: (orgId: string, threadId: string, before?: string) => call('GET', `${root(orgId, threadId)}${before ? `?before=${encodeURIComponent(before)}` : ''}`, undefined, (j): { items: TranscriptListItem[]; next: string | null } | null => {
-        if (!isObj(j) || !Array.isArray(j.transcripts)) return null;
+        if (!isObj(j) || !Array.isArray(j.transcriptions)) return null;
         const items: TranscriptListItem[] = [];
-        for (const t of j.transcripts.slice(0, 50)) {
+        for (const t of j.transcriptions.slice(0, 50)) {
             const s = parseState(t);
             if (s) items.push({ ...s, lost: isObj(t) && t.lost === true });
         }
