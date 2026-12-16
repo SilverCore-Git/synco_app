@@ -65,11 +65,24 @@ export class TranscriptionEngine {
         this._plan = plan;
         this.runs = 0;
         this.audioSeconds = 0;
+        // Progression du téléchargement : `progress` est PAR FICHIER (config, tokenizer, encodeur, décodeur… chargés en
+        // parallèle) — l'afficher telle quelle faisait sauter la barre d'un fichier à l'autre (50 → 70 → 50…). On suit
+        // `progress_total` (octets de tous les fichiers, tailles connues d'avance par pipeline()), sans jamais reculer.
+        let shown = -1;
+        let sawTotal = false;
+        const report = (pct: number, file?: string) => {
+            const p = Math.max(shown, Math.min(100, Math.floor(pct)));
+            if (p === shown) return;
+            shown = p;
+            this.hooks.onProgress?.(p, file);
+        };
         return new Promise<void>((resolve, reject) => {
             w.onmessage = (e: MessageEvent<WorkerOut>) => {
                 const m = e.data;
                 if (m.type === 'progress') {
-                    if (m.status === 'progress' && typeof m.progress === 'number') this.hooks.onProgress?.(Math.round(m.progress), m.file);
+                    if (typeof m.progress !== 'number') return;
+                    if (m.status === 'progress_total') { sawTotal = true; report(m.progress); }
+                    else if (m.status === 'progress' && !sawTotal) report(m.progress, m.file); // repli : bibliothèque sans agrégat
                 } else if (m.type === 'loaded') {
                     this.hooks.onProgress?.(null);
                     w.onmessage = (ev: MessageEvent<WorkerOut>) => this.onRun(ev.data);
