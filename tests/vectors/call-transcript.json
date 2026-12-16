@@ -1,0 +1,43 @@
+{
+  "threadKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "orgId": "org-1",
+  "threadId": "thread-1",
+  "transcriptId": "tr-1",
+  "infoUtf8": "synco-call-transcript-v1:thread-1:tr-1",
+  "trkHex": "703d204aae56e90c9e3ec27f8624016d35e00107cdfbcaa75a342b4ab2632960",
+  "trkOtherTranscriptHex": "46b1153606ac5332f3b30baaad21bfc03ea5f21729ff4ea35a02a148478535ea",
+  "messages": [
+    {
+      "name": "brouillon",
+      "meta": {
+        "orgId": "org-1",
+        "threadId": "thread-1",
+        "transcriptId": "tr-1",
+        "kind": "draft",
+        "seq": 7,
+        "speakerUserId": "user-a",
+        "keyVersion": 1
+      },
+      "aad": "synco-call-transcript-v1:org-1:thread-1:tr-1:draft:7:user-a:1",
+      "plaintext": "{\"endMs\":14000,\"lang\":\"fr\",\"startMs\":12000,\"text\":\"On valide le bud\",\"v\":1}",
+      "ivHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "wire": "gcm1:oKGio6SlpqeoqaqrAlw8yZj6+FqqynlvqNDoUs641BcjWlb5fJcsz/k1+QZyAJk15+PVNge3pJgGJCCssVCJxcC529C5MYAuHTHGTGxskG5qJuvPJ58LeEFz86BCzg5nzzYYKnCo+w=="
+    },
+    {
+      "name": "definitif",
+      "meta": {
+        "orgId": "org-1",
+        "threadId": "thread-1",
+        "transcriptId": "tr-1",
+        "kind": "final",
+        "seq": 7,
+        "speakerUserId": "user-a",
+        "keyVersion": 2
+      },
+      "aad": "synco-call-transcript-v1:org-1:thread-1:tr-1:final:7:user-a:2",
+      "plaintext": "{\"endMs\":15250,\"lang\":\"fr\",\"startMs\":12000,\"text\":\"On valide le budget ?\",\"v\":1}",
+      "ivHex": "b0b1b2b3b4b5b6b7b8b9babb",
+      "wire": "gcm1:sLGys7S1tre4ubq7VRqEPmvmpkNFuraCnjM/VwxJpof2zBq+QlWdBugPQr+uIe5sKzQUtkm73rV03smT4aqouKM0br0ERy0Dwr1i5/KK+3MkigJZ3R1rJSUgED0H++KZ5QUHtFkg7lo+wHUG"
+    }
+  ]
+}
