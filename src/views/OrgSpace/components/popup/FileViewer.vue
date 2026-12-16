@@ -226,6 +226,7 @@ import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, type FileMetadata } from '@/assets/utils/downloadFile';
 import { replaceFileContent } from '@/assets/uploadFile';
+import { assertWriteUnderOpeningKey, keyScopeOf } from '@/assets/utils/fileKeys';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import Window from '@/components/windows/Window.vue';
@@ -331,6 +332,19 @@ const fileUrl = computed(() => previewUrl.value ?? '');
 // Métadonnées complètes (clé, contexte de chiffrement) lues au chargement :
 // la sauvegarde rechiffre avec la même clé d'espace / de DM / de salon.
 const loadedMeta = ref<FileMetadata | null>(null);
+// Clé qui a réellement ouvert le fichier : toute ré-écriture se fait sous elle, jamais sous celle que des métadonnées
+// renvoyées plus tard par le serveur désigneraient (un salon ne doit pas passer sous la clé d'espace).
+let openedScope: string | null = null;
+const keyContextOf = (m: FileMetadata) => ({ workspaceId: m.workspaceId, dmPeerId: m.dmPeerId, threadId: m.threadId });
+const writeContext = (m: FileMetadata) => {
+  const ctx = keyContextOf(m);
+  assertWriteUnderOpeningKey(openedScope, ctx);
+  return ctx;
+};
+const openFrom = (metadata: FileMetadata) => {
+  loadedMeta.value = metadata;
+  openedScope = keyScopeOf(keyContextOf(metadata));
+};
 
 const isImage = computed(() => props.file.mimeType.startsWith('image/'));
 const isPdf = computed(() => props.file.mimeType === 'application/pdf');
@@ -413,7 +427,7 @@ const loadBoard = async () => {
   try {
     const [{ buffer, metadata }, rt] = await Promise.all([fetchDecryptedFile(props.file.id), loadExcalidraw()]);
     excalidrawRt = rt;
-    loadedMeta.value = metadata;
+    openFrom(metadata);
     // Tout fichier lu passe par restore : migration des anciens formats, champs manquants réparés.
     const raw = parseBoard(new Uint8Array(buffer));
     const restored = rt.excalidraw.restore(raw as unknown as Parameters<typeof rt.excalidraw.restore>[0], null, null, { repairBindings: true });
@@ -506,7 +520,7 @@ const mergeLatestBoard = async (api: ExcalidrawImperativeAPI) => {
   api.updateScene({ elements: merged, captureUpdate: excalidrawRt!.excalidraw.CaptureUpdateAction.NEVER });
   const files = Object.values(restored.files);
   if (files.length) api.addFiles(files);
-  loadedMeta.value = metadata;
+  openFrom(metadata);
 };
 
 const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
@@ -546,7 +560,7 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
       props.file.id,
       new Blob([bytes as BlobPart], { type: WHITEBOARD_MIME }),
       props.file.originalName,
-      { workspaceId: meta.workspaceId, dmPeerId: meta.dmPeerId, threadId: meta.threadId },
+      writeContext(meta),
       { expectedBlobId: meta.blobId },
     );
     loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
@@ -609,7 +623,7 @@ const fetchTextContent = async () => {
   isLoading.value = true;
   try {
     const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
-    loadedMeta.value = metadata;
+    openFrom(metadata);
     const text = new TextDecoder().decode(buffer);
     fileContent.value = text;
     originalFileContent.value = text;
@@ -626,7 +640,7 @@ const loadPreview = async () => {
   isLoading.value = true;
   try {
     const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
-    loadedMeta.value = metadata;
+    openFrom(metadata);
     previewUrl.value = URL.createObjectURL(new Blob([buffer], { type: props.file.mimeType }));
   } catch (err) {
     console.error('[FileViewer] aperçu', err);
@@ -652,7 +666,7 @@ const saveContent = async () => {
       props.file.id,
       new Blob([saved], { type: props.file.mimeType }),
       props.file.originalName,
-      { workspaceId: meta.workspaceId, dmPeerId: meta.dmPeerId, threadId: meta.threadId },
+      writeContext(meta),
     );
     loadedMeta.value = { ...meta, ...updatedMetadata };
     originalFileContent.value = saved;

@@ -86,3 +86,47 @@ export async function resolveFileKekAtVersion(context: FileKeyContext, version: 
 /** Un fichier peut-il être chiffré dans ce contexte ? (pour griser l'ajout de pièces jointes) */
 export const hasFileKeyContext = (context: FileKeyContext) =>
     !!(context.workspaceId || context.dmPeerId || context.threadId || context.supportTicketId);
+
+// ---------------------------------------------------------------------------
+// Une ré-écriture se fait sous la clé qui a réellement OUVERT le fichier (menace G11)
+// ---------------------------------------------------------------------------
+
+/** Clé qui emballe un fichier : la même priorité que `resolveFileKek` (salon, espace, DM, ticket). */
+export function keyScopeOf(context: FileKeyContext): string | null {
+    if (context.threadId) return `thread:${context.threadId}`;
+    if (context.workspaceId) return `workspace:${context.workspaceId}`;
+    if (context.dmPeerId) return `dm:${context.dmPeerId}`;
+    if (context.supportTicketId) return `support:${context.supportTicketId}:${context.supportChannel ?? 'PUBLIC'}`;
+    return null;
+}
+
+export class KeyContextChangedError extends Error {
+    constructor() {
+        super("Le contexte de chiffrement du fichier a changé depuis sa lecture : enregistrement refusé.");
+        this.name = 'KeyContextChangedError';
+    }
+}
+
+/**
+ * Refuse d'écrire sous une autre clé que celle qui a ouvert le fichier. Les métadonnées d'écriture viennent du serveur :
+ * s'il retire `threadId` après coup, le fichier d'un salon serait ré-emballé sous la clé de l'espace, lisible de tous.
+ * `opened` : portée relevée au moment de la lecture (`keyScopeOf`), `null` si le fichier n'a pas été lu ici.
+ */
+export function assertWriteUnderOpeningKey(opened: string | null, write: FileKeyContext): void {
+    const scope = keyScopeOf(write);
+    if (opened === null || scope === null || opened !== scope) throw new KeyContextChangedError();
+}
+
+const OPENED_MAX = 200;
+const openedScopes = new Map<string, string>();
+
+/** Mémorise, pour un fichier lu avec succès, la clé qui l'a ouvert. */
+export function rememberOpeningScope(fileId: string, context: FileKeyContext): void {
+    const scope = keyScopeOf(context);
+    if (scope === null) return;
+    openedScopes.delete(fileId);
+    openedScopes.set(fileId, scope);
+    if (openedScopes.size > OPENED_MAX) openedScopes.delete(openedScopes.keys().next().value as string);
+}
+
+export const openingScopeOf = (fileId: string): string | null => openedScopes.get(fileId) ?? null;
