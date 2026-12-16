@@ -29,9 +29,33 @@
                     <i class="bi bi-shield-lock-fill text-sm" />
                 </button>
 
+                <!-- Évènement de mon agenda qui se tient ici, en cours ou dans les 24 h -->
+                <button
+                    v-if="linkedEvent && openedOrg"
+                    type="button"
+                    class="hidden sm:flex items-center gap-1.5 min-w-0 max-w-72 h-7 px-2.5 rounded-lg text-xs text-(--text2) hover:bg-(--text)/5 hover:text-(--text) transition-colors"
+                    :title="`Ouvrir l'évènement « ${linkedEvent.title} »`"
+                    @click="openEvent(openedOrg.id, linkedEvent)"
+                >
+                    <span v-if="linkedEventOngoing" class="w-1.5 h-1.5 rounded-full bg-(--primary) shrink-0" aria-hidden="true"></span>
+                    <i v-else class="bi bi-calendar-event shrink-0"></i>
+                    <span class="truncate font-semibold text-(--text)">{{ linkedEvent.title }}</span>
+                    <span class="shrink-0 tabular-nums">{{ linkedEventWhen }}</span>
+                </button>
+
             </div>
             
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
+                <button
+                    v-if="thread && openedOrg && agendaEnabled"
+                    type="button"
+                    class="hover:text-(--text) transition-colors"
+                    title="Planifier un évènement dans ce salon"
+                    aria-label="Planifier un évènement dans ce salon"
+                    @click="openEventDraft(openedOrg.id, undefined, '', { threadId: thread.id })"
+                >
+                    <i class="bi bi-calendar-plus" />
+                </button>
                 <template v-if="isVoice">
                     <!-- Salon vocal : ⋯, Transcription, Membres. Panneau de transcription ouvert, ce groupe passe à
                          droite de l'en-tête du panneau, qui prolonge celui-ci (CallTranscriptPanel.vue). -->
@@ -72,7 +96,9 @@ import VoiceThreadView from './VoiceThreadView.vue';
 import ThreadView from './ThreadView.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import type { Thread, WorkSpace } from '@/types/types';
-import { openedOrg } from '@/assets/var';
+import { openedOrg, agendaEnabled } from '@/assets/var';
+import { useEventPanels } from '@/composables/useEventPanels';
+import { useThreadEvent } from '@/composables/useThreadEvent';
 import SpinLoader from '@/components/SpinLoader.vue';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
@@ -97,6 +123,21 @@ const thread = computed(() => {
 
     return allThreads.find((t: Thread) => t.id === route.params.threadId);
 
+});
+
+// ── Agenda : l'évènement qui se tient dans ce salon ───────────────────
+const { openEvent, openEventDraft } = useEventPanels();
+const { current: linkedEvent, isOngoing: linkedEventOngoing, now: agendaNow } = useThreadEvent(computed(() => thread.value?.id));
+
+const linkedEventWhen = computed(() => {
+    const ev = linkedEvent.value;
+    if (!ev) return '';
+    const hm = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (linkedEventOngoing.value) return `en cours · jusqu'à ${hm(ev.endAt)}`;
+    const min = Math.round((new Date(ev.startAt).getTime() - agendaNow.value) / 60_000);
+    if (min <= 60) return `dans ${Math.max(1, min)} min`;
+    const sameDay = new Date(ev.startAt).toDateString() === new Date(agendaNow.value).toDateString();
+    return sameDay ? `à ${hm(ev.startAt)}` : `demain à ${hm(ev.startAt)}`;
 });
 
 </script>
