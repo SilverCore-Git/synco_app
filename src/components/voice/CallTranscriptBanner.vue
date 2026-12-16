@@ -1,14 +1,14 @@
 <template>
     <Transition name="call-chip" :css="animationsEnabled">
         <div
-            v-if="transcript && transcript.status !== 'done'"
-            class="pointer-events-auto w-max max-w-full rounded-2xl bg-(--bg2) border border-(--border-color) shadow-lg text-sm overflow-hidden"
+            v-if="transcript && (transcript.status === 'active' || transcript.status === 'finalizing')"
+            class="relative pointer-events-auto text-xs"
             role="status"
         >
             <button
                 type="button"
                 @click="open = !open"
-                class="w-full flex items-center gap-2 pl-3 pr-2.5 h-8 hover:bg-(--text)/5 transition-colors"
+                class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-2 rounded-full bg-(--bg2) border border-(--border-color) shadow-lg hover:bg-(--bg) transition-colors"
                 :aria-expanded="open"
                 aria-controls="call-transcript-details"
             >
@@ -33,23 +33,24 @@
                     </span>
                 </template>
                 <i
-                    class="bi bi-chevron-down text-[10px] text-(--text2) ml-1"
+                    class="bi bi-chevron-down text-[9px] text-(--text2)"
                     :class="animationsEnabled ? 'transition-transform duration-200' : ''"
                     :style="{ transform: open ? 'rotate(180deg)' : '' }"
                     aria-hidden="true"
                 />
             </button>
 
-            <!-- Déroulé : hauteur animée (grille 0fr → 1fr), inerte une fois replié. -->
+            <!-- Déroulé : panneau flottant sous la pastille (il ne l'élargit pas), hauteur animée 0fr → 1fr. -->
+            <div class="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 w-72 max-w-[calc(100vw-2rem)]">
             <div
                 id="call-transcript-details"
-                class="grid"
-                :class="animationsEnabled ? 'transition-[grid-template-rows,opacity] duration-200 ease-out' : ''"
-                :style="{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0 }"
+                class="grid rounded-xl bg-(--bg2) border border-(--border-color) shadow-lg"
+                :class="animationsEnabled ? 'transition-[grid-template-rows,opacity,visibility] duration-200 ease-out' : ''"
+                :style="{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0, visibility: open ? 'visible' : 'hidden' }"
                 :inert="!open"
             >
                 <div class="overflow-hidden">
-                    <div class="w-72 max-w-full px-3 pb-3 pt-1 space-y-2.5 text-xs text-(--text2)">
+                    <div class="px-3 py-2.5 space-y-2.5 text-xs text-(--text2)">
                         <template v-if="isActive">
                             <p>Démarrée par <span class="text-(--text)">{{ nameOf(transcript.startedBy) }}</span></p>
                             <ul class="flex flex-wrap gap-x-3 gap-y-1">
@@ -57,16 +58,8 @@
                                     <i class="bi" :class="c.icon" aria-hidden="true" />{{ c.n }} {{ c.label }}
                                 </li>
                             </ul>
-                            <div class="flex items-center gap-2 pt-0.5">
+                            <div v-if="canStop" class="flex items-center gap-2 pt-0.5">
                                 <button
-                                    type="button"
-                                    @click="togglePanel()"
-                                    class="px-2.5 py-1 rounded-lg font-medium text-(--text) bg-(--text)/5 hover:bg-(--text)/10 transition-colors"
-                                >
-                                    {{ panelOpen ? 'Masquer le texte' : 'Voir le texte' }}
-                                </button>
-                                <button
-                                    v-if="canStop"
                                     type="button"
                                     @click="stop()"
                                     :disabled="busy"
@@ -94,6 +87,7 @@
                     </div>
                 </div>
             </div>
+            </div>
         </div>
     </Transition>
 </template>
@@ -109,7 +103,7 @@ import useMotion from '@/composables/useMotion';
 import { voiceStatusOf, type VoiceStatus } from '@/services/callTranscript/types';
 
 const {
-    transcript, participants, isActive, canStop, busy, finalizeStatus, panelOpen, nameOf, stop, retryFinalize, togglePanel,
+    transcript, participants, isActive, canStop, busy, finalizeStatus, nameOf, stop, retryFinalize,
 } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 

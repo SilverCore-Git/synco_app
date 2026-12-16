@@ -290,9 +290,6 @@
                 @toggleScreenShare="onToggleScreenShare"
                 @toggleDeafen="toggleDeafen(!isDeafened)"
                 @endCall="leaveRoom(props.thread?.id || '', String(route.params.spaceId))"
-                :transcriptionPanelAvailable="!!transcript || previous.length > 0"
-                :transcriptionPanelOpen="panelOpen"
-                @togglePanel="togglePanel"
             />
         </div>
 
@@ -356,7 +353,6 @@ import CallTranscriptBanner from '@/components/voice/CallTranscriptBanner.vue';
 import CallConsentCard from '@/components/voice/CallConsentCard.vue';
 import CallTranscriptPanel from '@/components/voice/CallTranscriptPanel.vue';
 import TranscriptStatusPill from '@/components/voice/TranscriptStatusPill.vue';
-import { useCallTranscription } from '@/composables/useCallTranscription';
 import VideoTrack from '../components/common/VideoTrack.vue';
 import CallControls from '@/components/peer/CallControls.vue';
 import VoiceParticipantMenu from '../components/dropdown/VoiceParticipantMenu.vue';
@@ -402,7 +398,6 @@ const {
     toggleNoiseSuppression
 } = useLiveKit();
 
-const { transcript, previous, panelOpen, togglePanel } = useCallTranscription();
 
 const userFocused = ref<any>(null);
 const isConnecting = ref(false);

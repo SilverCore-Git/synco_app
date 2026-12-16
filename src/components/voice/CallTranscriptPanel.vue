@@ -224,11 +224,18 @@ const summarize = async (p: TranscriptListItem) => {
 </script>
 
 <style scoped>
-/* Feuille du bas sur téléphone, colonne de droite à partir de md. */
-.call-panel-enter-active { transition: opacity 0.24s ease-out, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.call-panel-leave-active { transition: opacity 0.18s ease-in, transform 0.2s ease-in; }
-.call-panel-enter-from, .call-panel-leave-to { opacity: 0; transform: translateY(24px); }
+/* Comme les barres de Synco (threads-bar, slide-in-right-20) : pas de fondu, la barre glisse hors de l'écran et
+   la place qu'elle occupait se replie (marge négative = sa largeur), l'appel reprend la largeur en même temps.
+   Téléphone : la feuille du bas descend. */
+.call-panel-enter-active, .call-panel-leave-active {
+    transition: margin-right 0.38s cubic-bezier(0.32, 0.72, 0, 1), translate 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.call-panel-enter-from, .call-panel-leave-to { translate: 0 100%; }
 @media (min-width: 768px) {
-    .call-panel-enter-from, .call-panel-leave-to { transform: translateX(24px); }
+    /* La marge négative suffit : la boîte se retrouve juste au-delà du bord droit (le parent masque le débord). */
+    .call-panel-enter-from, .call-panel-leave-to { translate: none; margin-right: -20rem; }
+}
+@media (min-width: 1280px) {
+    .call-panel-enter-from, .call-panel-leave-to { margin-right: -24rem; }
 }
 </style>
