@@ -86,7 +86,12 @@ const nameOf = (userId: string): string => openedOrg.value?.members?.find(m => S
 const ctxOf = (): TranscriptContext | null => (transcript.value ? { orgId: orgId.value, threadId: threadId.value, transcriptId: transcript.value.transcriptId } : null);
 
 const isActive = computed(() => transcript.value?.status === 'active');
-const canStart = computed(() => policyAllowed.value && callEncrypted.value && !transcript.value);
+// Une seule transcription active par salon (l'API libère le salon dès l'arrêt) : on peut en relancer une dès que la
+// précédente est enregistrée (`done`) ou perdue — pas pendant sa finalisation, que CET appareil peut être en train d'écrire.
+const canStart = computed(() => {
+    const s = transcript.value?.status;
+    return policyAllowed.value && callEncrypted.value && (!s || s === 'done' || s === 'lost');
+});
 const canStop = computed(() => {
     const t = transcript.value;
     return !!t && t.status === 'active' && (t.startedBy === me() || canManageRoom.value);
@@ -414,7 +419,7 @@ async function onRoomConnected(b: RoomBinding) {
     void loadPrevious();
     const tok = parseTokenTranscription(b.tokenTranscription);
     if (tok) await adopt(tok, tok.consent);
-    if (policyAllowed.value && transcript.value) {
+    if (policyAllowed.value && !canStart.value && transcript.value) {
         console.info(`[Transcription] bouton masqué : une transcription existe déjà dans ce salon (statut ${transcript.value.status}).`);
     } else if (policyAllowed.value) {
         console.info('[Transcription] disponible : bouton « Transcrire l\'appel » affiché.');
