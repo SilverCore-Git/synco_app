@@ -164,6 +164,28 @@
             </DropDown>
         </div>
 
+        <!-- Transcription de l'appel (salons vocaux chiffrés seulement) -->
+        <button
+            v-if="canTranscribe"
+            @click="emit('startTranscription')"
+            class="rounded-xl w-12 h-12 text-xl bg-(--white)/10 hover:bg-(--white)/20 text-(--white) transition-all"
+            title="Transcrire l'appel"
+            aria-label="Transcrire l'appel"
+        >
+            <i class="bi bi-journal-text" />
+        </button>
+        <button
+            v-if="transcriptionPanelAvailable"
+            @click="emit('togglePanel')"
+            :class="transcriptionPanelOpen ? 'bg-(--primary)/30 text-(--primary)' : 'bg-(--white)/10 hover:bg-(--white)/20 text-(--white)'"
+            class="rounded-xl w-12 h-12 text-xl transition-all"
+            :title="transcriptionPanelOpen ? 'Replier la transcription' : 'Afficher la transcription'"
+            :aria-label="transcriptionPanelOpen ? 'Replier la transcription' : 'Afficher la transcription'"
+            :aria-pressed="transcriptionPanelOpen"
+        >
+            <i class="bi bi-layout-sidebar-inset-reverse" />
+        </button>
+
         <!-- Invite Button -->
         <button
             v-if="showInvite"
@@ -218,13 +240,17 @@ interface Props {
     // (appels privés, WebRTC brut) ne passe pas ces props, donc le bouton reste caché.
     noiseSuppressionEnabled?: boolean;
     toggleNoiseSuppression?: (en: boolean) => void | Promise<void>;
+    // Transcription des appels : seul le salon vocal les passe (jamais les appels privés).
+    canTranscribe?: boolean;
+    transcriptionPanelAvailable?: boolean;
+    transcriptionPanelOpen?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
     showInvite: true,
 });
 
-const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall', 'invite']);
+const emit = defineEmits(['toggleMic', 'toggleCam', 'toggleScreenShare', 'toggleDeafen', 'endCall', 'invite', 'startTranscription', 'togglePanel']);
 
 const toggleMic = () => emit('toggleMic');
 const toggleCam = () => emit('toggleCam');

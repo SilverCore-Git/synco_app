@@ -348,6 +348,8 @@ export interface RoomBinding {
 
 async function onRoomConnected(b: RoomBinding) {
     onRoomLeft(false);
+    // Invité (sans organisation ni clé de salon) : jamais de transcription.
+    if (!b.orgId || !b.encrypted) return;
     room.value = b.room; boundRoom = b.room;
     orgId.value = b.orgId; threadId.value = b.threadId; spaceId.value = b.spaceId; roomName.value = b.roomName;
     callEncrypted.value = b.encrypted;
@@ -370,6 +372,8 @@ async function onRoomConnected(b: RoomBinding) {
 }
 
 function onRoomLeft(signal = true) {
+    // Appelée par le départ volontaire ET par l'événement de déconnexion : la seconde ne fait rien.
+    if (signal && !boundRoom) return;
     const had = transcript.value;
     const c = { org: orgId.value, thread: threadId.value };
     const wasActive = had?.status === 'active';
@@ -386,7 +390,7 @@ function onRoomLeft(signal = true) {
         void api.presence(c.org, c.thread, had.transcriptId, false).then(async (r) => {
             if (r.ok) { await refreshDetail(); void maybeFinalize(); }
         });
-    } else {
+    } else if (!finalizing) {
         transcript.value = null; lines.value = []; drafts.value = {}; participants.value = {};
     }
     if (!signal) { callEncrypted.value = false; policyAllowed.value = false; panelOpen.value = false; }

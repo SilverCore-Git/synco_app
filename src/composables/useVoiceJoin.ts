@@ -142,6 +142,9 @@ export async function joinVoiceThread(thread: Thread, spaceId: string): Promise<
             commitment: data.commitment,
             signature: data.signature,
             keyVersion: data.e2eeKeyVersion,
+            transcription: data.transcription,
+            roomName: thread.name,
+            canManage: thread.ownerId === user.value?.id,
         });
         return true;
     } catch (e) {
