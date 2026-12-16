@@ -39,6 +39,8 @@ export interface TranscriptPayload {
     endMs: number;
     /** Marqueur de trou (rotation de clé, coupure) : pas de texte, `endMs` ferme l'intervalle perdu. */
     gap?: true;
+    /** Moteur et modèle de l'orateur (ex. « Whisper base, WASM »), pour le fichier d'informations ; absent des brouillons. */
+    engine?: string;
 }
 
 const enc = new TextEncoder();
@@ -102,6 +104,7 @@ function fromBase64(b64: string): Uint8Array {
 export function payloadPlaintext(p: TranscriptPayload): string {
     const obj: JsonObject = { v: 1, text: p.text, lang: p.lang, startMs: p.startMs, endMs: p.endMs };
     if (p.gap) obj.gap = true;
+    if (p.engine) obj.engine = p.engine.slice(0, 60);
     const out = jcs(obj);
     if (enc.encode(out).length > MAX_TRANSCRIPT_PLAINTEXT_BYTES) throw new TranscriptCryptoError('too_large');
     return out;
@@ -145,5 +148,6 @@ function parsePayload(text: string): TranscriptPayload {
         || !Number.isSafeInteger(o.startMs) || !Number.isSafeInteger(o.endMs)) throw new TranscriptCryptoError('bad_payload');
     const out: TranscriptPayload = { v: 1, text: o.text, lang: o.lang, startMs: o.startMs as number, endMs: o.endMs as number };
     if (o.gap === true) out.gap = true;
+    if (typeof o.engine === 'string') out.engine = o.engine.slice(0, 60);
     return out;
 }
