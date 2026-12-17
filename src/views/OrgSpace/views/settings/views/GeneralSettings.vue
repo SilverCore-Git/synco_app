@@ -261,8 +261,8 @@ const copyId = async () => {
 
 const hasChanges = computed(() => {
     return (
-        orgData.value.name !== openedOrg.value?.name
-        || orgData.value.logo !== openedOrg.value?.logo
+        orgData.value.name !== (openedOrg.value?.name || '')
+        || orgData.value.logo !== (openedOrg.value?.logo || '')
     )
 });
 
