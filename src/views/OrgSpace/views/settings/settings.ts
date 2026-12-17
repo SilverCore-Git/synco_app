@@ -89,12 +89,12 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
         sections: [
             {
                 route: 'OrgSettingsMembers', path: 'members', name: 'Membres', icon: 'bi-people-fill',
-                permission: 'ORG_MEMBERS', component: MembersSettings, props: { part: 'members' },
+                permission: 'ORG_MEMBERS', component: MembersSettings,
                 keywords: ['équipe', 'utilisateurs', 'exclure', 'capacité'],
             },
             {
                 route: 'OrgSettingsInvitations', path: 'invitations', name: 'Invitations', icon: 'bi-envelope-plus',
-                permission: 'ORG_MEMBERS', component: MembersSettings, props: { part: 'invitations' },
+                permission: 'ORG_MEMBERS', component: () => import('./views/InvitationsSettings.vue'),
                 keywords: ['inviter', 'invitation', 'rejoindre', 'lien', 'e-mail'],
             },
             {
