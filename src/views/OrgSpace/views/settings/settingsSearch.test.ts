@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { SETTINGS_SEARCH_INDEX, searchSettings } from './settingsSearch';
 import { AI_PROVIDERS } from '@/services/aiProviders';
 import { POLICY_FEATURES } from '@/services/aiFeaturePolicies';
+import { ORG_MODULES } from './orgModules';
 
 const all = () => true;
 const ids = (query: string, canSee: (route: string) => boolean = all) => searchSettings(query, canSee).map(r => r.entry.id);
@@ -77,12 +78,14 @@ describe('index des paramètres', () => {
     const dynamicAnchors = new Set([
         ...AI_PROVIDERS.map(p => `ai-provider-${p.id}`),
         ...POLICY_FEATURES.map(f => `ai-policy-${f}`),
+        ...ORG_MODULES.map(m => `general-module-${m.key}`),
     ]);
     const indexed = new Set(SETTINGS_SEARCH_INDEX.flatMap(e => (e.anchor ? [e.anchor] : [])));
 
     test('les ancres dynamiques sont bien posées par leurs composants', () => {
         expect(sources).toContain(':data-setting="`ai-provider-${meta.id}`"');
         expect(sources).toContain(':data-setting="`ai-policy-${summary.feature}`"');
+        expect(sources).toContain(':data-setting="`general-module-${m.key}`"');
     });
 
     test('chaque ancre de l’index existe dans une page', () => {

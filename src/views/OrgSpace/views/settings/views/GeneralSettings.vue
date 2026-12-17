@@ -4,19 +4,15 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto" :class="part === 'profile' ? 'max-w-3xl space-y-6' : 'max-w-5xl space-y-12'">
+            <div class="mx-auto max-w-3xl space-y-6">
 
-                <div v-if="part === 'profile'">
+                <div>
                     <h1 class="text-2xl font-bold text-(--text)">Profil</h1>
                     <p class="mt-2 text-sm text-(--text2)">Le nom et le logo de l'organisation, tels que les membres et les invités les voient.</p>
                 </div>
-                <div v-else class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Modules</h3>
-                    <p class="text-sm text-(--text2)">Activez les fonctionnalités dont votre organisation se sert.</p>
-                </div>
 
                 <!-- Identité : logo et nom, enregistrés par la barre « Modifications non enregistrées ». -->
-                <section v-if="part === 'profile'" class="profile-card">
+                <section class="profile-card">
                     <header class="profile-card-header">Identité</header>
                     <div class="p-5">
 
@@ -78,7 +74,7 @@
                 </section>
 
                 <!-- Informations : en lecture seule. -->
-                <section v-if="part === 'profile'" class="profile-card">
+                <section class="profile-card">
                     <header class="profile-card-header">Informations</header>
                     <dl>
                         <div class="profile-row">
@@ -109,154 +105,8 @@
                     </dl>
                 </section>
 
-                <section v-if="part === 'modules'" data-setting="general-modules" class="space-y-6">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Modules & Fonctionnalités</h4>
-                    
-                    <div class="grid grid-cols-1 gap-6">
-                        
-                        <!-- Module Tâches -->
-                        <div data-setting="general-module-todo" 
-                            @click="toggleModule('todo')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('todo') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.todoEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('todo')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.todoEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-list-check"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Tâches</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('todo'), 'cursor-pointer': openedOrg?.features?.includes('todo')}">
-                                    <input type="checkbox" v-model="orgData.todoEnabled" :disabled="!openedOrg?.features?.includes('todo')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Gestion des tâches globales et par espace de travail.</p>
-                        </div>
-
-                        <!-- Module Fichiers -->
-                        <div data-setting="general-module-files" 
-                            @click="toggleModule('files')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('files') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.filesEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('files')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.filesEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-file-earmark"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Fichiers</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('files'), 'cursor-pointer': openedOrg?.features?.includes('files')}">
-                                    <input type="checkbox" v-model="orgData.filesEnabled" :disabled="!openedOrg?.features?.includes('files')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Système de stockage de fichiers par espace de travail.</p>
-                        </div>
-
-                        <!-- Module AI -->
-                        <div data-setting="general-module-ai" 
-                            @click="toggleModule('ai')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('ai') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.aiEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('ai')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.aiEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-robot"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Synco AI</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('ai'), 'cursor-pointer': openedOrg?.features?.includes('ai')}">
-                                    <input type="checkbox" v-model="orgData.aiEnabled" :disabled="!openedOrg?.features?.includes('ai')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Assistant IA local (WebGPU) ou Cloud externe.</p>
-                        </div>
-                        
-                        <!-- Module Agenda -->
-                        <div data-setting="general-module-agenda"
-                            @click="toggleModule('agenda')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('agenda') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
-                                orgData.agendaEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('agenda')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.agendaEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-calendar3"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Agenda</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('agenda'), 'cursor-pointer': openedOrg?.features?.includes('agenda')}">
-                                    <input type="checkbox" v-model="orgData.agendaEnabled" :disabled="!openedOrg?.features?.includes('agenda')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Calendrier personnel et collaboratif avec invités, RSVP et rappels.</p>
-                        </div>
-                        <!-- Module Tableau blanc -->
-                        <div data-setting="general-module-whiteboard"
-                            @click="toggleModule('whiteboard')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('whiteboard') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
-                                orgData.whiteboardEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('whiteboard')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.whiteboardEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-easel"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Tableau blanc</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('whiteboard'), 'cursor-pointer': openedOrg?.features?.includes('whiteboard')}">
-                                    <input type="checkbox" v-model="orgData.whiteboardEnabled" :disabled="!openedOrg?.features?.includes('whiteboard')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Tableaux blancs personnels chiffrés, ouverts depuis l'accueil, la barre Maj ou Ctrl+Maj+B.</p>
-                        </div>
-                    </div>
-                </section>
-
                 <!-- Suppression : l'API la réserve au propriétaire réel (Organization.ownerId). -->
-                <section v-if="part === 'profile'" data-setting="general-delete" class="rounded-2xl border border-red-500/25 bg-red-500/5 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                <section data-setting="general-delete" class="rounded-2xl border border-red-500/25 bg-red-500/5 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
                     <div>
                         <h2 class="text-sm font-bold text-red-500">Supprimer l'organisation</h2>
                         <p class="mt-1.5 text-[13px] text-(--text2) leading-relaxed">
@@ -311,8 +161,7 @@ import { useRouter } from 'vue-router';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import useSettingsItem from '@/composables/useSettingsItem';
 
-/** Page Profil (nom, logo, suppression) ou page Modules : deux pages du registre, un seul formulaire. */
-withDefaults(defineProps<{ part?: 'profile' | 'modules' }>(), { part: 'profile' });
+/** Page Profil : nom, logo, informations et suppression de l'organisation. */
 
 const { Item: devMode } = useSettingsItem('devMode', false);
 
@@ -375,11 +224,6 @@ const showDeleteOrg = ref<boolean>(false);
 const orgData = ref({
     name: openedOrg.value?.name || '',
     logo: openedOrg.value?.logo || '',
-    todoEnabled: openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false,
-    filesEnabled: openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false,
-    aiEnabled: openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false,
-    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false,
-    whiteboardEnabled: openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false
 });
 
 const hasLogo = computed(() => orgData.value.logo.startsWith('data:'));
@@ -415,54 +259,16 @@ const copyId = async () => {
     }
 };
 
-const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard') => {
-    if (!openedOrg.value?.features?.includes(module)) return;
-    if (module === 'todo') orgData.value.todoEnabled = !orgData.value.todoEnabled;
-    if (module === 'files') orgData.value.filesEnabled = !orgData.value.filesEnabled;
-    if (module === 'ai') orgData.value.aiEnabled = !orgData.value.aiEnabled;
-    if (module === 'agenda') orgData.value.agendaEnabled = !orgData.value.agendaEnabled;
-    if (module === 'whiteboard') orgData.value.whiteboardEnabled = !orgData.value.whiteboardEnabled;
-};
-
-// Un autre admin a enregistré (ou le panel admin a changé les fonctionnalités) : on reprend le nouvel état
-// des modules, sauf pour un interrupteur que l'utilisateur a déjà touché ici et pas encore enregistré.
-const moduleState = (org: typeof openedOrg.value) => ({
-    todoEnabled: org?.features?.includes('todo') ? (org?.activeModules?.todo || false) : false,
-    filesEnabled: org?.features?.includes('files') ? (org?.activeModules?.files !== false) : false,
-    aiEnabled: org?.features?.includes('ai') ? (org?.activeModules?.ai === true) : false,
-    agendaEnabled: org?.features?.includes('agenda') ? (org?.activeModules?.agenda || false) : false,
-    whiteboardEnabled: org?.features?.includes('whiteboard') ? (org?.activeModules?.whiteboard || false) : false,
-});
-
-watch(
-    () => moduleState(openedOrg.value),
-    (next, prev) => {
-        for (const key of Object.keys(next) as (keyof typeof next)[]) {
-            if (orgData.value[key] === prev[key]) orgData.value[key] = next[key];
-        }
-    },
-);
-
 const hasChanges = computed(() => {
     return (
         orgData.value.name !== openedOrg.value?.name
         || orgData.value.logo !== openedOrg.value?.logo
-        || orgData.value.todoEnabled !== (openedOrg.value?.activeModules?.todo || false)
-        || orgData.value.filesEnabled !== (openedOrg.value?.activeModules?.files !== false)
-        || orgData.value.aiEnabled !== (openedOrg.value?.activeModules?.ai === true)
-        || orgData.value.agendaEnabled !== (openedOrg.value?.activeModules?.agenda || false)
-        || orgData.value.whiteboardEnabled !== (openedOrg.value?.activeModules?.whiteboard || false)
     )
 });
 
 const resetChanges = () => {
     orgData.value.name = openedOrg.value?.name || '';
     orgData.value.logo = openedOrg.value?.logo || '';
-    orgData.value.todoEnabled = openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false;
-    orgData.value.filesEnabled = openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false;
-    orgData.value.aiEnabled = openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false;
-    orgData.value.agendaEnabled = openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false;
-    orgData.value.whiteboardEnabled = openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false;
 };
 
 const saveSettings = async () => {
@@ -481,15 +287,7 @@ const saveSettings = async () => {
             method: 'PATCH',
             body: JSON.stringify({
                 name: orgData.value.name,
-                logo: orgData.value.logo,
-                activeModules: {
-                    ...(openedOrg.value?.activeModules || {}),
-                    todo: orgData.value.todoEnabled,
-                    files: orgData.value.filesEnabled,
-                    ai: orgData.value.aiEnabled,
-                    agenda: orgData.value.agendaEnabled,
-                    whiteboard: orgData.value.whiteboardEnabled
-                }
+                logo: orgData.value.logo
             })
         }).then(res => res.json())
 
@@ -504,14 +302,6 @@ const saveSettings = async () => {
 
             openedOrg.value.name = orgData.value.name;
             openedOrg.value.logo = orgData.value.logo;
-            openedOrg.value.activeModules = {
-                ...(openedOrg.value.activeModules || {}),
-                todo: orgData.value.todoEnabled,
-                files: orgData.value.filesEnabled,
-                ai: orgData.value.aiEnabled,
-                agenda: orgData.value.agendaEnabled,
-                whiteboard: orgData.value.whiteboardEnabled
-            };
 
             const curentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);
 
@@ -519,7 +309,6 @@ const saveSettings = async () => {
             {
                 curentOrg.name = orgData.value.name;
                 curentOrg.logo = orgData.value.logo;
-                curentOrg.activeModules = openedOrg.value.activeModules;
             }
 
             socket.value?.emit('update-org-data', { 
@@ -574,10 +363,6 @@ watch(() => openedOrg.value, (newOrg) => {
     {
         orgData.value.name = newOrg.name;
         orgData.value.logo = newOrg.logo || '';
-        orgData.value.todoEnabled = newOrg.features?.includes('todo') ? (newOrg.activeModules?.todo || false) : false;
-        orgData.value.filesEnabled = newOrg.features?.includes('files') ? (newOrg.activeModules?.files !== false) : false;
-        orgData.value.aiEnabled = newOrg.features?.includes('ai') ? (newOrg.activeModules?.ai === true) : false;
-        orgData.value.agendaEnabled = newOrg.features?.includes('agenda') ? (newOrg.activeModules?.agenda || false) : false;
     }
 }, { deep: true });
 

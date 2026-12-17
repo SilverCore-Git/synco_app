@@ -72,14 +72,14 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
         sections: [
             {
                 route: 'OrgSettingsProfile', path: 'profile', name: 'Profil', icon: 'bi-building',
-                component: GeneralSettings, props: { part: 'profile' },
+                component: GeneralSettings,
                 keywords: ['organisation', 'nom', 'logo', 'identité'],
                 aliases: [{ path: 'general', route: 'OrgSettingsGeneral' }],
             },
             {
                 route: 'OrgSettingsModules', path: 'modules', name: 'Modules', icon: 'bi-grid',
-                component: GeneralSettings, props: { part: 'modules' },
-                keywords: ['fonctionnalités', 'activer', 'désactiver', 'options'],
+                component: () => import('./views/ModulesSettings.vue'),
+                keywords: ['fonctionnalités', 'activer', 'désactiver', 'options', 'ajouter', 'retirer'],
             },
         ],
     },
