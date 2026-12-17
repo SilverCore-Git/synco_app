@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'bun:test';
+import {
+    SETTINGS_NODES, buildSettingsRoutes, firstSettingsRoute, flattenSettings, settingsNav, settingsNodeOf,
+    type SettingsAccessContext, type SettingsGroupDef,
+} from './settings';
+
+const page = () => Promise.resolve({ default: {} });
+const everything: SettingsAccessContext = {
+    can: () => true, canSeeStats: true,
+    modules: { todo: true, files: true, ai: true, agenda: true, whiteboard: true },
+};
+
+describe('registre des paramètres', () => {
+    test('routes et chemins uniques, anciennes adresses comprises', () => {
+        const names = SETTINGS_NODES.flatMap(n => [n.route, ...(n.def.aliases ?? []).flatMap(a => (a.route ? [a.route] : []))]);
+        const paths = SETTINGS_NODES.flatMap(n => [n.path, ...(n.def.aliases ?? []).map(a => a.path)]);
+        expect(new Set(names).size).toBe(names.length);
+        expect(new Set(paths).size).toBe(paths.length);
+        expect(names.every(n => n.startsWith('OrgSettings'))).toBe(true);
+    });
+
+    test('chaque section a son icône', () => {
+        expect(SETTINGS_NODES.filter(n => !n.sub && !n.section.icon).map(n => n.route)).toEqual([]);
+    });
+
+    test('les anciennes adresses retrouvent leur page', () => {
+        expect(settingsNodeOf('OrgSettingsGeneral')?.route).toBe('OrgSettingsProfile');
+        expect(settingsNodeOf('OrgSettingsAI')?.route).toBe('OrgSettingsAIProviders');
+        expect(settingsNodeOf('OrgSettingsAIMembers')?.route).toBe('OrgSettingsAIMemberKeys');
+        const routes = buildSettingsRoutes();
+        expect(routes.find(r => r.name === 'OrgSettingsGeneral')).toMatchObject({ path: 'general', redirect: { name: 'OrgSettingsProfile' } });
+    });
+
+    test('un module éteint retire son groupe ; un groupe vide disparaît', () => {
+        const noAi = settingsNav({ ...everything, modules: { ...everything.modules, ai: false } });
+        expect(noAi.map(g => g.group.id)).not.toContain('ai');
+        const membersOnly = settingsNav({ ...everything, can: p => p === 'ORG_MEMBERS', canSeeStats: false });
+        expect(membersOnly.map(g => g.group.id)).toEqual(['people']);
+        expect(membersOnly[0].sections.map(s => s.node.route)).toEqual(['OrgSettingsMembers', 'OrgSettingsInvitations']);
+    });
+
+    test('statistiques : portées de stats et module Tâches ou Fichiers', () => {
+        const statsOnly: SettingsAccessContext = { can: () => false, canSeeStats: true, modules: { todo: true } };
+        expect(firstSettingsRoute(statsOnly)).toBe('OrgSettingsStats');
+        expect(firstSettingsRoute({ ...statsOnly, modules: {} })).toBeNull();
+    });
+});
+
+describe('sous-sections', () => {
+    // Un registre d'essai : une section sans composant, qui mène à sa première sous-section visible.
+    const groups: SettingsGroupDef[] = [{
+        id: 'g', name: 'Groupe', permission: 'ORG_GENERAL',
+        sections: [{
+            route: 'OrgSettingsParent', path: 'parent', name: 'Parent', icon: 'bi-x',
+            children: [
+                { route: 'OrgSettingsChildA', path: 'a', name: 'A', permission: 'ORG_AI', component: page },
+                { route: 'OrgSettingsChildB', path: 'b', name: 'B', component: page, aliases: [{ path: 'old-b' }] },
+            ],
+        }],
+    }];
+    const nodes = flattenSettings(groups);
+
+    test('chemins imbriqués, redirection de la section vers sa première sous-section', () => {
+        const routes = buildSettingsRoutes(groups);
+        expect(routes.map(r => r.path)).toEqual(['parent', 'parent/a', 'parent/b', 'old-b']);
+        expect(routes[0]).toMatchObject({ name: 'OrgSettingsParent', redirect: { name: 'OrgSettingsChildA' } });
+    });
+
+    test('la section mène à la première sous-section que le membre voit', () => {
+        const noAi: SettingsAccessContext = { ...everything, can: p => p !== 'ORG_AI' };
+        const [group] = settingsNav(noAi, nodes);
+        expect(group.sections[0].target).toBe('OrgSettingsChildB');
+        expect(group.sections[0].children.map(c => c.route)).toEqual(['OrgSettingsChildB']);
+        expect(settingsNav({ ...everything, can: () => false }, nodes)).toEqual([]);
+    });
+
+    test('une sous-section hérite de la permission de son groupe', () => {
+        expect(nodes.find(n => n.route === 'OrgSettingsChildB')?.permission).toBe('ORG_GENERAL');
+        expect(nodes.find(n => n.route === 'OrgSettingsChildA')?.permission).toBe('ORG_AI');
+    });
+});

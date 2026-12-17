@@ -4,6 +4,7 @@ import { START_LOCATION } from 'vue-router';
 import isDesktopApp from './isDesktopApp';
 import { openedOrg, organizations } from './var';
 import type { Org, Thread } from '@/types/types';
+import { settingsNodeOf, settingsTrail } from '@/views/OrgSpace/views/settings/settings';
 
 /**
  * Onglets de l'app de bureau (barre de titre, topBar.vue).
@@ -86,17 +87,10 @@ const findThread = (org: Org | null, threadId: string): Thread | null => {
     return null;
 };
 
-const SETTINGS_TITLES: Record<string, string> = {
-    OrgSettingsGeneral: 'Paramètres · Général',
-    OrgSettingsMembers: 'Paramètres · Membres',
-    OrgSettingsWebhooks: 'Paramètres · Webhooks',
-    OrgSettingsRoles: 'Paramètres · Rôles',
-    OrgSettingsAI: 'Paramètres · IA',
-    OrgSettingsAIMembers: 'Paramètres · IA · Membres',
-    OrgSettingsAIRuntime: 'Paramètres · IA · Runtime',
-    OrgSettingsAISecurity: 'Paramètres · IA · Sécurité',
-    OrgSettingsStorage: 'Paramètres · Stockage',
-    OrgSettingsStats: 'Paramètres · Statistiques',
+/** « Paramètres · Synco AI · Runtime » : le chemin de la page dans le registre des paramètres. */
+const settingsTitle = (name: string): string => {
+    const node = settingsNodeOf(name);
+    return node ? ['Paramètres', ...settingsTrail(node)].join(' · ') : 'Paramètres';
 };
 
 function describe(fullPath: string): { title: string; icon: string; orgId: string | null } {
@@ -117,7 +111,7 @@ function describe(fullPath: string): { title: string; icon: string; orgId: strin
 
     const out = (title: string, icon: string) => ({ title, icon, orgId });
 
-    if (name.startsWith('OrgSettings')) return out(SETTINGS_TITLES[name] ?? 'Paramètres', 'bi-gear');
+    if (name.startsWith('OrgSettings')) return out(settingsTitle(name), 'bi-gear');
     switch (name) {
         case 'OrgSelection': return out('Accueil', 'bi-house-door');
         case 'OrgHome': return out('Général', 'bi-house');

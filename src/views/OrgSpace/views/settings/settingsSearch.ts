@@ -10,7 +10,7 @@
  */
 
 import { AI_PROVIDERS } from '@/services/aiProviders';
-import { settingOfRoute, settingsViews } from './settings';
+import { SETTINGS_NODES, settingsNodeOf, settingsTrail } from './settings';
 
 interface SettingsSearchEntry {
     /** Clé unique de l'entrée (l'ancre, ou la route pour une page entière). */
@@ -24,33 +24,16 @@ interface SettingsSearchEntry {
 
 interface SettingsSearchResult {
     entry: SettingsSearchEntry;
-    /** Page (et sous-page) où se trouve le réglage, ex. « Synco AI › Runtime ». */
+    /** Groupe, page (et sous-page) où se trouve le réglage, ex. « Synco AI › Runtime ». */
     breadcrumb: string;
     icon: string;
 }
 
-/** Mots-clés des pages entières, pour qu'une recherche vague (« inviter », « IA ») tombe au moins sur la bonne page. */
-const PAGE_KEYWORDS: Record<string, string[]> = {
-    OrgSettingsGeneral: ['organisation', 'général', 'réglages'],
-    OrgSettingsMembers: ['équipe', 'utilisateurs', 'inviter', 'invitation'],
-    OrgSettingsRoles: ['rôle', 'permission', 'droits', 'autorisations', 'accès'],
-    OrgSettingsWebhooks: ['intégration', 'bot', 'api', 'automatisation', 'hook'],
-    OrgSettingsStorage: ['quota', 'espace disque', 'fichiers', 'utilisation'],
-    OrgSettingsAI: ['ia', 'intelligence artificielle', 'assistant', 'llm', 'modèle', 'fournisseur'],
-    OrgSettingsAIMembers: ['fournisseurs privés', 'clé personnelle', 'bloquer'],
-    OrgSettingsAIRuntime: ['runtime', 'serveur', 'auto-hébergé', 'appairer'],
-    OrgSettingsAISecurity: ['sécurité', 'politique', 'risque', 'autoriser'],
-    OrgSettingsLinks: ['partage', 'lien public', 'fichiers partagés', 'révoquer'],
-    OrgSettingsStats: ['activité', 'usage', 'tableau de bord', 'chiffres'],
-};
-
-/** Une entrée par page et sous-page (« Fournisseurs » a la même route que « Synco AI » : une seule entrée). */
-const pageEntries: SettingsSearchEntry[] = settingsViews.flatMap(view => [
-    { id: view.route, label: view.name, route: view.route, keywords: PAGE_KEYWORDS[view.route] },
-    ...(view.children ?? [])
-        .filter(child => child.route !== view.route)
-        .map(child => ({ id: child.route, label: child.name, route: child.route, keywords: PAGE_KEYWORDS[child.route] })),
-]);
+/** Une entrée par page et sous-page du registre, avec ses mots-clés : une recherche vague (« inviter », « IA ») tombe
+ *  au moins sur la bonne page. */
+const pageEntries: SettingsSearchEntry[] = SETTINGS_NODES.map(node => ({
+    id: node.route, label: node.name, route: node.route, keywords: node.keywords,
+}));
 
 /** Libellés des politiques : les mêmes titres que FeaturePolicyCard.vue. */
 const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]> = [
@@ -64,23 +47,30 @@ const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]
     ['call_transcription', 'Transcription des appels', ['appel vocal', 'salon vocal', 'voix', 'retranscription', 'compte rendu']],
 ];
 
-const settingEntries: SettingsSearchEntry[] = [
-    // Paramètres généraux
-    { id: 'general-logo', label: "Logo de l'organisation", route: 'OrgSettingsGeneral', keywords: ['image', 'avatar', 'photo', 'icône'] },
-    { id: 'general-name', label: "Nom de l'organisation", route: 'OrgSettingsGeneral', keywords: ['renommer', 'titre'] },
-    { id: 'general-modules', label: 'Modules & fonctionnalités', route: 'OrgSettingsGeneral', keywords: ['activer', 'désactiver', 'options'] },
-    { id: 'general-module-todo', label: 'Module Tâches', route: 'OrgSettingsGeneral', keywords: ['todo', 'to-do', 'kanban'] },
-    { id: 'general-module-files', label: 'Module Fichiers', route: 'OrgSettingsGeneral', keywords: ['drive', 'documents'] },
-    { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsGeneral', keywords: ['ia', 'assistant'] },
-    { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsGeneral', keywords: ['calendrier', 'événements', 'réunions'] },
-    { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsGeneral', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
-    { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsGeneral', keywords: ['zone de danger', 'effacer', 'fermer'] },
+/** Règles réglées sur la page de leur sujet plutôt que dans Sécurité (voir AISettingsSection.vue). */
+const POLICY_PAGE: Record<string, string> = {
+    web_access: 'OrgSettingsAIWebSearch',
+    personal_ai_providers: 'OrgSettingsAIMemberKeys',
+    runtime_mode: 'OrgSettingsAIRuntime',
+};
 
-    // Membres
+const settingEntries: SettingsSearchEntry[] = [
+    // Organisation › Profil et Modules
+    { id: 'general-logo', label: "Logo de l'organisation", route: 'OrgSettingsProfile', keywords: ['image', 'avatar', 'photo', 'icône'] },
+    { id: 'general-name', label: "Nom de l'organisation", route: 'OrgSettingsProfile', keywords: ['renommer', 'titre'] },
+    { id: 'general-modules', label: 'Modules & fonctionnalités', route: 'OrgSettingsModules', keywords: ['activer', 'désactiver', 'options'] },
+    { id: 'general-module-todo', label: 'Module Tâches', route: 'OrgSettingsModules', keywords: ['todo', 'to-do', 'kanban'] },
+    { id: 'general-module-files', label: 'Module Fichiers', route: 'OrgSettingsModules', keywords: ['drive', 'documents'] },
+    { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsModules', keywords: ['ia', 'assistant'] },
+    { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsModules', keywords: ['calendrier', 'événements', 'réunions'] },
+    { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsModules', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
+    { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsProfile', keywords: ['zone de danger', 'effacer', 'fermer'] },
+
+    // Personnes › Membres et Invitations
     { id: 'members-capacity', label: 'Capacité et limite de membres', route: 'OrgSettingsMembers', keywords: ['places', 'quota', 'licences', 'sièges'] },
     { id: 'members-list', label: 'Liste des membres', route: 'OrgSettingsMembers', keywords: ['rôle', 'exclure', 'expulser', 'retirer', 'utilisateurs'] },
-    { id: 'members-invite-links', label: "Liens d'invitation", route: 'OrgSettingsMembers', keywords: ['inviter', 'rejoindre', 'expiration', 'utilisations'] },
-    { id: 'members-email-invites', label: 'Invitations par e-mail', route: 'OrgSettingsMembers', keywords: ['inviter', 'mail', 'courriel', 'renvoyer'] },
+    { id: 'members-invite-links', label: "Liens d'invitation", route: 'OrgSettingsInvitations', keywords: ['inviter', 'rejoindre', 'expiration', 'utilisations'] },
+    { id: 'members-email-invites', label: 'Invitations par e-mail', route: 'OrgSettingsInvitations', keywords: ['inviter', 'mail', 'courriel', 'renvoyer'] },
 
     // Rôles
     { id: 'roles-list', label: 'Liste des rôles', route: 'OrgSettingsRoles', keywords: ['créer un rôle', 'nouveau rôle', 'ordre', 'hiérarchie'] },
@@ -92,18 +82,18 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'storage-files', label: 'Fichiers stockés', route: 'OrgSettingsStorage', keywords: ['supprimer des fichiers', 'nettoyer', 'libérer'] },
 
     // Synco AI › Fournisseurs
-    { id: 'ai-local-providers', label: 'Fournisseurs locaux et auto-hébergés', route: 'OrgSettingsAI', keywords: ['local', 'webgpu', 'passerelle', 'gateway'] },
-    { id: 'ai-cloud-providers', label: 'Fournisseurs API cloud', route: 'OrgSettingsAI', keywords: ['clé api', 'cloud'] },
+    { id: 'ai-local-providers', label: 'Fournisseurs locaux et auto-hébergés', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway'] },
+    { id: 'ai-cloud-providers', label: 'Fournisseurs API cloud', route: 'OrgSettingsAIProviders', keywords: ['clé api', 'cloud'] },
     ...AI_PROVIDERS.map(p => ({
-        id: `ai-provider-${p.id}`, label: p.name, route: 'OrgSettingsAI', keywords: ['fournisseur', 'clé api', 'modèles', p.id],
+        id: `ai-provider-${p.id}`, label: p.name, route: 'OrgSettingsAIProviders', keywords: ['fournisseur', 'clé api', 'modèles', p.id],
     })),
-    { id: 'ai-default-provider', label: 'Fournisseur par défaut', route: 'OrgSettingsAI', keywords: ['modèle par défaut'] },
-    { id: 'ai-personal-kinds', label: 'Types de fournisseurs privés permis', route: 'OrgSettingsAI', keywords: ['membres', 'clé personnelle'] },
-    { id: 'ai-web-search', label: 'Recherche sur le web', route: 'OrgSettingsAI', keywords: ['internet', 'accès web', 'navigation', 'web search', 'service de recherche', 'linkup', 'brave', 'staan', 'mojeek'] },
-    { id: 'ai-reasoning', label: 'Profondeur de réflexion par défaut', route: 'OrgSettingsAI', keywords: ['raisonnement', 'reasoning', 'effort', 'tokens'] },
+    { id: 'ai-default-provider', label: 'Fournisseur par défaut', route: 'OrgSettingsAIProviders', keywords: ['modèle par défaut'] },
+    { id: 'ai-personal-kinds', label: 'Types de fournisseurs privés permis', route: 'OrgSettingsAIMemberKeys', keywords: ['membres', 'clé personnelle'] },
+    { id: 'ai-web-search', label: 'Recherche sur le web', route: 'OrgSettingsAIWebSearch', keywords: ['internet', 'accès web', 'navigation', 'web search', 'service de recherche', 'linkup', 'brave', 'staan', 'mojeek'] },
+    { id: 'ai-reasoning', label: 'Profondeur de réflexion par défaut', route: 'OrgSettingsAIProviders', keywords: ['raisonnement', 'reasoning', 'effort', 'tokens'] },
 
-    // Synco AI › Fournisseurs des membres
-    { id: 'ai-members-providers', label: 'Fournisseurs ajoutés par les membres', route: 'OrgSettingsAIMembers', keywords: ['bloquer', 'clé personnelle'] },
+    // Synco AI › Clés des membres
+    { id: 'ai-members-providers', label: 'Fournisseurs ajoutés par les membres', route: 'OrgSettingsAIMemberKeys', keywords: ['bloquer', 'clé personnelle'] },
 
     // Synco AI › Runtime
     { id: 'ai-runtime', label: 'Runtime de l’organisation', route: 'OrgSettingsAIRuntime', keywords: ['appairer', 'désappairer', 'serveur', 'auto-hébergé'] },
@@ -111,7 +101,7 @@ const settingEntries: SettingsSearchEntry[] = [
 
     // Synco AI › Sécurité
     ...POLICY_ENTRIES.map(([feature, label, keywords]) => ({
-        id: `ai-policy-${feature}`, label, route: 'OrgSettingsAISecurity', keywords: ['politique', ...keywords],
+        id: `ai-policy-${feature}`, label, route: POLICY_PAGE[feature] ?? 'OrgSettingsAISecurity', keywords: ['politique', ...keywords],
     })),
     { id: 'ai-policy-journal', label: 'Journal des politiques', route: 'OrgSettingsAISecurity', keywords: ['historique', 'audit', 'changements'] },
 ].map(e => ({ ...e, anchor: e.id }));
@@ -127,10 +117,9 @@ const normalize = (s: string) => s
 const words = (s: string) => normalize(s).split(/[^a-z0-9]+/).filter(Boolean);
 
 function breadcrumbOf(route: string): { breadcrumb: string; icon: string } {
-    const found = settingOfRoute(route);
-    if (!found) return { breadcrumb: '', icon: 'bi-gear' };
-    const child = found.child && found.child.route !== found.view.route ? found.child : null;
-    return { breadcrumb: child ? `${found.view.name} › ${child.name}` : found.view.name, icon: found.view.icon };
+    const node = settingsNodeOf(route);
+    if (!node) return { breadcrumb: '', icon: 'bi-gear' };
+    return { breadcrumb: settingsTrail(node).join(' › '), icon: node.icon };
 }
 
 /**

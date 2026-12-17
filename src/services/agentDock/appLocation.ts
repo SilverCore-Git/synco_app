@@ -8,6 +8,7 @@
  *   fichiers…), déclarées par les composants eux-mêmes avec `useLocationLayer`.
  */
 import { onBeforeUnmount, reactive, watchEffect } from 'vue';
+import { settingsNodeOf, settingsTrail } from '@/views/OrgSpace/views/settings/settings';
 
 export interface RouteLike {
     name?: string | symbol | null;
@@ -30,10 +31,10 @@ const param = (r: RouteLike, k: string): string => {
     return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
 };
 
-const ORG_SETTINGS: Record<string, string> = {
-    OrgSettingsGeneral: 'Général', OrgSettingsMembers: 'Membres', OrgSettingsWebhooks: 'Webhooks', OrgSettingsRoles: 'Rôles',
-    OrgSettingsAI: 'Synco AI › Fournisseurs', OrgSettingsAIMembers: 'Synco AI › Fournisseurs des membres',
-    OrgSettingsAIRuntime: 'Synco AI › Runtime', OrgSettingsAISecurity: 'Synco AI › Sécurité', OrgSettingsStorage: 'Stockage', OrgSettingsStats: 'Statistiques',
+/** « Synco AI › Runtime » : le chemin de la page dans le registre des paramètres. */
+const orgSettingsPage = (name: string): string | null => {
+    const node = settingsNodeOf(name);
+    return node ? settingsTrail(node).join(' › ') : null;
 };
 
 const ADMIN: Record<string, string> = {
@@ -59,7 +60,8 @@ export function describeRoute(route: RouteLike, lookup: LocationLookup): string[
     };
     const member = () => quoted(lookup.memberName(param(route, 'userId')), 'un membre');
 
-    if (ORG_SETTINGS[name]) parts.push("Paramètres de l'organisation", ORG_SETTINGS[name]!);
+    const settingsPage = orgSettingsPage(name);
+    if (settingsPage) parts.push("Paramètres de l'organisation", settingsPage);
     else switch (name) {
         case 'OrgSettings': parts.push("Paramètres de l'organisation"); break;
         case 'OrgHome': parts.push('Accueil'); break;

@@ -48,8 +48,8 @@
 import { computed, inject, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { settingOfRoute, settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from './settings';
-import { useSettingsAccess, ORG_SETTINGS_PERMISSIONS } from '@/composables/useSettingsAccess';
+import { settingsNodeOf, settingsTrail } from './settings';
+import { useSettingsNav, ORG_SETTINGS_PERMISSIONS } from '@/composables/useSettingsAccess';
 import { usePermissions } from '@/composables/usePermissions';
 import { openedOrg, isLittleScreen } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
@@ -61,36 +61,27 @@ const mobilePageTransition = inject<Ref<string>>('mobilePageTransition', ref('')
 const router = useRouter();
 
 const orgId = computed(() => openedOrg.value?.id);
-const { canAny, can } = usePermissions(orgId);
-const { canOpenSettings, canSeeStats, statsScopes } = useSettingsAccess(orgId);
-const canSeeView = (view: settingsView) => (view.route === STATS_SETTINGS_ROUTE ? canSeeStats.value : can(view.permission));
+const { canAny } = usePermissions(orgId);
+const { canOpenSettings, statsScopes, canSeeRoute, firstRoute } = useSettingsNav(orgId);
 
-
-// Une sous-page (Synco AI › Runtime) garde l'icône de son entrée et ajoute son nom au titre.
+// En-tête : l'icône de la section et le chemin dans le registre (ex. « Synco AI · Runtime »).
 const setting = computed(() => {
-    const found = settingOfRoute(route.name);
-    if (!found) return undefined;
-    return { ...found.view, route: String(route.name), name: found.child ? `${found.view.name} · ${found.child.name}` : found.view.name };
+    const node = settingsNodeOf(route.name);
+    if (!node) return undefined;
+    return { route: String(route.name), icon: node.icon, name: settingsTrail(node).join(' · ') };
 })
 
-// Rejoué à chaque onglet : SettingsLayout n'est plus recréé en changeant d'onglet (clé de vue d'OrgLayout).
-watch([() => route.name, canOpenSettings], () => {
+// Rejoué à chaque page : SettingsLayout n'est plus recréé en changeant de page (clé de vue d'OrgLayout).
+watch([() => route.name, canOpenSettings, firstRoute], () => {
     // En quittant les paramètres, la route change avant le démontage : rien à vérifier.
     if (!route.matched.some(r => r.name === 'OrgSettings')) return;
-    // Sans onglet de réglage, seules les statistiques peuvent ouvrir les paramètres : attendre leurs portées.
+    // Sans page de réglage, seules les statistiques peuvent ouvrir les paramètres : attendre leurs portées.
     if (!canAny(ORG_SETTINGS_PERMISSIONS) && !statsScopes.value) return;
     if (!canOpenSettings.value) return router.push({ name: 'OrgHome' });
 
-    if (route.name === 'OrgSettings') {
-        const firstAllowedSetting = settingsViews.find(canSeeView);
-        if (!firstAllowedSetting) return router.push({ name: 'OrgHome' });
-        router.push({ name: firstAllowedSetting.route, query: route.query });
-    } else {
-        if (setting.value && !canSeeView(setting.value)) {
-            const firstAllowedSetting = settingsViews.find(canSeeView);
-            if (firstAllowedSetting) router.push({ name: firstAllowedSetting.route, query: route.query });
-            else router.push({ name: 'OrgHome' });
-        }
+    if (route.name === 'OrgSettings' || !canSeeRoute(route.name)) {
+        if (firstRoute.value) router.push({ name: firstRoute.value, query: route.query });
+        else router.push({ name: 'OrgHome' });
     }
 }, { immediate: true });
 

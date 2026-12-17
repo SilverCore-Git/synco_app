@@ -7,8 +7,8 @@
             <div class="max-w-5xl mx-auto space-y-12">
 
                 <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs</h3>
-                    <p class="text-sm text-(--text2)">Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.</p>
+                    <h3 class="text-2xl font-black text-(--text) mb-2">{{ PART_HEADERS[part].title }}</h3>
+                    <p class="text-sm text-(--text2) max-w-2xl">{{ PART_HEADERS[part].desc }}</p>
                 </div>
 
                 <div v-if="!openedOrg?.features?.includes('ai')" class="mb-8 p-6 bg-(--bg2) border border-(--border-color) rounded-2xl shadow-sm flex items-start gap-4">
@@ -23,19 +23,19 @@
 
                 <div class="space-y-12" :class="{'opacity-50 pointer-events-none grayscale': !openedOrg?.features?.includes('ai')}">
 
-                    <section data-setting="ai-local-providers" class="space-y-4">
+                    <section v-if="part === 'providers'" data-setting="ai-local-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Local / Auto-hébergé</h4>
                         <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section data-setting="ai-cloud-providers" class="space-y-4">
+                    <section v-if="part === 'providers'" data-setting="ai-cloud-providers" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs API Cloud</h4>
                         <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
                             :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                     </section>
 
-                    <section data-setting="ai-default-provider" class="space-y-4">
+                    <section v-if="part === 'providers'" data-setting="ai-default-provider" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseur par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Utilisé tant qu'un membre n'a pas choisi un autre fournisseur dans l'assistant. Chaque membre peut
@@ -50,11 +50,13 @@
                         <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
                     </section>
 
-                    <section data-setting="ai-personal-kinds" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
+                    <!-- Qui peut en ajouter : la règle « Fournisseurs IA privés » n'est réglable qu'ici. -->
+                    <AISecuritySettings v-if="part === 'member-keys'" :features="['personal_ai_providers']" embedded />
+
+                    <section v-if="part === 'member-keys'" data-setting="ai-personal-kinds" class="space-y-4">
+                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Types permis</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
-                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans la page « Fournisseurs des membres ».
+                            Les membres autorisés peuvent brancher leur propre clé ou leur propre serveur, parmi les types cochés ici.
                         </p>
                         <div class="flex flex-wrap gap-2">
                             <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
@@ -66,19 +68,21 @@
                         </div>
                     </section>
 
-                    <section data-setting="ai-web-search" class="space-y-4">
+                    <PersonalProvidersAdmin v-if="part === 'member-keys'" />
+
+                    <section v-if="part === 'web-search'" data-setting="ai-web-search" class="space-y-4">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches partent
                             chez le service que vous reliez ci-dessous, avec votre clé ; avec un runtime, elles passent uniquement par lui. Chaque membre autorisé l'active ensuite
                             lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
                         </p>
-                        <!-- La même politique que dans Sécurité (« Accès web »), réglable aussi ici. -->
+                        <!-- La règle « Accès web » n'est réglable qu'ici (plus dans Sécurité). -->
                         <AISecuritySettings :features="['web_access']" embedded />
                         <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
                     </section>
 
-                    <section data-setting="ai-reasoning" class="space-y-6">
+                    <section v-if="part === 'providers'" data-setting="ai-reasoning" class="space-y-6">
                         <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
                         <p class="text-xs text-(--text2) leading-relaxed -mt-2">
                             Contrôle combien l'IA réfléchit avant de répondre. Chaque membre peut l'ajuster pour lui-même depuis
@@ -150,6 +154,7 @@ import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import AISecuritySettings from './AISecuritySettings.vue';
+import PersonalProvidersAdmin from './components/PersonalProvidersAdmin.vue';
 import WebSearchServiceCard, { type WebSearchForm } from './components/WebSearchServiceCard.vue';
 import { readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
@@ -158,6 +163,25 @@ import {
     AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
 import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
+
+/** Trois pages du registre (Fournisseurs, Recherche web, Clés des membres) partagent ce formulaire et son enregistrement. */
+type AiSettingsPart = 'providers' | 'web-search' | 'member-keys';
+withDefaults(defineProps<{ part?: AiSettingsPart }>(), { part: 'providers' });
+
+const PART_HEADERS: Record<AiSettingsPart, { title: string; desc: string }> = {
+    providers: {
+        title: 'Fournisseurs',
+        desc: "Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.",
+    },
+    'web-search': {
+        title: 'Recherche web',
+        desc: "Qui peut laisser Synco AI chercher sur internet, et par quel service passent ses recherches.",
+    },
+    'member-keys': {
+        title: 'Clés des membres',
+        desc: "Choisissez qui peut brancher sa propre clé ou son propre serveur. Vous voyez ensuite qui a ajouté quoi, jamais la clé ni l'usage. Bloquer un fournisseur l'interdit aussitôt et efface sa clé ; le membre voit seulement qu'il est interdit par l'administrateur, et peut le supprimer.",
+    },
+};
 
 const toast = useToast();
 

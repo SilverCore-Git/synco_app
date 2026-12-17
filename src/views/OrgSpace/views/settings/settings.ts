@@ -1,97 +1,341 @@
+/**
+ * Registre des paramètres de l'organisation : la seule source de leur arborescence.
+ *
+ *   groupe (titre dans la barre, pas de page)
+ *     └─ section (une page, avec son icône)
+ *          └─ sous-section (une page, en retrait sous sa section)
+ *
+ * Les routes (router.ts), la barre de gauche (ThreadsBar), la recherche (settingsSearch.ts), les titres d'onglets
+ * (appTabs.ts) et la position donnée à Synco AI (appLocation.ts) se déduisent tous de SETTINGS_GROUPS.
+ *
+ * Ajouter une page : une entrée dans `sections` (ou dans `children` d'une section), avec sa route, son chemin et son
+ * composant. Rien d'autre à câbler. Une section qui n'a que des sous-sections peut omettre `component` : elle mène
+ * alors à sa première sous-section visible.
+ *
+ * Renommer une adresse : garder l'ancienne dans `aliases`, elle redirige (onglets ouverts, liens enregistrés).
+ */
+
+import type { Component } from 'vue';
+import type { RouteRecordRaw } from 'vue-router';
 import type { Permission } from '@/config/permissions.config';
 
-/** Sous-page d'une entrée (même permission que son parent), affichée en retrait sous lui dans la barre. */
-interface settingsSubView {
-    name: string;
+/** Modules d'organisation (activeModules) dont une page peut dépendre. */
+type SettingsModule = 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard';
+
+/** 'stats' : accès calculé à part, ORG_STATS ou SPACE_STATS sur un space (voir useSettingsAccess). */
+type SettingsPermission = Permission | 'stats';
+
+type LazyComponent = () => Promise<Component | { default: Component }>;
+
+interface SettingsPageDef {
+    /** Nom de la route (unique, préfixé OrgSettings). */
     route: string;
-}
-
-interface settingsView {
+    /** Chemin sous /settings ; pour une sous-section, relatif à sa section. */
+    path: string;
     name: string;
-    icon: string; // bi 
-    route: string; // /settings/{{ route }}
-    permission: Permission;
-    children?: settingsSubView[];
+    /** Icône bootstrap : requise pour une section, ignorée pour une sous-section. */
+    icon?: string;
+    component?: LazyComponent;
+    /** Props fixes passées au composant (ex. la partie d'une vue partagée entre deux pages). */
+    props?: Record<string, unknown>;
+    /** Héritée de la section, puis du groupe, si absente. */
+    permission?: SettingsPermission;
+    /** Au moins un de ces modules doit être actif. Hérité comme la permission. */
+    modules?: SettingsModule[];
+    /** Mots-clés pour la recherche des paramètres. */
+    keywords?: string[];
+    /** Anciennes adresses, qui redirigent vers celle-ci. */
+    aliases?: { path: string; route?: string }[];
+    children?: SettingsPageDef[];
 }
 
+interface SettingsGroupDef {
+    id: string;
+    name: string;
+    permission?: SettingsPermission;
+    modules?: SettingsModule[];
+    sections: SettingsPageDef[];
+}
 
 const STATS_SETTINGS_ROUTE = 'OrgSettingsStats';
 
-const settingsViews: settingsView[] = [
+const GeneralSettings = () => import('./views/GeneralSettings.vue');
+const MembersSettings = () => import('./views/MembersSettings.vue');
+const AISettings = () => import('./views/AISettings.vue');
+const AISettingsSection = () => import('./views/AISettingsSection.vue');
+
+const SETTINGS_GROUPS: SettingsGroupDef[] = [
     {
-        name: 'Paramètres généraux',
-        icon: 'bi-gear-fill',
-        route: 'OrgSettingsGeneral',
-        permission: 'ORG_GENERAL'
-    },
-    {
-        name: 'Gestion des Membres',
-        icon: 'bi-people-fill',
-        route: 'OrgSettingsMembers',
-        permission: 'ORG_MEMBERS'
-    },
-    {
-        name: 'Rôles & Permissions',
-        icon: 'bi-shield-lock',
-        route: 'OrgSettingsRoles',
-        permission: 'ORG_ROLES'
-    },
-    {
-        name: 'Webhooks',
-        icon: 'bi-link-45deg',
-        route: 'OrgSettingsWebhooks',
-        permission: 'ORG_WEBHOOKS'
-    },
-    {
-        name: 'Stockage',
-        icon: 'bi-hdd-network',
-        route: 'OrgSettingsStorage',
-        permission: 'ORG_STORAGE'
-    },
-    {
-        name: 'Synco AI',
-        icon: 'bi-robot',
-        route: 'OrgSettingsAI',
-        permission: 'ORG_AI',
-        children: [
-            { name: 'Fournisseurs', route: 'OrgSettingsAI' },
-            { name: 'Fournisseurs des membres', route: 'OrgSettingsAIMembers' },
-            { name: 'Runtime', route: 'OrgSettingsAIRuntime' },
-            { name: 'Sécurité', route: 'OrgSettingsAISecurity' },
+        id: 'organization',
+        name: 'Organisation',
+        permission: 'ORG_GENERAL',
+        sections: [
+            {
+                route: 'OrgSettingsProfile', path: 'profile', name: 'Profil', icon: 'bi-building',
+                component: GeneralSettings, props: { part: 'profile' },
+                keywords: ['organisation', 'nom', 'logo', 'identité'],
+                aliases: [{ path: 'general', route: 'OrgSettingsGeneral' }],
+            },
+            {
+                route: 'OrgSettingsModules', path: 'modules', name: 'Modules', icon: 'bi-grid',
+                component: GeneralSettings, props: { part: 'modules' },
+                keywords: ['fonctionnalités', 'activer', 'désactiver', 'options'],
+            },
         ],
     },
     {
-        name: 'Liens de partage',
-        icon: 'bi-box-arrow-up-right',
-        route: 'OrgSettingsLinks',
-        permission: 'ORG_STORAGE'
+        id: 'people',
+        name: 'Personnes',
+        sections: [
+            {
+                route: 'OrgSettingsMembers', path: 'members', name: 'Membres', icon: 'bi-people-fill',
+                permission: 'ORG_MEMBERS', component: MembersSettings, props: { part: 'members' },
+                keywords: ['équipe', 'utilisateurs', 'exclure', 'capacité'],
+            },
+            {
+                route: 'OrgSettingsInvitations', path: 'invitations', name: 'Invitations', icon: 'bi-envelope-plus',
+                permission: 'ORG_MEMBERS', component: MembersSettings, props: { part: 'invitations' },
+                keywords: ['inviter', 'invitation', 'rejoindre', 'lien', 'e-mail'],
+            },
+            {
+                route: 'OrgSettingsRoles', path: 'roles', name: 'Rôles et permissions', icon: 'bi-shield-lock',
+                permission: 'ORG_ROLES', component: () => import('./views/RolesSettings.vue'),
+                keywords: ['rôle', 'permission', 'droits', 'autorisations', 'accès'],
+            },
+        ],
     },
     {
-        // Ouvert aussi par SPACE_STATS sur un seul space : voir useSettingsAccess.
-        name: 'Statistiques',
-        icon: 'bi-bar-chart-line-fill',
-        route: STATS_SETTINGS_ROUTE,
-        permission: 'ORG_STATS'
+        id: 'ai',
+        name: 'Synco AI',
+        permission: 'ORG_AI',
+        modules: ['ai'],
+        sections: [
+            {
+                route: 'OrgSettingsAIProviders', path: 'ai/providers', name: 'Fournisseurs', icon: 'bi-cpu',
+                component: AISettings, props: { part: 'providers' },
+                keywords: ['ia', 'intelligence artificielle', 'assistant', 'llm', 'modèle', 'fournisseur'],
+                aliases: [{ path: 'ai', route: 'OrgSettingsAI' }],
+            },
+            {
+                route: 'OrgSettingsAIWebSearch', path: 'ai/web-search', name: 'Recherche web', icon: 'bi-globe2',
+                component: AISettings, props: { part: 'web-search' },
+                keywords: ['internet', 'accès web', 'navigation', 'web search'],
+            },
+            {
+                route: 'OrgSettingsAIMemberKeys', path: 'ai/member-keys', name: 'Clés des membres', icon: 'bi-key',
+                component: AISettings, props: { part: 'member-keys' },
+                keywords: ['fournisseurs privés', 'clé personnelle', 'bloquer'],
+                aliases: [{ path: 'ai/members', route: 'OrgSettingsAIMembers' }],
+            },
+            {
+                route: 'OrgSettingsAIRuntime', path: 'ai/runtime', name: 'Runtime', icon: 'bi-hdd-rack',
+                component: AISettingsSection, props: { part: 'runtime' },
+                keywords: ['runtime', 'serveur', 'auto-hébergé', 'appairer'],
+            },
+            {
+                route: 'OrgSettingsAISecurity', path: 'ai/security', name: 'Sécurité', icon: 'bi-shield-check',
+                component: AISettingsSection, props: { part: 'security' },
+                keywords: ['sécurité', 'politique', 'risque', 'autoriser', 'journal'],
+            },
+        ],
+    },
+    {
+        id: 'files',
+        name: 'Fichiers',
+        permission: 'ORG_STORAGE',
+        modules: ['files'],
+        sections: [
+            {
+                route: 'OrgSettingsStorage', path: 'storage', name: 'Stockage', icon: 'bi-hdd-network',
+                component: () => import('./views/StorageSettings.vue'),
+                keywords: ['quota', 'espace disque', 'fichiers', 'utilisation'],
+            },
+            {
+                route: 'OrgSettingsLinks', path: 'links', name: 'Liens de partage', icon: 'bi-box-arrow-up-right',
+                component: () => import('./views/LinksSettings.vue'),
+                keywords: ['partage', 'lien public', 'fichiers partagés', 'révoquer'],
+            },
+        ],
+    },
+    {
+        id: 'integrations',
+        name: 'Intégrations',
+        sections: [
+            {
+                route: 'OrgSettingsWebhooks', path: 'webhooks', name: 'Webhooks', icon: 'bi-link-45deg',
+                permission: 'ORG_WEBHOOKS', component: () => import('./views/WebhooksSettings.vue'),
+                keywords: ['intégration', 'bot', 'api', 'automatisation', 'hook'],
+            },
+        ],
+    },
+    {
+        id: 'activity',
+        name: 'Activité',
+        sections: [
+            {
+                route: STATS_SETTINGS_ROUTE, path: 'stats', name: 'Statistiques', icon: 'bi-bar-chart-line-fill',
+                permission: 'stats', modules: ['todo', 'files'],
+                component: () => import('./views/StatsSettings.vue'),
+                keywords: ['activité', 'usage', 'tableau de bord', 'chiffres'],
+            },
+        ],
+    },
+];
+
+/** Une page du registre, avec ce qu'elle hérite de sa section et de son groupe. */
+interface SettingsNode {
+    route: string;
+    /** Chemin complet sous /settings. */
+    path: string;
+    name: string;
+    /** Icône de la section (une sous-section prend celle de sa section). */
+    icon: string;
+    permission: SettingsPermission;
+    modules: SettingsModule[];
+    keywords: string[];
+    group: SettingsGroupDef;
+    section: SettingsPageDef;
+    /** null pour une section. */
+    sub: SettingsPageDef | null;
+    def: SettingsPageDef;
+}
+
+function flatten(groups: SettingsGroupDef[]): SettingsNode[] {
+    const nodes: SettingsNode[] = [];
+    for (const group of groups) {
+        for (const section of group.sections) {
+            const node = (def: SettingsPageDef, sub: SettingsPageDef | null): SettingsNode => {
+                const permission = def.permission ?? section.permission ?? group.permission;
+                if (!permission) throw new Error(`Paramètres : aucune permission pour ${def.route}`);
+                return {
+                    route: def.route,
+                    path: sub ? `${section.path}/${def.path}` : def.path,
+                    name: def.name,
+                    icon: section.icon ?? 'bi-gear',
+                    permission,
+                    modules: def.modules ?? section.modules ?? group.modules ?? [],
+                    keywords: def.keywords ?? [],
+                    group, section, sub, def,
+                };
+            };
+            nodes.push(node(section, null));
+            for (const child of section.children ?? []) nodes.push(node(child, child));
+        }
     }
-]
+    return nodes;
+}
 
+const SETTINGS_NODES: SettingsNode[] = flatten(SETTINGS_GROUPS);
 
-/** L'entrée d'une route, et sa sous-page s'il y en a une (ex. « Synco AI » › « Runtime »). */
-function settingOfRoute(routeName: unknown): { view: settingsView; child: settingsSubView | null } | null {
-    for (const view of settingsViews) {
-        const child = view.children?.find(c => c.route === routeName) ?? null;
-        if (child || view.route === routeName) return { view, child };
+/** Les pages d'une section : ses sous-sections, dans l'ordre du registre. */
+const childrenOf = (node: SettingsNode, nodes = SETTINGS_NODES): SettingsNode[] =>
+    node.sub ? [] : nodes.filter(n => n.section === node.section && n.sub);
+
+/** La page d'une route, y compris d'une ancienne adresse. */
+function settingsNodeOf(routeName: unknown, nodes = SETTINGS_NODES): SettingsNode | null {
+    if (typeof routeName !== 'string') return null;
+    return nodes.find(n => n.route === routeName || n.def.aliases?.some(a => a.route === routeName)) ?? null;
+}
+
+/** Fil d'Ariane d'une page : groupe, section, sous-section (ex. ['Synco AI', 'Runtime']). */
+const settingsTrail = (node: SettingsNode): string[] =>
+    [node.group.name, node.section.name, ...(node.sub ? [node.sub.name] : [])];
+
+/** Ce qu'il faut savoir du membre pour décider des pages qu'il voit. */
+interface SettingsAccessContext {
+    can: (permission: Permission) => boolean;
+    canSeeStats: boolean;
+    modules: Partial<Record<SettingsModule, boolean>>;
+}
+
+/** Une page est visible si le membre a sa permission et qu'un de ses modules est actif ; une section sans composant,
+ *  si l'une de ses sous-sections l'est. */
+function isSettingsNodeVisible(node: SettingsNode, ctx: SettingsAccessContext, nodes = SETTINGS_NODES): boolean {
+    const allowed = node.permission === 'stats' ? ctx.canSeeStats : ctx.can(node.permission);
+    if (!allowed) return false;
+    if (node.modules.length && !node.modules.some(m => ctx.modules[m])) return false;
+    if (!node.sub && !node.def.component) return childrenOf(node, nodes).some(c => isSettingsNodeVisible(c, ctx, nodes));
+    return true;
+}
+
+/** La route où mène un clic sur une page : elle-même, ou la première sous-section visible d'une section sans composant. */
+function settingsTargetRoute(node: SettingsNode, ctx: SettingsAccessContext, nodes = SETTINGS_NODES): string | null {
+    if (!isSettingsNodeVisible(node, ctx, nodes)) return null;
+    if (node.def.component) return node.route;
+    return childrenOf(node, nodes).find(c => isSettingsNodeVisible(c, ctx, nodes))?.route ?? null;
+}
+
+/** La première page qu'un membre peut ouvrir, dans l'ordre du registre. */
+function firstSettingsRoute(ctx: SettingsAccessContext, nodes = SETTINGS_NODES): string | null {
+    for (const node of nodes) {
+        const target = settingsTargetRoute(node, ctx, nodes);
+        if (target) return target;
     }
     return null;
 }
 
-export {
-    settingsViews,
-    settingOfRoute,
-    STATS_SETTINGS_ROUTE
+/** Arborescence affichée dans la barre : groupes non vides, sections visibles et leurs sous-sections visibles. */
+interface SettingsNavGroup {
+    group: SettingsGroupDef;
+    sections: { node: SettingsNode; target: string; children: SettingsNode[] }[];
 }
 
-export type {
-    settingsView,
-    settingsSubView
+function settingsNav(ctx: SettingsAccessContext, nodes = SETTINGS_NODES): SettingsNavGroup[] {
+    const groups = [...new Set(nodes.map(n => n.group))];
+    return groups
+        .map(group => ({
+            group,
+            sections: nodes
+                .filter(n => n.group === group && !n.sub)
+                .flatMap(node => {
+                    const target = settingsTargetRoute(node, ctx, nodes);
+                    if (!target) return [];
+                    return [{ node, target, children: childrenOf(node, nodes).filter(c => isSettingsNodeVisible(c, ctx, nodes)) }];
+                }),
+        }))
+        .filter(g => g.sections.length > 0);
 }
+
+/** Routes enfants de /settings : une par page, plus une redirection par ancienne adresse. */
+function buildSettingsRoutes(groups = SETTINGS_GROUPS): RouteRecordRaw[] {
+    const nodes = flatten(groups);
+    return nodes.flatMap((node): RouteRecordRaw[] => {
+        const first = childrenOf(node, nodes)[0];
+        const page: RouteRecordRaw = node.def.component
+            ? { path: node.path, name: node.route, component: node.def.component, props: node.def.props ?? {} }
+            : first
+                ? { path: node.path, name: node.route, redirect: { name: first.route } }
+                : (() => { throw new Error(`Paramètres : ${node.route} n'a ni composant ni sous-section`); })();
+        const aliases = (node.def.aliases ?? []).map((a): RouteRecordRaw => ({
+            path: a.path,
+            ...(a.route ? { name: a.route } : {}),
+            redirect: { name: node.route },
+        }));
+        return [page, ...aliases];
+    });
+}
+
+export {
+    SETTINGS_GROUPS,
+    SETTINGS_NODES,
+    STATS_SETTINGS_ROUTE,
+    buildSettingsRoutes,
+    childrenOf,
+    firstSettingsRoute,
+    flatten as flattenSettings,
+    isSettingsNodeVisible,
+    settingsNav,
+    settingsNodeOf,
+    settingsTargetRoute,
+    settingsTrail,
+};
+
+export type {
+    SettingsAccessContext,
+    SettingsGroupDef,
+    SettingsModule,
+    SettingsNavGroup,
+    SettingsNode,
+    SettingsPageDef,
+    SettingsPermission,
+};

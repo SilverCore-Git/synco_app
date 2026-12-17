@@ -7,11 +7,13 @@
             <div class="max-w-5xl mx-auto space-y-12">
 
                 <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Paramètres généraux</h3>
-                    <p class="text-sm text-(--text2)">Gérez les informations globales de votre organisation.</p>
+                    <h3 class="text-2xl font-black text-(--text) mb-2">{{ part === 'modules' ? 'Modules' : 'Profil' }}</h3>
+                    <p class="text-sm text-(--text2)">{{ part === 'modules'
+                        ? 'Activez les fonctionnalités dont votre organisation se sert.'
+                        : 'Le nom et le logo de votre organisation.' }}</p>
                 </div>
 
-                <section class="space-y-6">
+                <section v-if="part === 'profile'" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Informations</h4>
                     
                     <div data-setting="general-logo" class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
@@ -77,7 +79,7 @@
                     </div>
                 </section>
 
-                <section data-setting="general-modules" class="space-y-6">
+                <section v-if="part === 'modules'" data-setting="general-modules" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Modules & Fonctionnalités</h4>
                     
                     <div class="grid grid-cols-1 gap-6">
@@ -223,7 +225,7 @@
                     </div>
                 </section>
 
-                <section data-setting="general-delete" class="space-y-6">
+                <section v-if="part === 'profile'" data-setting="general-delete" class="space-y-6">
                     <h4 class="text-xs font-bold uppercase tracking-widest text-red-500 mb-4">Zone de Danger</h4>
 
                     <div class="p-6 rounded-2xl bg-red-500/5 border border-red-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
@@ -274,6 +276,9 @@ import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { useRouter } from 'vue-router';
 import { getAverageColor } from '@/assets/utils/getAverageColor';
 import useSettingsItem from '@/composables/useSettingsItem';
+
+/** Page Profil (nom, logo, suppression) ou page Modules : deux pages du registre, un seul formulaire. */
+withDefaults(defineProps<{ part?: 'profile' | 'modules' }>(), { part: 'profile' });
 
 const { Item: devMode } = useSettingsItem('devMode', false);
 

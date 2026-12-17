@@ -46,13 +46,21 @@ describe('searchSettings', () => {
         expect(ids('module ia', noAI)).toEqual(['general-module-ai']);
     });
 
-    test('fil d’Ariane : page, et sous-page s’il y en a une', () => {
+    test('fil d’Ariane : groupe, page, et sous-page s’il y en a une', () => {
         const runtime = searchSettings('politique du runtime', all)[0];
         expect(runtime.entry.id).toBe('ai-runtime-policy');
         expect(runtime.breadcrumb).toBe('Synco AI › Runtime');
-        expect(runtime.icon).toBe('bi-robot');
-        expect(searchSettings('logo', all)[0].breadcrumb).toBe('Paramètres généraux');
-        expect(searchSettings('anthropic', all)[0].breadcrumb).toBe('Synco AI');
+        expect(runtime.icon).toBe('bi-hdd-rack');
+        expect(searchSettings('logo', all)[0].breadcrumb).toBe('Organisation › Profil');
+        expect(searchSettings('anthropic', all)[0].breadcrumb).toBe('Synco AI › Fournisseurs');
+    });
+
+    test('chaque règle de Synco AI mène à la page de son sujet', () => {
+        const pageOf = (q: string) => searchSettings(q, all)[0].entry.route;
+        expect(pageOf('accès web')).toBe('OrgSettingsAIWebSearch');
+        expect(pageOf('fournisseurs ia privés')).toBe('OrgSettingsAIMemberKeys');
+        expect(pageOf('mode runtime')).toBe('OrgSettingsAIRuntime');
+        expect(pageOf('mode autonome')).toBe('OrgSettingsAISecurity');
     });
 });
 

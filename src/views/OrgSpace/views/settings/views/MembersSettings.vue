@@ -6,8 +6,10 @@
             <div class="max-w-5xl mx-auto space-y-12">
                 
                 <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Gestion de l'équipe</h3>
-                    <p class="text-sm text-(--text2)">Gérez les membres, les rôles et les invitations de votre organisation.</p>
+                    <h3 class="text-2xl font-black text-(--text) mb-2">{{ part === 'invitations' ? 'Invitations' : 'Membres' }}</h3>
+                    <p class="text-sm text-(--text2)">{{ part === 'invitations'
+                        ? 'Les liens d\'invitation et les invitations envoyées par e-mail.'
+                        : 'Les membres de votre organisation, leur rôle et la place qu\'il reste.' }}</p>
                 </div>
 
                 <section class="flex flex-col gap-8">
@@ -46,7 +48,7 @@
                 <!-------------------->
                 <!-- SECTION MEMBRE -->
                 <!-------------------->
-                <section data-setting="members-list" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section v-if="part === 'members'" data-setting="members-list" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <!-- En-tête avec titre et recherche -->
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
@@ -262,7 +264,7 @@
                 <!----------------------->
                 <!-- SECTION INVITAION -->
                 <!----------------------->
-                <section data-setting="members-invite-links" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section v-if="part === 'invitations'" data-setting="members-invite-links" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
                         <div class="flex justify-between items-center">
@@ -520,7 +522,7 @@
                 <!----------------------------->
                 <!-- SECTION INVITATION EMAIL -->
                 <!----------------------------->
-                <section data-setting="members-email-invites" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
+                <section v-if="part === 'invitations'" data-setting="members-email-invites" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
 
                     <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
                         <div class="flex justify-between items-center">
@@ -636,6 +638,9 @@ import CapacityGauge from '@/components/common/CapacityGauge.vue';
 import { usePermissions } from '@/composables/usePermissions';
 import { getMemberLimit, getUsedSeats, isMemberLimitError, memberLimitMessage } from '@/config/orgLimits';
 import { startPendingRotations } from '@/services/keyRotationRunner';
+
+/** Page Membres (liste, rôles, capacité) ou page Invitations (liens, e-mails) : deux pages du registre. */
+withDefaults(defineProps<{ part?: 'members' | 'invitations' }>(), { part: 'members' });
 
 const toast = useToast();
 

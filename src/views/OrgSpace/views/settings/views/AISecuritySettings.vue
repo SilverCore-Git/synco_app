@@ -33,8 +33,8 @@
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
-            <div v-if="FEATURES.length > 1" class="flex gap-1 mb-3 flex-wrap">
-                <button v-for="f in FEATURES" :key="f" class="px-3 py-1.5 rounded-full text-xs font-semibold border" :class="journalFeature === f ? 'border-(--primary) text-(--primary) bg-(--primary)/10' : 'border-(--border-color) text-(--text2)'" @click="selectJournal(f)">{{ LABELS[f] }}</button>
+            <div v-if="JOURNAL_FEATURES.length > 1" class="flex gap-1 mb-3 flex-wrap">
+                <button v-for="f in JOURNAL_FEATURES" :key="f" class="px-3 py-1.5 rounded-full text-xs font-semibold border" :class="journalFeature === f ? 'border-(--primary) text-(--primary) bg-(--primary)/10' : 'border-(--border-color) text-(--text2)'" @click="selectJournal(f)">{{ LABELS[f] }}</button>
             </div>
             <p v-if="journalError" class="text-sm text-red-500">Le journal n'a pas pu être chargé.</p>
             <ul class="space-y-2">
@@ -76,8 +76,13 @@ const orgId = computed(() => openedOrg.value?.id ?? '');
  * Par défaut, toutes les politiques (page Sécurité). Avec `features`, seulement celles-là, sans le titre de la page
  * (`embedded`) : la page « Fournisseurs des membres » y montre la politique `personal_ai_providers`.
  */
-const props = withDefaults(defineProps<{ features?: readonly PolicyFeature[]; embedded?: boolean }>(), { features: undefined, embedded: false });
+const props = withDefaults(
+    defineProps<{ features?: readonly PolicyFeature[]; embedded?: boolean; journalFeatures?: readonly PolicyFeature[] }>(),
+    { features: undefined, embedded: false, journalFeatures: undefined },
+);
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
+/** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
+const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;
 const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels' };
 
 /**
@@ -167,7 +172,7 @@ const saveAll = async () => {
 };
 
 const journalOpen = ref(false);
-const journalFeature = ref<PolicyFeature>(FEATURES[0] ?? 'autonomous_mode');
+const journalFeature = ref<PolicyFeature>(JOURNAL_FEATURES[0] ?? 'autonomous_mode');
 const events = ref<PolicyEvent[]>([]);
 const journalNext = ref<string | null>(null);
 const journalLoading = ref(false);

@@ -45,7 +45,7 @@
                             <ul class="flex flex-col gap-2">
                                 <li v-for="org in ownedOrgs" :key="org.id">
                                     <router-link
-                                        :to="{ name: 'OrgSettingsGeneral', params: { orgId: org.id } }"
+                                        :to="{ name: 'OrgSettingsProfile', params: { orgId: org.id } }"
                                         class="flex items-center justify-between gap-3 bg-(--bg) border border-(--border-color) rounded-xl px-4 py-3 hover:border-(--primary)/40 transition-colors"
                                     >
                                         <span class="font-bold truncate">{{ org.name }}</span>

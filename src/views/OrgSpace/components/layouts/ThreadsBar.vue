@@ -85,7 +85,7 @@
                 </div>
 
                 <!-- Recherche : tant qu'un texte est saisi, ses résultats remplacent la liste des pages. -->
-                <SettingsSearch v-model="settingsQuery" :can-see-route="canSeeSettingsRoute" />
+                <SettingsSearch v-model="settingsQuery" :can-see-route="canSeeRoute" />
 
                 <ul data-reveal-list
                     v-show="!settingsQuery.trim()"
@@ -96,22 +96,23 @@
                     :style="{ paddingBottom: userCardHeight + 'px' }"
                 >
 
-                    <template v-for="view in settingsViews" :key="'settings-' + view.name + '-link'">
-                        <template v-if="isSettingsViewShown(view)">
+                    <!-- Arborescence du registre (views/settings/settings.ts) : groupes, sections, sous-sections. -->
+                    <li v-for="entry in settingsNavGroups" :key="'settings-group-' + entry.group.id" class="settings-group w-full flex flex-col gap-1">
+                        <p class="settings-group-name">{{ entry.group.name }}</p>
+                        <template v-for="section in entry.sections" :key="'settings-' + section.node.route">
                             <RouterLink
-                                :to="{ name: view.route, query: { ...route.query, showView: '1' } }"
+                                :to="{ name: section.target, query: { ...route.query, showView: '1' } }"
                                 class="w-full"
                             >
                                 <SettingsViewBtn
-                                    :name="view.name"
-                                    :icon="view.icon"
-                                    :active="route.name === view.route || !!view.children?.some(c => c.route === route.name)"
+                                    :name="section.node.name"
+                                    :icon="section.node.icon"
+                                    :active="isSettingsSectionActive(section)"
                                 />
                             </RouterLink>
-                            <!-- Sous-pages (Synco AI : fournisseurs, fournisseurs des membres, runtime, sécurité) -->
-                            <div v-if="view.children" class="w-full flex flex-col gap-0.5 -mt-1.5 pl-7">
+                            <div v-if="section.children.length" class="w-full flex flex-col gap-0.5 pl-7">
                                 <RouterLink
-                                    v-for="child in view.children"
+                                    v-for="child in section.children"
                                     :key="child.route"
                                     :to="{ name: child.route, query: { ...route.query, showView: '1' } }"
                                     class="settings-sub"
@@ -119,7 +120,7 @@
                                 >{{ child.name }}</RouterLink>
                             </div>
                         </template>
-                    </template>
+                    </li>
 
                 </ul>
 
@@ -391,9 +392,9 @@ import ThreadBarDropDown from '../dropdown/ThreadBarDropDown.vue';
 import ChatUserBtn from '../CanalBar/ChatUserBtn.vue';
 import SettingsViewBtn from '../CanalBar/SettingsViewBtn.vue';
 import SettingsSearch from '../CanalBar/SettingsSearch.vue';
-import { settingOfRoute, settingsViews, STATS_SETTINGS_ROUTE, type settingsView } from '../../views/settings/settings';
+import type { SettingsNavGroup } from '../../views/settings/settings';
 import { usePermissions } from '@/composables/usePermissions';
-import { useSettingsAccess } from '@/composables/useSettingsAccess';
+import { useSettingsNav } from '@/composables/useSettingsAccess';
 import Category from '../CanalBar/Category.vue';
 import isDesktopApp from '@/assets/isDesktopApp';
 import DropDown from '@/components/DropDown.vue';
@@ -405,7 +406,7 @@ import { useRecentDMs } from '@/composables/useRecentDMs';
 import { useNotification } from '@/composables/useNotification';
 
 const orgId = computed(() => openedOrg.value?.id);
-const { can, fetchPermissions } = usePermissions(orgId);
+const { fetchPermissions } = usePermissions(orgId);
 
 const route = useRoute();
 
@@ -440,17 +441,11 @@ const showDropDown = ref<boolean>(false);
 const showSearchModal = ref<boolean>(false);
 const showAiSettings = ref<boolean>(false);
 
-const { canOpenSettings, canSeeStats } = useSettingsAccess(orgId);
-const showSettingsNav = computed(() => isSettings.value && canOpenSettings.value);
-
 // Pages de paramètres listées pour ce membre ; la recherche des paramètres suit les mêmes règles.
-const isSettingsViewShown = (view: settingsView) =>
-    (view.route === STATS_SETTINGS_ROUTE ? canSeeStats.value && (todoEnabled.value || filesEnabled.value) : can(view.permission))
-    && (view.route !== 'OrgSettingsStorage' || filesEnabled.value);
-const canSeeSettingsRoute = (routeName: string) => {
-    const found = settingOfRoute(routeName);
-    return !!found && isSettingsViewShown(found.view);
-};
+const { canOpenSettings, nav: settingsNavGroups, canSeeRoute } = useSettingsNav(orgId);
+const showSettingsNav = computed(() => isSettings.value && canOpenSettings.value);
+const isSettingsSectionActive = (section: SettingsNavGroup['sections'][number]) =>
+    route.name === section.node.route || section.children.some(c => c.route === route.name);
 const settingsQuery = ref('');
 
 // Mêmes conditions que l'affichage du bouton « Rechercher » : branche
@@ -618,6 +613,8 @@ const onCategoriesChange = async () => {
 
 </script>
 <style scoped>
+.settings-group + .settings-group { margin-top: 0.75rem; }
+.settings-group-name { padding: 0 0.5rem 0.25rem; font-size: 0.75rem; font-weight: 600; color: var(--text2); }
 .settings-sub { display: block; width: 100%; padding: 0.3rem 0.5rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 500; text-transform: lowercase; letter-spacing: 0.025em; color: var(--text2); transition: background-color 0.2s, color 0.2s; }
 .settings-sub:hover { color: var(--text); background: color-mix(in srgb, var(--primary) 5%, transparent); }
 .settings-sub.is-active { color: var(--primary); }

@@ -2,6 +2,10 @@ import { computed, ref, watch, type Ref } from 'vue';
 import sfetch from '@/assets/utils/sfetch';
 import { usePermissions } from '@/composables/usePermissions';
 import type { Permission } from '@/config/permissions.config';
+import { todoEnabled, filesEnabled, aiEnabled, agendaEnabled, whiteboardEnabled } from '@/assets/var';
+import {
+    firstSettingsRoute, isSettingsNodeVisible, settingsNav, settingsNodeOf, type SettingsAccessContext,
+} from '@/views/OrgSpace/views/settings/settings';
 import type { StatsScopesResponse } from '@/views/OrgSpace/components/SpaceStats/statsTypes';
 
 /** Permissions qui ouvrent chacune un onglet des paramètres d'organisation. */
@@ -46,4 +50,34 @@ export function useSettingsAccess(orgId: Ref<string | undefined>) {
     const refreshStatsScopes = () => (orgId.value ? loadScopes(orgId.value, true) : Promise.resolve());
 
     return { statsScopes, canSeeStats, canOpenSettings, refreshStatsScopes };
+}
+
+/**
+ * Les pages de paramètres qu'un membre voit, selon le registre (views/settings/settings.ts) : ses permissions, les
+ * modules actifs et ses portées de statistiques. Partagé par la barre, la mise en page et la recherche.
+ */
+export function useSettingsNav(orgId: Ref<string | undefined>) {
+    const { can } = usePermissions(orgId);
+    const access = useSettingsAccess(orgId);
+
+    const ctx = computed<SettingsAccessContext>(() => ({
+        can,
+        canSeeStats: access.canSeeStats.value,
+        modules: {
+            todo: todoEnabled.value,
+            files: filesEnabled.value,
+            ai: aiEnabled.value,
+            agenda: agendaEnabled.value,
+            whiteboard: whiteboardEnabled.value,
+        },
+    }));
+
+    const nav = computed(() => settingsNav(ctx.value));
+    const canSeeRoute = (routeName: unknown) => {
+        const node = settingsNodeOf(routeName);
+        return !!node && isSettingsNodeVisible(node, ctx.value);
+    };
+    const firstRoute = computed(() => firstSettingsRoute(ctx.value));
+
+    return { ...access, ctx, nav, canSeeRoute, firstRoute };
 }
