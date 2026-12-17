@@ -138,10 +138,12 @@
                                     <span class="sr-only">{{ m.lockReason }}</span>
                                 </span>
 
+                                <!-- Animé seulement si Paramètres › Apparence › Animations est actif (et que l'OS ne demande pas moins de mouvement). -->
+                                <Transition name="member-menu" :css="animationsEnabled">
                                 <div
                                     v-if="openMenuId === m.member.id"
                                     class="member-menu"
-                                    :class="menuUp ? 'bottom-10' : 'top-10'"
+                                    :class="menuUp ? 'bottom-10 origin-bottom-right' : 'top-10 origin-top-right'"
                                     role="menu"
                                 >
                                     <template v-if="canManageRoles">
@@ -178,6 +180,7 @@
                                         </button>
                                     </template>
                                 </div>
+                                </Transition>
                             </div>
                         </li>
                     </ul>
@@ -222,6 +225,7 @@ import { useToast } from '@/composables/useToast';
 import { usePermissions } from '@/composables/usePermissions';
 import { useSettingsNav } from '@/composables/useSettingsAccess';
 import { toggleProfile } from '@/composables/useProfile';
+import useMotion from '@/composables/useMotion';
 import { getMemberLimit, memberLimitMessage } from '@/config/orgLimits';
 import { PERMISSION_KEYS, type Permission, type RoleData } from '@/config/permissions.config';
 import { startPendingRotations } from '@/services/keyRotationRunner';
@@ -233,6 +237,7 @@ const router = useRouter();
 const orgId = computed(() => openedOrg.value?.id);
 const { fetchRoles, can } = usePermissions(orgId);
 const { canSeeRoute } = useSettingsNav(orgId);
+const { animationsEnabled } = useMotion();
 
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 const formatDate = (d: string | Date) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -496,5 +501,17 @@ const kick = async () => {
     border: 1px solid var(--border-color);
     background: var(--bg);
     box-shadow: 0 18px 36px -10px rgba(0, 0, 0, 0.45);
+}
+/* Ouverture du menu : même mouvement que le sélecteur d'émojis, depuis le coin du bouton. */
+.member-menu-enter-active {
+    transition: opacity 160ms ease-out, transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+.member-menu-leave-active {
+    transition: opacity 120ms ease-in, transform 140ms ease-in;
+}
+.member-menu-enter-from,
+.member-menu-leave-to {
+    opacity: 0;
+    transform: scale(0.92);
 }
 </style>
