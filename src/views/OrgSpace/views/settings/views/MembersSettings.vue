@@ -55,15 +55,7 @@
                             <span class="ml-1.5 text-xs font-normal text-(--text2) tabular-nums">{{ countLabel }}</span>
                         </h2>
                         <div class="flex flex-col sm:flex-row gap-2">
-                            <label for="members-role-filter" class="sr-only">Filtrer par rôle</label>
-                            <select
-                                id="members-role-filter"
-                                v-model="roleFilter"
-                                class="h-9 rounded-xl border border-(--border-color) bg-(--bg) px-3 text-[13px] font-medium text-(--text) focus:outline-none focus:border-(--primary)"
-                            >
-                                <option value="">Tous les rôles</option>
-                                <option v-for="r in filterRoles" :key="r.id" :value="r.id">{{ roleLabel(r) }}</option>
-                            </select>
+                            <SelectMenu id="members-role-filter" v-model="roleFilter" :options="roleFilterOptions" aria-label="Filtrer par rôle" />
                             <div class="relative sm:w-72">
                                 <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-sm" />
                                 <label for="members-search" class="sr-only">Rechercher un membre</label>
@@ -218,6 +210,7 @@
 
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
 import { openedOrg, user } from '@/assets/var';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import sfetch from '@/assets/utils/sfetch';
@@ -286,7 +279,10 @@ const canKick = computed(() => iAmOwner.value || can('ORG_MEMBERS'));
 
 /** Rôles proposés : tous sauf OWNER, qui ne se donne pas ici. */
 const assignableRoles = computed(() => roles.value.filter(r => r.name !== 'OWNER').sort(byRank));
-const filterRoles = computed(() => [...roles.value].sort(byRank));
+const roleFilterOptions = computed(() => [
+    { value: '', label: 'Tous les rôles' },
+    ...[...roles.value].sort(byRank).map(r => ({ value: r.id, label: roleLabel(r) })),
+]);
 
 /** Raison pour laquelle on ne peut pas donner ou retirer ce rôle ; '' si on le peut (mêmes règles que setMemberRoles). */
 const roleBlock = (r: RoleData): string => {
