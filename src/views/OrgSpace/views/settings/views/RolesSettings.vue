@@ -1,660 +1,737 @@
 <template>
-  <div class="flex flex-col md:flex-row h-full w-full bg-(--bg) overflow-hidden relative">
-    
-    <!-- Colonne Gauche : Liste des Rôles (Sidebar) -->
-    <div data-setting="roles-list" class="w-full md:w-1/4 max-w-[320px] min-w-[280px] bg-(--bg2)/50 border-r border-(--border-color) flex flex-col h-full shrink-0">
-      
-      <!-- En-tête Sidebar avec Bouton Créer -->
-      <div class="p-6 border-b border-(--border-color) flex items-center justify-between shrink-0">
-        <div>
-          <h1 class="text-xl font-bold text-(--text)">Rôles</h1>
-          <p class="text-xs text-(--text2) mt-1">Gérez l'accès au workspace</p>
-        </div>
-        <button 
-          @click="showCreateModal = true"
-          class="primary !p-0 !w-8 !h-8 flex items-center justify-center shadow-sm"
-          title="Créer un nouveau rôle"
-        >
-          <i class="bi bi-plus-lg text-lg" />
-        </button>
-      </div>
 
-      <!-- Liste scrollable -->
-      <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-2 relative">
-        <!-- Loading global -->
-        <div v-if="loading && roles.length === 0" class="absolute inset-0 flex items-center justify-center">
-          <div class="w-6 h-6 border-2 border-(--primary)/30 border-t-(--primary) rounded-full animate-spin" />
-        </div>
+    <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
 
-        <div 
-          v-for="(role, index) in roles" 
-          :key="role.id"
-          draggable="true"
-          @dragstart="handleDragStart(index)"
-          @dragenter="handleDragEnter(index)"
-          @dragover.prevent
-          @drop="handleDrop(index)"
-          @dragend="handleDragEnd"
-          @click="selectRole(role)"
-          class="px-4 py-3 rounded-xl transition-all cursor-pointer flex items-center justify-between group border"
-          :class="[
-            selectedRoleId === role.id ? 'bg-(--primary)/10 border-(--primary)/20 shadow-sm' : 'border-transparent hover:bg-(--bg2)',
-            dragOverRoleIndex === index ? 'border-t-2 border-t-(--primary) bg-(--bg2)/50' : '',
-            draggedRoleIndex === index ? 'opacity-30' : ''
-          ]"
-        >
-          <div class="flex items-center gap-2">
-            <i class="bi bi-grip-vertical text-(--text2) opacity-30 group-hover:opacity-100 cursor-grab active:cursor-grabbing hidden sm:block" title="Glisser pour réorganiser" />
-            <!-- Pastille de couleur ronde -->
-            <div 
-              class="w-3 h-3 rounded-full shrink-0 shadow-inner"
-              :style="{ backgroundColor: role.color || '#6b7280' }"
-            />
-            <div class="flex flex-col pl-1">
-              <span class="font-bold text-sm flex items-center gap-2" :class="selectedRoleId === role.id ? 'text-(--primary)' : 'text-(--text)'">
-                {{ role.name }}
-                <span v-if="role.name === 'OWNER'" class="text-[9px] font-black bg-(--text)/5 px-1.5 py-0.5 rounded text-(--text2) uppercase tracking-wider border border-(--border-color)">
-                  Sys
-                </span>
-              </span>
-              <span class="text-xs text-(--text2) mt-0.5">{{ role.memberCount }} membre{{ (role.memberCount || 0) !== 1 ? 's' : '' }}</span>
-            </div>
-          </div>
-          <i class="bi bi-chevron-right text-xs transition-transform opacity-0 group-hover:opacity-100" :class="selectedRoleId === role.id ? 'opacity-100 translate-x-1 text-(--primary)' : 'text-(--text2)'" />
-        </div>
-      </div>
-    </div>
+        <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-    <!-- Colonne Droite : Configuration (Main Content) -->
-    <div data-setting="roles-permissions" class="flex-1 flex flex-col h-full bg-(--bg) relative overflow-hidden">
-      
-      <template v-if="selectedRole">
-        <!-- Header Rôle -->
-        <div class="px-8 py-6 border-b border-(--border-color) shrink-0 flex items-end justify-between bg-(--bg)/95 backdrop-blur-sm z-10">
-          <div>
-            <div class="flex items-center gap-3 mb-1">
-              <div class="w-4 h-4 rounded-full shadow-inner" :style="{ backgroundColor: selectedRole.color || '#6b7280' }" />
-              <h2 class="text-2xl font-black text-(--text)">{{ selectedRole.name }}</h2>
-            </div>
-            <p class="text-sm text-(--text2)">
-              Définissez ce que ce rôle peut faire dans l'organisation et, par défaut, dans les spaces.
-            </p>
+            <div class="mx-auto max-w-5xl space-y-6">
 
-            <!-- Deux niveaux : l'organisation, et ce qui vaut par défaut dans chaque space -->
-            <div class="flex flex-wrap items-center gap-3 mt-4">
-              <div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-(--bg2) border border-(--border-color)">
-                <button
-                  v-for="tab in SCOPE_TABS"
-                  :key="tab.id"
-                  @click="scopeTab = tab.id"
-                  class="px-3 py-1.5 rounded-md text-xs font-bold transition-colors flex items-center gap-1.5"
-                  :class="scopeTab === tab.id && !searchQuery ? 'bg-(--bg) text-(--text) shadow-sm' : 'text-(--text2) hover:text-(--text)'"
-                >
-                  <i :class="tab.icon" />
-                  {{ tab.label }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Barre de recherche -->
-            <div class="relative mt-3">
-              <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs" />
-              <input 
-                type="search" 
-                v-model="searchQuery"
-                placeholder="Rechercher une permission..."
-                class="pl-8 pr-4 py-2 bg-(--bg2) border border-(--border-color) rounded-lg text-sm text-(--text) outline-none focus:border-(--primary) w-64 transition-all placeholder-(--text2)/50"
-              />
-            </div>
-          </div>
-          
-          <div class="flex items-center gap-3">
-            <!-- Bouton Supprimer -->
-            <button 
-              v-if="selectedRole.name !== 'OWNER'"
-              @click="deleteRole(selectedRole)"
-              class="w-10 h-10 flex items-center justify-center text-red-400 bg-red-400/10 hover:bg-red-400/20 rounded-lg transition-colors"
-              title="Supprimer le rôle"
-            >
-              <i class="bi bi-trash" />
-            </button>
-          </div>
-        </div>
-
-        <!-- Scrollable Content -->
-        <div class="flex-1 overflow-y-auto p-8 relative bg-(--bg)">
-          
-          <!-- Loading state discret (overlay) lors de la re-sync -->
-          <div v-if="loading" class="absolute top-4 right-4 z-20">
-            <div class="w-4 h-4 border-2 border-(--primary)/30 border-t-(--primary) rounded-full animate-spin" />
-          </div>
-
-          <div class="max-w-3xl flex flex-col gap-10 pb-32">
-            <p v-if="scopeTab === 'space' && !searchQuery" class="text-xs text-(--text2) leading-relaxed bg-(--bg2)/60 border border-(--border-color) rounded-xl px-4 py-3 -mb-4">
-              <i class="bi bi-info-circle mr-1" />
-              Valeurs par défaut dans tous les spaces et à l'accueil de l'organisation.
-              Chaque space peut les redéfinir dans ses propres paramètres, onglet Permissions.
-            </p>
-            <template v-for="group in filteredPermissionGroups" :key="$p(group.name)">
-              <div v-if="group.keys.length > 0" class="flex flex-col gap-4">
-                
-                <h3 class="text-xs font-black uppercase tracking-widest text-(--primary) border-b border-(--border-color) pb-2">
-                  {{ $p(group.name) }}
-                </h3>
-                
-                <div class="flex flex-col gap-1">
-                  <div 
-                    v-for="permKey in group.keys" 
-                    :key="permKey" 
-                    @click="togglePermission(selectedRole.id, permKey as Permission)"
-                    class="flex items-center justify-between p-3 -mx-3 rounded-xl hover:bg-(--bg2)/50 transition-colors group/item cursor-pointer"
-                  >
-                    <div class="flex items-start gap-4">
-                      <div class="w-8 h-8 rounded-lg bg-(--bg2) flex items-center justify-center border border-(--border-color) text-(--text2) mt-0.5">
-                        <i :class="PERMISSION_REGISTRY[permKey as Permission].icon" />
-                      </div>
-                      <div class="flex flex-col">
-                        <span class="font-bold text-sm text-(--text)">{{ PERMISSION_REGISTRY[permKey as Permission].label }}</span>
-                        <span class="text-xs text-(--text2) mt-0.5 max-w-md leading-relaxed">
-                          {{ PERMISSION_REGISTRY[permKey as Permission].description }}
-                        </span>
-                      </div>
+                <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div>
+                        <h1 class="text-2xl font-bold text-(--text)">Rôles et permissions</h1>
+                        <p class="mt-2 text-sm text-(--text2)">Ce que chaque rôle peut faire dans {{ openedOrg?.name || "l'organisation" }} et, par défaut, dans ses espaces.</p>
                     </div>
-                    
-                    <!-- Switch Toggle -->
-                    <button 
-                      :disabled="isRoleLocked(selectedRole)"
-                      class="relative w-11 h-6 rounded-full transition-colors focus:outline-none shrink-0 border border-black/10 pointer-events-none"
-                      :class="[
-                        getPermissionValue(selectedRole.id, permKey as Permission) === 'ALLOW' ? 'bg-(--primary)' : 'bg-(--bg2)',
-                        isRoleLocked(selectedRole) ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
-                      ]"
+                    <button
+                        type="button"
+                        class="primary flex items-center justify-center gap-2 whitespace-nowrap self-start sm:self-auto disabled:opacity-50 disabled:cursor-not-allowed"
+                        :disabled="!!createBlock"
+                        :title="createBlock || undefined"
+                        @click="openCreate"
                     >
-                      <span 
-                        class="absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform shadow-sm"
-                        :class="getPermissionValue(selectedRole.id, permKey as Permission) === 'ALLOW' ? 'translate-x-5' : 'translate-x-0'"
-                      />
+                        <i class="bi" :class="createBlock ? 'bi-lock-fill' : 'bi-plus-lg'" />
+                        Créer un rôle
                     </button>
-                  </div>
                 </div>
 
-              </div>
+                <div class="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] items-start">
+
+                    <!-- ============ Liste, du rang le plus haut au plus bas ============ -->
+                    <section data-setting="roles-list" class="roles-card lg:sticky lg:top-0">
+                        <header class="roles-card-header">
+                            Rôles
+                            <span class="text-xs font-normal text-(--text2) tabular-nums">{{ roles.length || '' }}</span>
+                        </header>
+                        <p class="px-5 pt-3 pb-2 text-xs text-(--text2) leading-relaxed">
+                            Du plus haut au plus bas. On n'agit que sur les rôles en dessous du sien.
+                        </p>
+
+                        <div v-if="loading && !roles.length" class="px-5 py-6 text-sm text-(--text2)">Chargement…</div>
+
+                        <ul class="px-2 pb-2" @dragover.prevent>
+                            <li
+                                v-for="(role, index) in roles"
+                                :key="role.id"
+                                :draggable="canMove(role)"
+                                class="role-item"
+                                :class="{
+                                    'role-item-active': role.id === selectedRoleId,
+                                    'role-item-over': dragOverIndex === index && dragIndex !== index,
+                                    'opacity-40': dragIndex === index,
+                                }"
+                                @dragstart="onDragStart(index, $event)"
+                                @dragenter="canMove(role) && (dragOverIndex = index)"
+                                @drop="onDrop(index)"
+                                @dragend="dragIndex = dragOverIndex = null"
+                            >
+                                <button
+                                    type="button"
+                                    class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                                    :aria-current="role.id === selectedRoleId ? 'true' : undefined"
+                                    @click="selectRole(role.id)"
+                                >
+                                    <i
+                                        class="bi bi-grip-vertical text-(--text2) text-sm w-3 shrink-0"
+                                        :class="canMove(role) ? 'cursor-grab opacity-60' : 'opacity-0'"
+                                        :title="canMove(role) ? 'Glisser pour changer le rang' : undefined"
+                                        aria-hidden="true"
+                                    />
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: role.color || DEFAULT_COLOR }" />
+                                    <span class="text-sm font-medium text-(--text) truncate">{{ roleLabel(role) }}</span>
+                                </button>
+                                <span class="text-xs text-(--text2) tabular-nums shrink-0" :title="`${role.memberCount} membre${role.memberCount > 1 ? 's' : ''}`">{{ fmt(role.memberCount) }}</span>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <!-- ============ Rôle choisi ============ -->
+                    <div v-if="selectedRole && draft" class="space-y-6 min-w-0">
+
+                        <p v-if="roleLock" class="flex items-start gap-3 rounded-2xl border border-(--border-color) bg-(--bg2) px-5 py-4 text-sm text-(--text2)" role="status">
+                            <i class="bi bi-lock-fill mt-0.5" />
+                            <span>{{ roleLock }}</span>
+                        </p>
+
+                        <section data-setting="roles-identity" class="roles-card">
+                            <header class="roles-card-header">
+                                <span class="flex items-center gap-2.5 min-w-0">
+                                    <span class="w-3 h-3 rounded-full shrink-0" :style="{ backgroundColor: draft.color || DEFAULT_COLOR }" />
+                                    <span class="truncate">{{ isSystemRole(selectedRole) ? roleLabel(selectedRole) : (draft.name.trim() || roleLabel(selectedRole)) }}</span>
+                                    <span v-if="isSystemRole(selectedRole)" class="role-tag">Système</span>
+                                </span>
+                            </header>
+                            <dl>
+                                <div class="role-row">
+                                    <dt><label for="role-name">Nom</label></dt>
+                                    <dd class="flex-1 max-w-80">
+                                        <input
+                                            id="role-name"
+                                            v-model="draft.name"
+                                            type="text"
+                                            :maxlength="NAME_MAX"
+                                            :disabled="!!roleLock || isSystemRole(selectedRole)"
+                                            :title="isSystemRole(selectedRole) ? 'Le nom d\'un rôle système est fixe' : undefined"
+                                            class="w-full h-9 rounded-xl border bg-(--bg) px-3 text-sm text-(--text) focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                                            :class="nameError ? 'border-red-500' : 'border-(--border-color) focus:border-(--primary)'"
+                                            :aria-invalid="!!nameError"
+                                            aria-describedby="role-name-hint"
+                                        />
+                                        <p id="role-name-hint" class="mt-1.5 text-xs text-right" :class="nameError ? 'text-red-500' : 'text-(--text2)'">
+                                            {{ nameError || (isSystemRole(selectedRole) ? 'Nom fixe pour un rôle système' : `${draft.name.length} / ${NAME_MAX}`) }}
+                                        </p>
+                                    </dd>
+                                </div>
+                                <div class="role-row">
+                                    <dt>Couleur</dt>
+                                    <dd class="flex flex-wrap items-center justify-end gap-1.5">
+                                        <button
+                                            v-for="c in PRESET_COLORS"
+                                            :key="c"
+                                            type="button"
+                                            class="swatch"
+                                            :class="{ 'swatch-on': draft.color?.toLowerCase() === c }"
+                                            :style="{ backgroundColor: c }"
+                                            :disabled="!!roleLock"
+                                            :aria-label="`Couleur ${c}`"
+                                            :aria-pressed="draft.color?.toLowerCase() === c"
+                                            @click="draft.color = c"
+                                        />
+                                        <ColorWheelPicker v-if="!roleLock" v-model="colorModel" />
+                                    </dd>
+                                </div>
+                                <div class="role-row">
+                                    <dt>Membres</dt>
+                                    <dd class="flex items-center gap-3">
+                                        <span class="tabular-nums">{{ fmt(selectedRole.memberCount) }} membre{{ selectedRole.memberCount > 1 ? 's' : '' }}</span>
+                                        <button
+                                            v-if="selectedRole.memberCount > 0 && canSeeRoute('OrgSettingsMembers')"
+                                            type="button"
+                                            class="inline-flex items-center gap-1 text-[13px] font-medium text-(--primary) hover:underline underline-offset-2 cursor-pointer"
+                                            @click="router.push({ name: 'OrgSettingsMembers', query: { role: selectedRole.id } })"
+                                        >
+                                            Voir les membres
+                                            <i class="bi bi-arrow-right text-xs" />
+                                        </button>
+                                    </dd>
+                                </div>
+                            </dl>
+                        </section>
+
+                        <section data-setting="roles-permissions" class="roles-card">
+                            <header class="roles-card-header flex-wrap py-2.5">
+                                Permissions
+                                <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                                    <div class="scope-seg" role="tablist" aria-label="Niveau des permissions">
+                                        <button
+                                            v-for="tab in SCOPE_TABS"
+                                            :key="tab.id"
+                                            type="button"
+                                            role="tab"
+                                            :aria-selected="scopeTab === tab.id && !searchQuery"
+                                            :class="{ 'scope-seg-on': scopeTab === tab.id && !searchQuery }"
+                                            @click="scopeTab = tab.id; searchQuery = ''"
+                                        >
+                                            {{ tab.label }}
+                                        </button>
+                                    </div>
+                                    <div class="relative sm:w-56">
+                                        <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs" />
+                                        <label for="roles-perm-search" class="sr-only">Rechercher une permission</label>
+                                        <input
+                                            id="roles-perm-search"
+                                            v-model="searchQuery"
+                                            type="search"
+                                            placeholder="Rechercher une permission"
+                                            class="w-full h-8 bg-(--bg) border border-(--border-color) rounded-xl pl-8 pr-3 text-xs text-(--text) font-normal focus:outline-none focus:border-(--primary) placeholder:text-(--text2)"
+                                        />
+                                    </div>
+                                </div>
+                            </header>
+
+                            <!-- Les trois valeurs et leur règle de combinaison (DENY > ALLOW > INHERIT, resolvePermission.ts). -->
+                            <div class="px-5 py-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-(--text2) border-b border-(--border-color)">
+                                <span class="inline-flex items-center gap-1.5"><i class="bi bi-check-lg text-(--primary)" />Accordée</span>
+                                <span class="inline-flex items-center gap-1.5"><i class="bi bi-dash-lg" />Non accordée : un autre rôle du membre peut l'accorder</span>
+                                <span class="inline-flex items-center gap-1.5"><i class="bi bi-slash-circle text-red-500" />Interdite : l'emporte sur tous ses autres rôles</span>
+                            </div>
+                            <p v-if="scopeTab === 'space' && !searchQuery" class="px-5 pt-3 text-xs text-(--text2) leading-relaxed">
+                                Valeurs par défaut dans tous les espaces et à l'accueil. Chaque espace peut les redéfinir dans ses propres paramètres.
+                            </p>
+
+                            <template v-for="group in visibleGroups" :key="group.name">
+                                <h3 class="px-5 pt-4 pb-1.5 text-xs font-semibold text-(--text2)">{{ group.name }}</h3>
+                                <ul>
+                                    <li v-for="key in group.keys" :key="key" class="perm-row">
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-medium text-(--text)">{{ PERMISSION_REGISTRY[key].label }}</p>
+                                            <p class="mt-0.5 text-xs text-(--text2) leading-relaxed">{{ PERMISSION_REGISTRY[key].description }}</p>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            <i v-if="permLock(key)" class="bi bi-lock-fill text-xs text-(--text2) opacity-70" :title="permLock(key)" />
+                                            <div class="tri" role="radiogroup" :aria-label="PERMISSION_REGISTRY[key].label" :title="permLock(key) || undefined">
+                                                <button
+                                                    v-for="opt in TRI"
+                                                    :key="opt.value"
+                                                    type="button"
+                                                    role="radio"
+                                                    :aria-checked="draft.perms[key] === opt.value"
+                                                    :aria-label="opt.label"
+                                                    :title="permLock(key) ? undefined : opt.label"
+                                                    :disabled="!!roleLock || !!permLock(key)"
+                                                    :class="draft.perms[key] === opt.value ? opt.on : ''"
+                                                    @click="draft.perms[key] = opt.value"
+                                                >
+                                                    <i class="bi" :class="opt.icon" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </li>
+                                </ul>
+                            </template>
+                            <p v-if="!visibleGroups.length" class="px-5 py-8 text-center text-sm text-(--text2)">
+                                Aucune permission ne correspond à « {{ searchQuery }} ».
+                            </p>
+                            <div class="h-2" />
+                        </section>
+
+                        <!-- Suppression : refusée par l'API pour un rôle système ou de rang égal ou supérieur. -->
+                        <section data-setting="roles-delete" class="rounded-2xl border border-red-500/25 bg-red-500/5 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                            <div>
+                                <h2 class="text-sm font-bold text-red-500">Supprimer le rôle</h2>
+                                <p class="mt-1.5 text-[13px] text-(--text2) leading-relaxed">
+                                    <template v-if="deleteBlock">{{ deleteBlock }}</template>
+                                    <template v-else-if="selectedRole.memberCount">Les {{ fmt(selectedRole.memberCount) }} membre{{ selectedRole.memberCount > 1 ? 's' : '' }} qui l'ont le perdront, avec les permissions qu'il leur donnait.</template>
+                                    <template v-else>Aucun membre n'a ce rôle.</template>
+                                </p>
+                            </div>
+                            <button v-if="!deleteBlock" type="button" class="danger flex items-center justify-center gap-2 whitespace-nowrap" @click="roleToDelete = selectedRole">
+                                <i class="bi bi-trash-fill" />
+                                Supprimer
+                            </button>
+                            <button v-else type="button" class="danger flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                                <i class="bi bi-lock-fill" />
+                                Impossible
+                            </button>
+                        </section>
+                    </div>
+
+                    <p v-else-if="!loading" class="roles-card px-5 py-8 text-center text-sm text-(--text2)">Choisissez un rôle dans la liste.</p>
+                </div>
+
+            </div>
+        </main>
+
+        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="attention" @close="resetDraft" @save="save" />
+
+        <Popup :is-open="showCreate" @close="showCreate = false">
+            <template #title>Créer un rôle</template>
+            <div class="flex flex-col gap-5">
+                <div>
+                    <div class="flex items-baseline justify-between">
+                        <label for="new-role-name" class="text-sm font-medium text-(--text)">Nom</label>
+                        <span class="text-xs tabular-nums" :class="createError ? 'text-red-500' : 'text-(--text2)'">{{ newRole.name.length }} / {{ NAME_MAX }}</span>
+                    </div>
+                    <input
+                        id="new-role-name"
+                        ref="newNameInput"
+                        v-model="newRole.name"
+                        type="text"
+                        :maxlength="NAME_MAX"
+                        placeholder="Ex. Chef de chantier"
+                        class="mt-2 w-full h-10 rounded-xl border bg-(--bg) px-3 text-sm text-(--text) focus:outline-none"
+                        :class="createError ? 'border-red-500' : 'border-(--border-color) focus:border-(--primary)'"
+                        aria-describedby="new-role-hint"
+                        @keydown.enter="createRole"
+                    />
+                    <p id="new-role-hint" class="mt-2 text-xs" :class="createError ? 'text-red-500' : 'text-(--text2)'">
+                        {{ createError || 'Le rôle est créé sans permission, sous les rôles système. Vous le réglerez ensuite.' }}
+                    </p>
+                </div>
+                <div>
+                    <p class="text-sm font-medium text-(--text)">Couleur</p>
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                        <button
+                            v-for="c in PRESET_COLORS"
+                            :key="c"
+                            type="button"
+                            class="swatch"
+                            :class="{ 'swatch-on': newRole.color === c }"
+                            :style="{ backgroundColor: c }"
+                            :aria-label="`Couleur ${c}`"
+                            :aria-pressed="newRole.color === c"
+                            @click="newRole.color = c"
+                        />
+                        <ColorWheelPicker v-model="newRole.color" />
+                    </div>
+                </div>
+            </div>
+            <template #footer>
+                <button type="button" class="default" @click="showCreate = false">Annuler</button>
+                <button type="button" class="primary flex items-center gap-2" :disabled="!newRole.name.trim() || creating" @click="createRole">
+                    <i v-if="creating" class="bi bi-arrow-repeat animate-spin" />
+                    Créer
+                </button>
             </template>
-            
-            <div v-if="filteredPermissionGroups.every(g => g.keys.length === 0)" class="py-12 text-center">
-              <p class="text-(--text2) text-sm">Aucune permission ne correspond à "{{ searchQuery }}"</p>
-            </div>
-          </div>
-        </div>
+        </Popup>
 
-      </template>
-
-      <!-- État vide -->
-      <div v-else class="flex-1 flex flex-col items-center justify-center p-10 text-center relative z-0">
-        <div class="absolute inset-0 flex items-center justify-center opacity-[0.02] pointer-events-none">
-          <i class="bi bi-shield-lock" style="font-size: 20rem;" />
-        </div>
-        <div class="w-16 h-16 bg-(--bg2) border border-(--border-color) rounded-2xl flex items-center justify-center text-3xl mb-4 relative z-10">
-          <i class="bi bi-shield-check text-(--primary)" />
-        </div>
-        <h3 class="text-xl font-bold text-(--text) relative z-10">Gestion des rôles</h3>
-        <p class="text-sm text-(--text2) mt-2 max-w-sm relative z-10">
-          Sélectionnez un rôle à gauche pour régler ce qu'il peut faire dans l'organisation et, par défaut, dans les spaces.
-        </p>
-      </div>
+        <ConfirmDelete
+            :show="roleToDelete !== null"
+            item-type="le rôle"
+            :item-name="roleToDelete ? roleLabel(roleToDelete) : ''"
+            :loading="deleting"
+            @cancel="roleToDelete = null"
+            @confirm="deleteRole"
+        />
 
     </div>
-
-    <!-- Barre de Sauvegarde (Sticky Footer) Globale -->
-    <div 
-      class="absolute bottom-0 left-0 right-0 border-t border-(--border-color) bg-(--bg)/90 backdrop-blur-md p-4 flex items-center justify-between transition-transform duration-300 z-50 shadow-2xl"
-      :class="hasChanges ? 'translate-y-0' : 'translate-y-full opacity-0 pointer-events-none'"
-    >
-      <span class="text-sm font-semibold text-yellow-500 flex items-center gap-2 ml-6">
-        <i class="bi bi-exclamation-triangle-fill" />
-        Modifications non enregistrées
-      </span>
-      <div class="flex items-center gap-3 mr-6">
-        <button 
-          @click="resetChanges"
-          :disabled="isSaving"
-          class="px-4 py-2 text-sm font-semibold text-(--text2) hover:text-(--text) transition-colors"
-        >
-          Annuler
-        </button>
-        <button 
-          @click="saveDefaults"
-          :disabled="isSaving"
-          class="primary flex items-center gap-2 shadow-lg"
-        >
-          <div v-if="isSaving" class="w-4 h-4 border-2 border-(--text)/30 border-t-white rounded-full animate-spin" />
-          <span>Enregistrer les modifications</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Modal Création -->
-    <Popup 
-      :is-open="showCreateModal" 
-      @close="showCreateModal = false"
-    >
-      <template #title>Créer un rôle</template>
-      
-      <div class="flex flex-col gap-5">
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-(--text2) mb-2">Nom du rôle</label>
-          <input 
-            ref="nameInput"
-            v-model="newRole.name" 
-            type="text" 
-            class="w-full bg-(--bg2) border border-(--border-color) rounded-lg px-4 py-2.5 text-sm text-(--text) font-semibold outline-none focus:border-(--primary)"
-            placeholder="Ex: Designer, Externe..."
-          />
-        </div>
-        
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-(--text2) mb-2">Couleur</label>
-          <div class="flex items-center gap-3">
-            <!-- Selecteur natif stylisé via un wrapper -->
-            <div class="relative w-10 h-10 rounded-full overflow-hidden shrink-0 cursor-pointer shadow-inner border border-(--text)/10">
-              <input 
-                type="color" 
-                v-model="newRole.color" 
-                class="absolute -top-2 -left-2 w-16 h-16 cursor-pointer"
-              />
-            </div>
-            <input 
-              v-model="newRole.color" 
-              type="text" 
-              class="flex-1 bg-(--bg2) border border-(--border-color) rounded-lg px-4 py-2.5 text-sm text-(--text) uppercase font-mono outline-none focus:border-(--primary)"
-              placeholder="#3b82f6"
-            />
-          </div>
-          
-          <!-- Palettes prédéfinies -->
-          <div class="flex items-center gap-2 mt-3">
-            <button 
-              v-for="color in presetColors" 
-              :key="color"
-              @click="newRole.color = color"
-              class="w-6 h-6 rounded-full border border-black/20 hover:scale-110 transition-transform shadow-inner"
-              :style="{ backgroundColor: color }"
-              :class="newRole.color?.toLowerCase() === color ? 'ring-2 ring-white ring-offset-2 ring-offset-(--bg)' : ''"
-            />
-          </div>
-        </div>
-      </div>
-
-      <template #footer>
-        <button @click="showCreateModal = false" class="px-4 py-2 text-sm font-semibold text-(--text2) hover:text-(--text)">
-          Annuler
-        </button>
-        <button 
-          @click="createRole"
-          :disabled="!newRole.name || isSaving"
-          class="primary flex items-center gap-2"
-        >
-          <div v-if="isSaving" class="w-4 h-4 border-2 border-(--text)/30 border-t-white rounded-full animate-spin" />
-          Créer
-        </button>
-      </template>
-    </Popup>
-
-    <ConfirmDelete 
-      v-if="roleToDelete"
-      :show="showDeleteConfirm"
-      item-type="le rôle"
-      :item-name="roleToDelete.name"
-      :loading="isDeletingRole"
-      @cancel="showDeleteConfirm = false; roleToDelete = null"
-      @confirm="executeDeleteRole"
-    />
-
-  </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
-import { usePermissions } from '@/composables/usePermissions';
-import { openedOrg } from '@/assets/var';
-import { useToast } from '@/composables/useToast';
+
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
-import { PERMISSION_REGISTRY, permissionGroupsFor, type Permission, type PermissionScope, type PermissionValue, type RoleData } from '@/config/permissions.config';
+import { useToast } from '@/composables/useToast';
+import { usePermissions } from '@/composables/usePermissions';
+import { useSettingsNav } from '@/composables/useSettingsAccess';
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import useWSocket from '@/composables/useWSocket';
+import { PERMISSION_KEYS, PERMISSION_REGISTRY, permissionGroupsFor, type Permission, type PermissionScope, type PermissionValue, type RoleData } from '@/config/permissions.config';
 import Popup from '@/components/Popup.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import ColorWheelPicker from '@/components/common/ColorWheelPicker.vue';
+import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import { isSystemRole, memberRank, roleLabel } from '../roleRank';
 
 const toast = useToast();
+const router = useRouter();
 const orgId = computed(() => openedOrg.value?.id);
-const { fetchRoles, invalidateRolesCache, invalidateCache, fetchPermissions } = usePermissions(orgId);
+const { fetchRoles, invalidateRolesCache, invalidateCache, fetchPermissions, can } = usePermissions(orgId);
+const { canSeeRoute } = useSettingsNav(orgId);
 
-const loading = ref(true);
-const isSaving = ref(false);
-const roles = ref<RoleData[]>([]);
-const selectedRoleId = ref<string | null>(null);
-
-const showDeleteConfirm = ref(false);
-const isDeletingRole = ref(false);
-const roleToDelete = ref<RoleData | null>(null);
-
-const showCreateModal = ref(false);
-const nameInput = ref<HTMLInputElement | null>(null);
-
-watch(showCreateModal, (val) => {
-  if (val) {
-    nextTick(() => {
-      nameInput.value?.focus();
-    });
-  }
-});
-const presetColors = ['#94a3b8', '#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#d946ef', '#f43f5e'];
-const newRole = ref({ name: '', color: presetColors[0] });
-const searchQuery = ref('');
-
-// Drag and drop state
-const draggedRoleIndex = ref<number | null>(null);
-const dragOverRoleIndex = ref<number | null>(null);
-
-const handleDragStart = (index: number) => {
-  draggedRoleIndex.value = index;
-};
-
-const handleDragEnter = (index: number) => {
-  if (draggedRoleIndex.value !== null && draggedRoleIndex.value !== index) {
-    dragOverRoleIndex.value = index;
-  }
-};
-
-const handleDrop = async (index: number) => {
-  if (draggedRoleIndex.value === null || draggedRoleIndex.value === index) {
-    handleDragEnd();
-    return;
-  }
-  
-  const draggedIndex = draggedRoleIndex.value;
-  const newRoles = [...roles.value];
-  const [removed] = newRoles.splice(draggedIndex, 1);
-  if (!removed) return;
-  newRoles.splice(index, 0, removed);
-  roles.value = newRoles;
-
-  handleDragEnd();
-
-  try {
-    await sfetch(`/api/orgs/${orgId.value}/roles/reorder`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        roleIds: roles.value.map(r => r.id)
-      })
-    });
-    toast.show('Hiérarchie mise à jour', 'success');
-  } catch (err) {
-    console.error(err);
-    toast.show("Erreur lors de la sauvegarde de l'ordre", 'error');
-    await fetchRoles();
-  }
-};
-
-const handleDragEnd = () => {
-  draggedRoleIndex.value = null;
-  dragOverRoleIndex.value = null;
-};
-
-// État local des permissions par défaut
-const localPerms = ref<Record<string, Record<string, PermissionValue>>>({});
-const originalPerms = ref<Record<string, Record<string, PermissionValue>>>({});
-
-// Deux niveaux, deux onglets : l'organisation, et les valeurs par défaut des spaces.
-const SCOPE_TABS: Array<{ id: PermissionScope; label: string; icon: string }> = [
-  { id: 'org', label: 'Organisation', icon: 'bi bi-building' },
-  { id: 'space', label: 'Dans les spaces', icon: 'bi bi-grid' },
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+/** createRoleSchema / updateRoleSchema : 1 à 32 caractères, couleur en #rrggbb. */
+const NAME_MAX = 32;
+const DEFAULT_COLOR = '#6b7280';
+const PRESET_COLORS = ['#94a3b8', '#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#d946ef', '#f43f5e'];
+const SCOPE_TABS: Array<{ id: PermissionScope; label: string }> = [
+    { id: 'org', label: 'Organisation' },
+    { id: 'space', label: 'Dans les espaces' },
 ];
-const scopeTab = ref<PermissionScope>('org');
-const groupsByScope = { org: permissionGroupsFor('org'), space: permissionGroupsFor('space') };
+const TRI: Array<{ value: PermissionValue; label: string; icon: string; on: string }> = [
+    { value: 'INHERIT', label: 'Non accordée', icon: 'bi-dash-lg', on: 'tri-on' },
+    { value: 'ALLOW', label: 'Accordée', icon: 'bi-check-lg', on: 'tri-on tri-allow' },
+    { value: 'DENY', label: 'Interdite', icon: 'bi-slash-circle', on: 'tri-on tri-deny' },
+];
 
-let socketRef: any = null;
+// ---------- Chargement ----------
 
-onMounted(async () => {
-  await loadData();
-  
-  // Setup WebSocket listening
-  const socketRefObj = await useWSocket();
-  if (socketRefObj.value) {
-    socketRef = socketRefObj.value;
-    socketRef.on('roles:updated', handleRolesUpdated);
-  }
-});
+const roles = ref<RoleData[]>([]);
+const loading = ref(true);
+const selectedRoleId = ref<string | null>(null);
+const selectedRole = computed(() => roles.value.find(r => r.id === selectedRoleId.value));
 
-onUnmounted(() => {
-  if (socketRef) {
-    socketRef.off('roles:updated', handleRolesUpdated);
-  }
-});
-
-const handleRolesUpdated = async () => {
-  invalidateCache();
-  invalidateRolesCache();
-  await fetchPermissions();
-  // Ne pas écraser les modifications locales en cours si possible,
-  // mais pour faire simple et sûr : on recharge tout discrètement.
-  if (!hasChanges.value) {
-    loadData(true);
-  }
-};
-
-async function loadData(silent = false) {
-  if (!orgId.value) return;
-  if (!silent) loading.value = true;
-  
-  try {
-    invalidateRolesCache();
-    const data = await fetchRoles();
-    roles.value = data;
-    
-    // Initialiser l'état local
-    const perms: Record<string, Record<string, PermissionValue>> = {};
-    for (const role of data) {
-      perms[role.id] = {};
-      // Initialize all to DENY first
-      for (const k of Object.keys(PERMISSION_REGISTRY)) {
-        perms[role.id]![k] = 'DENY';
-      }
-      // Apply actual values
-      for (const p of role.permissions) {
-        perms[role.id]![p.permission] = p.value;
-      }
+async function loadRoles() {
+    if (!orgId.value) return;
+    try {
+        invalidateRolesCache();
+        roles.value = await fetchRoles();
+        if (!roles.value.some(r => r.id === selectedRoleId.value)) selectedRoleId.value = roles.value[0]?.id ?? null;
+        if (!hasChanges.value) resetDraft();
+    } catch (err) {
+        console.error(err);
+        toast.show('Les rôles n\'ont pas pu être chargés.', 'error');
+    } finally {
+        loading.value = false;
     }
-    
-    // Si on a des changements locaux, on ne les écrase pas lors d'un push websocket
-    // sauf si c'est le chargement initial
-    if (!silent || !hasChanges.value) {
-      localPerms.value = JSON.parse(JSON.stringify(perms));
-      originalPerms.value = JSON.parse(JSON.stringify(perms));
-    } else {
-      // Mettre à jour seulement l'original pour le diff futur
-      originalPerms.value = JSON.parse(JSON.stringify(perms));
-    }
-    
-    if (roles.value.length > 0 && !selectedRoleId.value) {
-      selectedRoleId.value = roles.value[0]?.id || null;
-    }
-
-  } catch (err) {
-    console.error(err);
-    if (!silent) toast.show('Erreur de chargement', 'error');
-  } finally {
-    loading.value = false;
-  }
 }
 
-const selectedRole = computed(() => roles.value.find((r: RoleData) => r.id === selectedRoleId.value));
-
-function selectRole(role: RoleData) {
-  if (hasChanges.value) {
-    toast.show('Veuillez enregistrer ou annuler vos modifications avant de changer de rôle.', 'error');
-    return;
-  }
-  selectedRoleId.value = role.id;
-  searchQuery.value = ''; // Reset search on role change
-}
-
-const filteredPermissionGroups = computed(() => {
-  if (!searchQuery.value) return groupsByScope[scopeTab.value];
-
-  // La recherche couvre les deux niveaux : on ne sait pas toujours où se range une permission.
-  const query = searchQuery.value.toLowerCase();
-  const prefix = (scope: PermissionScope, name: string) => scope === 'space' ? `Spaces · ${name}` : name;
-
-  return (['org', 'space'] as const).flatMap(scope => groupsByScope[scope].map(group => ({
-    ...group,
-    name: prefix(scope, group.name),
-    keys: group.keys.filter(key => {
-      const meta = PERMISSION_REGISTRY[key];
-      return meta.label.toLowerCase().includes(query) || meta.description.toLowerCase().includes(query);
-    }),
-  })));
-});
-
-const hasChanges = computed(() => {
-  return JSON.stringify(localPerms.value) !== JSON.stringify(originalPerms.value);
-});
-
-function resetChanges() {
-  localPerms.value = JSON.parse(JSON.stringify(originalPerms.value));
-}
-
-// Empêcher la modification de OWNER
-function isRoleLocked(role: RoleData): boolean {
-  return role.name === 'OWNER'; 
-}
-
-function getPermissionValue(roleId: string, perm: Permission): PermissionValue {
-  const role = roles.value.find((r: RoleData) => r.id === roleId);
-  if (role && role.name === 'OWNER') return 'ALLOW';
-  return localPerms.value[roleId]?.[perm] || 'DENY';
-}
-
-function togglePermission(roleId: string, perm: Permission) {
-  if (!localPerms.value[roleId]) return;
-  const current = localPerms.value[roleId][perm];
-  localPerms.value[roleId][perm] = current === 'ALLOW' ? 'DENY' : 'ALLOW';
-}
-
-async function saveDefaults() {
-  if (!orgId.value) return;
-  isSaving.value = true;
-  try {
-    for (const role of roles.value) {
-      const current = localPerms.value[role.id];
-      const original = originalPerms.value[role.id];
-      if (!current || !original) continue;
-
-      const diff: Record<string, PermissionValue> = {};
-      let changed = false;
-      for (const [k, v] of Object.entries(current)) {
-        if (v !== original[k]) {
-          diff[k] = v as PermissionValue;
-          changed = true;
-        }
-      }
-
-      if (changed) {
-        await sfetch(`/api/orgs/${orgId.value}/roles/${role.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ permissions: diff }),
-        });
-      }
-    }
-    
-    toast.show('Modifications enregistrées', 'success');
-    await loadData(true);
-    
-    // Invalidate local cache explicitly just in case WebSocket is slow
+let socket: any = null;
+const onRolesUpdated = async () => {
     invalidateCache();
     await fetchPermissions();
+    // Une modification en cours n'est pas écrasée : la liste se met à jour, le brouillon reste.
+    await loadRoles();
+};
+onMounted(async () => {
+    await loadRoles();
+    const s = await useWSocket();
+    socket = s.value;
+    socket?.on('roles:updated', onRolesUpdated);
+});
+onUnmounted(() => socket?.off('roles:updated', onRolesUpdated));
 
-  } catch (err) {
-    toast.show('Erreur lors de la sauvegarde', 'error');
-  } finally {
-    isSaving.value = false;
-  }
+// ---------- Droits (mêmes règles que roleService dans l'API) ----------
+
+const iAmOwner = computed(() => !!user.value?.id && user.value.id === openedOrg.value?.ownerId);
+const me = computed(() => openedOrg.value?.members?.find(m => m.userId === user.value?.id));
+const myRank = computed(() => (iAmOwner.value ? Infinity : memberRank(me.value, roles.value)));
+/** Un rôle créé arrive en position 20 (createRole) : il faut être au-dessus pour le créer. */
+const createBlock = computed(() => (!iAmOwner.value && myRank.value <= 20 ? 'Votre rang ne permet pas de créer un rôle' : ''));
+
+const roleLock = computed(() => {
+    const r = selectedRole.value;
+    if (!r) return '';
+    if (r.name === 'OWNER') return 'Le rôle Propriétaire a toutes les permissions et ne se modifie pas.';
+    if (!iAmOwner.value && r.position >= myRank.value) return 'Ce rôle est de rang égal ou supérieur au vôtre : vous pouvez le consulter, pas le modifier.';
+    return '';
+});
+/** Un délégué ne change pas une permission qu'il ne détient pas (updateRole, audit QA6). */
+const permLock = (key: Permission) => (!roleLock.value && !iAmOwner.value && !can(key) ? "Vous n'avez pas cette permission : vous ne pouvez pas la changer" : '');
+const deleteBlock = computed(() => {
+    const r = selectedRole.value;
+    if (!r) return '';
+    if (isSystemRole(r)) return 'Les rôles système ne se suppriment pas.';
+    if (!iAmOwner.value && r.position >= myRank.value) return 'Ce rôle est de rang égal ou supérieur au vôtre.';
+    return '';
+});
+/** Les rôles système gardent leur place ; un délégué ne déplace que les rôles sous le sien (reorderRoles). */
+const canMove = (r: RoleData) => !isSystemRole(r) && (iAmOwner.value || r.position < myRank.value);
+
+// ---------- Brouillon du rôle choisi ----------
+
+type Draft = { name: string; color: string | null; perms: Record<Permission, PermissionValue> };
+const draft = ref<Draft | null>(null);
+const original = ref<Draft | null>(null);
+
+const draftOf = (r: RoleData): Draft => {
+    const perms = Object.fromEntries(PERMISSION_KEYS.map(k => [k, r.name === 'OWNER' ? 'ALLOW' : 'INHERIT'])) as Record<Permission, PermissionValue>;
+    if (r.name !== 'OWNER') for (const p of r.permissions) if (p.permission in perms) perms[p.permission as Permission] = p.value;
+    return { name: r.name, color: r.color, perms };
+};
+function resetDraft() {
+    const r = selectedRole.value;
+    original.value = r ? draftOf(r) : null;
+    draft.value = r ? draftOf(r) : null;
 }
 
-async function createRole() {
-  if (!orgId.value || !newRole.value.name) return;
-  isSaving.value = true;
-  const roleName = newRole.value.name; // Sauvegarder le nom car on va réinitialiser
-  
-  try {
-    const res = await sfetch(`/api/orgs/${orgId.value}/roles`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: roleName,
-        color: newRole.value.color || undefined,
-      }),
-    });
-    
-    if (!res.ok) throw new Error();
-    
-    const createdRoleData = await res.json(); // Le backend retourne le rôle créé
-    
-    toast.show('Rôle créé', 'success');
-    showCreateModal.value = false;
-    newRole.value = { name: '', color: presetColors[0] };
-    
-    // Assigner l'ID directement pour que l'UI soit instantanée
-    selectedRoleId.value = createdRoleData.id;
-    
-    // Recharger la liste
-    await loadData(true);
-
-  } catch (err) {
-    toast.show('Erreur de création', 'error');
-  } finally {
-    isSaving.value = false;
-  }
-}
-
-function deleteRole(role: RoleData) {
-  if (!orgId.value) return;
-  roleToDelete.value = role;
-  showDeleteConfirm.value = true;
-}
-
-async function executeDeleteRole() {
-  if (!roleToDelete.value || !orgId.value) return;
-  isDeletingRole.value = true;
-  try {
-    const res = await sfetch(`/api/orgs/${orgId.value}/roles/${roleToDelete.value.id}`, {
-      method: 'DELETE',
-    });
-    if (!res.ok) throw new Error();
-    toast.show('Rôle supprimé', 'success');
-    
-    if (selectedRoleId.value === roleToDelete.value.id) {
-      selectedRoleId.value = null;
-    }
-    
-    // Le websocket s'occupera de recharger la liste,
-    // mais on force localement pour l'UI instantanée
-    await loadData(true);
-    showDeleteConfirm.value = false;
-    roleToDelete.value = null;
-  } catch (err) {
-    toast.show('Erreur de suppression', 'error');
-  } finally {
-    isDeletingRole.value = false;
-  }
-}
-
-onBeforeRouteLeave((_to, _from, next) => {
-  if (hasChanges.value) {
-    toast.show('Veuillez enregistrer ou annuler vos modifications avant de quitter.', 'error');
-    next(false);
-  } else {
-    next();
-  }
+const changedPerms = computed(() => {
+    if (!draft.value || !original.value) return {};
+    return Object.fromEntries(PERMISSION_KEYS.filter(k => draft.value!.perms[k] !== original.value!.perms[k]).map(k => [k, draft.value!.perms[k]]));
+});
+const hasChanges = computed(() => !!draft.value && !!original.value && (
+    draft.value.name !== original.value.name || draft.value.color !== original.value.color || Object.keys(changedPerms.value).length > 0
+));
+const nameError = computed(() => {
+    if (!draft.value || !selectedRole.value || isSystemRole(selectedRole.value)) return '';
+    const name = draft.value.name.trim();
+    if (!name) return 'Le nom ne peut pas être vide';
+    if (roles.value.some(r => r.id !== selectedRoleId.value && r.name === name)) return 'Un autre rôle porte déjà ce nom';
+    return '';
+});
+const colorModel = computed({
+    get: () => draft.value?.color || DEFAULT_COLOR,
+    set: (c: string) => { if (draft.value) draft.value.color = c.toLowerCase(); },
 });
 
+const { attention } = useUnsavedChanges(hasChanges);
+function selectRole(id: string) {
+    if (id === selectedRoleId.value) return;
+    // Changer de rôle perdrait le brouillon : la barre d'enregistrement secoue, comme en quittant la page.
+    if (hasChanges.value) { attention.value++; return; }
+    selectedRoleId.value = id;
+    searchQuery.value = '';
+    resetDraft();
+}
+
+// ---------- Permissions affichées ----------
+
+const scopeTab = ref<PermissionScope>('org');
+const searchQuery = ref('');
+const groupsByScope = { org: permissionGroupsFor('org'), space: permissionGroupsFor('space') };
+const visibleGroups = computed(() => {
+    const q = searchQuery.value.trim().toLowerCase();
+    if (!q) return groupsByScope[scopeTab.value];
+    // La recherche couvre les deux niveaux : on ne sait pas toujours où se range une permission.
+    return (['org', 'space'] as const).flatMap(scope => groupsByScope[scope].map(g => ({
+        ...g,
+        name: scope === 'space' ? `Dans les espaces · ${g.name}` : g.name,
+        keys: g.keys.filter(k => `${PERMISSION_REGISTRY[k].label} ${PERMISSION_REGISTRY[k].description}`.toLowerCase().includes(q)),
+    }))).filter(g => g.keys.length);
+});
+
+// ---------- Enregistrement ----------
+
+const saving = ref(false);
+const refusedLabels = (data: { permissions?: string[] }) => (data.permissions ?? []).map(k => PERMISSION_REGISTRY[k as Permission]?.label ?? k).join(', ');
+
+async function save() {
+    const r = selectedRole.value;
+    if (!r || !draft.value || !original.value || nameError.value) {
+        if (nameError.value) attention.value++;
+        return;
+    }
+    const body: Record<string, unknown> = {};
+    if (draft.value.name.trim() !== original.value.name) body.name = draft.value.name.trim();
+    if (draft.value.color !== original.value.color) body.color = draft.value.color;
+    if (Object.keys(changedPerms.value).length) body.permissions = changedPerms.value;
+
+    saving.value = true;
+    try {
+        const res = await sfetch(`/api/orgs/${orgId.value}/roles/${r.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const refused = refusedLabels(data);
+            toast.show(refused ? `${data.error} : ${refused}.` : (data.error || 'Les modifications n\'ont pas pu être enregistrées.'), 'error', 6000);
+            return;
+        }
+        toast.show('Rôle enregistré.', 'success');
+        original.value = JSON.parse(JSON.stringify(draft.value));
+        if (body.name) draft.value.name = original.value!.name = body.name as string;
+        invalidateCache();
+        await fetchPermissions();
+        await loadRoles();
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
+    } finally {
+        saving.value = false;
+    }
+}
+
+// ---------- Ordre ----------
+
+const dragIndex = ref<number | null>(null);
+const dragOverIndex = ref<number | null>(null);
+function onDragStart(index: number, e: DragEvent) {
+    if (!canMove(roles.value[index]!)) { e.preventDefault(); return; }
+    dragIndex.value = index;
+}
+async function onDrop(index: number) {
+    const from = dragIndex.value;
+    dragIndex.value = dragOverIndex.value = null;
+    if (from === null || from === index || !canMove(roles.value[index]!)) return;
+    const next = [...roles.value];
+    const [moved] = next.splice(from, 1);
+    next.splice(index, 0, moved!);
+    roles.value = next;
+    try {
+        const res = await sfetch(`/api/orgs/${orgId.value}/roles/reorder`, { method: 'PUT', body: JSON.stringify({ roleIds: next.map(r => r.id) }) });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            toast.show(data.error || 'L\'ordre n\'a pas pu être changé.', 'error');
+        } else {
+            toast.show('Ordre des rôles enregistré.', 'success');
+        }
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
+    }
+    // Les positions réelles viennent de l'API (un délégué ne fait que permuter les rôles sous le sien).
+    await loadRoles();
+}
+
+// ---------- Création ----------
+
+const showCreate = ref(false);
+const creating = ref(false);
+const createError = ref('');
+const newNameInput = ref<HTMLInputElement | null>(null);
+const newRole = ref({ name: '', color: PRESET_COLORS[7]! });
+watch(() => newRole.value.name, () => { createError.value = ''; });
+
+function openCreate() {
+    newRole.value = { name: '', color: PRESET_COLORS[7]! };
+    createError.value = '';
+    showCreate.value = true;
+    void nextTick(() => newNameInput.value?.focus());
+}
+async function createRole() {
+    const name = newRole.value.name.trim();
+    if (!name || creating.value) return;
+    if (roles.value.some(r => r.name === name)) { createError.value = 'Un rôle porte déjà ce nom'; return; }
+    if (hasChanges.value) { attention.value++; return; }
+    creating.value = true;
+    try {
+        const res = await sfetch(`/api/orgs/${orgId.value}/roles`, { method: 'POST', body: JSON.stringify({ name, color: newRole.value.color.toLowerCase() }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { createError.value = data.error || 'Le rôle n\'a pas pu être créé.'; return; }
+        showCreate.value = false;
+        toast.show(`Rôle « ${name} » créé.`, 'success');
+        selectedRoleId.value = data.id;
+        await loadRoles();
+        resetDraft();
+    } catch {
+        createError.value = 'Erreur de connexion.';
+    } finally {
+        creating.value = false;
+    }
+}
+
+// ---------- Suppression ----------
+
+const roleToDelete = ref<RoleData | null>(null);
+const deleting = ref(false);
+async function deleteRole() {
+    const r = roleToDelete.value;
+    if (!r) return;
+    deleting.value = true;
+    try {
+        const res = await sfetch(`/api/orgs/${orgId.value}/roles/${r.id}`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            toast.show(data.error || 'Le rôle n\'a pas pu être supprimé.', 'error');
+            return;
+        }
+        toast.show(`Rôle « ${roleLabel(r)} » supprimé.`, 'success');
+        if (selectedRoleId.value === r.id) { selectedRoleId.value = null; draft.value = original.value = null; }
+        await loadRoles();
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
+    } finally {
+        deleting.value = false;
+        roleToDelete.value = null;
+    }
+}
 </script>
+
+<style scoped>
+/* Même surface que les cartes du Profil, des Modules, des Membres et des Invitations (dash-card de l'accueil). */
+.roles-card {
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    background: var(--bg2);
+    overflow: hidden;
+}
+.roles-card-header {
+    min-height: 3rem;
+    padding: 0 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.role-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.75rem 0 0.5rem;
+    border-radius: 0.625rem;
+    border-top: 2px solid transparent;
+    transition: background-color 150ms;
+}
+.role-item:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.role-item-active,
+.role-item-active:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.role-item-over { border-top-color: var(--primary); }
+.role-tag {
+    flex: none;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    color: var(--text2);
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.role-row {
+    min-height: 3rem;
+    padding: 0.625rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.875rem;
+}
+.role-row + .role-row { border-top: 1px solid var(--border-color); }
+.role-row dt { color: var(--text2); flex-shrink: 0; }
+.role-row dd { font-weight: 500; }
+.swatch {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    border: 1px solid rgb(0 0 0 / 0.15);
+    cursor: pointer;
+    transition: transform 150ms;
+}
+.swatch:hover:not(:disabled) { transform: scale(1.1); }
+.swatch:disabled { opacity: 0.5; cursor: not-allowed; }
+.swatch-on { box-shadow: 0 0 0 2px var(--bg2), 0 0 0 4px var(--text); }
+.scope-seg {
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+}
+.scope-seg button {
+    flex: 1;
+    height: 1.75rem;
+    padding: 0 0.75rem;
+    border-radius: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text2);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.scope-seg button:hover { color: var(--text); }
+.scope-seg .scope-seg-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.perm-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1.25rem;
+}
+.perm-row + .perm-row { border-top: 1px solid var(--border-color); }
+/* Trois valeurs côte à côte : non accordée, accordée, interdite. */
+.tri {
+    display: inline-flex;
+    padding: 0.125rem;
+    gap: 0.125rem;
+    border-radius: 0.625rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+}
+.tri button {
+    width: 2rem;
+    height: 1.625rem;
+    border-radius: 0.5rem;
+    display: grid;
+    place-items: center;
+    font-size: 0.8125rem;
+    color: var(--text2);
+    cursor: pointer;
+    transition: background-color 150ms, color 150ms;
+}
+.tri button:hover:not(:disabled) { color: var(--text); }
+.tri button:disabled { cursor: not-allowed; }
+.tri button:disabled:not(.tri-on) { opacity: 0.4; }
+.tri .tri-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.tri .tri-allow { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); }
+.tri .tri-deny { background: rgb(239 68 68 / 0.14); color: #ef4444; }
+</style>

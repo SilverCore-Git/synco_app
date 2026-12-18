@@ -75,7 +75,9 @@ const settingEntries: SettingsSearchEntry[] = [
 
     // Rôles
     { id: 'roles-list', label: 'Liste des rôles', route: 'OrgSettingsRoles', keywords: ['créer un rôle', 'nouveau rôle', 'ordre', 'hiérarchie'] },
-    { id: 'roles-permissions', label: "Permissions d'un rôle", route: 'OrgSettingsRoles', keywords: ['droits', 'autorisations', 'accès', 'couleur'] },
+    { id: 'roles-identity', label: "Nom et couleur d'un rôle", route: 'OrgSettingsRoles', keywords: ['renommer', 'couleur', 'membres du rôle'] },
+    { id: 'roles-permissions', label: "Permissions d'un rôle", route: 'OrgSettingsRoles', keywords: ['droits', 'autorisations', 'accès', 'interdire', 'refuser'] },
+    { id: 'roles-delete', label: 'Supprimer un rôle', route: 'OrgSettingsRoles', keywords: ['effacer', 'retirer un rôle'] },
 
     // Stockage
     { id: 'storage-usage', label: 'Stockage utilisé', route: 'OrgSettingsStorage', keywords: ['quota', 'espace disque', 'capacité'] },
