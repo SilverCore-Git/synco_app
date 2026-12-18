@@ -14,11 +14,11 @@
                     <button
                         type="button"
                         class="primary flex items-center justify-center gap-2 whitespace-nowrap self-start sm:self-auto disabled:opacity-50 disabled:cursor-not-allowed"
-                        :disabled="!!createBlock"
+                        :disabled="!!createBlock || creating"
                         :title="createBlock || undefined"
-                        @click="openCreate"
+                        @click="createRole"
                     >
-                        <i class="bi" :class="createBlock ? 'bi-lock-fill' : 'bi-plus-lg'" />
+                        <i class="bi" :class="createBlock ? 'bi-lock-fill' : creating ? 'bi-arrow-repeat animate-spin' : 'bi-plus-lg'" />
                         Créer un rôle
                     </button>
                 </div>
@@ -95,6 +95,7 @@
                                     <dd class="flex-1 max-w-80">
                                         <input
                                             id="role-name"
+                                            ref="nameInput"
                                             v-model="draft.name"
                                             type="text"
                                             :maxlength="NAME_MAX"
@@ -252,56 +253,6 @@
 
         <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="attention" @close="resetDraft" @save="save" />
 
-        <Popup :is-open="showCreate" @close="showCreate = false">
-            <template #title>Créer un rôle</template>
-            <div class="flex flex-col gap-5">
-                <div>
-                    <div class="flex items-baseline justify-between">
-                        <label for="new-role-name" class="text-sm font-medium text-(--text)">Nom</label>
-                        <span class="text-xs tabular-nums" :class="createError ? 'text-red-500' : 'text-(--text2)'">{{ newRole.name.length }} / {{ NAME_MAX }}</span>
-                    </div>
-                    <input
-                        id="new-role-name"
-                        ref="newNameInput"
-                        v-model="newRole.name"
-                        type="text"
-                        :maxlength="NAME_MAX"
-                        placeholder="Ex. Chef de chantier"
-                        class="mt-2 w-full h-10 rounded-xl border bg-(--bg) px-3 text-sm text-(--text) focus:outline-none"
-                        :class="createError ? 'border-red-500' : 'border-(--border-color) focus:border-(--primary)'"
-                        aria-describedby="new-role-hint"
-                        @keydown.enter="createRole"
-                    />
-                    <p id="new-role-hint" class="mt-2 text-xs" :class="createError ? 'text-red-500' : 'text-(--text2)'">
-                        {{ createError || 'Le rôle est créé sans permission, sous les rôles système. Vous le réglerez ensuite.' }}
-                    </p>
-                </div>
-                <div>
-                    <p class="text-sm font-medium text-(--text)">Couleur</p>
-                    <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                        <button
-                            v-for="c in PRESET_COLORS"
-                            :key="c"
-                            type="button"
-                            class="swatch"
-                            :class="{ 'swatch-on': newRole.color === c }"
-                            :style="{ backgroundColor: c }"
-                            :aria-label="`Couleur ${c}`"
-                            :aria-pressed="newRole.color === c"
-                            @click="newRole.color = c"
-                        />
-                        <ColorWheelPicker v-model="newRole.color" />
-                    </div>
-                </div>
-            </div>
-            <template #footer>
-                <button type="button" class="default" @click="showCreate = false">Annuler</button>
-                <button type="button" class="primary flex items-center gap-2" :disabled="!newRole.name.trim() || creating" @click="createRole">
-                    <i v-if="creating" class="bi bi-arrow-repeat animate-spin" />
-                    Créer
-                </button>
-            </template>
-        </Popup>
 
         <ConfirmDelete
             :show="roleToDelete !== null"
@@ -317,7 +268,7 @@
 
 <script lang="ts" setup>
 
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
@@ -327,7 +278,6 @@ import { useSettingsNav } from '@/composables/useSettingsAccess';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import useWSocket from '@/composables/useWSocket';
 import { PERMISSION_KEYS, PERMISSION_REGISTRY, permissionGroupsFor, type Permission, type PermissionScope, type PermissionValue, type RoleData } from '@/config/permissions.config';
-import Popup from '@/components/Popup.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import ColorWheelPicker from '@/components/common/ColorWheelPicker.vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
@@ -551,36 +501,34 @@ async function onDrop(index: number) {
 
 // ---------- Création ----------
 
-const showCreate = ref(false);
+// Création immédiate, comme un salon : « Nouveau rôle » (numéroté s'il existe déjà) apparaît dans la liste, choisi,
+// le curseur dans son nom. Sans permission : tout est « non accordée » (INHERIT), en position 20 (createRole).
 const creating = ref(false);
-const createError = ref('');
-const newNameInput = ref<HTMLInputElement | null>(null);
-const newRole = ref({ name: '', color: PRESET_COLORS[7]! });
-watch(() => newRole.value.name, () => { createError.value = ''; });
+const nameInput = ref<HTMLInputElement | null>(null);
+const NEW_ROLE_NAME = 'Nouveau rôle';
 
-function openCreate() {
-    newRole.value = { name: '', color: PRESET_COLORS[7]! };
-    createError.value = '';
-    showCreate.value = true;
-    void nextTick(() => newNameInput.value?.focus());
-}
 async function createRole() {
-    const name = newRole.value.name.trim();
-    if (!name || creating.value) return;
-    if (roles.value.some(r => r.name === name)) { createError.value = 'Un rôle porte déjà ce nom'; return; }
+    if (creating.value || createBlock.value) return;
+    // Changer de rôle perdrait le brouillon en cours.
     if (hasChanges.value) { attention.value++; return; }
+    const taken = new Set(roles.value.map(r => r.name));
+    let name = NEW_ROLE_NAME;
+    for (let n = 2; taken.has(name); n++) name = `${NEW_ROLE_NAME} ${n}`;
+
     creating.value = true;
     try {
-        const res = await sfetch(`/api/orgs/${orgId.value}/roles`, { method: 'POST', body: JSON.stringify({ name, color: newRole.value.color.toLowerCase() }) });
+        const res = await sfetch(`/api/orgs/${orgId.value}/roles`, { method: 'POST', body: JSON.stringify({ name, color: PRESET_COLORS[7] }) });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { createError.value = data.error || 'Le rôle n\'a pas pu être créé.'; return; }
-        showCreate.value = false;
-        toast.show(`Rôle « ${name} » créé.`, 'success');
+        if (!res.ok) { toast.show(data.error || 'Le rôle n\'a pas pu être créé.', 'error'); return; }
         selectedRoleId.value = data.id;
+        searchQuery.value = '';
         await loadRoles();
         resetDraft();
+        await nextTick();
+        nameInput.value?.focus();
+        nameInput.value?.select();
     } catch {
-        createError.value = 'Erreur de connexion.';
+        toast.show('Erreur de connexion.', 'error');
     } finally {
         creating.value = false;
     }
