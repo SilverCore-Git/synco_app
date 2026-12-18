@@ -168,18 +168,8 @@
                     </header>
 
                     <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-2">
-                        <label class="link-select">
-                            <span class="text-(--text2)">Valable</span>
-                            <select id="invite-link-duration" v-model.number="linkHours" class="bg-transparent outline-none font-medium text-(--text) cursor-pointer">
-                                <option v-for="d in DURATIONS" :key="d.hours" :value="d.hours">{{ d.label }}</option>
-                            </select>
-                        </label>
-                        <label class="link-select">
-                            <span class="text-(--text2)">Jusqu'à</span>
-                            <select id="invite-link-uses" v-model.number="linkUses" class="bg-transparent outline-none font-medium text-(--text) cursor-pointer">
-                                <option v-for="u in USES" :key="u.value" :value="u.value">{{ u.label }}</option>
-                            </select>
-                        </label>
+                        <SelectMenu id="invite-link-duration" v-model="linkHours" :options="DURATIONS" prefix="Valable" aria-label="Durée de validité du lien" />
+                        <SelectMenu id="invite-link-uses" v-model="linkUses" :options="USES" aria-label="Nombre de personnes qui peuvent utiliser le lien" />
                         <span class="flex-1" />
                         <button
                             type="button"
@@ -193,16 +183,34 @@
                         </button>
                     </div>
 
-                    <!-- Le lien complet ne s'affiche qu'à sa création : c'est la clé d'entrée. Ensuite, « Copier » suffit. -->
-                    <div v-if="newLink" class="new-link mx-5 mb-4">
-                        <span class="flex-1 min-w-0 px-3.5 text-[13px] truncate" :title="newLink">{{ newLink }}</span>
-                        <button type="button" class="primary !rounded-none flex items-center gap-2 whitespace-nowrap" @click="copy(newLink, 'new')">
-                            <i class="bi" :class="copiedKey === 'new' ? 'bi-check-lg' : 'bi-copy'" />
-                            {{ copiedKey === 'new' ? 'Copié' : 'Copier' }}
-                        </button>
-                        <button type="button" class="new-link-x" aria-label="Masquer le lien" title="Masquer" @click="newLink = ''">
-                            <i class="bi bi-x-lg" />
-                        </button>
+                    <!-- Le lien complet ne s'affiche qu'à sa création : c'est la clé d'entrée. Ensuite, « Copier » sur sa ligne suffit. -->
+                    <div v-if="newLink" class="mx-5 mb-4 rounded-xl border border-(--border-color) bg-(--bg) p-4 space-y-3" role="status">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="min-w-0">
+                                <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">
+                                    <i class="bi bi-check-circle-fill text-(--primary)" aria-hidden="true" />
+                                    Lien créé
+                                </p>
+                                <p class="mt-1 text-xs text-(--text2)">{{ newLink.summary }}. Vous pourrez le recopier depuis la liste.</p>
+                            </div>
+                            <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium shrink-0" @click="newLink = null">
+                                Terminé
+                            </button>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <label for="invite-new-link" class="sr-only">Lien d'invitation</label>
+                            <input
+                                id="invite-new-link"
+                                :value="newLink.url"
+                                readonly
+                                class="flex-1 min-w-0 h-9 rounded-xl border border-(--border-color) bg-(--bg2) px-3 text-[13px] text-(--text) focus:outline-none focus:border-(--primary)"
+                                @focus="($event.target as HTMLInputElement).select()"
+                            />
+                            <button type="button" class="primary flex items-center justify-center gap-2 whitespace-nowrap" @click="copy(newLink.url, 'new')">
+                                <i class="bi" :class="copiedKey === 'new' ? 'bi-check-lg' : 'bi-copy'" />
+                                {{ copiedKey === 'new' ? 'Copié' : 'Copier le lien' }}
+                            </button>
+                        </div>
                     </div>
 
                     <div v-if="links.length" class="invite-grid invite-head hidden sm:grid" aria-hidden="true">
@@ -292,6 +300,7 @@ import { openedOrg } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import { formatRelativeTime } from '@/assets/utils/relativeTime';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import SelectMenu, { type SelectMenuOption } from '@/components/common/SelectMenu.vue';
 import { useToast } from '@/composables/useToast';
 import { usePermissions } from '@/composables/usePermissions';
 import { getMemberLimit, isMemberLimitError, memberLimitMessage } from '@/config/orgLimits';
@@ -321,19 +330,19 @@ const PAGE_SIZE = 50;
 /** Même plafond que l'outil Synco AI send_org_invite_email. */
 const MAX_EMAILS = 20;
 /** L'API accepte de 1 h à 30 jours (CreateInviteSchema), 7 jours par défaut. */
-const DURATIONS = [
-    { hours: 1, label: '1 heure' },
-    { hours: 24, label: '24 heures' },
-    { hours: 24 * 7, label: '7 jours' },
-    { hours: 24 * 30, label: '30 jours' },
+const DURATIONS: SelectMenuOption<number>[] = [
+    { value: 1, label: '1 heure' },
+    { value: 24, label: '24 heures' },
+    { value: 24 * 7, label: '7 jours' },
+    { value: 24 * 30, label: '30 jours' },
 ];
 /** 0 = sans limite (maxUses nul côté API). */
-const USES = [
-    { value: 1, label: '1 personne' },
-    { value: 5, label: '5 personnes' },
-    { value: 10, label: '10 personnes' },
-    { value: 25, label: '25 personnes' },
-    { value: 0, label: 'sans limite' },
+const USES: SelectMenuOption<number>[] = [
+    { value: 1, label: "Jusqu'à 1 personne" },
+    { value: 5, label: "Jusqu'à 5 personnes" },
+    { value: 10, label: "Jusqu'à 10 personnes" },
+    { value: 25, label: "Jusqu'à 25 personnes" },
+    { value: 0, label: 'Sans limite de personnes' },
 ];
 
 // ---------- Liste ----------
@@ -531,7 +540,7 @@ const resend = async (email: string | null) => {
 const linkHours = ref(24 * 7);
 const linkUses = ref(10);
 const creatingLink = ref(false);
-const newLink = ref('');
+const newLink = ref<{ url: string; code: string; summary: string } | null>(null);
 const inviteUrl = (code: string) => `${window.location.origin}/invite/${code}`;
 
 const createInviteLink = async () => {
@@ -555,7 +564,12 @@ const createInviteLink = async () => {
             return;
         }
         invites.value = [invite, ...invites.value];
-        newLink.value = inviteUrl(invite.code);
+        const duration = DURATIONS.find(d => d.value === linkHours.value)?.label ?? `${linkHours.value} heures`;
+        newLink.value = {
+            url: inviteUrl(invite.code),
+            code: invite.code,
+            summary: `Valable ${duration}, ${linkUses.value > 0 ? `jusqu'à ${linkUses.value} personne${linkUses.value > 1 ? 's' : ''}` : 'sans limite de personnes'}`,
+        };
     } catch {
         toast.show('Erreur de connexion.', 'error');
     } finally {
@@ -594,7 +608,7 @@ const revoke = async () => {
             return;
         }
         invites.value = invites.value.filter(i => i.code !== target.code);
-        if (newLink.value.endsWith(`/invite/${target.code}`)) newLink.value = '';
+        if (newLink.value?.code === target.code) newLink.value = null;
         toast.show(target.email ? `Invitation de ${target.email} révoquée.` : 'Lien révoqué.', 'success');
     } catch {
         toast.show('Erreur de connexion.', 'error');
@@ -679,37 +693,6 @@ const revoke = async () => {
     cursor: pointer;
 }
 .mail-chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
-.link-select {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2.25rem;
-    padding: 0 0.75rem;
-    border-radius: 0.75rem;
-    border: 1px solid var(--border-color);
-    background: var(--bg);
-    font-size: 0.8125rem;
-    white-space: nowrap;
-}
-.link-select:focus-within { border-color: var(--primary); }
-.new-link {
-    display: flex;
-    align-items: center;
-    border-radius: 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
-    background: color-mix(in srgb, var(--primary) 6%, transparent);
-    overflow: hidden;
-}
-.new-link-x {
-    width: 2.5rem;
-    align-self: stretch;
-    display: grid;
-    place-items: center;
-    color: var(--text2);
-    border-left: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
-    cursor: pointer;
-}
-.new-link-x:hover { color: var(--text); }
 .invite-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
