@@ -222,11 +222,13 @@ import useMotion from '@/composables/useMotion';
 import { getMemberLimit, memberLimitMessage } from '@/config/orgLimits';
 import { PERMISSION_KEYS, type Permission, type RoleData } from '@/config/permissions.config';
 import { startPendingRotations } from '@/services/keyRotationRunner';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import type { OrgMember } from '@/types/types';
+import { memberRank, memberRoleIds as memberRoleIdsOf, roleLabel } from '../roleRank';
 
 const toast = useToast();
 const router = useRouter();
+const route = useRoute();
 const orgId = computed(() => openedOrg.value?.id);
 const { fetchRoles, can } = usePermissions(orgId);
 const { canSeeRoute } = useSettingsNav(orgId);
@@ -247,26 +249,11 @@ onMounted(async () => {
     }
 });
 
-const SYSTEM_LABELS: Record<string, string> = { OWNER: 'Propriétaire', ADMIN: 'Administrateur', MEMBER: 'Membre', GUEST: 'Invité' };
-const roleLabel = (r: Pick<RoleData, 'name' | 'isSystem'>) => (r.isSystem && SYSTEM_LABELS[r.name]) || r.name;
 const byRank = (a: RoleData, b: RoleData) => b.position - a.position;
 const roleById = computed(() => new Map(roles.value.map(r => [r.id, r])));
 
-/** Rôles d'un membre, du plus haut au plus bas ; ancien champ `role` si aucun rôle n'est rattaché. */
-const memberRoleIds = (member: OrgMember): string[] => {
-    const ids = (member.memberRoles ?? []).map((mr: { roleId: string }) => mr.roleId);
-    if (ids.length) return ids;
-    const legacy = roles.value.find(r => r.name === member.role);
-    return legacy ? [legacy.id] : [];
-};
-
-/** Rang (même règle que getMemberRank dans l'API) : la plus haute position de ses rôles, MEMBER s'il n'en a aucun. */
-const rankOf = (member: OrgMember | undefined): number => {
-    if (!member) return -1;
-    const positions = memberRoleIds(member).map(id => roleById.value.get(id)?.position).filter((p): p is number => typeof p === 'number');
-    if (positions.length) return Math.max(...positions);
-    return roles.value.find(r => r.name === 'MEMBER')?.position ?? 10;
-};
+const memberRoleIds = (member: OrgMember) => memberRoleIdsOf(member, roles.value);
+const rankOf = (member: OrgMember | undefined) => memberRank(member, roles.value);
 
 const isOwnerUser = (userId?: string) => !!userId && userId === openedOrg.value?.ownerId;
 const iAmOwner = computed(() => isOwnerUser(user.value?.id));
@@ -297,7 +284,8 @@ const roleBlockShort = (r: RoleData) => (r.position >= myRank.value ? 'rang éga
 // ---------- Liste ----------
 
 const searchQuery = ref('');
-const roleFilter = ref('');
+// ?role=<id> : lien « Voir les membres » de la page Rôles.
+const roleFilter = ref(typeof route.query.role === 'string' ? route.query.role : '');
 const PAGE_SIZE = 50;
 const visibleCount = ref(PAGE_SIZE);
 watch([searchQuery, roleFilter], () => { visibleCount.value = PAGE_SIZE; });
