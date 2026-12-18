@@ -37,37 +37,43 @@
 
                         <div v-if="loading && !roles.length" class="px-5 py-6 text-sm text-(--text2)">Chargement…</div>
 
-                        <ul class="px-2 pb-2" @dragover.prevent>
+                        <!-- Glisser une poignée, ou Alt + flèche haut/bas sur un rôle choisi. Firefox ne lance pas un glisser
+                             parti d'un <button> : la ligne est donc un élément focusable, pas un bouton. -->
+                        <ul class="px-2 pb-2">
                             <li
                                 v-for="(role, index) in roles"
                                 :key="role.id"
                                 :draggable="canMove(role)"
+                                role="button"
+                                tabindex="0"
                                 class="role-item"
                                 :class="{
                                     'role-item-active': role.id === selectedRoleId,
-                                    'role-item-over': dragOverIndex === index && dragIndex !== index,
+                                    'role-item-before': dropIndex === index && dragIndex !== null && dragIndex > index,
+                                    'role-item-after': dropIndex === index && dragIndex !== null && dragIndex < index,
                                     'opacity-40': dragIndex === index,
+                                    'cursor-grab': canMove(role),
                                 }"
+                                :aria-current="role.id === selectedRoleId ? 'true' : undefined"
+                                :aria-label="`${roleLabel(role)}, ${role.memberCount} membre${role.memberCount > 1 ? 's' : ''}${canMove(role) ? ', Alt et flèches pour changer le rang' : ''}`"
+                                @click="selectRole(role.id)"
+                                @keydown.enter.prevent="selectRole(role.id)"
+                                @keydown.space.prevent="selectRole(role.id)"
+                                @keydown.alt.up.prevent="canMove(role) && moveRole(index, index - 1)"
+                                @keydown.alt.down.prevent="canMove(role) && moveRole(index, index + 1)"
                                 @dragstart="onDragStart(index, $event)"
-                                @dragenter="canMove(role) && (dragOverIndex = index)"
-                                @drop="onDrop(index)"
-                                @dragend="dragIndex = dragOverIndex = null"
+                                @dragover="onDragOver(index, $event)"
+                                @drop.prevent="onDrop(index)"
+                                @dragend="dragIndex = dropIndex = null"
                             >
-                                <button
-                                    type="button"
-                                    class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                                    :aria-current="role.id === selectedRoleId ? 'true' : undefined"
-                                    @click="selectRole(role.id)"
-                                >
-                                    <i
-                                        class="bi bi-grip-vertical text-(--text2) text-sm w-3 shrink-0"
-                                        :class="canMove(role) ? 'cursor-grab opacity-60' : 'opacity-0'"
-                                        :title="canMove(role) ? 'Glisser pour changer le rang' : undefined"
-                                        aria-hidden="true"
-                                    />
-                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: role.color || DEFAULT_COLOR }" />
-                                    <span class="text-sm font-medium text-(--text) truncate">{{ roleLabel(role) }}</span>
-                                </button>
+                                <i
+                                    class="bi bi-grip-vertical text-(--text2) text-sm w-3 shrink-0"
+                                    :class="canMove(role) ? 'opacity-60' : 'opacity-0'"
+                                    :title="canMove(role) ? 'Glisser pour changer le rang' : undefined"
+                                    aria-hidden="true"
+                                />
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: role.color || DEFAULT_COLOR }" />
+                                <span class="flex-1 min-w-0 text-sm font-medium text-(--text) truncate">{{ roleLabel(role) }}</span>
                                 <span class="text-xs text-(--text2) tabular-nums shrink-0" :title="`${role.memberCount} membre${role.memberCount > 1 ? 's' : ''}`">{{ fmt(role.memberCount) }}</span>
                             </li>
                         </ul>
@@ -471,29 +477,53 @@ async function save() {
 // ---------- Ordre ----------
 
 const dragIndex = ref<number | null>(null);
-const dragOverIndex = ref<number | null>(null);
+const dropIndex = ref<number | null>(null);
+/**
+ * Où un rôle peut atterrir : sous le rôle Propriétaire pour le propriétaire ; sous son propre rang pour un délégué
+ * (reorderRoles ne fait alors que permuter les rôles sous le sien). Les rôles système servent de repères.
+ */
+const canDropAt = (index: number) => {
+    const target = roles.value[index];
+    if (!target || target.name === 'OWNER') return false;
+    return iAmOwner.value || target.position < myRank.value;
+};
 function onDragStart(index: number, e: DragEvent) {
     if (!canMove(roles.value[index]!)) { e.preventDefault(); return; }
     dragIndex.value = index;
+    // Firefox ne démarre aucun glisser sans donnée attachée.
+    e.dataTransfer?.setData('text/plain', roles.value[index]!.id);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
 }
-async function onDrop(index: number) {
+function onDragOver(index: number, e: DragEvent) {
+    if (dragIndex.value === null || !canDropAt(index)) { dropIndex.value = null; return; }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    dropIndex.value = index;
+}
+function onDrop(index: number) {
     const from = dragIndex.value;
-    dragIndex.value = dragOverIndex.value = null;
-    if (from === null || from === index || !canMove(roles.value[index]!)) return;
+    dragIndex.value = dropIndex.value = null;
+    if (from !== null && canDropAt(index)) void moveRole(from, index);
+}
+
+const reordering = ref(false);
+async function moveRole(from: number, to: number) {
+    if (from === to || reordering.value || !canDropAt(to)) return;
     const next = [...roles.value];
     const [moved] = next.splice(from, 1);
-    next.splice(index, 0, moved!);
+    next.splice(to, 0, moved!);
     roles.value = next;
+    reordering.value = true;
     try {
         const res = await sfetch(`/api/orgs/${orgId.value}/roles/reorder`, { method: 'PUT', body: JSON.stringify({ roleIds: next.map(r => r.id) }) });
         if (!res.ok) {
             const data = await res.json().catch(() => ({}));
             toast.show(data.error || 'L\'ordre n\'a pas pu être changé.', 'error');
-        } else {
-            toast.show('Ordre des rôles enregistré.', 'success');
         }
     } catch {
         toast.show('Erreur de connexion.', 'error');
+    } finally {
+        reordering.value = false;
     }
     // Les positions réelles viennent de l'API (un délégué ne fait que permuter les rôles sous le sien).
     await loadRoles();
@@ -581,19 +611,21 @@ async function deleteRole() {
     font-weight: 600;
 }
 .role-item {
+    cursor: pointer;
     display: flex;
     align-items: center;
     gap: 0.5rem;
     min-height: 2.5rem;
     padding: 0 0.75rem 0 0.5rem;
     border-radius: 0.625rem;
-    border-top: 2px solid transparent;
     transition: background-color 150ms;
 }
 .role-item:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .role-item-active,
 .role-item-active:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.role-item-over { border-top-color: var(--primary); }
+.role-item-before { box-shadow: inset 0 2px 0 var(--primary); }
+.role-item-after { box-shadow: inset 0 -2px 0 var(--primary); }
+.role-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .role-tag {
     flex: none;
     font-size: 0.6875rem;
