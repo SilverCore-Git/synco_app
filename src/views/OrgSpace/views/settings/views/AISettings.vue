@@ -4,50 +4,77 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="max-w-5xl mx-auto space-y-12">
+            <div class="mx-auto space-y-6" :class="part === 'providers' ? 'max-w-3xl' : 'max-w-5xl'">
 
-                <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">{{ PART_HEADERS[part].title }}</h3>
-                    <p class="text-sm text-(--text2) max-w-2xl">{{ PART_HEADERS[part].desc }}</p>
+                <div>
+                    <h1 class="text-2xl font-bold text-(--text)">{{ PART_HEADERS[part].title }}</h1>
+                    <p class="mt-2 text-sm text-(--text2) max-w-2xl">{{ PART_HEADERS[part].desc }}</p>
                 </div>
 
-                <div v-if="!openedOrg?.features?.includes('ai')" class="mb-8 p-6 bg-(--bg2) border border-(--border-color) rounded-2xl shadow-sm flex items-start gap-4">
-                    <div class="w-10 h-10 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0">
-                        <i class="bi bi-shield-lock-fill text-xl"></i>
-                    </div>
-                    <div>
-                        <h4 class="text-(--text) font-bold text-sm">Module non inclus</h4>
-                        <p class="text-(--text2) text-xs mt-1">Le module Synco AI n'est pas inclus dans votre abonnement actuel. Vous ne pouvez pas modifier ces paramètres.</p>
-                    </div>
-                </div>
+                <p v-if="!aiIncluded" class="flex items-start gap-3 rounded-2xl border border-(--border-color) bg-(--bg2) px-5 py-4 text-sm text-(--text2)" role="status">
+                    <i class="bi bi-lock-fill mt-0.5" />
+                    <span>Synco AI n'est pas inclus dans l'offre de l'organisation : ces réglages sont en lecture seule.</span>
+                </p>
 
-                <div class="space-y-12" :class="{'opacity-50 pointer-events-none grayscale': !openedOrg?.features?.includes('ai')}">
+                <div class="space-y-6" :class="{ 'opacity-60 pointer-events-none': !aiIncluded }" :inert="!aiIncluded || undefined">
 
-                    <section v-if="part === 'providers'" data-setting="ai-local-providers" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Local / Auto-hébergé</h4>
-                        <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                            :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
-                    </section>
-
-                    <section v-if="part === 'providers'" data-setting="ai-cloud-providers" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs API Cloud</h4>
-                        <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                            :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
-                    </section>
-
-                    <section v-if="part === 'providers'" data-setting="ai-default-provider" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseur par défaut</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Utilisé tant qu'un membre n'a pas choisi un autre fournisseur dans l'assistant. Chaque membre peut
-                            en changer pour lui-même parmi ceux que vous avez activés.
+                    <!-- ============ Fournisseurs ============ -->
+                    <section v-if="part === 'providers'" data-setting="ai-default-provider" class="ai-card">
+                        <header class="ai-card-header">Par défaut</header>
+                        <dl>
+                            <div class="ai-row">
+                                <dt>
+                                    <p class="text-sm text-(--text)">Fournisseur</p>
+                                    <p class="mt-0.5 text-xs text-(--text2)">Tant qu'un membre n'en a pas choisi un autre parmi ceux activés.</p>
+                                </dt>
+                                <dd>
+                                    <SelectMenu v-if="enabledForms.length" v-model="defaultChoice" :options="defaultOptions" align="right" aria-label="Fournisseur par défaut" />
+                                    <span v-else class="text-[13px] text-red-500">Activez au moins un fournisseur ci-dessous</span>
+                                </dd>
+                            </div>
+                            <div class="ai-row" data-setting="ai-reasoning">
+                                <dt>
+                                    <p class="text-sm text-(--text)">Profondeur de réflexion</p>
+                                    <p class="mt-0.5 text-xs text-(--text2)">{{ reasoningLevels.find(l => l.id === reasoningEffort)?.desc }}</p>
+                                </dt>
+                                <dd>
+                                    <div class="seg" role="radiogroup" aria-label="Profondeur de réflexion par défaut">
+                                        <button
+                                            v-for="level in reasoningLevels"
+                                            :key="level.id"
+                                            type="button"
+                                            role="radio"
+                                            :aria-checked="reasoningEffort === level.id"
+                                            :class="{ 'seg-on': reasoningEffort === level.id }"
+                                            @click="reasoningEffort = level.id"
+                                        >
+                                            {{ level.name }}
+                                        </button>
+                                    </div>
+                                </dd>
+                            </div>
+                        </dl>
+                        <p class="px-5 py-3 border-t border-(--border-color) text-xs text-(--text2) leading-relaxed">
+                            Chaque membre peut changer les deux pour lui-même dans l'assistant. La réflexion utilise le réglage natif du
+                            fournisseur quand il en a un (OpenAI o* et GPT-5, Gemini 2.5 et plus) ; sinon une consigne, dont l'effet dépend du modèle.
                         </p>
-                        <div v-if="enabledForms.length" class="relative max-w-md">
-                            <select v-model="defaultProvider"
-                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner text-(--text)">
-                                <option v-for="meta in enabledForms" :key="meta.id" :value="meta.id">{{ meta.name }}</option>
-                            </select>
+                    </section>
+
+                    <section v-if="part === 'providers'" class="ai-card">
+                        <header class="ai-card-header">
+                            Fournisseurs
+                            <span class="text-xs font-normal text-(--text2) tabular-nums">{{ enabledForms.length }} activé{{ enabledForms.length > 1 ? 's' : '' }} sur {{ AI_PROVIDERS.length }}</span>
+                        </header>
+                        <div data-setting="ai-local-providers">
+                            <h2 class="ai-group">Sur vos machines</h2>
+                            <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
+                                :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
                         </div>
-                        <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
+                        <div data-setting="ai-cloud-providers" class="border-t border-(--border-color)">
+                            <h2 class="ai-group">Services cloud</h2>
+                            <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
+                                :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
+                        </div>
                     </section>
 
                     <!-- Qui peut en ajouter : la règle « Fournisseurs IA privés » n'est réglable qu'ici. -->
@@ -82,34 +109,6 @@
                         <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
                     </section>
 
-                    <section v-if="part === 'providers'" data-setting="ai-reasoning" class="space-y-6">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Contrôle combien l'IA réfléchit avant de répondre. Chaque membre peut l'ajuster pour lui-même depuis
-                            l'assistant. Les fournisseurs avec un réglage natif (OpenAI o*/GPT-5, Gemini 2.5+) l'utilisent
-                            directement ; les autres suivent une consigne adaptée dans le prompt système — l'effet dépend alors
-                            aussi du modèle choisi.
-                        </p>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <label v-for="level in reasoningLevels" :key="level.id"
-                                class="relative flex flex-col p-5 border rounded-2xl cursor-pointer transition-all hover:shadow-md group"
-                                :class="reasoningEffort === level.id ? 'border-(--primary) bg-(--primary)/5 shadow-sm' : 'border-(--border-color) bg-(--bg2) hover:border-(--text)/20'">
-
-                                <input type="radio" :value="level.id" v-model="reasoningEffort" name="reasoningEffort" class="sr-only">
-
-                                <div class="flex items-center justify-between mb-3">
-                                    <span class="font-bold text-sm text-(--text)">{{ level.name }}</span>
-                                    <div class="w-5 h-5 rounded-full border flex items-center justify-center transition-colors"
-                                         :class="reasoningEffort === level.id ? 'border-(--primary) bg-(--primary)' : 'border-(--text)/30 group-hover:border-(--text)/50 bg-transparent'">
-                                        <i v-if="reasoningEffort === level.id" class="bi bi-check text-white text-xs"></i>
-                                    </div>
-                                </div>
-                                <p class="text-xs text-(--text2) leading-relaxed">{{ level.desc }}</p>
-
-                            </label>
-                        </div>
-                    </section>
 
                 </div>
 
@@ -149,6 +148,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -193,9 +193,9 @@ const localProviders = AI_PROVIDERS.filter(p => p.category === 'local');
 const cloudProviders = AI_PROVIDERS.filter(p => p.category === 'cloud');
 
 const reasoningLevels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
-    { id: 'low', name: 'Bas', desc: 'Réponses rapides et directes, raisonnement minimal, moins de tokens consommés.' },
-    { id: 'medium', name: 'Moyen', desc: "Comportement par défaut : bon équilibre entre rapidité et pertinence." },
-    { id: 'high', name: 'Haut', desc: "Réflexion plus poussée avant de répondre : réponses plus pertinentes, mais plus lentes et plus coûteuses en tokens." },
+    { id: 'low', name: 'Légère', desc: 'Réponses rapides et directes, moins de jetons consommés.' },
+    { id: 'medium', name: 'Moyenne', desc: 'Un équilibre entre rapidité et pertinence.' },
+    { id: 'high', name: 'Poussée', desc: 'Réponses plus réfléchies, mais plus lentes et plus coûteuses en jetons.' },
 ];
 
 const buildForms = (): Record<AiProviderId, ProviderForm> => {
@@ -246,6 +246,13 @@ const loadWebVia = async () => {
 onMounted(loadWebVia);
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
+const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
+const defaultOptions = computed(() => enabledForms.value.map(m => ({ value: m.id, label: m.name })));
+// La liste montre le défaut effectif (un défaut désactivé retombe sur le premier activé) ; choisir l'enregistre.
+const defaultChoice = computed<AiProviderId>({
+    get: () => effectiveDefault.value ?? enabledForms.value[0]!.id,
+    set: (id) => { defaultProvider.value = id; },
+});
 // Un défaut désactivé ou jamais choisi retombe sur le premier fournisseur activé.
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
@@ -333,7 +340,8 @@ const saveSettings = async () => {
             // Absent = inchangé ; envoyé seulement s'il a été touché (null = « Aucun », clés supprimées).
             ...(webSearchChanged.value && { webSearch: webSearchPayload(webSearchForm.provider, webSearchForm.apiKey) }),
         };
-        const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
+        // aiConfig seul : l'API garde les autres clés de activeModules, et ORG_AI suffit pour l'enregistrer.
+        const activeModules = { aiConfig };
 
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}`, {
             method: 'PATCH',
@@ -346,7 +354,7 @@ const saveSettings = async () => {
             if (!openedOrg.value) return;
 
             // La réponse porte la config telle que le serveur l'a normalisée (drapeaux hasApiKey recalculés).
-            const saved = res.activeModules || activeModules;
+            const saved = res.activeModules || { ...(openedOrg.value.activeModules || {}), aiConfig };
             openedOrg.value.activeModules = saved;
 
             const currentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);
@@ -372,11 +380,57 @@ const unsaved = useUnsavedChanges(hasChanges);
 </script>
 
 <style scoped>
-.animate-fade-in {
-    animation: fadeIn 0.3s ease-out forwards;
+/* Même surface que les autres pages des paramètres (dash-card de l'accueil). */
+.ai-card {
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    background: var(--bg2);
+    overflow: hidden;
 }
-@keyframes fadeIn {
-    from { opacity: 0; transform: translateY(-5px); }
-    to { opacity: 1; transform: translateY(0); }
+.ai-card-header {
+    min-height: 3rem;
+    padding: 0 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.875rem;
+    font-weight: 600;
 }
+.ai-group {
+    padding: 0.875rem 1.25rem 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text2);
+}
+.ai-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 0.875rem 1.25rem;
+}
+.ai-row + .ai-row { border-top: 1px solid var(--border-color); }
+.ai-row dt { flex: 1 1 16rem; min-width: 0; }
+.seg {
+    display: inline-flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+}
+.seg button {
+    height: 1.875rem;
+    padding: 0 0.875rem;
+    border-radius: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text2);
+    cursor: pointer;
+}
+.seg button:hover { color: var(--text); }
+.seg .seg-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
 </style>
