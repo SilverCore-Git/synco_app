@@ -1,589 +1,777 @@
 <template>
+
     <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
 
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
-            
-            <div class="max-w-5xl mx-auto space-y-12">
-                
-                <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">{{ part === 'invitations' ? 'Invitations' : 'Membres' }}</h3>
-                    <p class="text-sm text-(--text2)">{{ part === 'invitations'
-                        ? 'Les liens d\'invitation et les invitations envoyées par e-mail.'
-                        : 'Les membres de votre organisation, leur rôle et la place qu\'il reste.' }}</p>
+
+            <div class="mx-auto max-w-5xl space-y-6">
+
+                <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div>
+                        <h1 class="text-2xl font-bold text-(--text)">Invitations</h1>
+                        <p class="mt-2 text-sm text-(--text2)">Faites entrer de nouvelles personnes dans {{ openedOrg?.name || "l'organisation" }}.</p>
+                    </div>
+                    <!-- Places : mêmes chiffres que la page Membres (membres + invitations par e-mail en attente). -->
+                    <div v-if="showSeats" class="flex flex-col sm:items-end gap-2 text-[13px] text-(--text2) sm:min-w-60" role="status">
+                        <span :class="{ 'text-red-500 font-medium': orgFull }">
+                            <template v-if="orgFull">Complet : {{ fmt(seatLimit) }} places prises</template>
+                            <template v-else><b class="text-base font-bold text-(--text) tabular-nums">{{ fmt(freeSeats) }}</b> place{{ freeSeats > 1 ? 's' : '' }} libre{{ freeSeats > 1 ? 's' : '' }} sur {{ fmt(seatLimit) }}</template>
+                        </span>
+                        <div
+                            class="h-2 w-full sm:w-60 rounded-full bg-(--text)/10 flex overflow-hidden"
+                            role="img"
+                            :aria-label="`${memberCount} membres et ${pendingSeats} invitations en attente sur ${seatLimit} places`"
+                        >
+                            <span class="h-full bg-(--primary)" :style="{ width: pct(memberCount) }" />
+                            <span class="h-full bg-(--primary)/35" :style="{ width: pct(pendingSeats) }" />
+                        </div>
+                    </div>
                 </div>
 
-                <section class="flex flex-col gap-8">
+                <p v-if="orgFull" class="rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-(--text)" role="status">
+                    {{ memberLimitMessage(seatLimit) }}
+                </p>
 
-                    <!-- Carte capacité -->
-                    <div data-setting="members-capacity" class="w-full grid gap-4" :class="showSeatsGauge ? 'lg:grid-cols-2' : ''">
-                        <CapacityGauge 
-                            :used="openedOrg?.members?.length || 0"
-                            :max="openedOrg?.maxUsers || 100"
-                            unit="Membres"
-                            icon="bi-person-badge"
-                            title="Capacité du serveur"
-                        />
-                        <!-- Places prises : membres + invitations en attente (visible seulement de qui gère les membres) -->
-                        <CapacityGauge
-                            v-if="showSeatsGauge"
-                            :used="usedSeats"
-                            :max="memberLimit"
-                            unit="places"
-                            icon="bi-people-fill"
-                            title="Limite de l'organisation"
-                        />
-                    </div>
+                <!-- ============ Par e-mail ============ -->
+                <section data-setting="members-email-invites" class="invites-card">
+                    <header class="invites-card-header">
+                        Inviter par e-mail
+                        <span class="text-xs font-normal text-(--text2)">valable 7 jours · réserve une place</span>
+                    </header>
 
-                    <div
-                        v-if="showSeatsGauge && orgFull"
-                        class="flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-(--text)"
-                        role="status"
-                    >
-                        <i class="bi bi-exclamation-octagon-fill text-red-500 text-lg" />
-                        <p>{{ memberLimitMessage(memberLimit) }}</p>
-                    </div>
-
-                </section>
-
-                <!----------------------->
-                <!-- SECTION INVITAION -->
-                <!----------------------->
-                <section v-if="part === 'invitations'" data-setting="members-invite-links" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
-
-                    <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
-                        <div class="flex justify-between items-center">
-                            <h3 class="text-lg font-bold text-(--text) flex items-center gap-3">
-                                Liens d'invitation
-                                <span class="bg-(--text)/10 text-(--text) py-1 px-2.5 rounded-lg text-xs" v-if="inviteLinks.length > 0">
-                                    {{ inviteLinks.length }} actifs
-                                </span>
-                            </h3>
-                        </div>
-
-                        <!--  Zone de création de lien d'invitation -->
-                        <div class="relative flex flex-col gap-3 w-full">
-                            <div 
-                                class="flex  flex-col sm:flex-row min-w-0 gap-4 justify-between h-fit
-                                ">
-
-                                <div class="relative w-full" v-if="inviteLink.length === 0">
-                                    <div 
-                                        class=" bg-(--bg) border border-(--border-color) rounded-xl text-sm text-(--text) focus:outline-none focus:border-(--primary) transition-all
-                                                flex w-full items-center justify-between
-                                                gap-4 p-3
-                                        "
-                                        title="(0 = infini)"
-                                        >
-                                        <div class="flex gap-2 min-w-0">
-                                            <i class="bi bi-people"></i>
-                                            <h3 class="whitespace-nowrap">Nombre d'utilisations</h3>
-                                        </div>
-                                        
-                                        <input
-                                            v-model.number="inviteMaxUses"
-                                            type="number"
-                                            min="0"
-                                            class=" appearance-none border-none outline-none p-0 m-0 w-[2.5em]"
-                                            title="(0 = infini)"
-                                        />
-                                    </div>
-
-                                </div>
-
-                                <div class="flex gap-4 sm:gap-3 min-w-0 sm:pr-6">
-                                    <button
-                                        v-if="inviteLink.length > 0"
-                                        @click="copyInvite()"
-                                        class="bg-(--bg) border border-(--border-color) text-(--text2) hover:text-(--text) hover:bg-(--text)/5 rounded-xl text-sm font-medium transition-all flex items-center shadow-sm gap-2 cursor-pointer
-                                                w-full pl-4 py-3 overflow-hidden pr-7"
-                                    >
-                                        <i class="bi bi-link rotate-135"/>
-                                        <div class=" max-w-fit min-w-full text-ellipsis whitespace-nowrap overflow-hidden text-center">
-                                            {{inviteLink}}
-                                        </div>
-                                    </button>
-
-                                    <button 
-                                        @click="inviteLink.length === 0 ? createInviteLink() : copyInvite()" 
-                                        :disabled="inviteLink.length === 0 && orgFull"
-                                        :title="inviteLink.length === 0 && orgFull ? memberLimitMessage(memberLimit) : undefined"
-                                        class="primary flex items-center justify-center gap-2 whitespace-nowrap shadow-sm !w-full sm:!w-auto disabled:opacity-50 disabled:cursor-not-allowed"
-                                    >
-                                        <i class="bi" :class="inviteLink.length === 0 ? 'bi-stars' : copied ? 'bi-check-lg' : 'bi-copy'" />
-                                        {{ inviteLink.length === 0 ? 'Générer' : copied ? 'Copié' : 'Copier' }}
-                                    </button>
-                                </div>
-                                
-                                <button 
-                                    v-if="inviteLink.length > 0"
-                                    @click="inviteLink = ''"
-                                    class="bg-(--bg) border border-(--border-color) text-(--text2) hover:text-(--text) hover:bg-(--text)/5 rounded-xl px-3 py-3 text-sm font-medium transition-all flex items-center justify-center shadow-sm gap-2 cursor-pointer
-                                            "
-                                    title="Nouveau lien"
-                                >
-                                    <i class="bi bi-plus-lg" />
-                                    <h3 class="whitespace-nowrap">Nouveau lien</h3>
-                                    
-                                </button>
-                               
-
-                            </div>
-                        </div>
-
-                    </div>
-
-                    <div v-if="genericInviteLinks.length > 0" class="overflow-x-auto">
-                        <div class="w-full">
-
-                            <!-- Header -->
-                            <div class="sm:grid-cols-[1fr_1fr_1fr_1fr] text-[10px] uppercase tracking-widest text-(--text) bg-(--bg3)/30 border-b border-(--border-color)
-                                        hidden sm:grid
-                            ">
-                                <div class="px-6 py-4 font-bold">Code</div>
-                                <div
-                                    class="px-6 py-4 font-bold
-                                            hidden sm:block
-                                ">Utilisations</div>
-                                <div
-                                    class="px-6 py-4 font-bold
-                                            hidden sm:block
-                                ">Expiration</div>
-                                <div class="px-6 py-4 font-bold text-right">Actions</div>
-                            </div>
-
-                            <!-- Body -->
-                            <div class="divide-y divide-(--border-color)">
-                                <div
-                                    v-for="link in genericInviteLinks"
-                                    :key="link.id"
-                                    class="group block sm:grid sm:grid-cols-[1fr_1fr_1fr_1fr] hover:bg-(--bg)/40 transition-colors"
-                                >
-                                    <!-- Code -->
-                                    <div 
-                                        class="px-6 py-4 flex items-center
-                                                hidden sm:flex
-                                    ">
-                                        <span class="text-sm font-mono text-(--text) bg-(--bg) px-3 py-1.5 rounded-lg border border-(--border-color)">
-                                            {{ link.code.substring(0, 8) }}...
-                                        </span>
-                                    </div>
-
-                                    <!-- Utilisations -->
-                                    <div 
-                                        class="px-6 py-4 text-sm flex items-center
-                                        hidden sm:flex
-                                    ">
-                                        <span :class="link.maxUses && link.uses >= link.maxUses ? 'text-red-400 font-bold' : 'text-(--text)'" class="pr-1.5 ">
-                                            {{ link.uses }}
-                                        </span>
-                                        <span class="text-(--text2) whitespace-nowrap"> / {{ link.maxUses || '∞' }}</span>
-                                    </div>
-
-                                    <!-- Expiration -->
-                                    <div 
-                                        class="px-6 py-4 text-xs text-(--text2) flex items-center
-                                        hidden sm:flex
-                                    ">
-                                        {{ link.expiresAt ? new Date(link.expiresAt).toLocaleDateString('fr-FR') : 'Jamais' }}
-                                    </div>
-
-
-
-                                    <!-- Actions -->
-                                    <div 
-                                        class="px-6 py-4 flex items-center justify-end gap-2 
-                                        hidden sm:flex
-                                    ">
-                                        <button
-                                            @click="copyInviteLink(link.code)"
-                                            class="p-2 rounded-xl text-(--primary) transition-colors"
-                                            title="Copier le lien complet"
-                                        >
-                                            <i class="bi bi-clipboard " />
-                                        </button>
-                                        <button
-                                            @click="deleteInvite(link.code, 1)"
-                                            class="p-2 rounded-xl text-(--text2) hover:text-red-500 hover:bg-red-500/10 transition-colors"
-                                            title="Révoquer le lien"
-                                        >
-                                            <i class="bi bi-trash" />
-                                        </button>
-                                    </div>
-
-                                    <!-- mobile -->
-                                    <div
-                                        class="p-6 sm:hidden gap-1"
-                                    >
-                                        <div
-                                            class="flex justify-between"
-                                        >   
-                                            <!-- Code -->
-                                            <div 
-                                                class="flex items-center"
-                                            >
-                                                <h3
-                                                    class="pr-2"
-                                                >Code :</h3>
-                                                
-                                                <span class="text-sm font-mono text-(--text) bg-(--bg) rounded-lg border border-(--border-color) h-fit w-fit px-2 py-0.5">
-                                                    {{ link.code.substring(0, 8) }}...
-                                                </span>
-                                            </div>
-                                            
-                                            <!-- Supprimer -->
-                                            <button
-                                                @click="deleteInvite(link.code, 1)"
-                                                class="p-2 rounded-xl text-red-500 transition-colors"
-                                                title="Révoquer le lien"
-                                            >
-                                                <i class="bi bi-trash" />
-                                            </button>
-                                        </div>
-
-
-                                        <div
-                                            class="flex justify-between items-baseline py-4"
-                                        >   
-                                            <!-- Utilisation -->
-                                            <div 
-                                                class="flex items-center "
-                                            >
-                                                <h3
-                                                    class="pr-2"
-                                                >Utilisations : </h3>
-
-                                                <span :class="link.maxUses && link.uses >= link.maxUses ? 'text-red-400 font-bold' : 'text-(--text)'" class="text-(--text2) pr-1">
-                                                    {{ link.uses }}
-                                                </span>
-                                                <span class="text-(--text2) whitespace-nowrap"> / {{ link.maxUses || '∞' }}</span>
-                                            </div>
-
-                                            <!-- Expiration -->
-                                            <div 
-                                                class="flex flex-col gap-1 "
-                                            >
-                                                <h3>Expiration :</h3>
-
-                                                <h3
-                                                    class="text-(--text2)"
-                                                >
-                                                    {{ link.expiresAt ? new Date(link.expiresAt).toLocaleDateString('fr-FR') : 'Jamais' }}
-                                                </h3>
-                                            </div> 
-                                        </div>
-
-
-                                        <button
-                                            @click="copyInviteLink(link.code)"
-                                            class="bg-(--bg) rounded-lg border border-(--border-color) text-(--text) rounded-xl text-sm font-medium transition-all flex items-center justify-center gap-2 whitespace-nowrap shadow-sm cursor-pointer
-                                                px-6 py-3 w-full "
-
-
-                                            title="Copier le lien complet"
-                                        >
-                                            <i class="bi bi-copy" />
-                                            <h3>Copier URL</h3>
-                                        </button>
-
-                                    </div>
-
-
-
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-
-
-
-                    <div v-else class="p-8 text-center text-(--text2) text-sm">
-                        Aucun lien d'invitation actif.
-                    </div>
-
-                </section>
-
-                <!----------------------------->
-                <!-- SECTION INVITATION EMAIL -->
-                <!----------------------------->
-                <section v-if="part === 'invitations'" data-setting="members-email-invites" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
-
-                    <div class="p-6 border-b border-(--border-color) flex flex-col gap-6 bg-(--bg3)/20">
-                        <div class="flex justify-between items-center">
-                            <h3 class="text-lg font-bold text-(--text) flex items-center gap-3">
-                                Invitations par e-mail
-                                <span class="bg-(--text)/10 text-(--text) py-1 px-2.5 rounded-lg text-xs" v-if="emailInvites.length > 0">
-                                    {{ emailInvites.length }} en attente
-                                </span>
-                            </h3>
-                        </div>
-
-                        <p v-if="orgFull" class="flex items-start gap-2 text-xs text-red-400">
-                            <i class="bi bi-exclamation-octagon-fill" />
-                            <span>{{ memberLimitMessage(memberLimit) }}</span>
-                        </p>
-
-                        <!-- Zone de saisie de l'adresse à inviter -->
-                        <div class="flex flex-col sm:flex-row gap-3" v-if="can('ORG_MEMBERS')">
-                            <input
-                                v-model="inviteEmail"
-                                type="email"
-                                placeholder="adresse@email.com"
-                                class="flex-1 bg-(--bg) border border-(--border-color) rounded-xl px-4 py-3 text-sm text-(--text) focus:outline-none focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner placeholder:text-(--text2)"
-                                @keyup.enter="sendEmailInvite()"
-                            />
-                            <button
-                                @click="sendEmailInvite()"
-                                :disabled="sendingEmailInvite || !inviteEmail.trim() || orgFull"
-                                :title="orgFull ? memberLimitMessage(memberLimit) : undefined"
-                                class="primary flex items-center justify-center gap-2 whitespace-nowrap shadow-sm !w-full sm:!w-auto disabled:opacity-50 disabled:cursor-not-allowed"
+                    <div class="px-5 py-4 space-y-3">
+                        <!-- Plusieurs adresses : une puce par adresse, ajoutée à la virgule, à l'espace, à Entrée ou au collage. -->
+                        <div
+                            class="mail-field"
+                            :class="{ 'opacity-60': orgFull }"
+                            @click="emailInput?.focus()"
+                        >
+                            <span
+                                v-for="(chip, i) in emailChips"
+                                :key="chip.email"
+                                class="mail-chip"
+                                :class="{ 'mail-chip-bad': !chip.valid }"
+                                :title="chip.valid ? undefined : 'Adresse e-mail invalide'"
                             >
-                                <i class="bi" :class="sendingEmailInvite ? 'bi-arrow-repeat animate-spin' : 'bi-envelope-plus'" />
-                                Envoyer l'invitation
+                                {{ chip.email }}
+                                <button
+                                    type="button"
+                                    class="mail-chip-x"
+                                    :aria-label="`Retirer ${chip.email}`"
+                                    @click.stop="emailChips.splice(i, 1)"
+                                >
+                                    <i class="bi bi-x" />
+                                </button>
+                            </span>
+                            <label for="invite-email" class="sr-only">Adresses e-mail à inviter</label>
+                            <input
+                                id="invite-email"
+                                ref="emailInput"
+                                v-model="emailDraft"
+                                type="text"
+                                inputmode="email"
+                                autocomplete="off"
+                                :placeholder="emailChips.length ? 'Une autre adresse…' : 'adresse@exemple.fr'"
+                                :disabled="orgFull"
+                                class="flex-1 min-w-40 h-8 bg-transparent border-none outline-none text-sm text-(--text) placeholder:text-(--text2)"
+                                aria-describedby="invite-email-hint"
+                                @keydown="onEmailKeydown"
+                                @paste="onEmailPaste"
+                                @blur="commitDraft()"
+                            />
+                        </div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <p id="invite-email-hint" class="text-xs text-(--text2)">
+                                <template v-if="invalidCount">{{ invalidCount }} adresse{{ invalidCount > 1 ? 's' : '' }} invalide{{ invalidCount > 1 ? 's' : '' }}, en rouge : corrigez-la{{ invalidCount > 1 ? 's' : '' }} ou retirez-la{{ invalidCount > 1 ? 's' : '' }}.</template>
+                                <template v-else>Plusieurs adresses : séparez-les par une virgule ou un retour à la ligne, {{ MAX_EMAILS }} au plus.</template>
+                            </p>
+                            <button
+                                type="button"
+                                class="primary flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                                :disabled="!canSend"
+                                :title="orgFull ? memberLimitMessage(seatLimit) : undefined"
+                                @click="sendEmailInvites()"
+                            >
+                                <i class="bi" :class="sendingEmails ? 'bi-arrow-repeat animate-spin' : 'bi-send'" />
+                                {{ sendLabel }}
                             </button>
                         </div>
                     </div>
 
-                    <div v-if="emailInvites.length > 0" class="divide-y divide-(--border-color)">
-                        <div
-                            v-for="inv in emailInvites"
-                            :key="inv.id"
-                            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-6 hover:bg-(--bg)/40 transition-colors"
-                        >
-                            <div class="flex items-center gap-3 min-w-0">
-                                <i class="bi bi-envelope text-(--text2)" />
-                                <div class="flex flex-col min-w-0">
-                                    <span class="text-sm font-semibold text-(--text) truncate">{{ inv.email }}</span>
-                                    <span class="text-[11px]" :class="isExpired(inv) ? 'text-red-400' : 'text-(--text2)'">
-                                        {{ isExpired(inv) ? 'Expirée' : `Expire le ${new Date(inv.expiresAt).toLocaleDateString('fr-FR')}` }}
-                                    </span>
-                                </div>
-                            </div>
+                    <div class="invites-subhead">
+                        <span class="tabular-nums">En attente · {{ fmt(emailInvites.length) }}</span>
+                        <div v-if="emailInvites.length > 5" class="relative w-full sm:w-60">
+                            <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs" />
+                            <label for="invite-email-search" class="sr-only">Rechercher une adresse</label>
+                            <input
+                                id="invite-email-search"
+                                v-model="emailSearch"
+                                type="search"
+                                placeholder="Rechercher une adresse"
+                                class="w-full h-8 bg-(--bg) border border-(--border-color) rounded-xl pl-8 pr-3 text-xs text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)"
+                            />
+                        </div>
+                    </div>
 
-                            <div class="flex items-center gap-2 shrink-0" v-if="can('ORG_MEMBERS')">
+                    <ul v-if="visibleEmails.length">
+                        <li v-for="inv in visibleEmails" :key="inv.id" class="invite-row invite-row-mail">
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-(--text) truncate">{{ inv.email }}</p>
+                                <p class="mt-0.5 text-xs text-(--text2) truncate">
+                                    Envoyée{{ creatorName(inv) ? ` par ${creatorName(inv)}` : '' }}, {{ formatRelativeTime(inv.createdAt) }}
+                                </p>
+                            </div>
+                            <span class="text-[13px] tabular-nums whitespace-nowrap" :class="expiryClass(inv)">{{ expiryLabel(inv) }}</span>
+                            <div class="flex items-center justify-end gap-1.5">
                                 <button
-                                    @click="sendEmailInvite(inv.email)"
-                                    :disabled="sendingEmailInvite"
-                                    class="bg-(--bg) border border-(--border-color) text-(--text2) hover:text-(--text) hover:bg-(--text)/5 rounded-xl px-3 py-2 text-xs font-medium transition-all flex items-center gap-2 disabled:opacity-50"
-                                    title="Renvoyer l'invitation"
+                                    type="button"
+                                    class="default flex items-center gap-1.5 px-3 h-8 rounded-[10px] text-[13px] font-medium disabled:opacity-50"
+                                    :disabled="sendingEmails || resending === inv.email"
+                                    :title="`Envoyer une nouvelle invitation à ${inv.email}, valable 7 jours`"
+                                    @click="resend(inv.email)"
                                 >
-                                    <i class="bi bi-arrow-repeat" />
+                                    <i class="bi bi-arrow-repeat" :class="{ 'animate-spin': resending === inv.email }" />
                                     Renvoyer
                                 </button>
                                 <button
-                                    @click="deleteInvite(inv.code, 1)"
-                                    class="p-2 rounded-xl text-(--text2) hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                                    type="button"
+                                    class="icon-btn"
+                                    :aria-label="`Révoquer l'invitation de ${inv.email}`"
                                     title="Révoquer l'invitation"
+                                    @click="askRevoke(inv)"
                                 >
                                     <i class="bi bi-trash" />
                                 </button>
                             </div>
-                        </div>
+                        </li>
+                    </ul>
+                    <p v-else class="px-5 py-6 text-center text-sm text-(--text2) border-t border-(--border-color)">
+                        {{ !loaded ? 'Chargement…' : emailSearch.trim() ? 'Aucune invitation ne correspond à cette recherche.' : 'Aucune invitation par e-mail en attente.' }}
+                    </p>
+
+                    <!-- Une page à la fois : une grande organisation peut avoir des centaines d'invitations en attente. -->
+                    <div v-if="hiddenEmails > 0" class="px-5 py-3 border-t border-(--border-color) flex items-center justify-between gap-4 text-[13px] text-(--text2)">
+                        <span class="tabular-nums">{{ fmt(visibleEmails.length) }} sur {{ fmt(filteredEmails.length) }}</span>
+                        <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="emailPage += PAGE_SIZE">
+                            Afficher {{ fmt(Math.min(PAGE_SIZE, hiddenEmails)) }} de plus
+                        </button>
+                    </div>
+                </section>
+
+                <!-- ============ Liens ============ -->
+                <section data-setting="members-invite-links" class="invites-card">
+                    <header class="invites-card-header">
+                        Liens d'invitation
+                        <span class="text-xs font-normal text-(--text2) tabular-nums">
+                            quiconque a le lien peut entrer<template v-if="activeLinkCount"> · {{ fmt(activeLinkCount) }} actif{{ activeLinkCount > 1 ? 's' : '' }}</template>
+                        </span>
+                    </header>
+
+                    <div class="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-2">
+                        <label class="link-select">
+                            <span class="text-(--text2)">Valable</span>
+                            <select id="invite-link-duration" v-model.number="linkHours" class="bg-transparent outline-none font-medium text-(--text) cursor-pointer">
+                                <option v-for="d in DURATIONS" :key="d.hours" :value="d.hours">{{ d.label }}</option>
+                            </select>
+                        </label>
+                        <label class="link-select">
+                            <span class="text-(--text2)">Jusqu'à</span>
+                            <select id="invite-link-uses" v-model.number="linkUses" class="bg-transparent outline-none font-medium text-(--text) cursor-pointer">
+                                <option v-for="u in USES" :key="u.value" :value="u.value">{{ u.label }}</option>
+                            </select>
+                        </label>
+                        <span class="flex-1" />
+                        <button
+                            type="button"
+                            class="default flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                            :disabled="creatingLink || orgFull"
+                            :title="orgFull ? memberLimitMessage(seatLimit) : 'Un lien ne prend une place qu\'à l\'arrivée de chaque personne'"
+                            @click="createInviteLink()"
+                        >
+                            <i class="bi" :class="creatingLink ? 'bi-arrow-repeat animate-spin' : 'bi-link-45deg'" />
+                            Créer un lien
+                        </button>
                     </div>
 
-                    <div v-else class="p-8 text-center text-(--text2) text-sm">
-                        Aucune invitation par e-mail en attente.
+                    <!-- Le lien complet ne s'affiche qu'à sa création : c'est la clé d'entrée. Ensuite, « Copier » suffit. -->
+                    <div v-if="newLink" class="new-link mx-5 mb-4">
+                        <span class="flex-1 min-w-0 px-3.5 text-[13px] truncate" :title="newLink">{{ newLink }}</span>
+                        <button type="button" class="primary !rounded-none flex items-center gap-2 whitespace-nowrap" @click="copy(newLink, 'new')">
+                            <i class="bi" :class="copiedKey === 'new' ? 'bi-check-lg' : 'bi-copy'" />
+                            {{ copiedKey === 'new' ? 'Copié' : 'Copier' }}
+                        </button>
+                        <button type="button" class="new-link-x" aria-label="Masquer le lien" title="Masquer" @click="newLink = ''">
+                            <i class="bi bi-x-lg" />
+                        </button>
                     </div>
 
+                    <div v-if="links.length" class="invite-grid invite-head hidden sm:grid" aria-hidden="true">
+                        <span>Lien</span>
+                        <span>Utilisations</span>
+                        <span>Expiration</span>
+                        <span />
+                    </div>
+                    <ul v-if="visibleLinks.length">
+                        <li v-for="link in visibleLinks" :key="link.id" class="invite-grid invite-row">
+                            <div class="min-w-0">
+                                <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">
+                                    <span class="truncate">{{ creatorName(link) ? `Lien de ${creatorName(link)}` : "Lien d'invitation" }}</span>
+                                    <span v-if="isExhausted(link)" class="state-pill">Épuisé</span>
+                                </p>
+                                <p class="mt-0.5 text-xs text-(--text2)">Créé {{ formatRelativeTime(link.createdAt) }}</p>
+                            </div>
+                            <div class="flex flex-col gap-1.5 text-[13px] tabular-nums">
+                                <span>
+                                    <b class="font-semibold text-(--text)">{{ fmt(link.uses) }}</b>
+                                    <span class="text-(--text2)"> / {{ link.maxUses ? fmt(link.maxUses) : 'sans limite' }}</span>
+                                </span>
+                                <span v-if="link.maxUses" class="h-[3px] rounded-full bg-(--text)/10 overflow-hidden">
+                                    <span class="block h-full bg-(--primary)" :style="{ width: `${Math.min(100, (link.uses / link.maxUses) * 100)}%` }" />
+                                </span>
+                            </div>
+                            <span class="text-[13px] tabular-nums whitespace-nowrap" :class="isExhausted(link) ? 'text-(--text2)' : expiryClass(link)">
+                                {{ isExhausted(link) ? '—' : expiryLabel(link) }}
+                            </span>
+                            <div class="flex items-center justify-end gap-1.5">
+                                <button
+                                    v-if="!isExhausted(link) && !isExpired(link)"
+                                    type="button"
+                                    class="default flex items-center gap-1.5 px-3 h-8 rounded-[10px] text-[13px] font-medium"
+                                    title="Copier le lien complet"
+                                    @click="copy(inviteUrl(link.code), link.id)"
+                                >
+                                    <i class="bi" :class="copiedKey === link.id ? 'bi-check-lg' : 'bi-copy'" />
+                                    {{ copiedKey === link.id ? 'Copié' : 'Copier' }}
+                                </button>
+                                <button
+                                    type="button"
+                                    class="icon-btn"
+                                    :aria-label="`Révoquer ${creatorName(link) ? `le lien de ${creatorName(link)}` : 'ce lien'}`"
+                                    title="Révoquer le lien"
+                                    @click="askRevoke(link)"
+                                >
+                                    <i class="bi bi-trash" />
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
+                    <p v-else class="px-5 py-6 text-center text-sm text-(--text2) border-t border-(--border-color)">
+                        {{ loaded ? "Aucun lien d'invitation. Choisissez une durée et un nombre de personnes, puis créez-en un." : 'Chargement…' }}
+                    </p>
+
+                    <div v-if="hiddenLinks > 0" class="px-5 py-3 border-t border-(--border-color) flex items-center justify-between gap-4 text-[13px] text-(--text2)">
+                        <span class="tabular-nums">{{ fmt(visibleLinks.length) }} sur {{ fmt(links.length) }}</span>
+                        <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="linkPage += PAGE_SIZE">
+                            Afficher {{ fmt(Math.min(PAGE_SIZE, hiddenLinks)) }} de plus
+                        </button>
+                    </div>
                 </section>
 
             </div>
-
         </main>
 
+        <ConfirmDelete
+            :show="revokeTarget !== null"
+            :item-name="revokeTarget?.label ?? ''"
+            :title="revokeTarget?.email ? `Révoquer l'invitation de ${revokeTarget.email} ?` : 'Révoquer ce lien ?'"
+            :message="revokeTarget?.email
+                ? `Le lien reçu par ${revokeTarget.email} ne fonctionnera plus et sa place se libère. Vous pourrez l'inviter de nouveau.`
+                : 'Plus personne ne pourra entrer avec ce lien. Les personnes déjà entrées restent membres.'"
+            button-text="Révoquer"
+            @cancel="revokeTarget = null"
+            @confirm="revoke"
+        />
 
-    <ConfirmDelete 
-        :show="showConfirmDelete !== null"
-        item-name="ce lien d'invitation"
-        @cancel="showConfirmDelete = null"
-        @confirm="deleteInvite(showConfirmDelete!, 2)"
-    />
-
-    <!-- Racine unique (Popup/ConfirmDelete sont téléportés dans body) : les <Transition> de changement de vue n'animent qu'un élément. -->
     </div>
 </template>
 
 <script lang="ts" setup>
 
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { openedOrg } from '@/assets/var';
-import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
+import { formatRelativeTime } from '@/assets/utils/relativeTime';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
-import CapacityGauge from '@/components/common/CapacityGauge.vue';
+import { useToast } from '@/composables/useToast';
 import { usePermissions } from '@/composables/usePermissions';
-import { getMemberLimit, getUsedSeats, isMemberLimitError, memberLimitMessage } from '@/config/orgLimits';
+import { getMemberLimit, isMemberLimitError, memberLimitMessage } from '@/config/orgLimits';
+import useSettingsItem from '@/composables/useSettingsItem';
 
-/** Page Invitations (liens, e-mails). La liste des membres est dans MembersSettings.vue ; reste à refaire comme elle. */
-withDefaults(defineProps<{ part?: 'invitations' }>(), { part: 'invitations' });
+/** Une invitation (OrgInvite) : lien réutilisable si `email` est nul, invitation nominative sinon. */
+interface Invite {
+    id: string;
+    code: string;
+    email: string | null;
+    creatorId: string;
+    uses: number;
+    maxUses: number | null;
+    expiresAt: string | null;
+    createdAt: string;
+}
 
 const toast = useToast();
-
-const copied = ref<boolean>(false);
-const inviteLinks = ref<any[]>([]);
-const inviteLink = ref<string>('');
-const inviteMaxUses = ref<number>(1);
-const inviteEmail = ref<string>('');
-const sendingEmailInvite = ref<boolean>(false);
-
-// Une même liste (OrgInvite) porte les liens génériques et les invitations
-// nominatives par e-mail : on la scinde ici plutôt que côté API pour garder
-// un seul fetch et un seul "Révoquer" (deleteInvite, par code) pour les deux.
-const genericInviteLinks = computed(() => inviteLinks.value.filter(l => !l.email));
-const emailInvites = computed(() => inviteLinks.value.filter(l => !!l.email));
-
-const isExpired = (invite: any) => !!invite.expiresAt && new Date(invite.expiresAt) < new Date();
-
-const inviteLinksLoaded = ref<boolean>(false);
-
+// Même règle que $p (main.ts) : en mode confidentialité, l'initiale seule. Utilisée aussi hors gabarit (confirmation).
+const { Item: privacyMode } = useSettingsItem('privacyMode', false);
+const $p = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase() : name);
 const orgId = computed(() => openedOrg.value?.id);
 const { can } = usePermissions(orgId);
-// Modals state
-const showConfirmDelete = ref<string | null>(null);
 
-// Limite de membres (PC30). Le serveur fait foi : config.memberLimit prime sur la constante.
-// pendingInviteCount vaut null pour qui ne gère pas les membres : on n'affiche alors aucun compteur.
-const memberLimit = computed(() => getMemberLimit(openedOrg.value));
-const serverPendingInvites = computed(() => openedOrg.value?.stats?.pendingInviteCount ?? null);
-const showSeatsGauge = computed(() => can('ORG_MEMBERS') && serverPendingInvites.value !== null);
-// Une fois la liste chargée on la suit en direct (création, révocation) ; sinon valeur serveur.
-const pendingSeats = computed(() => inviteLinksLoaded.value
-    ? emailInvites.value.filter(i => !isExpired(i)).length
-    : (serverPendingInvites.value ?? 0));
-const usedSeats = computed(() => getUsedSeats(openedOrg.value?.members?.length ?? openedOrg.value?.stats?.memberCount ?? 0, pendingSeats.value));
-const orgFull = computed(() => showSeatsGauge.value && usedSeats.value >= memberLimit.value);
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+const PAGE_SIZE = 50;
+/** Même plafond que l'outil Synco AI send_org_invite_email. */
+const MAX_EMAILS = 20;
+/** L'API accepte de 1 h à 30 jours (CreateInviteSchema), 7 jours par défaut. */
+const DURATIONS = [
+    { hours: 1, label: '1 heure' },
+    { hours: 24, label: '24 heures' },
+    { hours: 24 * 7, label: '7 jours' },
+    { hours: 24 * 30, label: '30 jours' },
+];
+/** 0 = sans limite (maxUses nul côté API). */
+const USES = [
+    { value: 1, label: '1 personne' },
+    { value: 5, label: '5 personnes' },
+    { value: 10, label: '10 personnes' },
+    { value: 25, label: '25 personnes' },
+    { value: 0, label: 'sans limite' },
+];
 
-const copyInvite = () => {
-    navigator.clipboard.writeText(inviteLink.value);
-    copied.value = true;
-    setTimeout(() => copied.value = false, 2000);
-};
+// ---------- Liste ----------
 
-const copyInviteLink = (code: string) => {
-    const fullUrl = `${window.location.origin}/invite/${code}`;
-    navigator.clipboard.writeText(fullUrl);
-    toast.show('Lien copié dans le presse-papier !', 'success');
-};
-
-const deleteInvite = async (code: string, state: 1 | 2) => {
-    
-    if (state === 1) 
-    {
-        showConfirmDelete.value = code;
-    } 
-    else if (state === 2) 
-    {
-
-        showConfirmDelete.value = null;
-        const res = await sfetch(`/api/orgs/users/inviteLink/${code}`, {
-            method: 'DELETE'
-        });
-
-        if (res.ok) 
-        {
-            toast.show('Lien révoqué avec succès.', 'success');
-            inviteLinks.value = inviteLinks.value.filter(link => link.code !== code);
-        } 
-        else 
-        {
-            toast.show('Erreur lors de la révocation du lien.', 'error');
-        }
-
-    }
-
-};
-
-
-const createInviteLink = async () => {
-
-    try {
-
-        const res = await sfetch('/api/orgs/users/inviteLink/create', {
-            method: 'POST',
-            body: JSON.stringify({ 
-                organizationId: openedOrg.value?.id,
-                maxUses: inviteMaxUses.value > 0 ? inviteMaxUses.value : null, 
-                expiresInHours: 24
-            })
-        });
-        const invite = await res.json();
-
-        if (isMemberLimitError(invite)) {
-            toast.show(memberLimitMessage(invite.limit ?? memberLimit.value), 'error', 6000);
-            return;
-        }
-        if (!res.ok || !invite.code) {
-            toast.show(invite.error || 'Erreur lors de la création du lien.', 'error');
-            return;
-        }
-
-        inviteLink.value = `${window.location.origin}/invite/${invite.code}`;
-        
-        // Add to the list to show immediately
-        inviteLinks.value.unshift(invite);
-
-    } catch (err) {
-        toast.show('Erreur lors de la création du lien.', 'error');
-    }
-
-};
-
-const sendEmailInvite = async (resendTo?: string) => {
-
-    const email = (resendTo ?? inviteEmail.value).trim();
-    if (!email || sendingEmailInvite.value) return;
-
-    sendingEmailInvite.value = true;
-
-    try {
-
-        const res = await sfetch('/api/orgs/users/inviteLink/email', {
-            method: 'POST',
-            body: JSON.stringify({ organizationId: openedOrg.value?.id, email })
-        });
-        const data = await res.json();
-
-        // Renvoyée (OK) ou créée mais non délivrée (502) : l'API remplace
-        // toute invitation en attente pour cette adresse par une nouvelle,
-        // on reflète donc la même substitution côté liste locale.
-        if (isMemberLimitError(data)) {
-            toast.show(memberLimitMessage(data.limit ?? memberLimit.value), 'error', 6000);
-            return;
-        }
-
-        const invite = res.ok ? data : data.invite;
-
-        if (invite) {
-            inviteLinks.value = inviteLinks.value.filter(l => l.email?.toLowerCase() !== email.toLowerCase());
-            inviteLinks.value.unshift(invite);
-        }
-
-        if (res.ok) {
-            toast.show(`Invitation envoyée à ${email}.`, 'success');
-            if (!resendTo) inviteEmail.value = '';
-        } else {
-            toast.show(data.error || "Erreur lors de l'envoi de l'invitation.", 'error');
-        }
-
-    } catch (err) {
-        toast.show('Erreur de connexion', 'error');
-    } finally {
-        sendingEmailInvite.value = false;
-    }
-
-};
+const invites = ref<Invite[]>([]);
+const loaded = ref(false);
 
 onMounted(async () => {
     try {
-        const res = await sfetch(`/api/orgs/users/inviteLink/${openedOrg.value?.id}`);
-        if (res.ok) {
-            inviteLinks.value = await res.json() || [];
-            inviteLinksLoaded.value = true;
-        }
+        const res = await sfetch(`/api/orgs/users/inviteLink/${orgId.value}`);
+        if (res.ok) invites.value = (await res.json()) || [];
     } catch (err) {
-        console.error("Erreur chargement liens", err);
+        console.error('Erreur chargement invitations', err);
+    } finally {
+        loaded.value = true;
     }
-
 });
 
+const isExpired = (inv: Invite) => !!inv.expiresAt && new Date(inv.expiresAt).getTime() < Date.now();
+const isExhausted = (inv: Invite) => inv.maxUses !== null && inv.uses >= inv.maxUses;
+const expiryLabel = (inv: Invite) => !inv.expiresAt ? "N'expire pas" : isExpired(inv) ? 'Expirée' : `Expire ${formatRelativeTime(inv.expiresAt)}`;
+/** Orange à moins de 24 h, pour penser à renvoyer ; rouge une fois expirée (la purge horaire la retire ensuite). */
+const expiryClass = (inv: Invite) => {
+    if (!inv.expiresAt) return 'text-(--text2)';
+    const left = new Date(inv.expiresAt).getTime() - Date.now();
+    return left < 0 ? 'text-red-500' : left < 24 * 3600_000 ? 'text-amber-500' : 'text-(--text2)';
+};
+
+/** Le créateur se retrouve parmi les membres ; '' s'il a quitté l'organisation. */
+const creatorName = (inv: Invite) => {
+    const name = openedOrg.value?.members?.find(m => m.userId === inv.creatorId)?.user?.name;
+    return name ? $p(name) : '';
+};
+
+const emailInvites = computed(() => invites.value.filter(i => !!i.email));
+const links = computed(() => invites.value.filter(i => !i.email));
+const activeLinkCount = computed(() => links.value.filter(l => !isExhausted(l) && !isExpired(l)).length);
+
+const emailSearch = ref('');
+const emailPage = ref(PAGE_SIZE);
+watch(emailSearch, () => { emailPage.value = PAGE_SIZE; });
+const filteredEmails = computed(() => {
+    const q = emailSearch.value.trim().toLowerCase();
+    return q ? emailInvites.value.filter(i => i.email!.toLowerCase().includes(q)) : emailInvites.value;
+});
+const visibleEmails = computed(() => filteredEmails.value.slice(0, emailPage.value));
+const hiddenEmails = computed(() => Math.max(0, filteredEmails.value.length - emailPage.value));
+
+const linkPage = ref(PAGE_SIZE);
+const visibleLinks = computed(() => links.value.slice(0, linkPage.value));
+const hiddenLinks = computed(() => Math.max(0, links.value.length - linkPage.value));
+
+// ---------- Places ----------
+
+// Mêmes règles que la page Membres : la plus basse des deux limites ; une invitation par e-mail en attente prend une
+// place, un lien n'en prend qu'à l'arrivée. pendingInviteCount est null pour qui ne gère pas les membres.
+const memberCount = computed(() => openedOrg.value?.members?.length ?? openedOrg.value?.stats?.memberCount ?? 0);
+const pendingSeats = computed(() => loaded.value
+    ? emailInvites.value.filter(i => !isExpired(i) && !isExhausted(i)).length
+    : (openedOrg.value?.stats?.pendingInviteCount ?? 0));
+const showSeats = computed(() => can('ORG_MEMBERS') && openedOrg.value?.stats?.pendingInviteCount != null);
+const seatLimit = computed(() => {
+    const max = openedOrg.value?.maxUsers;
+    const orgLimit = getMemberLimit(openedOrg.value);
+    return typeof max === 'number' && max > 0 ? Math.min(max, orgLimit) : orgLimit;
+});
+const freeSeats = computed(() => Math.max(0, seatLimit.value - memberCount.value - pendingSeats.value));
+const orgFull = computed(() => showSeats.value && freeSeats.value === 0);
+const pct = (n: number) => `${Math.min(100, (n / Math.max(1, seatLimit.value)) * 100)}%`;
+
+// ---------- Saisie des adresses ----------
+
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+const emailInput = ref<HTMLInputElement | null>(null);
+const emailDraft = ref('');
+const emailChips = ref<{ email: string; valid: boolean }[]>([]);
+
+const addEmails = (raw: string) => {
+    const parts = raw.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    for (const email of parts) {
+        if (emailChips.value.some(c => c.email === email)) continue;
+        if (emailChips.value.length >= MAX_EMAILS) {
+            toast.show(`${MAX_EMAILS} adresses au plus par envoi.`, 'error');
+            break;
+        }
+        emailChips.value.push({ email, valid: EMAIL_RE.test(email) });
+    }
+};
+const commitDraft = () => {
+    if (!emailDraft.value.trim()) return;
+    addEmails(emailDraft.value);
+    emailDraft.value = '';
+};
+const onEmailKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        // Entrée sur un champ vide envoie ; sinon elle valide l'adresse en cours.
+        if (!emailDraft.value.trim()) void sendEmailInvites();
+        else commitDraft();
+    } else if (e.key === ',' || e.key === ';' || e.key === ' ') {
+        e.preventDefault();
+        commitDraft();
+    } else if (e.key === 'Backspace' && !emailDraft.value && emailChips.value.length) {
+        emailDraft.value = emailChips.value.pop()!.email;
+    }
+};
+const onEmailPaste = (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData('text') ?? '';
+    if (!/[\s,;]/.test(text.trim())) return;
+    e.preventDefault();
+    addEmails(emailDraft.value + text);
+    emailDraft.value = '';
+};
+
+const validEmails = computed(() => {
+    const draft = emailDraft.value.trim().toLowerCase();
+    const list = emailChips.value.filter(c => c.valid).map(c => c.email);
+    return draft && EMAIL_RE.test(draft) && !list.includes(draft) ? [...list, draft] : list;
+});
+const invalidCount = computed(() => emailChips.value.filter(c => !c.valid).length);
+const sendingEmails = ref(false);
+const canSend = computed(() => validEmails.value.length > 0 && invalidCount.value === 0 && !sendingEmails.value && !orgFull.value);
+const sendLabel = computed(() => {
+    const n = validEmails.value.length;
+    return n > 1 ? `Envoyer ${n} invitations` : "Envoyer l'invitation";
+});
+
+// ---------- Envoi par e-mail ----------
+
+type SendResult = 'sent' | 'undelivered' | 'limit' | 'failed';
+
+/** Une adresse : l'API remplace toute invitation en attente pour elle (renvoi) ; 502 = créée mais e-mail non parti. */
+const sendOne = async (email: string): Promise<{ result: SendResult; error?: string }> => {
+    try {
+        const res = await sfetch('/api/orgs/users/inviteLink/email', {
+            method: 'POST',
+            body: JSON.stringify({ organizationId: orgId.value, email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (isMemberLimitError(data)) return { result: 'limit' };
+        const invite: Invite | undefined = res.ok ? data : data.invite;
+        if (invite) {
+            invites.value = [invite, ...invites.value.filter(i => i.email?.toLowerCase() !== email)];
+        }
+        if (res.ok) return { result: 'sent' };
+        return { result: invite ? 'undelivered' : 'failed', error: data.error };
+    } catch {
+        return { result: 'failed', error: 'Erreur de connexion.' };
+    }
+};
+
+const sendEmailInvites = async () => {
+    commitDraft();
+    if (!canSend.value) return;
+    const emails = emailChips.value.filter(c => c.valid).map(c => c.email);
+    sendingEmails.value = true;
+    const sent: string[] = [];
+    const undelivered: string[] = [];
+    let firstError = '';
+    let limitHit = false;
+    try {
+        for (const email of emails) {
+            const { result, error } = await sendOne(email);
+            if (result === 'limit') { limitHit = true; break; }
+            if (result === 'sent') sent.push(email);
+            else if (result === 'undelivered') undelivered.push(email);
+            else firstError ||= `${email} : ${error || "l'invitation n'a pas pu être créée."}`;
+        }
+    } finally {
+        sendingEmails.value = false;
+    }
+    // On ne garde dans le champ que les adresses qui n'ont pas été traitées.
+    const done = new Set([...sent, ...undelivered]);
+    emailChips.value = emailChips.value.filter(c => !done.has(c.email));
+
+    if (sent.length) toast.show(sent.length === 1 ? `Invitation envoyée à ${sent[0]}.` : `${sent.length} invitations envoyées.`, 'success');
+    if (undelivered.length) toast.show(`Invitation créée, mais l'e-mail n'est pas parti pour ${undelivered.join(', ')}. Utilisez « Renvoyer ».`, 'error', 6000);
+    if (limitHit) toast.show(memberLimitMessage(seatLimit.value), 'error', 6000);
+    if (firstError) toast.show(firstError, 'error', 6000);
+};
+
+const resending = ref<string | null>(null);
+const resend = async (email: string | null) => {
+    if (!email) return;
+    resending.value = email;
+    const { result, error } = await sendOne(email.toLowerCase());
+    resending.value = null;
+    if (result === 'sent') toast.show(`Nouvelle invitation envoyée à ${email}.`, 'success');
+    else if (result === 'limit') toast.show(memberLimitMessage(seatLimit.value), 'error', 6000);
+    else toast.show(error || "L'invitation n'a pas pu être renvoyée.", 'error');
+};
+
+// ---------- Liens ----------
+
+const linkHours = ref(24 * 7);
+const linkUses = ref(10);
+const creatingLink = ref(false);
+const newLink = ref('');
+const inviteUrl = (code: string) => `${window.location.origin}/invite/${code}`;
+
+const createInviteLink = async () => {
+    creatingLink.value = true;
+    try {
+        const res = await sfetch('/api/orgs/users/inviteLink/create', {
+            method: 'POST',
+            body: JSON.stringify({
+                organizationId: orgId.value,
+                maxUses: linkUses.value > 0 ? linkUses.value : null,
+                expiresInHours: linkHours.value,
+            }),
+        });
+        const invite = await res.json().catch(() => ({}));
+        if (isMemberLimitError(invite)) {
+            toast.show(memberLimitMessage(invite.limit ?? seatLimit.value), 'error', 6000);
+            return;
+        }
+        if (!res.ok || !invite.code) {
+            toast.show(invite.error || "Le lien n'a pas pu être créé.", 'error');
+            return;
+        }
+        invites.value = [invite, ...invites.value];
+        newLink.value = inviteUrl(invite.code);
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
+    } finally {
+        creatingLink.value = false;
+    }
+};
+
+const copiedKey = ref<string | null>(null);
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+const copy = async (text: string, key: string) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        copiedKey.value = key;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => { copiedKey.value = null; }, 2000);
+    } catch {
+        toast.show("Le lien n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.", 'error');
+    }
+};
+
+// ---------- Révocation ----------
+
+const revokeTarget = ref<{ code: string; email: string | null; label: string } | null>(null);
+const askRevoke = (inv: Invite) => {
+    const label = inv.email ?? (creatorName(inv) ? `le lien de ${creatorName(inv)}` : "ce lien d'invitation");
+    revokeTarget.value = { code: inv.code, email: inv.email, label };
+};
+const revoke = async () => {
+    const target = revokeTarget.value;
+    revokeTarget.value = null;
+    if (!target) return;
+    try {
+        const res = await sfetch(`/api/orgs/users/inviteLink/${target.code}`, { method: 'DELETE' });
+        if (!res.ok) {
+            toast.show(target.email ? "L'invitation n'a pas pu être révoquée." : "Le lien n'a pas pu être révoqué.", 'error');
+            return;
+        }
+        invites.value = invites.value.filter(i => i.code !== target.code);
+        if (newLink.value.endsWith(`/invite/${target.code}`)) newLink.value = '';
+        toast.show(target.email ? `Invitation de ${target.email} révoquée.` : 'Lien révoqué.', 'success');
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
+    }
+};
 </script>
+
+<style scoped>
+/* Même surface que les cartes du Profil, des Modules et des Membres (dash-card de l'accueil). */
+.invites-card {
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    background: var(--bg2);
+    overflow: hidden;
+}
+.invites-card-header {
+    min-height: 3rem;
+    padding: 0.5rem 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.invites-subhead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 1.25rem;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.75rem;
+    color: var(--text2);
+}
+.mail-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+    cursor: text;
+    transition: border-color 150ms, box-shadow 150ms;
+}
+.mail-field:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+.mail-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 1.75rem;
+    padding: 0 0.25rem 0 0.625rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    max-width: 100%;
+}
+.mail-chip-bad {
+    color: #ef4444;
+    border-color: rgb(239 68 68 / 0.5);
+}
+.mail-chip-x {
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.375rem;
+    display: grid;
+    place-items: center;
+    color: var(--text2);
+    cursor: pointer;
+}
+.mail-chip-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.link-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+}
+.link-select:focus-within { border-color: var(--primary); }
+.new-link {
+    display: flex;
+    align-items: center;
+    border-radius: 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+    overflow: hidden;
+}
+.new-link-x {
+    width: 2.5rem;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    color: var(--text2);
+    border-left: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+    cursor: pointer;
+}
+.new-link-x:hover { color: var(--text); }
+.invite-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    padding: 0 1.25rem;
+}
+@media (min-width: 640px) {
+    .invite-grid { grid-template-columns: minmax(0, 1fr) 9rem 8.5rem 9.5rem; }
+}
+.invite-head {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    font-size: 0.75rem;
+    color: var(--text2);
+    border-top: 1px solid var(--border-color);
+}
+.invite-row {
+    min-height: 3.75rem;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-top: 1px solid var(--border-color);
+}
+.invite-row-mail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1rem;
+    align-items: center;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+}
+@media (min-width: 640px) {
+    .invite-row-mail { grid-template-columns: minmax(0, 1fr) 8.5rem 9.5rem; }
+}
+/* Téléphone : l'identité et les actions sur la première ligne, le reste dessous. */
+@media (max-width: 639px) {
+    .invite-grid.invite-row > :nth-child(2),
+    .invite-grid.invite-row > :nth-child(3),
+    .invite-row-mail > :nth-child(2) { grid-column: 1 / -1; }
+    .invite-grid.invite-row > :nth-child(4),
+    .invite-row-mail > :nth-child(3) { grid-row: 1; grid-column: 2; }
+}
+.icon-btn {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.625rem;
+    display: grid;
+    place-items: center;
+    color: var(--text2);
+    cursor: pointer;
+    transition: color 150ms, background-color 150ms;
+}
+.icon-btn:hover { color: #ef4444; background: rgb(239 68 68 / 0.1); }
+.state-pill {
+    flex: none;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    color: var(--text2);
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+</style>

@@ -70,8 +70,8 @@ const settingEntries: SettingsSearchEntry[] = [
     // Personnes › Membres et Invitations
     { id: 'members-capacity', label: 'Capacité et limite de membres', route: 'OrgSettingsMembers', keywords: ['places', 'quota', 'licences', 'sièges'] },
     { id: 'members-list', label: 'Liste des membres', route: 'OrgSettingsMembers', keywords: ['rôle', 'exclure', 'expulser', 'retirer', 'utilisateurs'] },
-    { id: 'members-invite-links', label: "Liens d'invitation", route: 'OrgSettingsInvitations', keywords: ['inviter', 'rejoindre', 'expiration', 'utilisations'] },
-    { id: 'members-email-invites', label: 'Invitations par e-mail', route: 'OrgSettingsInvitations', keywords: ['inviter', 'mail', 'courriel', 'renvoyer'] },
+    { id: 'members-invite-links', label: "Liens d'invitation", route: 'OrgSettingsInvitations', keywords: ['inviter', 'rejoindre', 'expiration', 'utilisations', 'durée', 'validité'] },
+    { id: 'members-email-invites', label: 'Invitations par e-mail', route: 'OrgSettingsInvitations', keywords: ['inviter', 'mail', 'courriel', 'renvoyer', 'plusieurs adresses', 'révoquer'] },
 
     // Rôles
     { id: 'roles-list', label: 'Liste des rôles', route: 'OrgSettingsRoles', keywords: ['créer un rôle', 'nouveau rôle', 'ordre', 'hiérarchie'] },
