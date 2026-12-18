@@ -85,8 +85,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'storage-files', label: 'Fichiers stockés', route: 'OrgSettingsStorage', keywords: ['supprimer des fichiers', 'nettoyer', 'libérer'] },
 
     // Synco AI › Fournisseurs
-    { id: 'ai-local-providers', label: 'Fournisseurs locaux et auto-hébergés', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway'] },
-    { id: 'ai-cloud-providers', label: 'Fournisseurs API cloud', route: 'OrgSettingsAIProviders', keywords: ['clé api', 'cloud'] },
+    { id: 'ai-providers', label: 'Fournisseurs activés et à activer', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway', 'clé api', 'cloud', 'consommation', 'compte', 'limites'] },
     ...AI_PROVIDERS.map(p => ({
         id: `ai-provider-${p.id}`, label: p.name, route: 'OrgSettingsAIProviders', keywords: ['fournisseur', 'clé api', 'modèles', p.id],
     })),

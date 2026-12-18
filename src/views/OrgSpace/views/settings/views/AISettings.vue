@@ -60,20 +60,34 @@
                         </p>
                     </section>
 
-                    <section v-if="part === 'providers'" class="ai-card">
+                    <section v-if="part === 'providers'" data-setting="ai-providers" class="ai-card">
                         <header class="ai-card-header">
                             Fournisseurs
                             <span class="text-xs font-normal text-(--text2) tabular-nums">{{ enabledForms.length }} activé{{ enabledForms.length > 1 ? 's' : '' }} sur {{ AI_PROVIDERS.length }}</span>
                         </header>
-                        <div data-setting="ai-local-providers">
-                            <h2 class="ai-group">Sur vos machines</h2>
-                            <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                                :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
-                        </div>
-                        <div data-setting="ai-cloud-providers" class="border-t border-(--border-color)">
-                            <h2 class="ai-group">Services cloud</h2>
-                            <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                                :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
+                        <AiProviderCard v-for="meta in enabledOrdered" :key="meta.id" :meta="meta" :form="forms[meta.id]"
+                            :is-default="effectiveDefault === meta.id" :open="openProvider === meta.id"
+                            @update:open="o => openProvider = o ? meta.id : null" @learn-more="showLearnMorePopup = true" />
+                        <p v-if="!enabledForms.length" class="px-5 py-6 text-center text-sm text-(--text2)">
+                            Aucun fournisseur activé : Synco AI n'est utilisable qu'avec au moins un. Choisissez-en un ci-dessous.
+                        </p>
+                        <div v-if="disabledProviders.length" class="border-t border-(--border-color)">
+                            <h2 class="ai-group">Non activés</h2>
+                            <div class="flex flex-wrap gap-2 px-5 pt-1.5 pb-4">
+                                <button
+                                    v-for="meta in disabledProviders"
+                                    :key="meta.id"
+                                    :data-setting="`ai-provider-${meta.id}`"
+                                    type="button"
+                                    class="add-chip"
+                                    :title="meta.desc"
+                                    @click="enableProvider(meta)"
+                                >
+                                    <i class="bi" :class="meta.icon" />
+                                    {{ meta.name }}
+                                    <i class="bi bi-plus-lg text-(--text2)" />
+                                </button>
+                            </div>
                         </div>
                     </section>
 
@@ -160,7 +174,7 @@ import { readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
-    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
+    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type AiProviderMeta, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
 import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
@@ -189,8 +203,6 @@ const toast = useToast();
 const saving = ref<boolean>(false);
 const showLearnMorePopup = ref<boolean>(false);
 
-const localProviders = AI_PROVIDERS.filter(p => p.category === 'local');
-const cloudProviders = AI_PROVIDERS.filter(p => p.category === 'cloud');
 
 const reasoningLevels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
     { id: 'low', name: 'Légère', desc: 'Réponses rapides et directes, moins de jetons consommés.' },
@@ -247,6 +259,19 @@ onMounted(loadWebVia);
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
 const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
+// Le défaut en premier, puis l'ordre du registre ; une seule rangée ouverte à la fois.
+const enabledOrdered = computed(() => [...enabledForms.value].sort((a, b) => Number(b.id === effectiveDefault.value) - Number(a.id === effectiveDefault.value)));
+const disabledProviders = computed(() => AI_PROVIDERS.filter(p => !forms[p.id].enabled));
+const openProvider = ref<AiProviderId | null>(null);
+const enableProvider = (meta: AiProviderMeta) => {
+    const f = forms[meta.id];
+    f.enabled = true;
+    if (!f.models.length && meta.defaultModel) {
+        f.models = [meta.defaultModel];
+        f.modelId = meta.defaultModel;
+    }
+    openProvider.value = meta.id === 'local' ? null : meta.id;
+};
 const defaultOptions = computed(() => enabledForms.value.map(m => ({ value: m.id, label: m.name })));
 // La liste montre le défaut effectif (un défaut désactivé retombe sur le premier activé) ; choisir l'enregistre.
 const defaultChoice = computed<AiProviderId>({
@@ -288,18 +313,19 @@ const resetChanges = () => {
 
 const validate = (): string | null => {
     if (enabledForms.value.length === 0) return 'Activez au moins un fournisseur.';
+    const fail = (meta: AiProviderMeta, msg: string) => { openProvider.value = meta.id; return msg; };
     const initial = initialConfig();
     for (const meta of enabledForms.value) {
         const f = forms[meta.id];
         const keyAvailable = !!f.apiKey || (f.hasApiKey && !f.removeKey);
-        if (meta.needsKey && !keyAvailable) return `Veuillez entrer une clé API pour ${meta.name}.`;
-        if (meta.id === 'custom' && !f.endpointUrl) return "Veuillez entrer l'URL de l'endpoint pour le serveur custom.";
-        if (meta.id === 'gateway' && !f.gatewayUrl) return "Veuillez entrer l'URL de votre Synco AI Gateway.";
-        if (meta.id !== 'local' && (!f.models.length || !f.modelId)) return `Ajoutez au moins un modèle pour ${meta.name}.`;
+        if (meta.needsKey && !keyAvailable) return fail(meta, `Il manque la clé API de ${meta.name}.`);
+        if (meta.id === 'custom' && !f.endpointUrl) return fail(meta, `Il manque l'adresse du serveur pour ${meta.name}.`);
+        if (meta.id === 'gateway' && !f.gatewayUrl) return fail(meta, "Il manque l'adresse de la passerelle Synco AI.");
+        if (meta.id !== 'local' && (!f.models.length || !f.modelId)) return fail(meta, `Ajoutez au moins un modèle pour ${meta.name}.`);
         // Consentement demandé à l'activation d'un fournisseur cloud ou au changement de sa clé, pas à chaque enregistrement.
         const newlyEnabled = !initial.providers[meta.id]?.enabled;
         if (meta.category === 'cloud' && (newlyEnabled || !!f.apiKey) && !f.acceptedCloud) {
-            return `Vous devez accepter les conditions d'utilisation de ${meta.name} (service cloud externe).`;
+            return fail(meta, `Acceptez l'envoi des données à ${meta.name} (onglet Connexion).`);
         }
     }
     return null;
@@ -414,6 +440,21 @@ const unsaved = useUnsavedChanges(hasChanges);
 }
 .ai-row + .ai-row { border-top: 1px solid var(--border-color); }
 .ai-row dt { flex: 1 1 16rem; min-width: 0; }
+.add-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2rem;
+    padding: 0 0.75rem;
+    border-radius: 0.625rem;
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+}
+.add-chip:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .seg {
     display: inline-flex;
     gap: 0.125rem;
