@@ -25,13 +25,27 @@ export function personOf(userId: string): DirectoryPerson {
 
 export const orgMemberCount = (): number => openedOrg.value?.members?.length ?? 0;
 
+const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Membres déjà chargés dans l'app (openedOrg.members), sans les personnes exclues, triés par nom ; filtrés par nom ou
+ * e-mail quand `query` est renseignée. Sert l'affichage immédiat du sélecteur ; searchPeople complète par le serveur.
+ */
+export function localPeople(query: string, exclude: ReadonlySet<string>): DirectoryPerson[] {
+    const q = fold(query.trim());
+    const members = (openedOrg.value?.members ?? []).filter(m => !exclude.has(m.userId)
+        && (!q || fold(`${m.user?.name ?? ''} ${m.user?.email ?? ''}`).includes(q)));
+    return members.map(toPerson).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+}
+
 export const MIN_QUERY = 2;
 export const MAX_QUERY = 64;
 
 interface ServedPerson { userId: string; name: string; role: string | null; avatarUrl: string | null }
 
 /**
- * Recherche côté serveur (`GET /api/orgs/:orgId/members/search`, PC121) : l'org entière n'est jamais filtrée ici.
+ * Recherche côté serveur (`GET /api/orgs/:orgId/members/search`, PC121) : complète localPeople (pseudo, membres absents
+ * de la liste chargée).
  * `q` de 2 à 64 caractères, au plus 8 résultats ; les personnes déjà choisies (`exclude`) sont retirées.
  * Échec réseau ou refus : liste vide et `failed`.
  */

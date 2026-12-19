@@ -9,7 +9,7 @@ mock.module('@/assets/utils/sfetch', () => ({
         return served ? { ok: true, json: async () => served } : { ok: false, json: async () => ({}) };
     },
 }));
-const { orgMemberCount, personOf, searchPeople } = await import('./policyMembers');
+const { localPeople, orgMemberCount, personOf, searchPeople } = await import('./policyMembers');
 
 const members = Array.from({ length: 1200 }, (_, i) => ({
     id: `m${i}`, organizationId: 'o', userId: `u${i}`, role: i === 0 ? 'admin' : 'member', createdAt: '', updatedAt: '',
@@ -43,5 +43,17 @@ describe('sélecteur de personnes (orgs de 1 000 membres et plus)', () => {
         openedOrg.value = { id: 'o', members } as never;
         expect(personOf('u-parti-123456').name).toContain('Ancien membre');
         expect(personOf('u0').role).toBe('Administrateur');
+    });
+
+    test('liste immédiate : membres chargés sans les exclus, filtrés par nom ou e-mail, accents ignorés, sans appel réseau', () => {
+        openedOrg.value = { id: 'o', members: [
+            ...members.slice(0, 3),
+            { id: 'mh', organizationId: 'o', userId: 'uh', role: 'member', createdAt: '', updatedAt: '', user: { id: 'uh', name: 'Hélène Durand', email: 'h.durand@ex.fr' } },
+        ] } as never;
+        calls.length = 0;
+        expect(localPeople('', new Set(['u1'])).map(p => p.userId)).toEqual(['uh', 'u0', 'u2']);
+        expect(localPeople('helene', new Set()).map(p => p.userId)).toEqual(['uh']);
+        expect(localPeople('p2@', new Set()).map(p => p.userId)).toEqual(['u2']);
+        expect(calls).toHaveLength(0);
     });
 });
