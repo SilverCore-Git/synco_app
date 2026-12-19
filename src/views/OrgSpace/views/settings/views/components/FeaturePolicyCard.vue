@@ -13,15 +13,15 @@
 
         <p v-if="note" class="mt-3 text-[13px] text-(--text) leading-relaxed rounded-xl bg-(--bg) border border-(--border-color) px-4 py-3 break-words">{{ note }}</p>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mt-4" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
-            <label v-for="o in options" :key="o.mode" class="option" :class="draftMode === o.mode ? 'option-on' : ''">
-                <input type="radio" class="sr-only" :name="`mode-${summary.feature}`" :value="o.mode" v-model="draftMode" :disabled="saving" />
-                <span class="radio-dot" :class="draftMode === o.mode ? 'radio-dot-on' : ''" aria-hidden="true"></span>
-                <span class="min-w-0">
-                    <span class="block font-medium text-sm text-(--text)">{{ o.label }}</span>
-                    <span class="block text-xs text-(--text2) leading-snug mt-0.5">{{ o.hint }}</span>
-                </span>
-            </label>
+        <!-- Trois choix côte à côte ; la précision du choix courant dessous. -->
+        <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="seg" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
+                <label v-for="o in options" :key="o.mode" class="seg-opt" :class="{ 'seg-on': draftMode === o.mode }">
+                    <input type="radio" class="sr-only" :name="`mode-${summary.feature}`" :value="o.mode" v-model="draftMode" :disabled="saving" />
+                    {{ o.label }}
+                </label>
+            </div>
+            <p class="text-xs text-(--text2)">{{ options.find(o => o.mode === draftMode)?.hint }}</p>
         </div>
 
         <div v-if="draftMode === 'list'" class="mt-4">
@@ -283,21 +283,12 @@ defineExpose({ save, reset, dirty });
     min-height: 3rem; padding: 0.5rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: 0.25rem 1rem; border-bottom: 1px solid var(--border-color);
 }
+.seg { display: inline-flex; gap: 0.125rem; padding: 0.125rem; border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg); }
 /* position: relative contient le radio sr-only (absolu) : sans cela, son focus faisait défiler la page. */
-.option {
-    position: relative;
-    display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.75rem 0.875rem; cursor: pointer;
-    border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg);
-    transition: border-color 0.15s, background 0.15s;
-}
-.option:hover { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
-.option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
-.option-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--bg)); }
-.radio-dot {
-    flex: none; width: 1.15rem; height: 1.15rem; margin-top: 0.1rem; border-radius: 999px;
-    border: 2px solid color-mix(in srgb, var(--text) 35%, transparent); transition: all 0.15s;
-}
-.radio-dot-on { border: 5px solid var(--primary); }
+.seg-opt { position: relative; height: 1.875rem; padding: 0 0.875rem; display: inline-flex; align-items: center; border-radius: 0.625rem; font-size: 0.8125rem; font-weight: 500; color: var(--text2); white-space: nowrap; cursor: pointer; }
+.seg-opt:hover { color: var(--text); }
+.seg-opt:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 1px; }
+.seg-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
 .chip {
     display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem 0.3rem 0.35rem;
     border-radius: 999px; font-size: 0.8rem; font-weight: 500; color: var(--text);

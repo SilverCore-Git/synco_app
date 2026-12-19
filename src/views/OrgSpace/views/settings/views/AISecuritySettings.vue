@@ -1,9 +1,14 @@
 <template>
     <div class="space-y-6">
 
-        <div v-if="!embedded">
-            <h3 class="text-2xl font-black text-(--text) mb-2">Sécurité de Synco AI</h3>
-            <p class="text-sm text-(--text2) max-w-2xl">Des réglages pratiques mais moins sûrs. Choisissez qui peut les utiliser ; chaque personne les active ensuite elle-même, après un avertissement.</p>
+        <div v-if="!embedded" class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-(--text)">Sécurité</h1>
+                <p class="mt-2 text-sm text-(--text2) max-w-2xl">Des réglages pratiques mais moins sûrs. Choisissez qui peut les utiliser ; chaque personne les active ensuite elle-même, après un avertissement.</p>
+            </div>
+            <button data-setting="ai-policy-journal" type="button" class="default flex items-center gap-2 whitespace-nowrap self-start sm:self-auto" @click="openJournal">
+                <i class="bi bi-journal-text" />Journal
+            </button>
         </div>
 
         <div v-if="loadError" class="p-5 rounded-2xl bg-(--bg2) border border-(--border-color) flex items-center gap-4">
@@ -20,7 +25,7 @@
                 v-for="p in policies" :key="p.feature" :ref="el => setCardRef(p.feature, el)"
                 :summary="p" :api="deps.api" :org-id="orgId" :note="p.feature === 'web_access' && props.webNote ? webNote : undefined" @state="onState" />
 
-            <p data-setting="ai-policy-journal" class="text-xs text-(--text2) flex items-center gap-2">
+            <p v-if="embedded" class="text-xs text-(--text2) flex items-center gap-2">
                 <i class="bi bi-journal-text"></i>
                 Chaque changement est inscrit au journal, gardé un an.
                 <button type="button" class="text-(--primary) font-semibold hover:underline" @click="openJournal">Voir le journal</button>
@@ -33,8 +38,9 @@
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
-            <div v-if="JOURNAL_FEATURES.length > 1" class="flex gap-1 mb-3 flex-wrap">
-                <button v-for="f in JOURNAL_FEATURES" :key="f" class="px-3 py-1.5 rounded-full text-xs font-semibold border" :class="journalFeature === f ? 'border-(--primary) text-(--primary) bg-(--primary)/10' : 'border-(--border-color) text-(--text2)'" @click="selectJournal(f)">{{ LABELS[f] }}</button>
+            <!-- zIndex au-dessus de la Popup (2000), sinon la liste s'ouvre dessous (DropDown.vue). -->
+            <div v-if="JOURNAL_FEATURES.length > 1" class="mb-3">
+                <SelectMenu :model-value="journalFeature" :options="journalOptions" :z-index="2100" aria-label="Règle du journal" @update:model-value="selectJournal" />
             </div>
             <p v-if="journalError" class="text-sm text-red-500">Le journal n'a pas pu être chargé.</p>
             <ul class="space-y-2">
@@ -65,6 +71,7 @@ import {
 } from '@/services/aiFeaturePolicies';
 import FeaturePolicyCard from './components/FeaturePolicyCard.vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import { personOf } from './components/policyMembers';
 
@@ -203,7 +210,8 @@ const loadEvents = async (more = false) => {
         journalLoading.value = false;
     }
 };
-const selectJournal = (f: PolicyFeature) => { journalFeature.value = f; events.value = []; journalNext.value = null; void loadEvents(); };
+const journalOptions = JOURNAL_FEATURES.map(f => ({ value: f as string, label: LABELS[f] }));
+const selectJournal = (f: PolicyFeature | string) => { journalFeature.value = f as PolicyFeature; events.value = []; journalNext.value = null; void loadEvents(); };
 const openJournal = () => { journalOpen.value = true; selectJournal(journalFeature.value); };
 
 const MODE_WORD: Record<string, string> = { all: 'Tout le monde', none: 'Personne', list: 'Personne sauf…' };
