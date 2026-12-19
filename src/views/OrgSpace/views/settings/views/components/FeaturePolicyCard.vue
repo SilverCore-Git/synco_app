@@ -277,7 +277,8 @@ defineExpose({ save, reset, dirty });
 
 <style scoped>
 /* Même surface que les autres cartes des paramètres (dash-card de l'accueil). */
-.policy-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); overflow: hidden; }
+/* Pas d'overflow: hidden : le menu « Ajouter une personne » (MemberPicker, en absolu) dépasse de la carte. */
+.policy-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
 .policy-head {
     min-height: 3rem; padding: 0.5rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: 0.25rem 1rem; border-bottom: 1px solid var(--border-color);
