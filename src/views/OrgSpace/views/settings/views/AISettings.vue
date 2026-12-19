@@ -386,8 +386,10 @@ const saveConfig = async (): Promise<boolean> => {
             // Absent = inchangé ; envoyé seulement s'il a été touché (null = « Aucun », clés supprimées).
             ...(webSearchChanged.value && { webSearch: webSearchPayload(webSearchForm.provider, webSearchForm.apiKey) }),
         };
-        // aiConfig seul : l'API garde les autres clés de activeModules, et ORG_AI suffit pour l'enregistrer.
-        const activeModules = { aiConfig };
+        // activeModules en entier, modules inchangés compris : une API antérieure à synco_api d846d1b remplace tout
+        // activeModules quand aiConfig est présent (envoyer aiConfig seul y effaçait les modules). L'API actuelle
+        // n'exige ORG_GENERAL que si un module change vraiment : ORG_AI suffit ici.
+        const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
 
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}`, {
             method: 'PATCH',
@@ -401,7 +403,7 @@ const saveConfig = async (): Promise<boolean> => {
             if (!openedOrg.value) return false;
 
             // La réponse porte la config telle que le serveur l'a normalisée (drapeaux hasApiKey recalculés).
-            const saved = res.activeModules || { ...(openedOrg.value.activeModules || {}), aiConfig };
+            const saved = res.activeModules || activeModules;
             openedOrg.value.activeModules = saved;
 
             const currentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);
