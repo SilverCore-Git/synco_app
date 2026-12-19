@@ -94,7 +94,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'ai-web-search', label: 'Recherche sur le web', route: 'OrgSettingsAIWebSearch', keywords: ['internet', 'accès web', 'navigation', 'web search', 'service de recherche', 'linkup', 'brave', 'staan', 'mojeek'] },
     { id: 'ai-reasoning', label: 'Profondeur de réflexion par défaut', route: 'OrgSettingsAIProviders', keywords: ['raisonnement', 'reasoning', 'effort', 'tokens'] },
 
-    // Synco AI › Clés des membres
+    // Synco AI › Fournisseurs privés
     { id: 'ai-members-providers', label: 'Fournisseurs ajoutés par les membres', route: 'OrgSettingsAIMemberKeys', keywords: ['bloquer', 'clé personnelle'] },
 
     // Synco AI › Runtime

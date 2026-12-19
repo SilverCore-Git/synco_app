@@ -122,9 +122,9 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
                 keywords: ['internet', 'accès web', 'navigation', 'web search'],
             },
             {
-                route: 'OrgSettingsAIMemberKeys', path: 'ai/member-keys', name: 'Clés des membres', icon: 'bi-key',
+                route: 'OrgSettingsAIMemberKeys', path: 'ai/member-keys', name: 'Fournisseurs privés', icon: 'bi-key',
                 component: AISettings, props: { part: 'member-keys' },
-                keywords: ['fournisseurs privés', 'clé personnelle', 'bloquer'],
+                keywords: ['fournisseurs des membres', 'clés des membres', 'clé personnelle', 'bloquer'],
                 aliases: [{ path: 'ai/members', route: 'OrgSettingsAIMembers' }],
             },
             {

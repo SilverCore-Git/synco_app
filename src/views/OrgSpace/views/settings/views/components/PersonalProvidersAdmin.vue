@@ -1,51 +1,40 @@
 <template>
-    <section data-setting="ai-members-providers" class="space-y-5">
+    <section data-setting="ai-members-providers" class="pp-card">
 
-        <h4 class="text-sm font-bold text-(--text)">Fournisseurs ajoutés</h4>
+        <header class="pp-head">
+            Fournisseurs ajoutés
+            <span class="text-xs font-normal text-(--text2) tabular-nums" aria-live="polite">
+                <template v-if="rows.length">{{ rows.length }}{{ next ? '+' : '' }} {{ kindFilter || memberFilter ? 'pour ce filtre' : 'en tout' }}</template>
+            </span>
+        </header>
 
-        <div class="flex flex-wrap gap-3 items-start">
-            <select v-model="kindFilter" class="field !w-auto" aria-label="Filtrer par type" @change="reload">
-                <option value="">Tous les types</option>
-                <option v-for="k in PERSONAL_PROVIDER_KINDS" :key="k" :value="k">{{ PERSONAL_KIND_META[k].name }}</option>
-            </select>
-
-            <div class="relative min-w-0 flex-1 basis-60 max-w-sm">
-                <div v-if="memberFilter" class="field flex items-center gap-2">
-                    <img :src="memberFilter.avatar" alt="" class="w-5 h-5 rounded-full" />
-                    <span class="flex-1 truncate">{{ memberFilter.name }}</span>
-                    <button type="button" class="text-(--text2) hover:text-(--text)" aria-label="Retirer le filtre par membre" @click="clearMember"><i class="bi bi-x-lg"></i></button>
-                </div>
-                <template v-else>
-                    <input v-model="query" type="search" class="field" placeholder="Chercher un membre…" aria-label="Chercher un membre" @input="onQuery" />
-                    <ul v-if="people.length" class="absolute z-10 mt-1 w-full rounded-xl bg-(--bg) border border-(--border-color) shadow-xl overflow-hidden">
-                        <li v-for="p in people" :key="p.userId">
-                            <button type="button" class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-(--bg2)" @click="pickMember(p)">
-                                <img :src="p.avatar" alt="" class="w-6 h-6 rounded-full" /><span class="truncate">{{ p.name }}</span>
-                            </button>
-                        </li>
-                    </ul>
-                </template>
-            </div>
+        <div class="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-(--border-color)">
+            <SelectMenu v-model="kindFilter" :options="kindOptions" aria-label="Filtrer par type" />
+            <span v-if="memberFilter" class="member-chip">
+                <img :src="memberFilter.avatar" alt="" class="w-5 h-5 rounded-full object-cover" />
+                <span class="truncate max-w-40">{{ memberFilter.name }}</span>
+                <button type="button" class="text-(--text2) hover:text-(--text) cursor-pointer" aria-label="Retirer le filtre par membre" @click="clearMember"><i class="bi bi-x-lg text-xs" /></button>
+            </span>
+            <MemberPicker v-else :exclude="noOne" label="Filtrer par membre" @pick="pickMember" />
         </div>
 
-        <div v-if="error" class="card flex items-center gap-3" role="alert">
-            <p class="flex-1 text-sm">La liste n'a pas pu être chargée.</p>
-            <button class="default px-4 py-2 rounded-xl text-sm" @click="reload">Réessayer</button>
+        <div v-if="error" class="flex items-center gap-3 px-5 py-4" role="alert">
+            <p class="flex-1 text-sm text-(--text)">La liste n'a pas pu être chargée.</p>
+            <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="reload">Réessayer</button>
         </div>
-        <div v-else-if="loading && !rows.length" class="space-y-3" aria-busy="true">
-            <div v-for="n in 3" :key="n" class="h-16 rounded-2xl bg-(--bg2) animate-pulse"></div>
+        <div v-else-if="loading && !rows.length" class="divide-y divide-(--border-color)" aria-busy="true">
+            <div v-for="n in 3" :key="n" class="h-16 mx-5 my-2 rounded-xl bg-(--text)/5 animate-pulse" />
         </div>
-        <p v-else-if="!rows.length" class="rounded-2xl border border-(--border-color) bg-(--bg2) p-5 text-sm text-(--text2)">
+        <p v-else-if="!rows.length" class="px-5 py-8 text-center text-sm text-(--text2)">
             Aucun fournisseur privé{{ kindFilter || memberFilter ? ' pour ce filtre' : " pour l'instant" }}.
         </p>
 
-        <div v-if="rows.length" class="space-y-3">
-            <p class="text-xs text-(--text2)" aria-live="polite">{{ rows.length }} fournisseur{{ rows.length > 1 ? 's' : '' }} affiché{{ rows.length > 1 ? 's' : '' }}<template v-if="next"> · la liste continue</template></p>
-            <ul class="rounded-2xl border border-(--border-color) bg-(--bg2) divide-y divide-(--border-color) overflow-hidden">
+        <div v-if="rows.length">
+            <ul class="divide-y divide-(--border-color)">
                 <li v-for="r in rows" :key="r.id" class="row" :class="r.state === 'blocked' ? 'bg-red-500/5' : ''">
                     <img :src="personOf(r.userId).avatar" alt="" class="w-9 h-9 rounded-full shrink-0" />
                     <div class="min-w-0">
-                        <p class="text-sm font-bold text-(--text) truncate">{{ personOf(r.userId).name }}</p>
+                        <p class="text-sm font-semibold text-(--text) truncate">{{ personOf(r.userId).name }}</p>
                         <p class="text-xs text-(--text2) truncate">
                             <i class="bi mr-1" :class="PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.icon ?? 'bi-cpu'"></i>{{ r.label }} · {{ PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.name ?? r.kind }}<template v-if="r.host"> · {{ r.host }}</template>
                         </p>
@@ -64,7 +53,9 @@
             </ul>
         </div>
 
-        <button v-if="next" type="button" class="default px-5 py-2.5 rounded-xl text-sm font-medium" :disabled="loading" @click="more">Voir plus</button>
+        <div v-if="next" class="px-5 py-3 border-t border-(--border-color) flex justify-end">
+            <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" :disabled="loading" @click="more">Afficher plus</button>
+        </div>
 
         <ConfirmDelete :show="!!toBlock" :itemName="toBlock?.label || ''" itemType="le fournisseur" buttonText="Bloquer" title="Bloquer ce fournisseur ?"
             :message="blockMessage" @confirm="confirmBlock" @cancel="toBlock = null" />
@@ -74,6 +65,8 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
+import MemberPicker from './MemberPicker.vue';
 import { openedOrg } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
@@ -82,7 +75,7 @@ import {
     PERSONAL_KIND_META, PersonalProviderApiError, blockPersonalProvider, listPersonalProvidersAdmin,
     personalProviderErrorMessage, unblockPersonalProvider, type PersonalProviderAdminRow, type PersonalState,
 } from '@/services/aiPersonalProviders';
-import { personOf, searchPeople, type DirectoryPerson } from './policyMembers';
+import { personOf, type DirectoryPerson } from './policyMembers';
 
 const toast = useToast();
 const api = runtimeDeps().api;
@@ -126,19 +119,12 @@ const more = () => { if (next.value) void fetchPage(next.value); };
 
 onMounted(reload);
 watch(orgId, reload);
+watch(kindFilter, () => { void reload(); });
+const kindOptions = [{ value: '', label: 'Tous les types' }, ...PERSONAL_PROVIDER_KINDS.map(k => ({ value: k as string, label: PERSONAL_KIND_META[k].name }))];
 
-// Recherche de membre côté serveur (PC121) : jamais l'org entière.
-const query = ref('');
-const people = ref<DirectoryPerson[]>([]);
-let timer: ReturnType<typeof setTimeout> | undefined;
-const onQuery = () => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-        const r = await searchPeople(orgId.value, query.value, new Set());
-        people.value = r.people;
-    }, 250);
-};
-const pickMember = (p: DirectoryPerson) => { memberFilter.value = p; people.value = []; query.value = ''; void reload(); };
+// Filtre par membre : le sélecteur partagé (liste immédiate des membres, recherche serveur en complément).
+const noOne: ReadonlySet<string> = new Set();
+const pickMember = (userId: string) => { memberFilter.value = personOf(userId); void reload(); };
 const clearMember = () => { memberFilter.value = null; void reload(); };
 
 const toBlock = ref<PersonalProviderAdminRow | null>(null);
@@ -174,12 +160,15 @@ const unblock = async (r: PersonalProviderAdminRow) => {
 </script>
 
 <style scoped>
+.pp-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
+.pp-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
+.member-chip { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 0.625rem 0 0.375rem; border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg); font-size: 0.8125rem; font-weight: 500; color: var(--text); }
 .btn-row { font-size: 0.75rem; font-weight: 600; line-height: 1; padding: 0.5rem 0.875rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: var(--bg); color: var(--text); cursor: pointer; transition: background-color .15s, border-color .15s; }
 .btn-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, var(--bg)); }
 .btn-row:disabled { opacity: .5; cursor: default; }
 .btn-danger { color: #f87171; border-color: color-mix(in srgb, #ef4444 40%, transparent); }
 .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, #ef4444 12%, var(--bg)); }
-.row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }
+.row { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 1.25rem; }
 .chip { font-size: 0.6875rem; font-weight: 600; padding: 0.125rem 0.625rem; border-radius: 9999px; justify-self: start; }
 .date { display: none; }
 .act-cell { grid-column: 2 / -1; display: flex; }
@@ -189,14 +178,4 @@ const unblock = async (r: PersonalProviderAdminRow) => {
     .date { display: block; }
     .act-cell { grid-column: auto; justify-content: flex-end; }
 }
-.field {
-    width: 100%;
-    background: var(--bg);
-    border: 1px solid var(--border-color);
-    padding: 0.7rem 1rem;
-    font-size: 0.875rem;
-    border-radius: 0.75rem;
-    color: var(--text);
-}
-.field:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 </style>

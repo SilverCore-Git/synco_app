@@ -4,7 +4,7 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto space-y-6" :class="part === 'member-keys' ? 'max-w-5xl' : 'max-w-3xl'">
+            <div class="mx-auto max-w-3xl space-y-6">
 
                 <div>
                     <h1 class="text-2xl font-bold text-(--text)">{{ PART_HEADERS[part].title }}</h1>
@@ -91,22 +91,26 @@
                         </div>
                     </section>
 
-                    <!-- Qui peut en ajouter : la règle « Fournisseurs IA privés » n'est réglable qu'ici. -->
-                    <AISecuritySettings v-if="part === 'member-keys'" :features="['personal_ai_providers']" embedded />
+                    <!-- Qui peut en ajouter, et quels types : une seule barre d'enregistrement pour les deux (sharedSave). -->
+                    <AISecuritySettings v-if="part === 'member-keys'" ref="keysPolicy" :features="['personal_ai_providers']" embedded shared-save
+                        @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
 
-                    <section v-if="part === 'member-keys'" data-setting="ai-personal-kinds" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Types permis</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Les membres autorisés peuvent brancher leur propre clé ou leur propre serveur, parmi les types cochés ici.
-                        </p>
-                        <div class="flex flex-wrap gap-2">
-                            <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
-                                class="relative flex items-center gap-2 px-4 py-2 rounded-full border text-sm cursor-pointer transition-colors"
-                                :class="personalKinds.includes(k) ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2)'">
-                                <input type="checkbox" class="sr-only" :checked="personalKinds.includes(k)" @change="togglePersonalKind(k)" />
-                                <i class="bi" :class="personalKinds.includes(k) ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ PERSONAL_KIND_META[k].name }}
-                            </label>
-                        </div>
+                    <section v-if="part === 'member-keys'" data-setting="ai-personal-kinds" class="ai-card">
+                        <header class="ai-card-header">
+                            Types permis
+                            <span class="text-xs font-normal text-(--text2) tabular-nums">{{ personalKinds.length }} sur {{ PERSONAL_PROVIDER_KINDS.length }}</span>
+                        </header>
+                        <p class="px-5 pt-3 text-xs text-(--text2) leading-relaxed">Ce que les personnes autorisées peuvent brancher elles-mêmes.</p>
+                        <ul class="kinds">
+                            <li v-for="k in PERSONAL_PROVIDER_KINDS" :key="k" class="kind">
+                                <i class="bi text-base text-(--text2) w-5 text-center" :class="PERSONAL_KIND_META[k].icon" />
+                                <span class="flex-1 min-w-0">
+                                    <span :id="`kind-${k}`" class="block text-sm font-medium text-(--text) truncate">{{ PERSONAL_KIND_META[k].name }}</span>
+                                    <span class="block text-xs text-(--text2)">{{ PERSONAL_KIND_META[k].cloud ? 'Service cloud, clé du membre' : 'Serveur du membre, appelé par son navigateur' }}</span>
+                                </span>
+                                <ToggleSwitch :model-value="personalKinds.includes(k)" :aria-labelledby="`kind-${k}`" @update:model-value="togglePersonalKind(k)" />
+                            </li>
+                        </ul>
                     </section>
 
                     <PersonalProvidersAdmin v-if="part === 'member-keys'" />
@@ -125,7 +129,7 @@
         </main>
 
         <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
-        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :message="policyDirty ? policyMessage : null" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
+        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :message="overlayMessage" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
 
 
     <Popup :is-open="showLearnMorePopup" @close="showLearnMorePopup = false">
@@ -158,6 +162,7 @@ import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
+import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -173,7 +178,7 @@ import {
 } from '@/services/aiProviders';
 import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
-/** Trois pages du registre (Fournisseurs, Recherche web, Clés des membres) partagent ce formulaire et son enregistrement. */
+/** Trois pages du registre (Fournisseurs, Recherche web, Fournisseurs privés) partagent ce formulaire et son enregistrement. */
 type AiSettingsPart = 'providers' | 'web-search' | 'member-keys';
 withDefaults(defineProps<{ part?: AiSettingsPart }>(), { part: 'providers' });
 
@@ -187,8 +192,8 @@ const PART_HEADERS: Record<AiSettingsPart, { title: string; desc: string }> = {
         desc: "Qui peut laisser Synco AI chercher sur internet, et par quel service passent ses recherches.",
     },
     'member-keys': {
-        title: 'Clés des membres',
-        desc: "Choisissez qui peut brancher sa propre clé ou son propre serveur. Vous voyez ensuite qui a ajouté quoi, jamais la clé ni l'usage. Bloquer un fournisseur l'interdit aussitôt et efface sa clé ; le membre voit seulement qu'il est interdit par l'administrateur, et peut le supprimer.",
+        title: 'Fournisseurs privés',
+        desc: "Les IA que les membres branchent eux-mêmes, avec leur propre clé ou leur propre serveur. Vous voyez qui a ajouté quoi, jamais la clé ni l'usage.",
     },
 };
 
@@ -285,7 +290,11 @@ const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, e
 });
 
 // Règle « Accès web » (page Recherche web) : enregistrée avec le reste, par la même barre.
-const webPolicy = ref<{ saveAll: () => Promise<boolean>; cancel: () => void } | null>(null);
+type PolicyHandle = { saveAll: () => Promise<boolean>; cancel: () => void };
+const webPolicy = ref<PolicyHandle | null>(null);
+// Règle « Fournisseurs IA privés » (page Fournisseurs privés), même principe.
+const keysPolicy = ref<PolicyHandle | null>(null);
+const policyRef = () => webPolicy.value ?? keysPolicy.value;
 const policyDirty = ref(false);
 const policyMessage = ref<string | null>(null);
 
@@ -303,9 +312,20 @@ const configDirty = computed(() => {
 });
 
 const hasChanges = computed(() => configDirty.value || policyDirty.value);
+// Un type retiré efface les clés des membres de ce type à l'enregistrement (withdrawDisallowedKinds dans l'API).
+const removedKinds = computed(() => allowedPersonalKinds(initialConfig()).filter(k => !personalKinds.value.includes(k)));
+const overlayMessage = computed(() => {
+    const parts: string[] = [];
+    if (removedKinds.value.length) {
+        const names = removedKinds.value.map(k => PERSONAL_KIND_META[k].name).join(', ');
+        parts.push(`Les clés déjà ajoutées par les membres pour ${names} seront effacées.`);
+    }
+    if (policyDirty.value && policyMessage.value) parts.push(policyMessage.value);
+    return parts.length ? parts.join(' ') : null;
+});
 
 const resetChanges = () => {
-    webPolicy.value?.cancel();
+    policyRef()?.cancel();
     resetConfig();
 };
 
@@ -345,7 +365,7 @@ const saveSettings = async () => {
     if (configDirty.value && !(await saveConfig())) return;
     if (policyDirty.value) {
         saving.value = true;
-        const ok = await webPolicy.value?.saveAll();
+        const ok = await policyRef()?.saveAll();
         saving.value = false;
         if (!ok) return;
     }
@@ -479,6 +499,16 @@ const unsaved = useUnsavedChanges(hasChanges);
     cursor: pointer;
 }
 .add-chip:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.5rem; padding: 0.75rem 1.25rem 1.25rem; }
+.kind {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-color);
+    background: var(--bg);
+}
 .seg {
     display: inline-flex;
     gap: 0.125rem;
