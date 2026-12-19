@@ -1,138 +1,170 @@
 <template>
-    <div class="space-y-8">
+    <div class="space-y-6">
 
         <div>
-            <h3 class="text-2xl font-black text-(--text) mb-2">Runtime de l'organisation</h3>
-            <p class="text-sm text-(--text2) max-w-2xl">Le runtime est un serveur que vous hébergez : il fait tourner l'agent même quand personne n'a l'app ouverte. Chaque membre décide ensuite de lui confier ses clés ; vous ne voyez jamais le contenu des conversations.</p>
+            <h1 class="text-2xl font-bold text-(--text)">Runtime</h1>
+            <p class="mt-2 text-sm text-(--text2) max-w-2xl">Un serveur que vous hébergez, qui fait tourner l'agent même quand personne n'a l'app ouverte. Chaque membre décide de lui confier ses clés ; vous ne voyez jamais le contenu des conversations.</p>
         </div>
 
-        <div v-if="loadFailed" class="p-5 rounded-2xl bg-(--bg2) border border-(--border-color) flex items-center gap-4">
-            <i class="bi bi-wifi-off text-xl text-(--text2)"></i>
-            <p class="flex-1 text-sm">Le registre du runtime n'a pas pu être lu.</p>
-            <button class="default px-4 py-2 rounded-xl text-sm font-medium" @click="load">Réessayer</button>
+        <div v-if="loadFailed" class="rt-card flex items-center gap-4 px-5 py-4">
+            <i class="bi bi-wifi-off text-lg text-(--text2)" />
+            <p class="flex-1 text-sm text-(--text)">Le registre du runtime n'a pas pu être lu.</p>
+            <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="load">Réessayer</button>
         </div>
-        <div v-else-if="!view" class="h-40 rounded-3xl bg-(--bg2) animate-pulse" aria-busy="true"></div>
+        <div v-else-if="!view" class="h-40 rounded-2xl bg-(--bg2) animate-pulse" aria-busy="true" />
 
         <template v-else>
 
-            <div v-if="view.problem" class="p-5 rounded-2xl border flex items-start gap-4" :class="view.problem.severity === 'alert' ? 'bg-red-500/10 border-red-500/40' : 'bg-amber-500/10 border-amber-500/30'" role="alert">
-                <i class="bi bi-shield-exclamation text-2xl shrink-0" :class="view.problem.severity === 'alert' ? 'text-red-500' : 'text-amber-500'"></i>
+            <div v-if="view.problem" class="px-5 py-4 rounded-2xl border flex items-start gap-3" :class="view.problem.severity === 'alert' ? 'bg-red-500/10 border-red-500/40' : 'bg-amber-500/10 border-amber-500/30'" role="alert">
+                <i class="bi bi-shield-exclamation text-lg shrink-0" :class="view.problem.severity === 'alert' ? 'text-red-500' : 'text-amber-500'" />
                 <div class="min-w-0 space-y-1">
-                    <h4 class="font-bold text-sm text-(--text)">{{ view.problem.title }}</h4>
-                    <p class="text-sm text-(--text2) leading-relaxed">{{ view.problem.detail }}</p>
+                    <h2 class="font-semibold text-sm text-(--text)">{{ view.problem.title }}</h2>
+                    <p class="text-[13px] text-(--text2) leading-relaxed">{{ view.problem.detail }}</p>
                     <p v-if="view.problem.pinnedFingerprint" class="text-xs text-(--text2)">Épinglée sur cet appareil : <code class="fpr">{{ view.problem.pinnedFingerprint }}</code></p>
                     <p v-if="view.problem.fingerprint" class="text-xs text-(--text2)">Présentée maintenant : <code class="fpr">{{ view.problem.fingerprint }}</code></p>
                 </div>
             </div>
 
-            <section data-setting="ai-runtime" v-if="view.runtime" class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
-                <div class="flex items-start gap-4">
-                    <div class="w-12 h-12 rounded-2xl bg-(--primary)/15 text-(--primary) flex items-center justify-center shrink-0"><i class="bi bi-hdd-network text-2xl"></i></div>
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center gap-3 flex-wrap">
-                            <h4 class="text-lg font-black text-(--text) truncate">{{ hostOf(view.runtime.url) }}</h4>
-                            <span class="status" :class="view.runtime.online ? 'status-on' : 'status-off'"><span class="dot"></span>{{ view.runtime.online ? 'En ligne' : 'Hors ligne' }}</span>
-                        </div>
-                        <p class="text-xs text-(--text2) mt-1 truncate">{{ view.runtime.url }}<template v-if="view.runtime.softwareVersion"> · version {{ view.runtime.softwareVersion }}</template></p>
+            <!-- ============ Serveur appairé ============ -->
+            <section v-if="view.runtime" data-setting="ai-runtime" class="rt-card">
+                <header class="rt-head">
+                    Serveur
+                    <span class="status" :class="view.runtime.online ? 'status-on' : 'status-off'"><span class="dot" />{{ view.runtime.online ? 'En ligne' : 'Hors ligne' }}</span>
+                </header>
+                <dl>
+                    <div class="rt-row">
+                        <dt>Adresse</dt>
+                        <dd class="min-w-0 text-right">
+                            <span class="block truncate font-medium">{{ hostOf(view.runtime.url) }}</span>
+                            <span class="block text-xs text-(--text2) truncate">{{ view.runtime.url }}<template v-if="view.runtime.softwareVersion"> · version {{ view.runtime.softwareVersion }}</template></span>
+                        </dd>
                     </div>
-                    <button class="px-4 py-2 rounded-xl text-sm font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/15 shrink-0" @click="confirmUnpair = true">Désappairer</button>
-                </div>
-                <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                    <div>
-                        <dt class="text-xs text-(--text2) mb-1">Empreinte de sa clé</dt>
-                        <dd><code v-if="view.runtime.fingerprint" class="fpr">{{ view.runtime.fingerprint }}</code><span v-else class="text-(--text2)">Non vérifiée</span></dd>
-                        <dd v-if="view.runtime.pinState === 'match'" class="text-xs text-(--primary) mt-1"><i class="bi bi-check-circle-fill"></i> Identique à celle épinglée sur cet appareil</dd>
+                    <div class="rt-row">
+                        <dt>Empreinte de sa clé</dt>
+                        <dd class="min-w-0 text-right">
+                            <code v-if="view.runtime.fingerprint" class="fpr">{{ view.runtime.fingerprint }}</code>
+                            <span v-else class="text-(--text2)">Non vérifiée</span>
+                            <span v-if="view.runtime.pinState === 'match'" class="block mt-1 text-xs text-(--primary)"><i class="bi bi-check-circle-fill mr-1" />Identique à celle épinglée sur cet appareil</span>
+                        </dd>
                     </div>
-                    <div>
-                        <dt class="text-xs text-(--text2) mb-1">Certifié par</dt>
-                        <dd class="font-medium">{{ view.runtime.signerId ? personOf(view.runtime.signerId).name : 'Inconnu' }}</dd>
+                    <div class="rt-row">
+                        <dt>Certifié par</dt>
+                        <dd class="font-medium">{{ view.runtime.signerId ? $p(personOf(view.runtime.signerId).name) : 'Inconnu' }}</dd>
                     </div>
                 </dl>
             </section>
 
-            <section data-setting="ai-runtime" v-else class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-5">
-                <div>
-                    <h4 class="text-lg font-black text-(--text)">Appairer un runtime</h4>
-                    <p class="text-sm text-(--text2) mt-1">Saisissez l'adresse du runtime et le code d'appairage qu'il affiche au démarrage. Le code est comparé à l'empreinte de sa clé : s'il ne correspond pas, rien n'est enregistré.</p>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <label class="block">
-                        <span class="text-xs font-semibold text-(--text2)">Adresse</span>
-                        <input v-model.trim="pairUrl" type="url" inputmode="url" class="field" placeholder="https://runtime.exemple.fr" :disabled="pairing || !!preview" autocomplete="off" />
-                    </label>
-                    <label class="block">
-                        <span class="text-xs font-semibold text-(--text2)">Code d'appairage</span>
-                        <input v-model.trim="pairCode" type="text" class="field font-mono" placeholder="XXXX-XXXX-XXXX" :disabled="pairing || !!preview" autocomplete="off" spellcheck="false" />
-                    </label>
-                </div>
+            <!-- ============ Appairage ============ -->
+            <section v-else data-setting="ai-runtime" class="rt-card">
+                <header class="rt-head">Appairer un runtime</header>
+                <div class="px-5 py-4 space-y-4">
+                    <p class="text-[13px] text-(--text2) leading-relaxed">Saisissez son adresse et le code qu'il affiche au démarrage. Le code est comparé à l'empreinte de sa clé : s'il ne correspond pas, rien n'est enregistré.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="rt-url" class="field-label">Adresse</label>
+                            <input id="rt-url" v-model.trim="pairUrl" type="url" inputmode="url" class="field" placeholder="https://runtime.exemple.fr" :disabled="pairing || !!preview" autocomplete="off" />
+                        </div>
+                        <div>
+                            <label for="rt-code" class="field-label">Code d'appairage</label>
+                            <input id="rt-code" v-model.trim="pairCode" type="text" class="field font-mono" placeholder="XXXX-XXXX-XXXX" :disabled="pairing || !!preview" autocomplete="off" spellcheck="false" />
+                        </div>
+                    </div>
 
-                <div v-if="preview" class="p-4 rounded-2xl bg-(--primary)/8 border border-(--primary)/30 space-y-2">
-                    <p class="text-sm font-bold text-(--text)">Ce runtime présente cette empreinte</p>
-                    <code class="fpr block">{{ preview.fingerprint }}</code>
-                    <p class="text-xs text-(--text2)">Comparez-la avec celle affichée par le runtime. En appairant, vous certifiez ce runtime pour toute l'organisation avec votre clé de signature.</p>
-                </div>
+                    <div v-if="preview" class="p-4 rounded-xl bg-(--primary)/8 border border-(--primary)/30 space-y-2">
+                        <p class="text-sm font-semibold text-(--text)">Ce runtime présente cette empreinte</p>
+                        <code class="fpr block">{{ preview.fingerprint }}</code>
+                        <p class="text-xs text-(--text2) leading-relaxed">Comparez-la avec celle affichée par le runtime. En appairant, vous le certifiez pour toute l'organisation avec votre clé de signature.</p>
+                    </div>
 
-                <p v-if="pairProblem" class="text-sm flex items-start gap-2" :class="pairProblem.severity === 'alert' ? 'text-red-500' : 'text-amber-500'" role="alert">
-                    <i class="bi bi-exclamation-triangle-fill mt-0.5"></i><span><strong>{{ pairProblem.title }}.</strong> {{ pairProblem.detail }}</span>
-                </p>
+                    <p v-if="pairProblem" class="text-[13px] flex items-start gap-2" :class="pairProblem.severity === 'alert' ? 'text-red-500' : 'text-amber-500'" role="alert">
+                        <i class="bi bi-exclamation-triangle-fill mt-0.5" /><span><strong>{{ pairProblem.title }}.</strong> {{ pairProblem.detail }}</span>
+                    </p>
 
-                <div class="flex justify-end gap-3">
-                    <button v-if="preview" class="default px-5 py-2.5 rounded-xl text-sm font-medium" :disabled="pairing" @click="resetPreview">Modifier</button>
-                    <button v-if="!preview" class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="pairing ? 'loader' : ''" :disabled="pairing || !pairUrl || !pairCode" @click="runPreview">Vérifier le runtime</button>
-                    <button v-else class="primary px-6 py-2.5 rounded-xl text-sm font-medium" :class="pairing ? 'loader' : ''" :disabled="pairing" @click="runPair">Appairer ce runtime</button>
+                    <div class="flex justify-end gap-2">
+                        <button v-if="preview" type="button" class="default" :disabled="pairing" @click="resetPreview">Modifier</button>
+                        <button v-if="!preview" type="button" class="primary flex items-center gap-2" :disabled="pairing || !pairUrl || !pairCode" @click="runPreview">
+                            <i v-if="pairing" class="bi bi-arrow-repeat animate-spin" />Vérifier le runtime
+                        </button>
+                        <button v-else type="button" class="primary flex items-center gap-2" :disabled="pairing" @click="runPair">
+                            <i v-if="pairing" class="bi bi-arrow-repeat animate-spin" />Appairer ce runtime
+                        </button>
+                    </div>
                 </div>
             </section>
 
-            <section data-setting="ai-runtime-policy" class="rounded-3xl bg-(--bg2) border border-(--border-color) p-5 sm:p-6 space-y-6">
-                <div>
-                    <h4 class="text-lg font-black text-(--text)">Politique du runtime</h4>
-                    <p class="text-sm text-(--text2) mt-1">Qui peut s'en servir se règle juste en dessous, dans « Mode runtime ».</p>
+            <!-- ============ Utilisation ============ -->
+            <section data-setting="ai-runtime-policy" class="rt-card">
+                <header class="rt-head">Utilisation</header>
+                <div class="rt-row">
+                    <div class="min-w-0">
+                        <p id="rt-enabled" class="text-sm text-(--text)">Autoriser le mode runtime</p>
+                        <p class="mt-0.5 text-xs text-(--text2)">Coupé, aucune conversation ne tourne sur le runtime et les délégations sont refusées.</p>
+                    </div>
+                    <ToggleSwitch v-model="draft.enabled" aria-labelledby="rt-enabled" />
+                </div>
+                <div class="rt-row flex-wrap">
+                    <div class="min-w-0 flex-1 basis-64">
+                        <p class="text-sm text-(--text)">Durée maximale d'une délégation</p>
+                        <p class="mt-0.5 text-xs text-(--text2)">Sans ouverture de l'app pendant ce délai, le runtime perd l'accès aux clés du membre.</p>
+                    </div>
+                    <div class="seg" role="radiogroup" aria-label="Durée maximale d'une délégation">
+                        <button v-for="d in DURATIONS" :key="d.days" type="button" role="radio" :aria-checked="draft.maxDelegationDays === d.days"
+                            :class="{ 'seg-on': draft.maxDelegationDays === d.days }" @click="draft.maxDelegationDays = d.days">{{ d.label }}</button>
+                    </div>
                 </div>
 
-                <label class="flex items-center gap-4 cursor-pointer">
-                    <div class="flex-1 min-w-0">
-                        <p class="text-sm font-semibold text-(--text)">Autoriser le mode runtime dans l'organisation</p>
-                        <p class="text-xs text-(--text2)">Désactivé, aucune conversation ne peut tourner sur le runtime et les délégations sont refusées.</p>
+                <div class="border-t border-(--border-color) px-5 py-4 space-y-3">
+                    <div>
+                        <p class="text-sm text-(--text)">Outils, quand le membre est absent</p>
+                        <p class="mt-0.5 text-xs text-(--text2)">Sans réglage, chaque outil attend la confirmation du membre.</p>
                     </div>
-                    <Switch v-model="draft.enabled" />
-                </label>
-
-                <div>
-                    <p class="text-sm font-semibold text-(--text)">Durée maximale d'une délégation</p>
-                    <p class="text-xs text-(--text2) mb-3">Passé ce délai sans ouverture de l'app, le runtime perd l'accès aux clés. Elle se renouvelle à chaque ouverture.</p>
-                    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Durée maximale d'une délégation">
-                        <button v-for="d in DURATIONS" :key="d.days" type="button" role="radio" :aria-checked="draft.maxDelegationDays === d.days" class="dur" :class="draft.maxDelegationDays === d.days ? 'dur-on' : ''" @click="draft.maxDelegationDays = d.days">{{ d.label }}</button>
-                    </div>
-                </div>
-
-                <div>
-                    <p class="text-sm font-semibold text-(--text)">Confirmation par outil, en l'absence de l'utilisateur</p>
-                    <p class="text-xs text-(--text2) mb-3">Sans réglage, l'outil demande une confirmation (« Demander »). « Refuser » l'interdit au runtime ; « Automatique » l'exécute sans demander.</p>
-                    <div class="flex flex-wrap gap-2 mb-3">
-                        <span v-for="name in toolNames" :key="name" class="tool-chip">
-                            <span class="font-medium">{{ name }}</span>
-                            <select class="tool-select" :value="draft.toolPolicy[name]" :aria-label="`Politique de ${name}`" @change="setTool(name, ($event.target as HTMLSelectElement).value)">
-                                <option value="ask">Demander</option><option v-if="!sensitiveTools.has(name)" value="auto">Automatique</option><option value="deny">Refuser</option>
-                            </select>
-                            <button type="button" class="text-(--text2) hover:text-(--text)" :aria-label="`Retirer ${name}`" @click="dropTool(name)"><i class="bi bi-x-lg text-xs"></i></button>
-                        </span>
-                        <span v-if="!toolNames.length" class="text-xs text-(--text2)">Aucun réglage : tous les outils demandent confirmation.</span>
-                    </div>
+                    <ul v-if="toolNames.length" class="tools">
+                        <li v-for="name in toolNames" :key="name" class="tool">
+                            <i class="bi text-(--text2) w-4 text-center" :class="toolLabel(name).icon" />
+                            <span class="flex-1 min-w-0">
+                                <span class="block text-[13px] font-medium text-(--text) truncate">{{ toolLabel(name).label }}</span>
+                                <span v-if="toolLabel(name).label !== name" class="block text-[11px] text-(--text2) font-mono truncate">{{ name }}</span>
+                            </span>
+                            <SelectMenu :model-value="draft.toolPolicy[name] ?? 'ask'" :options="toolOptions(name)" align="right" :aria-label="`Politique de ${toolLabel(name).label}`"
+                                @update:model-value="v => setTool(name, v)" />
+                            <button type="button" class="w-7 h-7 rounded-lg grid place-items-center text-(--text2) hover:text-(--text) hover:bg-(--text)/10 cursor-pointer" :aria-label="`Retirer ${toolLabel(name).label}`" @click="dropTool(name)">
+                                <i class="bi bi-x-lg text-xs" />
+                            </button>
+                        </li>
+                    </ul>
                     <div class="relative max-w-sm">
-                        <input v-model="toolQuery" type="text" class="field" placeholder="Ajouter un outil (rechercher)" autocomplete="off" @focus="loadTools" />
-                        <ul v-if="toolQuery && toolMatches.length" class="absolute z-20 mt-1 w-full max-h-56 overflow-y-auto rounded-xl bg-(--bg) border border-(--border-color) shadow-xl py-1">
-                            <li v-for="t in toolMatches" :key="t"><button type="button" class="w-full text-left px-3 py-2 text-sm hover:bg-(--primary)/10" @click="addTool(t)">{{ t }}</button></li>
+                        <i class="bi bi-plus-lg absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs" />
+                        <label for="rt-tool" class="sr-only">Ajouter un outil</label>
+                        <input id="rt-tool" v-model="toolQuery" type="text" class="field pl-8" placeholder="Régler un outil" autocomplete="off" @focus="loadTools" />
+                        <ul v-if="toolQuery && toolMatches.length" class="absolute z-20 mt-1 w-full max-h-56 overflow-y-auto rounded-xl bg-(--bg) border border-(--border-color) shadow-xl p-1">
+                            <li v-for="t in toolMatches" :key="t">
+                                <button type="button" class="w-full flex items-center gap-2.5 text-left px-2.5 py-2 rounded-lg text-[13px] hover:bg-(--text)/5 cursor-pointer" @click="addTool(t)">
+                                    <i class="bi text-(--text2)" :class="toolLabel(t).icon" />{{ toolLabel(t).label }}
+                                </button>
+                            </li>
                         </ul>
                     </div>
                 </div>
 
-                <div v-if="policyProblem" class="text-sm text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5"></i><span>{{ policyProblem }}</span></div>
-
-                <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
-                <SaveUpdateOverlay teleport :show="policyDirty" :saving="savingPolicy" :attention="unsaved.attention.value" @close="resetDraft" @save="savePolicy" />
+                <p v-if="policyProblem" class="px-5 pb-4 text-[13px] text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5" /><span>{{ policyProblem }}</span></p>
             </section>
 
+            <!-- Qui peut s'en servir : la règle « Mode runtime », enregistrée avec le reste (une seule barre). -->
+            <AISecuritySettings ref="modePolicy" :features="['runtime_mode']" embedded shared-save @dirty="(d, m) => { modeDirty = d; modeMessage = m; }" />
+
+            <!-- Désappairer : l'API révoque les délégations et ramène les conversations en local. -->
+            <section v-if="view.runtime" class="rounded-2xl border border-red-500/25 bg-red-500/5 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                <div>
+                    <h2 class="text-sm font-bold text-red-500">Désappairer le runtime</h2>
+                    <p class="mt-1.5 text-[13px] text-(--text2) leading-relaxed">Les conversations qui tournent dessus reviennent en local et toutes les délégations sont révoquées.</p>
+                </div>
+                <button type="button" class="danger flex items-center justify-center gap-2 whitespace-nowrap" @click="confirmUnpair = true">
+                    <i class="bi bi-plug" />Désappairer
+                </button>
+            </section>
         </template>
+
+        <SaveUpdateOverlay teleport :show="policyDirty || modeDirty" :saving="savingPolicy" :message="modeDirty ? modeMessage : null" :attention="unsaved.attention.value" @close="cancelAll" @save="saveAll" />
 
         <ConfirmDelete
             :show="confirmUnpair" :itemName="view?.runtime ? hostOf(view.runtime.url) : ''" itemType="le runtime"
@@ -150,7 +182,10 @@ import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
-import Switch from '@/components/common/Switch.vue';
+import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
+import AISecuritySettings from './AISecuritySettings.vue';
+import { toolLabel } from '@/views/OrgSpace/components/ai/agentTypes';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { loadToolManifest } from '@/services/agent/clientAgent';
 import { pairRuntime, previewPairing, unpairRuntime, type PairingPreview } from '@/services/aiRuntime';
@@ -266,11 +301,26 @@ const runUnpair = async () => {
 
 // Politique
 const savingPolicy = ref(false);
-const unsaved = useUnsavedChanges(policyDirty);
+// Règle « Mode runtime » : même barre que la politique (AISecuritySettings en sharedSave).
+const modePolicy = ref<{ saveAll: () => Promise<boolean>; cancel: () => void } | null>(null);
+const modeDirty = ref(false);
+const modeMessage = ref<string | null>(null);
+const unsaved = useUnsavedChanges(() => policyDirty.value || modeDirty.value);
+const cancelAll = () => { resetDraft(); modePolicy.value?.cancel(); };
+const saveAll = async () => {
+    if (policyDirty.value && !(await savePolicy())) return;
+    if (modeDirty.value) {
+        savingPolicy.value = true;
+        const ok = await modePolicy.value?.saveAll();
+        savingPolicy.value = false;
+        if (!ok) return;
+    }
+    toast.show('Réglages du runtime enregistrés.', 'success');
+};
 const policyProblem = ref('');
-const savePolicy = async () => {
+const savePolicy = async (): Promise<boolean> => {
     const org = openedOrg.value;
-    if (!org) return;
+    if (!org) return false;
     savingPolicy.value = true;
     policyProblem.value = '';
     try {
@@ -279,15 +329,16 @@ const savePolicy = async () => {
         const runtime = { members: 'all', ...currentRuntime, enabled: draft.enabled, maxDelegationDays: draft.maxDelegationDays, toolPolicy: { ...draft.toolPolicy } };
         const activeModules = { ...(org.activeModules || {}), aiConfig: { ...aiConfig, runtime } };
         const res = await sfetch(`/api/orgs/${org.id}`, { method: 'PATCH', body: JSON.stringify({ activeModules }) }).then(r => r.json());
-        if (res.error) { policyProblem.value = String(res.error); return; }
+        if (res.error) { policyProblem.value = String(res.error); return false; }
         const saved = res.activeModules || activeModules;
         org.activeModules = saved;
         const listed = organizations.value.find(o => o.id === org.id);
         if (listed) listed.activeModules = saved;
-        toast.show('Politique du runtime enregistrée.', 'success');
         await load();
+        return true;
     } catch {
         policyProblem.value = "L'enregistrement a échoué. Réessayez.";
+        return false;
     } finally {
         savingPolicy.value = false;
     }
@@ -314,21 +365,39 @@ const toolMatches = computed(() => {
     const q = toolQuery.value.trim().toLowerCase();
     return tools.value.filter(t => !(t in draft.toolPolicy) && t.toLowerCase().includes(q)).slice(0, 12);
 });
+const toolOptions = (name: string) => [
+    { value: 'ask', label: 'Demander' },
+    // Outil sensible (R3, R4, RP) : jamais « Automatique », l'API refuse de l'enregistrer.
+    ...(sensitiveTools.value.has(name) ? [] : [{ value: 'auto', label: 'Automatique' }]),
+    { value: 'deny', label: 'Refuser' },
+];
 const addTool = (name: string) => { draft.toolPolicy = { ...draft.toolPolicy, [name]: 'ask' }; toolQuery.value = ''; };
 const setTool = (name: string, v: string) => { if (v === 'auto' && sensitiveTools.value.has(name)) return; if (v === 'auto' || v === 'ask' || v === 'deny') draft.toolPolicy = { ...draft.toolPolicy, [name]: v }; };
 const dropTool = (name: string) => { const next = { ...draft.toolPolicy }; delete next[name]; draft.toolPolicy = next; };
 </script>
 
 <style scoped>
-.fpr { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 0.5rem; background: var(--bg); border: 1px solid var(--border-color); word-break: break-all; }
-.field { width: 100%; margin-top: 0.35rem; padding: 0.65rem 0.9rem; font-size: 0.875rem; border-radius: 0.75rem; background: var(--bg); border: 1px solid var(--border-color); color: var(--text); outline: none; }
-.field:focus { border-color: var(--primary); }
-.status { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+/* Même surface que les autres cartes des paramètres. */
+.rt-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
+.rt-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
+.rt-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; min-height: 3.25rem; padding: 0.75rem 1.25rem; font-size: 0.875rem; }
+.rt-row + .rt-row { border-top: 1px solid var(--border-color); }
+dl .rt-row dt { color: var(--text2); flex-shrink: 0; }
+.fpr { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; padding: 0.125rem 0.5rem; border-radius: 0.5rem; background: var(--bg); border: 1px solid var(--border-color); word-break: break-all; }
+.field-label { display: block; margin-bottom: 0.375rem; font-size: 0.8125rem; font-weight: 500; color: var(--text); }
+.field { width: 100%; height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; border-radius: 0.75rem; background: var(--bg); border: 1px solid var(--border-color); color: var(--text); outline: none; }
+.field:focus { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.field::placeholder { color: var(--text2); }
+.field:disabled { opacity: 0.6; }
+.status { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.5rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 600; }
 .status-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
 .status-off { color: var(--text2); background: color-mix(in srgb, var(--text) 8%, transparent); }
-.dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: currentColor; }
-.dur { padding: 0.5rem 1rem; border-radius: 0.8rem; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--border-color); background: var(--bg); color: var(--text); }
-.dur-on { border-color: var(--primary); color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--bg)); }
-.tool-chip { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.7rem; border-radius: 999px; font-size: 0.8rem; background: var(--bg); border: 1px solid var(--border-color); }
-.tool-select { font-size: 0.75rem; background: transparent; color: var(--text2); border: none; outline: none; }
+.dot { width: 0.375rem; height: 0.375rem; border-radius: 999px; background: currentColor; }
+.seg { display: inline-flex; gap: 0.125rem; padding: 0.125rem; border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg); }
+.seg button { height: 1.875rem; padding: 0 0.75rem; border-radius: 0.625rem; font-size: 0.8125rem; font-weight: 500; color: var(--text2); white-space: nowrap; cursor: pointer; }
+.seg button:hover { color: var(--text); }
+.seg .seg-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.tools { border: 1px solid var(--border-color); border-radius: 0.75rem; background: var(--bg); }
+.tool { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.5rem 0.5rem 0.875rem; }
+.tool + .tool { border-top: 1px solid var(--border-color); }
 </style>

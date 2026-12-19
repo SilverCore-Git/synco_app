@@ -4,12 +4,9 @@
              commentaire à la racine du template : la vue deviendrait un fragment que la <Transition> de
              SettingsLayout ne sait pas faire sortir. -->
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
-            <div class="max-w-5xl mx-auto">
-                <div v-if="part === 'runtime'" class="space-y-10">
-                    <AIRuntimeSettings />
-                    <!-- Qui peut s'en servir : la règle « Mode runtime » n'est réglable qu'ici. -->
-                    <AISecuritySettings :features="['runtime_mode']" embedded />
-                </div>
+            <div class="mx-auto" :class="part === 'runtime' ? 'max-w-3xl' : 'max-w-5xl'">
+                <!-- La règle « Mode runtime » est réglée dans AIRuntimeSettings, avec la même barre d'enregistrement. -->
+                <AIRuntimeSettings v-if="part === 'runtime'" />
                 <AISecuritySettings v-else :features="SECURITY_ONLY" :journal-features="POLICY_FEATURES" />
             </div>
         </main>
@@ -19,8 +16,8 @@
 <script lang="ts" setup>
 /**
  * Pages Runtime et Sécurité de Synco AI dans les paramètres de l'organisation (voir settings.ts).
- * Chaque règle n'est réglable qu'à un endroit : l'accès web dans Recherche web, les fournisseurs privés dans Clés des
- * membres, le mode runtime ici avec le runtime ; Sécurité garde les autres, et le journal de toutes.
+ * Chaque règle n'est réglable qu'à un endroit : l'accès web dans Recherche web, les fournisseurs privés dans Fournisseurs
+ * privés, le mode runtime ici avec le runtime ; Sécurité garde les autres, et le journal de toutes.
  */
 import AIRuntimeSettings from './AIRuntimeSettings.vue';
 import AISecuritySettings from './AISecuritySettings.vue';
