@@ -81,6 +81,7 @@ const settingEntries: SettingsSearchEntry[] = [
 
     // Stockage
     { id: 'storage-usage', label: 'Stockage utilisé', route: 'OrgSettingsStorage', keywords: ['quota', 'espace disque', 'capacité'] },
+    { id: 'storage-plan', label: 'Forfait de stockage', route: 'OrgSettingsStorage', keywords: ['plus d’espace', 'augmenter', 'réduire', 'abonnement', 'offre'] },
     { id: 'storage-spaces', label: 'Stockage par espace de travail', route: 'OrgSettingsStorage', keywords: ['répartition', 'spaces'] },
     { id: 'storage-files', label: 'Fichiers stockés', route: 'OrgSettingsStorage', keywords: ['supprimer des fichiers', 'nettoyer', 'libérer'] },
 

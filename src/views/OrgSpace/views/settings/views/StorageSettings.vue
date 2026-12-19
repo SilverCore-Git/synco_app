@@ -28,6 +28,20 @@
                         </div>
                     </div>
 
+                    <!-- Forfait : boutons en place, sans facturation ni route d'API pour l'instant (comme l'ajout de module). -->
+                    <div data-setting="storage-plan" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-(--border-color)">
+                        <p class="text-[13px] text-(--text2)">
+                            <template v-if="max > 0">Forfait de <b class="font-semibold text-(--text)">{{ bytes(max) }}</b></template>
+                            <template v-else>Forfait sans limite de stockage</template>
+                        </p>
+                        <div v-if="isOwner" class="flex flex-wrap gap-2">
+                            <button type="button" class="plan-btn" title="Bientôt disponible" @click="planSoon('L\'ajout d\'espace')"><i class="bi bi-plus-lg" />Plus d'espace</button>
+                            <button type="button" class="plan-btn" title="Bientôt disponible" @click="planSoon('La réduction d\'espace')"><i class="bi bi-dash-lg" />Moins d'espace</button>
+                            <button type="button" class="plan-btn" title="Bientôt disponible" @click="planSoon('Le changement de forfait')"><i class="bi bi-arrow-left-right" />Changer de forfait</button>
+                        </div>
+                        <span v-else class="plan-lock" title="Seul le propriétaire peut changer le forfait"><i class="bi bi-lock-fill" />Réservé au propriétaire</span>
+                    </div>
+
                     <div data-setting="storage-spaces" class="border-t border-(--border-color)">
                         <div class="flex items-center justify-between gap-3 px-5 pt-3.5 pb-1">
                             <h2 class="text-xs font-semibold text-(--text2)">Par espace</h2>
@@ -85,18 +99,19 @@
                         <SelectMenu v-model="sortOrder" :options="SORTS" align="right" aria-label="Trier" />
                     </div>
 
-                    <p v-if="loadingFiles" class="px-5 py-8 text-center text-sm text-(--text2)">Chargement des fichiers…</p>
-                    <p v-else-if="loadFailed" class="px-5 py-8 text-center text-sm text-(--text2)">
+                    <p v-if="loadingFiles && !files.length" class="px-5 py-8 text-center text-sm text-(--text2)">Chargement des fichiers…</p>
+                    <p v-else-if="loadFailed && !files.length" class="px-5 py-8 text-center text-sm text-(--text2)">
                         La liste des fichiers n'a pas pu être chargée.
-                        <button type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="fetchFiles">Réessayer</button>
+                        <button type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="reload">Réessayer</button>
                     </p>
-                    <p v-else-if="!filteredFiles.length" class="px-5 py-8 text-center text-sm text-(--text2)">
-                        {{ files.length ? 'Aucun fichier ne correspond.' : "Aucun fichier dans l'organisation." }}
+                    <p v-else-if="!shownFiles.length && !hasMore" class="px-5 py-8 text-center text-sm text-(--text2)">
+                        {{ filtered ? 'Aucun fichier ne correspond.' : "Aucun fichier dans l'organisation." }}
                         <button v-if="filtered" type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="resetFilters">Tout afficher</button>
                     </p>
 
-                    <ul v-else>
-                        <li v-for="file in visibleFiles" :key="file.id" class="file-row">
+                    <!-- Hauteur bornée ; la suite se charge à l'approche du bas, sans attente visible. -->
+                    <ul v-show="shownFiles.length || hasMore" ref="listEl" class="file-list">
+                        <li v-for="file in shownFiles" :key="file.id" class="file-row">
                             <span class="w-9 h-9 rounded-[10px] bg-(--bg) border border-(--border-color) flex items-center justify-center text-(--text2) shrink-0">
                                 <i class="bi" :class="getFileIcon(file.mimeType)" />
                             </span>
@@ -116,15 +131,8 @@
                                 </button>
                             </span>
                         </li>
+                        <li ref="sentinel" aria-hidden="true" class="h-px" />
                     </ul>
-
-                    <!-- Une page à la fois : une organisation peut compter des milliers de fichiers. -->
-                    <div v-if="hiddenFiles > 0" class="px-5 py-3 border-t border-(--border-color) flex items-center justify-between gap-4 text-[13px] text-(--text2)">
-                        <span class="tabular-nums">{{ fmt(visibleFiles.length) }} sur {{ fmt(filteredFiles.length) }}</span>
-                        <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="filePage += PAGE_SIZE">
-                            Afficher {{ fmt(Math.min(PAGE_SIZE, hiddenFiles)) }} de plus
-                        </button>
-                    </div>
                 </section>
 
             </div>
@@ -143,7 +151,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import { useToast } from '@/composables/useToast';
@@ -170,6 +178,9 @@ const bytes = (n: number) => {
     const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
     return `${(n / 1024 ** i).toLocaleString('fr-FR', { maximumFractionDigits: i ? 1 : 0 })} ${units[i]}`;
 };
+const isOwner = computed(() => !!user.value?.id && user.value.id === openedOrg.value?.ownerId);
+const planSoon = (what: string) => toast.show(`${what} sera bientôt disponible.`, 'info');
+
 const formatDate = (d: string | Date) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // ---------- Utilisation ----------
@@ -205,28 +216,60 @@ const share = (n: number) => Math.round((n / biggestSpace.value) * 100);
 const files = ref<OrgFile[]>([]);
 const loadingFiles = ref(true);
 const loadFailed = ref(false);
-
-const fetchFiles = async () => {
-    loadingFiles.value = true;
-    loadFailed.value = false;
-    try {
-        const res = await sfetch(`/api/orgs/${openedOrg.value?.id}/files`);
-        if (res.ok) files.value = await res.json();
-        else loadFailed.value = true;
-    } catch {
-        loadFailed.value = true;
-    } finally {
-        loadingFiles.value = false;
-    }
-};
-onMounted(() => { if (openedOrg.value) void fetchFiles(); });
+/** API antérieure à synco_api 7f2b228 : toute la liste d'un coup, filtrée et paginée ici. */
+const legacy = ref(false);
+const next = ref<string | null>(null);
+const total = ref<number | null>(null);
 
 const searchQuery = ref('');
 const typeFilter = ref('all');
 const spaceFilter = ref('all');
 const sortOrder = ref<'date' | 'size-desc' | 'size-asc'>('date');
-const filePage = ref(PAGE_SIZE);
-watch([searchQuery, typeFilter, spaceFilter, sortOrder], () => { filePage.value = PAGE_SIZE; });
+
+let generation = 0;
+const fetchPage = async (cursor?: string) => {
+    const orgId = openedOrg.value?.id;
+    if (!orgId) return;
+    const mine = ++generation;
+    loadingFiles.value = true;
+    loadFailed.value = false;
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), sort: sortOrder.value });
+    if (cursor) params.set('cursor', cursor);
+    if (typeFilter.value !== 'all') params.set('type', typeFilter.value);
+    if (spaceFilter.value !== 'all') params.set('space', spaceFilter.value);
+    if (searchQuery.value.trim()) params.set('q', searchQuery.value.trim());
+    try {
+        const res = await sfetch(`/api/orgs/${orgId}/files?${params}`);
+        if (mine !== generation) return;
+        if (!res.ok) { loadFailed.value = true; return; }
+        const body = await res.json() as OrgFile[] | { items: OrgFile[]; next: string | null; total: number | null };
+        if (Array.isArray(body)) {
+            legacy.value = true;
+            files.value = body;
+            next.value = null;
+        } else {
+            legacy.value = false;
+            files.value = cursor ? [...files.value, ...body.items] : body.items;
+            next.value = body.next;
+            if (!cursor) total.value = body.total;
+        }
+    } catch {
+        if (mine === generation) loadFailed.value = true;
+    } finally {
+        if (mine === generation) loadingFiles.value = false;
+    }
+    // Une page trop courte (recherche, petits écrans) ne remplit pas le cadre : on enchaîne.
+    void nextTick(maybeLoadMore);
+};
+const reload = () => { next.value = null; legacyShown.value = PAGE_SIZE; listEl.value?.scrollTo({ top: 0 }); return fetchPage(); };
+
+let queryTimer: ReturnType<typeof setTimeout> | undefined;
+watch([typeFilter, spaceFilter, sortOrder], () => { if (legacy.value) legacyShown.value = PAGE_SIZE; else void reload(); });
+watch(searchQuery, () => {
+    if (legacy.value) { legacyShown.value = PAGE_SIZE; return; }
+    clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => { void reload(); }, 300);
+});
 
 const FILE_TYPES = [
     { value: 'image', label: 'Images', icon: 'bi-file-image' },
@@ -241,7 +284,7 @@ const typeOptions = [{ value: 'all', label: 'Tous les types' }, ...FILE_TYPES.ma
 const spaceOptions = computed(() => [
     { value: 'all', label: 'Tous les espaces' },
     { value: '__org__', label: 'Hors espaces' },
-    ...(openedOrg.value?.spaces ?? []).map(s => ({ value: s.id, label: s.name })),
+    ...(openedOrg.value?.spaces ?? []).map(sp => ({ value: sp.id, label: sp.name })),
 ]);
 const SORTS: Array<{ value: 'date' | 'size-desc' | 'size-asc'; label: string }> = [
     { value: 'date', label: 'Plus récents' },
@@ -249,20 +292,24 @@ const SORTS: Array<{ value: 'date' | 'size-desc' | 'size-asc'; label: string }> 
     { value: 'size-asc', label: 'Plus petits' },
 ];
 
+/** Même classement que typeWhere (synco_api orgFiles.ts). */
 const getFileType = (mime: string) => {
     if (mime.startsWith('image/')) return 'image';
     if (mime.startsWith('video/')) return 'video';
     if (mime.startsWith('audio/')) return 'audio';
     if (mime.includes('pdf')) return 'pdf';
     if (mime.includes('zip') || mime.includes('rar') || mime.includes('tar')) return 'archive';
-    if (mime.includes('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
+    if (mime.startsWith('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
     return 'other';
 };
 const getFileIcon = (mime: string) => FILE_TYPES.find(t => t.value === getFileType(mime))?.icon ?? 'bi-file-earmark';
 
 const filtered = computed(() => typeFilter.value !== 'all' || spaceFilter.value !== 'all' || !!searchQuery.value.trim());
 const resetFilters = () => { typeFilter.value = 'all'; spaceFilter.value = 'all'; searchQuery.value = ''; };
-const filteredFiles = computed(() => {
+
+// Repli (ancienne API) : filtres, tri et pagination ici.
+const legacyShown = ref(PAGE_SIZE);
+const legacyFiltered = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
     const result = files.value.filter(f => {
         if (q && !f.originalName.toLowerCase().includes(q)) return false;
@@ -275,13 +322,34 @@ const filteredFiles = computed(() => {
     if (sortOrder.value === 'size-desc') return [...result].sort((a, b) => Number(b.size) - Number(a.size));
     return result;
 });
-const visibleFiles = computed(() => filteredFiles.value.slice(0, filePage.value));
-const hiddenFiles = computed(() => Math.max(0, filteredFiles.value.length - filePage.value));
+const shownFiles = computed(() => (legacy.value ? legacyFiltered.value.slice(0, legacyShown.value) : files.value));
+const hasMore = computed(() => (legacy.value ? legacyShown.value < legacyFiltered.value.length : !!next.value));
 const countLabel = computed(() => {
-    if (loadingFiles.value || loadFailed.value) return '';
-    const total = fmt(files.value.length);
-    return filtered.value ? `${fmt(filteredFiles.value.length)} sur ${total}` : total;
+    if (loadFailed.value && !files.value.length) return '';
+    if (legacy.value) return filtered.value ? `${fmt(legacyFiltered.value.length)} sur ${fmt(files.value.length)}` : fmt(files.value.length);
+    if (total.value !== null) return fmt(total.value);
+    return '';
 });
+
+// ---------- Défilement progressif ----------
+
+const listEl = ref<HTMLElement | null>(null);
+const sentinel = ref<HTMLElement | null>(null);
+const maybeLoadMore = () => {
+    const box = listEl.value, end = sentinel.value;
+    if (!box || !end || !hasMore.value) return;
+    if (end.offsetTop - box.scrollTop > box.clientHeight + 300) return;
+    if (legacy.value) legacyShown.value += PAGE_SIZE;
+    else if (!loadingFiles.value && next.value) void fetchPage(next.value);
+};
+let observer: IntersectionObserver | null = null;
+onMounted(() => {
+    if (openedOrg.value) void fetchPage();
+    observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) maybeLoadMore(); }, { root: listEl.value, rootMargin: '0px 0px 300px 0px' });
+    if (sentinel.value) observer.observe(sentinel.value);
+});
+onBeforeUnmount(() => { observer?.disconnect(); clearTimeout(queryTimer); });
+watch(legacyShown, () => { void nextTick(maybeLoadMore); });
 
 const getSpaceName = (spaceId?: string | null) => {
     if (!spaceId) return 'Hors espaces';
@@ -307,6 +375,7 @@ const deleteFile = async () => {
         if (res.ok) {
             toast.show(`${file.originalName} supprimé.`, 'success');
             files.value = files.value.filter(f => f.id !== file.id);
+            if (total.value !== null) total.value -= 1;
             const stats = openedOrg.value?.stats as { totalStorageUsed?: number } | undefined;
             if (stats?.totalStorageUsed !== undefined) stats.totalStorageUsed = Number(stats.totalStorageUsed) - Number(file.size);
         } else if (res.status === 403) {
@@ -326,6 +395,10 @@ const deleteFile = async () => {
 .st-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
 .space-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
 .space-logo { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; font-size: 0.8125rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
+.file-list { max-height: 30rem; overflow-y: auto; overscroll-behavior: contain; }
+.plan-btn { display: inline-flex; align-items: center; gap: 0.375rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 0.8125rem; font-weight: 500; color: var(--text); cursor: pointer; }
+.plan-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.plan-lock { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.625rem; padding: 0 0.625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 500; color: var(--text2); border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); }
 .file-row { display: flex; align-items: center; gap: 0.875rem; min-height: 3.75rem; padding: 0.625rem 1.25rem; }
 .file-row + .file-row { border-top: 1px solid var(--border-color); }
 .del-btn { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; transition: color 150ms, background-color 150ms; }
