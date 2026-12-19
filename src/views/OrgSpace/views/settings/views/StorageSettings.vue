@@ -2,217 +2,139 @@
     <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
 
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
-            
-            <div class="max-w-5xl mx-auto space-y-12">
-                
-                <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Stockage & Utilisation</h3>
-                    <p class="text-sm text-(--text2)">Consultez l'espace de stockage consommé par votre organisation et gérez les fichiers.</p>
+
+            <div class="mx-auto max-w-3xl space-y-6">
+
+                <div>
+                    <h1 class="text-2xl font-bold text-(--text)">Stockage</h1>
+                    <p class="mt-2 text-sm text-(--text2)">La place prise par les fichiers de {{ openedOrg?.name || "l'organisation" }}, et où elle part.</p>
                 </div>
 
-                <section class="flex flex-col gap-8">
-
-                    <!-- Jauge globale -->
-                    <div data-setting="storage-usage" class="w-full">
-                        <CapacityGauge 
-                            :used="Number((openedOrg as any)?.stats?.totalStorageUsed || 0)"
-                            :max="Number(openedOrg?.maxStorage || 0)"
-                            unit=""
-                            icon="bi-hdd-network"
-                            title="Stockage total"
-                            :isBytes="true"
-                        />
+                <!-- ============ Utilisation, puis répartition par espace ============ -->
+                <section data-setting="storage-usage" class="st-card">
+                    <div class="px-5 py-4 space-y-2.5">
+                        <div class="flex items-baseline justify-between gap-4 text-sm">
+                            <p class="text-(--text2)">
+                                <span class="text-xl font-bold text-(--text) tabular-nums">{{ bytes(used) }}</span>
+                                <template v-if="max > 0"> utilisés sur {{ bytes(max) }}</template>
+                                <template v-else> utilisés</template>
+                            </p>
+                            <p v-if="max > 0" class="tabular-nums" :class="full ? 'text-red-500 font-medium' : 'text-(--text2)'">
+                                {{ full ? 'Plein' : `${bytes(Math.max(0, max - used))} libres` }}
+                            </p>
+                        </div>
+                        <div v-if="max > 0" class="h-2 rounded-full bg-(--text)/10 overflow-hidden" role="img" :aria-label="`${bytes(used)} utilisés sur ${bytes(max)}`">
+                            <span class="block h-full" :class="ratio >= 0.9 ? 'bg-red-500' : 'bg-(--primary)'" :style="{ width: `${Math.min(100, ratio * 100)}%` }" />
+                        </div>
                     </div>
 
-                    <!-- Détails par espace de travail -->
-                    <div data-setting="storage-spaces" class="bg-(--bg2) border border-(--border-color) rounded-2xl p-6 shadow-sm flex flex-col gap-4 max-h-[420px]">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div>
-                                <h4 class="text-sm font-bold text-(--text)">Détails par Espace de travail</h4>
-                                <p class="text-xs text-(--text2) mt-1">Répartition de l'utilisation du stockage.</p>
-                            </div>
-                            <div class="relative w-full sm:w-60 group">
-                                <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs group-focus-within:text-(--primary) transition-colors" />
-                                <input
-                                    v-model="spaceSearch"
-                                    type="text"
-                                    placeholder="Rechercher un espace..."
-                                    class="w-full bg-(--bg) border border-(--border-color) rounded-xl pl-9 pr-3 py-2 text-xs text-(--text) focus:outline-none focus:border-(--primary) transition-all placeholder:text-(--text2)"
-                                />
+                    <div data-setting="storage-spaces" class="border-t border-(--border-color)">
+                        <div class="flex items-center justify-between gap-3 px-5 pt-3.5 pb-1">
+                            <h2 class="text-xs font-semibold text-(--text2)">Par espace</h2>
+                            <div v-if="spaceRows.length > SPACES_FOLDED" class="relative w-48">
+                                <i class="bi bi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-(--text2) text-[11px]" />
+                                <label for="storage-space-search" class="sr-only">Rechercher un espace</label>
+                                <input id="storage-space-search" v-model="spaceSearch" type="search" placeholder="Rechercher un espace"
+                                    class="w-full h-7 bg-(--bg) border border-(--border-color) rounded-lg pl-7 pr-2 text-xs text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
                             </div>
                         </div>
-                        <div class="overflow-y-auto min-h-0 pr-2 space-y-2 mt-2 custom-scrollbar">
-                            <div v-if="filteredSpaces.length" v-for="space in filteredSpaces" :key="space.id" class="flex items-center justify-between p-3 bg-(--bg) border border-(--border-color) rounded-xl group hover:border-(--primary)/50 transition-colors">
-                                <div class="flex items-center gap-3 overflow-hidden">
-                                    <div class="w-8 h-8 rounded-lg bg-(--primary)/10 text-(--primary) flex items-center justify-center shrink-0 overflow-hidden">
-                                        <img v-if="space.logo && space.logo.includes('data:')" :src="space.logo" :alt="space.name" class="w-full h-full object-cover" />
-                                        <i v-else-if="space.logo" class="bi" :class="space.logo"></i>
-                                        <span v-else class="text-[11px] font-black">{{ space.name.substring(0, 2).toUpperCase() }}</span>
-                                    </div>
-                                    <span class="font-medium text-sm truncate group-hover:text-(--primary) transition-colors">{{ space.name }}</span>
-                                </div>
-                                <span class="font-mono text-xs font-bold bg-(--bg3) px-2 py-1 rounded-md border border-(--border-color) shrink-0 whitespace-nowrap">
-                                    {{ formatBytes(Number((space as any).stats?.storageUsed || 0)) }}
+                        <ul class="px-5 pb-3">
+                            <li v-for="row in visibleSpaces" :key="row.id" class="space-row">
+                                <span class="space-logo">
+                                    <img v-if="row.logo?.includes('data:')" :src="row.logo" alt="" class="w-full h-full object-cover" />
+                                    <i v-else-if="row.logo" class="bi" :class="row.logo" />
+                                    <i v-else-if="row.id === '__org__'" class="bi bi-building" />
+                                    <span v-else class="text-[10px] font-bold">{{ row.name.substring(0, 2).toUpperCase() }}</span>
                                 </span>
-                            </div>
-                            <div v-else class="text-sm text-(--text2) italic mt-2 p-6 text-center border border-dashed border-(--border-color) rounded-xl bg-(--bg)/50">
-                                {{ spaceSearch ? 'Aucun espace ne correspond à la recherche.' : "Aucun espace de travail n'utilise de stockage." }}
-                            </div>
-                        </div>
-                    </div>
-
-                </section>
-
-                <section data-setting="storage-files" class="bg-(--bg2) rounded-2xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col">
-                    
-                    <div class="p-6 border-b border-(--border-color) flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-(--bg3)/20">
-
-                        <h3 class="text-lg font-bold text-(--text) flex items-center gap-3">
-                            Fichiers 
-                            <span class="bg-(--primary)/10 text-(--primary) py-1 px-2.5 rounded-lg text-xs">
-                                {{ filteredFiles.length }}
-                            </span>
-                        </h3>
-
-                        <div class="relative w-full sm:w-80 group">
-                            <i class="bi bi-search absolute left-4 top-1/2 -translate-y-1/2 text-(--text2) group-focus-within:text-(--primary) transition-colors" />
-                            <input 
-                                v-model="searchQuery"
-                                type="text" 
-                                placeholder="Rechercher un fichier..."
-                                class="w-full bg-(--bg) border border-(--border-color) rounded-xl pl-11 pr-4 py-2.5 text-sm text-(--text) focus:outline-none focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner placeholder:text-(--text2)"
-                            />
-                        </div>
-
-                    </div>
-
-                    <div class="px-6 py-4 border-b border-(--border-color) flex flex-wrap items-center gap-3">
-                        <select v-model="typeFilter" class="bg-(--bg) border border-(--border-color) rounded-xl px-3 py-2 text-sm text-(--text) focus:outline-none focus:border-(--primary)">
-                            <option value="all">Tous les types</option>
-                            <option v-for="t in fileTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
-                        </select>
-                        <select v-model="spaceFilter" class="bg-(--bg) border border-(--border-color) rounded-xl px-3 py-2 text-sm text-(--text) focus:outline-none focus:border-(--primary)">
-                            <option value="all">Tous les espaces</option>
-                            <option value="__org__">Organisation</option>
-                            <option v-for="s in openedOrg?.spaces || []" :key="s.id" :value="s.id">{{ s.name }}</option>
-                        </select>
-                        <select v-model="sortOrder" class="bg-(--bg) border border-(--border-color) rounded-xl px-3 py-2 text-sm text-(--text) focus:outline-none focus:border-(--primary)">
-                            <option value="date">Plus récents</option>
-                            <option value="size-desc">Taille décroissante</option>
-                            <option value="size-asc">Taille croissante</option>
-                        </select>
-                        <button
-                            v-if="typeFilter !== 'all' || spaceFilter !== 'all' || sortOrder !== 'date' || searchQuery"
-                            @click="resetFilters"
-                            class="text-xs text-(--text2) hover:text-(--primary) transition-colors"
-                        >
-                            Réinitialiser
+                                <span class="flex-1 min-w-0">
+                                    <span class="flex items-baseline justify-between gap-3">
+                                        <span class="text-[13px] font-medium text-(--text) truncate">{{ row.name }}</span>
+                                        <span class="text-xs text-(--text2) tabular-nums shrink-0">{{ bytes(row.used) }}</span>
+                                    </span>
+                                    <span class="mt-1.5 block h-[3px] rounded-full bg-(--text)/8 overflow-hidden">
+                                        <span class="block h-full bg-(--primary)/70" :style="{ width: `${share(row.used)}%` }" />
+                                    </span>
+                                </span>
+                            </li>
+                            <li v-if="!filteredSpaces.length" class="py-3 text-[13px] text-(--text2)">
+                                {{ spaceSearch ? 'Aucun espace ne correspond.' : "Aucun espace n'utilise de stockage." }}
+                            </li>
+                        </ul>
+                        <button v-if="hiddenSpaces > 0" type="button" class="w-full px-5 py-2.5 border-t border-(--border-color) text-left text-[13px] text-(--text2) hover:text-(--text) cursor-pointer" @click="showAllSpaces = true">
+                            Afficher les {{ hiddenSpaces }} autres espaces
                         </button>
                     </div>
+                </section>
 
-                    <div class="overflow-auto max-h-[480px] custom-scrollbar">
+                <!-- ============ Fichiers ============ -->
+                <section data-setting="storage-files" class="st-card">
+                    <header class="st-head">
+                        Fichiers
+                        <span class="text-xs font-normal text-(--text2) tabular-nums">{{ countLabel }}</span>
+                    </header>
 
-                        <table class="w-full text-left border-collapse">
-
-                            <thead>
-                                <tr class="text-[10px] uppercase tracking-widest text-(--text2) bg-(--bg2) border-b border-(--border-color) sticky top-0 z-10">
-                                    <th class="px-6 py-4 font-bold">Fichier</th>
-                                    <th class="px-6 py-4 font-bold">Espace de travail</th>
-                                    <th class="px-6 py-4 font-bold">Type</th>
-                                    <th class="px-6 py-4 font-bold cursor-pointer select-none hover:text-(--primary)" @click="toggleSizeSort">
-                                        Taille
-                                        <i v-if="sortOrder !== 'date'" class="bi ml-1" :class="sortOrder === 'size-asc' ? 'bi-arrow-up' : 'bi-arrow-down'"></i>
-                                    </th>
-                                    <th class="px-6 py-4 font-bold">Ajouté le</th>
-                                    <th class="px-6 py-4 font-bold text-right">Actions</th>
-                                </tr>
-                            </thead>
-
-                            <tbody class="divide-y divide-(--border-color)">
-
-                                <tr v-if="loadingFiles">
-                                    <td colspan="6" class="px-6 py-12 text-center text-(--text2)">
-                                        <div class="flex items-center justify-center gap-3">
-                                            <div class="w-5 h-5 rounded-full border-2 border-(--text)/20 border-t-(--primary) animate-spin"></div>
-                                            <span class="text-sm font-medium">Chargement des fichiers...</span>
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                <tr v-else-if="filteredFiles.length === 0">
-                                    <td colspan="6" class="px-6 py-16 text-center text-(--text2)">
-                                        <div class="flex flex-col items-center justify-center gap-3">
-                                            <i class="bi bi-inboxes text-4xl text-(--text2)"></i>
-                                            <span class="text-sm font-medium">Aucun fichier trouvé.</span>
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                <tr 
-                                    v-else
-                                    v-for="file in filteredFiles" 
-                                    :key="file.id"
-                                    class="group hover:bg-(--bg)/40 transition-colors"
-                                >
-                                    
-                                    <td class="px-6 py-4">
-                                        <div class="flex items-center gap-3 max-w-xs">
-                                            <div class="w-10 h-10 rounded-xl bg-(--bg) flex items-center justify-center text-lg text-(--primary) border border-(--border-color) shadow-sm shrink-0">
-                                                <i class="bi" :class="getFileIcon(file.mimeType)"></i>
-                                            </div>
-                                            <div class="flex flex-col overflow-hidden">
-                                                <span class="font-bold text-sm text-(--text) truncate group-hover:text-(--primary) transition-colors" :title="file.originalName">{{ file.originalName }}</span>
-                                                <span class="text-[10px] text-(--text2) font-mono mt-0.5">{{ file.id.substring(0,8) }}</span>
-                                            </div>
-                                        </div>
-                                    </td>
-
-                                    <td class="px-6 py-4">
-                                        <span class="text-xs font-medium text-(--text) px-2.5 py-1 bg-(--bg) rounded-md border border-(--border-color)">
-                                            {{ getSpaceName(file.workspaceId) }}
-                                        </span>
-                                    </td>
-                                    
-                                    <td class="px-6 py-4">
-                                        <span class="text-[11px] font-mono font-bold text-(--text2) bg-(--bg3) px-2 py-1 rounded border border-(--text)/5 uppercase">{{ (file.mimeType.split('/')[1] || file.mimeType).substring(0, 10) }}</span>
-                                    </td>
-
-                                    <td class="px-6 py-4">
-                                        <span class="text-xs font-mono font-bold text-(--text)">{{ formatBytes(Number(file.size)) }}</span>
-                                    </td>
-
-                                    <td class="px-6 py-4">
-                                        <span class="text-xs text-(--text2)">{{ formatDate(file.createdAt) }}</span>
-                                    </td>
-
-                                    <td class="px-6 py-4 text-right">
-                                        <button 
-                                            @click="askDelete(file)"
-                                            class="p-2 rounded-xl text-(--text2) hover:text-white hover:bg-red-500 transition-all opacity-0 group-hover:opacity-100 focus:opacity-100 shadow-sm"
-                                            title="Supprimer ce fichier"
-                                        >
-                                            <i class="bi bi-trash3" />
-                                        </button>
-                                    </td>
-
-                                </tr>
-
-                            </tbody>
-
-                        </table>
-
+                    <div class="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-(--border-color)">
+                        <div class="relative flex-1 basis-52">
+                            <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-sm" />
+                            <label for="storage-file-search" class="sr-only">Rechercher un fichier</label>
+                            <input id="storage-file-search" v-model="searchQuery" type="search" placeholder="Rechercher un fichier"
+                                class="w-full h-9 bg-(--bg) border border-(--border-color) rounded-xl pl-9 pr-3 text-[13px] text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
+                        </div>
+                        <SelectMenu v-model="typeFilter" :options="typeOptions" aria-label="Filtrer par type" />
+                        <SelectMenu v-model="spaceFilter" :options="spaceOptions" aria-label="Filtrer par espace" />
+                        <SelectMenu v-model="sortOrder" :options="SORTS" align="right" aria-label="Trier" />
                     </div>
 
+                    <p v-if="loadingFiles" class="px-5 py-8 text-center text-sm text-(--text2)">Chargement des fichiers…</p>
+                    <p v-else-if="loadFailed" class="px-5 py-8 text-center text-sm text-(--text2)">
+                        La liste des fichiers n'a pas pu être chargée.
+                        <button type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="fetchFiles">Réessayer</button>
+                    </p>
+                    <p v-else-if="!filteredFiles.length" class="px-5 py-8 text-center text-sm text-(--text2)">
+                        {{ files.length ? 'Aucun fichier ne correspond.' : "Aucun fichier dans l'organisation." }}
+                        <button v-if="filtered" type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="resetFilters">Tout afficher</button>
+                    </p>
+
+                    <ul v-else>
+                        <li v-for="file in visibleFiles" :key="file.id" class="file-row">
+                            <span class="w-9 h-9 rounded-[10px] bg-(--bg) border border-(--border-color) flex items-center justify-center text-(--text2) shrink-0">
+                                <i class="bi" :class="getFileIcon(file.mimeType)" />
+                            </span>
+                            <span class="flex-1 min-w-0">
+                                <span class="block text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span>
+                                <span class="block mt-0.5 text-xs text-(--text2) truncate">
+                                    {{ getSpaceName(file.workspaceId) }} · {{ formatDate(file.createdAt) }}<template v-if="ownerName(file)"> · {{ ownerName(file) }}</template>
+                                </span>
+                            </span>
+                            <span class="text-[13px] text-(--text) tabular-nums shrink-0">{{ bytes(Number(file.size)) }}</span>
+                            <span class="w-8 shrink-0 flex justify-end">
+                                <span v-if="deleteLock(file)" class="w-8 h-8 grid place-items-center text-xs text-(--text2) opacity-70" :title="deleteLock(file)">
+                                    <i class="bi bi-lock-fill" /><span class="sr-only">{{ deleteLock(file) }}</span>
+                                </span>
+                                <button v-else type="button" class="del-btn" :aria-label="`Supprimer ${file.originalName}`" title="Supprimer ce fichier" @click="fileToDelete = file">
+                                    <i class="bi bi-trash" />
+                                </button>
+                            </span>
+                        </li>
+                    </ul>
+
+                    <!-- Une page à la fois : une organisation peut compter des milliers de fichiers. -->
+                    <div v-if="hiddenFiles > 0" class="px-5 py-3 border-t border-(--border-color) flex items-center justify-between gap-4 text-[13px] text-(--text2)">
+                        <span class="tabular-nums">{{ fmt(visibleFiles.length) }} sur {{ fmt(filteredFiles.length) }}</span>
+                        <button type="button" class="default px-3 h-8 rounded-xl text-[13px] font-medium" @click="filePage += PAGE_SIZE">
+                            Afficher {{ fmt(Math.min(PAGE_SIZE, hiddenFiles)) }} de plus
+                        </button>
+                    </div>
                 </section>
 
             </div>
-
         </main>
-        
-        <ConfirmDelete 
+
+        <ConfirmDelete
             :show="!!fileToDelete"
             item-type="le fichier"
             :item-name="fileToDelete?.originalName || ''"
+            :message="fileToDelete ? `${fileToDelete.originalName} sera supprimé pour tout le monde, là où il est partagé. Cela libère ${bytes(Number(fileToDelete.size))}.` : ''"
             @cancel="fileToDelete = null"
             @confirm="deleteFile"
         />
@@ -221,62 +143,110 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { openedOrg } from '@/assets/var';
-import CapacityGauge from '@/components/common/CapacityGauge.vue';
+import { ref, computed, watch, onMounted } from 'vue';
+import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import { useToast } from '@/composables/useToast';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
+import useSettingsItem from '@/composables/useSettingsItem';
 import type { StoredFile } from '@/types/types';
 
+/** `place` : où vit le fichier (synco_api 3760139) ; absent d'une API antérieure, la corbeille reste alors proposée. */
+type OrgFile = StoredFile & { place?: 'dm' | 'message' | 'file' };
+
 const toast = useToast();
-const files = ref<StoredFile[]>([]);
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+const PAGE_SIZE = 50;
+const SPACES_FOLDED = 5;
+// Même règle que $p (main.ts), utilisée hors gabarit.
+const { Item: privacyMode } = useSettingsItem('privacyMode', false);
+const $p = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase() : name);
+
+/** Unités françaises, base 1024 comme le quota. */
+const bytes = (n: number) => {
+    if (!n || n < 0) return '0 o';
+    const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+    const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    return `${(n / 1024 ** i).toLocaleString('fr-FR', { maximumFractionDigits: i ? 1 : 0 })} ${units[i]}`;
+};
+const formatDate = (d: string | Date) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// ---------- Utilisation ----------
+
+// totalStorageUsed : renvoyé par l'API avec les stats de l'org, absent du type OrgStats.
+const used = computed(() => Number((openedOrg.value?.stats as { totalStorageUsed?: number } | undefined)?.totalStorageUsed ?? 0));
+const max = computed(() => Number(openedOrg.value?.maxStorage ?? 0));
+const ratio = computed(() => (max.value > 0 ? used.value / max.value : 0));
+const full = computed(() => max.value > 0 && used.value >= max.value);
+
+// Par espace, du plus gros au plus petit ; le reste (salons de l'organisation, messages privés) sur une ligne à part.
+const spaceSearch = ref('');
+const showAllSpaces = ref(false);
+const spaceRows = computed(() => {
+    const spaces = (openedOrg.value?.spaces ?? []).map(s => ({
+        id: s.id, name: s.name, logo: s.logo as string | undefined, used: Number((s as { stats?: { storageUsed?: number } }).stats?.storageUsed ?? 0),
+    }));
+    const outside = used.value - spaces.reduce((sum, s) => sum + s.used, 0);
+    const rows = outside > 0 ? [...spaces, { id: '__org__', name: 'Hors espaces', logo: undefined, used: outside }] : spaces;
+    return rows.filter(r => r.used > 0).sort((a, b) => b.used - a.used);
+});
+const filteredSpaces = computed(() => {
+    const q = spaceSearch.value.trim().toLowerCase();
+    return q ? spaceRows.value.filter(r => r.name.toLowerCase().includes(q)) : spaceRows.value;
+});
+const visibleSpaces = computed(() => (showAllSpaces.value || spaceSearch.value.trim() ? filteredSpaces.value : filteredSpaces.value.slice(0, SPACES_FOLDED)));
+const hiddenSpaces = computed(() => filteredSpaces.value.length - visibleSpaces.value.length);
+const biggestSpace = computed(() => Math.max(1, ...spaceRows.value.map(r => r.used)));
+const share = (n: number) => Math.round((n / biggestSpace.value) * 100);
+
+// ---------- Fichiers ----------
+
+const files = ref<OrgFile[]>([]);
 const loadingFiles = ref(true);
-const searchQuery = ref('');
-const fileToDelete = ref<StoredFile | null>(null);
+const loadFailed = ref(false);
 
 const fetchFiles = async () => {
     loadingFiles.value = true;
+    loadFailed.value = false;
     try {
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}/files`);
-        if (res.ok) {
-            files.value = await res.json();
-        } else {
-            toast.show("Impossible de récupérer la liste des fichiers.", "error");
-        }
-    } catch (err) {
-        console.error(err);
-        toast.show("Erreur lors de la récupération des fichiers.", "error");
+        if (res.ok) files.value = await res.json();
+        else loadFailed.value = true;
+    } catch {
+        loadFailed.value = true;
     } finally {
         loadingFiles.value = false;
     }
 };
+onMounted(() => { if (openedOrg.value) void fetchFiles(); });
 
-onMounted(() => {
-    if (openedOrg.value) {
-        fetchFiles();
-    }
-});
-
-const spaceSearch = ref('');
-const filteredSpaces = computed(() => {
-    const q = spaceSearch.value.trim().toLowerCase();
-    const spaces = openedOrg.value?.spaces || [];
-    return q ? spaces.filter(s => s.name.toLowerCase().includes(q)) : spaces;
-});
-
+const searchQuery = ref('');
 const typeFilter = ref('all');
 const spaceFilter = ref('all');
-const sortOrder = ref<'date' | 'size-asc' | 'size-desc'>('date');
+const sortOrder = ref<'date' | 'size-desc' | 'size-asc'>('date');
+const filePage = ref(PAGE_SIZE);
+watch([searchQuery, typeFilter, spaceFilter, sortOrder], () => { filePage.value = PAGE_SIZE; });
 
-const fileTypes = [
-    { value: 'image', label: 'Images' },
-    { value: 'video', label: 'Vidéos' },
-    { value: 'audio', label: 'Audio' },
-    { value: 'pdf', label: 'PDF' },
-    { value: 'archive', label: 'Archives' },
-    { value: 'text', label: 'Texte' },
-    { value: 'other', label: 'Autres' },
+const FILE_TYPES = [
+    { value: 'image', label: 'Images', icon: 'bi-file-image' },
+    { value: 'video', label: 'Vidéos', icon: 'bi-file-play' },
+    { value: 'audio', label: 'Audio', icon: 'bi-file-music' },
+    { value: 'pdf', label: 'PDF', icon: 'bi-file-pdf' },
+    { value: 'archive', label: 'Archives', icon: 'bi-file-zip' },
+    { value: 'text', label: 'Texte', icon: 'bi-file-text' },
+    { value: 'other', label: 'Autres', icon: 'bi-file-earmark' },
+];
+const typeOptions = [{ value: 'all', label: 'Tous les types' }, ...FILE_TYPES.map(t => ({ value: t.value, label: t.label }))];
+const spaceOptions = computed(() => [
+    { value: 'all', label: 'Tous les espaces' },
+    { value: '__org__', label: 'Hors espaces' },
+    ...(openedOrg.value?.spaces ?? []).map(s => ({ value: s.id, label: s.name })),
+]);
+const SORTS: Array<{ value: 'date' | 'size-desc' | 'size-asc'; label: string }> = [
+    { value: 'date', label: 'Plus récents' },
+    { value: 'size-desc', label: 'Plus gros' },
+    { value: 'size-asc', label: 'Plus petits' },
 ];
 
 const getFileType = (mime: string) => {
@@ -288,88 +258,76 @@ const getFileType = (mime: string) => {
     if (mime.includes('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
     return 'other';
 };
+const getFileIcon = (mime: string) => FILE_TYPES.find(t => t.value === getFileType(mime))?.icon ?? 'bi-file-earmark';
 
-const toggleSizeSort = () => {
-    sortOrder.value = sortOrder.value === 'size-desc' ? 'size-asc' : 'size-desc';
-};
-
-const resetFilters = () => {
-    typeFilter.value = 'all';
-    spaceFilter.value = 'all';
-    sortOrder.value = 'date';
-    searchQuery.value = '';
-};
-
+const filtered = computed(() => typeFilter.value !== 'all' || spaceFilter.value !== 'all' || !!searchQuery.value.trim());
+const resetFilters = () => { typeFilter.value = 'all'; spaceFilter.value = 'all'; searchQuery.value = ''; };
 const filteredFiles = computed(() => {
-    const q = searchQuery.value.toLowerCase();
+    const q = searchQuery.value.trim().toLowerCase();
     const result = files.value.filter(f => {
-        if (q && !f.originalName.toLowerCase().includes(q) && !f.id.toLowerCase().includes(q)) return false;
+        if (q && !f.originalName.toLowerCase().includes(q)) return false;
         if (typeFilter.value !== 'all' && getFileType(f.mimeType) !== typeFilter.value) return false;
         if (spaceFilter.value === '__org__') return !f.workspaceId;
         if (spaceFilter.value !== 'all') return f.workspaceId === spaceFilter.value;
         return true;
     });
-    if (sortOrder.value === 'size-asc') return result.sort((a, b) => Number(a.size) - Number(b.size));
-    if (sortOrder.value === 'size-desc') return result.sort((a, b) => Number(b.size) - Number(a.size));
+    if (sortOrder.value === 'size-asc') return [...result].sort((a, b) => Number(a.size) - Number(b.size));
+    if (sortOrder.value === 'size-desc') return [...result].sort((a, b) => Number(b.size) - Number(a.size));
     return result;
+});
+const visibleFiles = computed(() => filteredFiles.value.slice(0, filePage.value));
+const hiddenFiles = computed(() => Math.max(0, filteredFiles.value.length - filePage.value));
+const countLabel = computed(() => {
+    if (loadingFiles.value || loadFailed.value) return '';
+    const total = fmt(files.value.length);
+    return filtered.value ? `${fmt(filteredFiles.value.length)} sur ${total}` : total;
 });
 
 const getSpaceName = (spaceId?: string | null) => {
-    if (!spaceId) return 'Organisation';
-    const space = openedOrg.value?.spaces?.find(s => s.id === spaceId);
-    return space?.name || 'Espace inconnu';
+    if (!spaceId) return 'Hors espaces';
+    return openedOrg.value?.spaces?.find(s => s.id === spaceId)?.name || 'Espace supprimé';
 };
-
-const getFileIcon = (mime: string) => {
-    if (mime.startsWith('image/')) return 'bi-file-image';
-    if (mime.startsWith('video/')) return 'bi-file-play';
-    if (mime.startsWith('audio/')) return 'bi-file-music';
-    if (mime.includes('pdf')) return 'bi-file-pdf';
-    if (mime.includes('zip') || mime.includes('rar') || mime.includes('tar')) return 'bi-file-zip';
-    if (mime.includes('text/') || mime.includes('json') || mime.includes('xml')) return 'bi-file-text';
-    return 'bi-file-earmark';
+const ownerName = (f: OrgFile) => {
+    if (f.ownerId === user.value?.id) return 'vous';
+    const name = openedOrg.value?.members?.find(m => m.userId === f.ownerId)?.user?.name;
+    return name ? $p(name) : '';
 };
+/** Une pièce jointe de message privé ne se supprime que par son auteur (canAccessStoredFile dans l'API). */
+const deleteLock = (f: OrgFile) => (f.place === 'dm' && f.ownerId !== user.value?.id ? 'Pièce jointe d\'un message privé : seul son auteur peut la supprimer' : '');
 
-const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-};
+// ---------- Suppression ----------
 
-const formatDate = (dateString: string | Date) => {
-    const d = new Date(dateString);
-    return new Intl.DateTimeFormat('fr-FR', { 
-        day: '2-digit', 
-        month: 'short', 
-        year: 'numeric' 
-    }).format(d);
-};
-
-const askDelete = (file: StoredFile) => {
-    fileToDelete.value = file;
-};
-
+const fileToDelete = ref<OrgFile | null>(null);
 const deleteFile = async () => {
-    if (!fileToDelete.value) return;
+    const file = fileToDelete.value;
+    fileToDelete.value = null;
+    if (!file) return;
     try {
-        const res = await sfetch(`/api/cdn/${fileToDelete.value.id}`, { method: 'DELETE' });
+        const res = await sfetch(`/api/cdn/${file.id}`, { method: 'DELETE' });
         if (res.ok) {
-            toast.show("Fichier supprimé avec succès.", "success");
-            files.value = files.value.filter(f => f.id !== fileToDelete.value!.id);
-            if ((openedOrg.value as any)?.stats?.totalStorageUsed !== undefined) {
-                (openedOrg.value as any).stats.totalStorageUsed = Number((openedOrg.value as any).stats.totalStorageUsed) - Number(fileToDelete.value.size);
-            }
+            toast.show(`${file.originalName} supprimé.`, 'success');
+            files.value = files.value.filter(f => f.id !== file.id);
+            const stats = openedOrg.value?.stats as { totalStorageUsed?: number } | undefined;
+            if (stats?.totalStorageUsed !== undefined) stats.totalStorageUsed = Number(stats.totalStorageUsed) - Number(file.size);
+        } else if (res.status === 403) {
+            toast.show("Vous n'avez pas accès à l'endroit où se trouve ce fichier : il n'a pas été supprimé.", 'error', 6000);
         } else {
-            toast.show("Erreur lors de la suppression du fichier.", "error");
+            toast.show("Le fichier n'a pas pu être supprimé.", 'error');
         }
-    } catch (err) {
-        console.error(err);
-        toast.show("Erreur inattendue.", "error");
-    } finally {
-        fileToDelete.value = null;
+    } catch {
+        toast.show('Erreur de connexion.', 'error');
     }
 };
-
 </script>
+
+<style scoped>
+/* Même surface que les autres cartes des paramètres (dash-card de l'accueil). */
+.st-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
+.st-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
+.space-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
+.space-logo { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; font-size: 0.8125rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
+.file-row { display: flex; align-items: center; gap: 0.875rem; min-height: 3.75rem; padding: 0.625rem 1.25rem; }
+.file-row + .file-row { border-top: 1px solid var(--border-color); }
+.del-btn { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; transition: color 150ms, background-color 150ms; }
+.del-btn:hover { color: #ef4444; background: rgb(239 68 68 / 0.1); }
+</style>
