@@ -12,13 +12,13 @@
             <button class="default px-4 py-2 rounded-xl text-sm font-medium" @click="load">Réessayer</button>
         </div>
         <div v-else-if="loading" class="space-y-4" aria-busy="true">
-            <div v-for="n in 3" :key="n" class="h-48 rounded-3xl bg-(--bg2) animate-pulse"></div>
+            <div v-for="n in Math.min(FEATURES.length, 3)" :key="n" class="h-44 rounded-2xl bg-(--bg2) animate-pulse"></div>
         </div>
 
         <template v-else>
             <FeaturePolicyCard
                 v-for="p in policies" :key="p.feature" :ref="el => setCardRef(p.feature, el)"
-                :summary="p" :api="deps.api" :org-id="orgId" :note="p.feature === 'web_access' ? webNote : undefined" @state="onState" />
+                :summary="p" :api="deps.api" :org-id="orgId" :note="p.feature === 'web_access' && props.webNote ? webNote : undefined" @state="onState" />
 
             <p data-setting="ai-policy-journal" class="text-xs text-(--text2) flex items-center gap-2">
                 <i class="bi bi-journal-text"></i>
@@ -29,7 +29,7 @@
 
         <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. Le message dit
              ce que le changement implique (personnes qui perdent l'accès…). -->
-        <SaveUpdateOverlay teleport :show="dirtyFeatures.length > 0" :saving="saving" :message="overlayMessage" :attention="unsaved.attention.value" @close="cancel" @save="saveAll" />
+        <SaveUpdateOverlay v-if="!sharedSave" teleport :show="dirtyFeatures.length > 0" :saving="saving" :message="overlayMessage" :attention="unsaved.attention.value" @close="cancel" @save="saveAll" />
 
         <Popup :is-open="journalOpen" @close="journalOpen = false">
             <template #title>Journal des politiques</template>
@@ -77,9 +77,16 @@ const orgId = computed(() => openedOrg.value?.id ?? '');
  * (`embedded`) : la page « Fournisseurs des membres » y montre la politique `personal_ai_providers`.
  */
 const props = withDefaults(
-    defineProps<{ features?: readonly PolicyFeature[]; embedded?: boolean; journalFeatures?: readonly PolicyFeature[] }>(),
-    { features: undefined, embedded: false, journalFeatures: undefined },
+    defineProps<{
+        features?: readonly PolicyFeature[]; embedded?: boolean; journalFeatures?: readonly PolicyFeature[];
+        /** La page hôte enregistre tout d'un coup (une seule barre) : état via `dirty`, enregistrement via `saveAll`. */
+        sharedSave?: boolean;
+        /** Précision sur le service de recherche dans la carte Accès web ; inutile sur la page Recherche web, qui le montre. */
+        webNote?: boolean;
+    }>(),
+    { features: undefined, embedded: false, journalFeatures: undefined, sharedSave: false, webNote: true },
 );
+const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null] }>();
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 /** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
 const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;
@@ -148,11 +155,13 @@ const announcements = computed(() => dirtyFeatures.value
     .filter((a): a is { feature: PolicyFeature; text: string } => !!a.text));
 
 const saving = ref(false);
-const unsaved = useUnsavedChanges(() => dirtyFeatures.value.length > 0);
+// Avec sharedSave, la page hôte garde la sortie de page (un seul garde, une seule barre qui secoue).
+const unsaved = props.sharedSave ? { attention: ref(0) } : useUnsavedChanges(() => dirtyFeatures.value.length > 0);
 /** Ce que l'enregistrement implique, en une ligne ; sinon le message par défaut de la barre. */
 const overlayMessage = computed(() => (announcements.value.length ? announcements.value.map(a => a.text).join(' ') : null));
+watch([() => dirtyFeatures.value.length > 0, overlayMessage], ([d, m]) => emit('dirty', d, m), { immediate: true });
 const cancel = () => { for (const f of dirtyFeatures.value) cards.get(f)?.reset(); };
-const saveAll = async () => {
+const saveAll = async (): Promise<boolean> => {
     saving.value = true;
     let failed = false;
     try {
@@ -165,11 +174,14 @@ const saveAll = async () => {
     }
     if (failed) {
         toast.show("Certaines politiques n'ont pas pu être enregistrées.", 'error');
-        return;
+        return false;
     }
-    toast.show('Politiques enregistrées.', 'success');
+    if (!props.sharedSave) toast.show('Politiques enregistrées.', 'success');
     await load();
+    return true;
 };
+
+defineExpose({ saveAll, cancel });
 
 const journalOpen = ref(false);
 const journalFeature = ref<PolicyFeature>(JOURNAL_FEATURES[0] ?? 'autonomous_mode');

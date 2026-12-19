@@ -4,7 +4,7 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto space-y-6" :class="part === 'providers' ? 'max-w-3xl' : 'max-w-5xl'">
+            <div class="mx-auto space-y-6" :class="part === 'member-keys' ? 'max-w-5xl' : 'max-w-3xl'">
 
                 <div>
                     <h1 class="text-2xl font-bold text-(--text)">{{ PART_HEADERS[part].title }}</h1>
@@ -111,15 +111,10 @@
 
                     <PersonalProvidersAdmin v-if="part === 'member-keys'" />
 
-                    <section v-if="part === 'web-search'" data-setting="ai-web-search" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches partent
-                            chez le service que vous reliez ci-dessous, avec votre clé ; avec un runtime, elles passent uniquement par lui. Chaque membre autorisé l'active ensuite
-                            lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
-                        </p>
-                        <!-- La règle « Accès web » n'est réglable qu'ici (plus dans Sécurité). -->
-                        <AISecuritySettings :features="['web_access']" embedded />
+                    <!-- Règle « Accès web » et service : une seule barre d'enregistrement pour les deux (sharedSave). -->
+                    <section v-if="part === 'web-search'" data-setting="ai-web-search" class="space-y-6">
+                        <AISecuritySettings ref="webPolicy" :features="['web_access']" embedded shared-save :web-note="false"
+                            @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
                         <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
                     </section>
 
@@ -130,7 +125,7 @@
         </main>
 
         <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
-        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
+        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :message="policyDirty ? policyMessage : null" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
 
 
     <Popup :is-open="showLearnMorePopup" @close="showLearnMorePopup = false">
@@ -289,7 +284,12 @@ const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, e
     providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl, f[p.id].acceptedCloud]),
 });
 
-const hasChanges = computed(() => {
+// Règle « Accès web » (page Recherche web) : enregistrée avec le reste, par la même barre.
+const webPolicy = ref<{ saveAll: () => Promise<boolean>; cancel: () => void } | null>(null);
+const policyDirty = ref(false);
+const policyMessage = ref<string | null>(null);
+
+const configDirty = computed(() => {
     const initialForms = (() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
@@ -302,7 +302,15 @@ const hasChanges = computed(() => {
     return keysTouched || webSearchChanged.value || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
 });
 
+const hasChanges = computed(() => configDirty.value || policyDirty.value);
+
 const resetChanges = () => {
+    webPolicy.value?.cancel();
+    resetConfig();
+};
+
+/** Le formulaire revient à la configuration enregistrée (la règle Accès web n'est pas touchée). */
+const resetConfig = () => {
     Object.assign(forms, buildForms());
     defaultProvider.value = initialConfig().defaultProvider;
     reasoningEffort.value = initialConfig().reasoningEffort;
@@ -332,11 +340,23 @@ const validate = (): string | null => {
 };
 
 const saveSettings = async () => {
-
     if (!hasChanges.value) return;
+    // La configuration d'abord (elle peut être refusée), puis la règle.
+    if (configDirty.value && !(await saveConfig())) return;
+    if (policyDirty.value) {
+        saving.value = true;
+        const ok = await webPolicy.value?.saveAll();
+        saving.value = false;
+        if (!ok) return;
+    }
+    toast.show('Réglages enregistrés.', 'success');
+};
+
+/** Enregistre aiConfig ; vrai si c'est fait. */
+const saveConfig = async (): Promise<boolean> => {
 
     const problem = validate();
-    if (problem) return toast.show(problem, 'error');
+    if (problem) { toast.show(problem, 'error'); return false; }
 
     saving.value = true;
 
@@ -376,8 +396,9 @@ const saveSettings = async () => {
 
         if (res.error) {
             toast.show(res.error, 'error');
+            return false;
         } else {
-            if (!openedOrg.value) return;
+            if (!openedOrg.value) return false;
 
             // La réponse porte la config telle que le serveur l'a normalisée (drapeaux hasApiKey recalculés).
             const saved = res.activeModules || { ...(openedOrg.value.activeModules || {}), aiConfig };
@@ -388,12 +409,13 @@ const saveSettings = async () => {
                 currentOrg.activeModules = saved;
             }
 
-            resetChanges();
-            toast.show('Configuration IA sauvegardée avec succès.', 'success');
+            resetConfig();
+            return true;
         }
     } catch (err) {
         console.error(err);
-        toast.show('Erreur lors de la sauvegarde.', 'error');
+        toast.show("L'enregistrement a échoué. Réessayez.", 'error');
+        return false;
     } finally {
         saving.value = false;
     }

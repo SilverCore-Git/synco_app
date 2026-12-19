@@ -1,98 +1,97 @@
 <template>
-    <div class="space-y-4">
-        <div class="space-y-1">
-            <p class="text-sm font-semibold text-(--text)">Service de recherche</p>
-            <p class="text-xs text-(--text2) leading-relaxed">
-                Reliez le compte de votre organisation chez l'un de ces services : les recherches partent chez lui, avec votre
-                clé, et vous sont facturées par lui. Sans service relié, Synco AI ne peut pas chercher sur internet (sauf par un runtime).
-            </p>
+    <section class="ws-card" aria-labelledby="ws-title">
+        <header class="ws-head">
+            <h3 id="ws-title">Service de recherche</h3>
+            <span class="text-xs font-normal text-(--text2)">{{ linked ? `${ORG_WEB_SEARCH_META[linked].name} relié` : form.provider ? 'Clé à enregistrer' : 'Aucun service relié' }}</span>
+        </header>
+
+        <div class="ws-row">
+            <div class="min-w-0 flex-1">
+                <p class="text-sm text-(--text)">Service</p>
+                <p class="mt-0.5 text-xs text-(--text2) leading-relaxed">Les recherches partent chez lui, avec la clé de l'organisation, et il vous les facture.</p>
+            </div>
+            <SelectMenu v-model="choice" :options="options" align="right" aria-label="Service de recherche" />
         </div>
 
-        <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Service de recherche">
-            <label v-for="opt in options" :key="opt.id ?? 'none'"
-                class="relative flex items-center gap-2 px-4 py-2 rounded-full border text-sm cursor-pointer transition-colors"
-                :class="form.provider === opt.id ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2)'">
-                <input type="radio" class="sr-only" name="webSearchProvider" :checked="form.provider === opt.id" @change="select(opt.id)" />
-                <i class="bi" :class="form.provider === opt.id ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ opt.name }}
-            </label>
+        <div v-if="meta" class="px-5 pb-5 space-y-3">
+            <p class="text-xs text-(--text2) leading-relaxed">{{ meta.desc }}</p>
+            <ProviderKeyConnect v-model="form.apiKey" :org-id="orgId" :page="meta.keyPage" :tester="test" :stored-key="storedKey"
+                :placeholder="storedKey ? '•••••••••••• (clé enregistrée, collez pour la remplacer)' : 'Collez votre clé'" @tested="ok => ok && linked && load(true)" />
         </div>
+        <p v-else class="px-5 pb-5 text-xs text-(--text2) leading-relaxed">
+            {{ hadOwnService
+                ? "À l'enregistrement, les clés de recherche seront supprimées et l'agent ne pourra plus chercher sur internet."
+                : "Sans service relié, l'agent ne peut pas chercher sur internet, même pour les personnes autorisées." }}
+            <template v-if="runtimeActive"> Le runtime de l'organisation reste utilisé s'il en déclare un.</template>
+        </p>
 
-        <p v-if="runtimeActive" class="text-xs text-(--text2) leading-relaxed">
-            <i class="bi bi-info-circle mr-1"></i>Votre organisation a un runtime actif : les recherches passent par lui seul. Ce choix
-            s'appliquera si le runtime est retiré.
+        <p v-if="runtimeActive && meta" class="mx-5 mb-5 -mt-1 text-xs text-(--text2) leading-relaxed flex items-start gap-2">
+            <i class="bi bi-hdd-rack mt-px" />
+            <span>L'organisation a un runtime actif : les recherches passent par lui seul. Ce service servira si le runtime est retiré.</span>
         </p>
 
         <!-- Compte relié : ce que le service enregistré expose (solde, quota, consommation) et les quotas de Synco. -->
-        <section v-if="linked" class="rounded-2xl border border-(--border-color) bg-(--bg2) p-4 sm:p-5 space-y-4" aria-labelledby="web-account-title">
+        <div v-if="linked" class="border-t border-(--border-color) px-5 py-4 space-y-3">
             <div class="flex items-center justify-between gap-3 flex-wrap">
-                <h5 id="web-account-title" class="text-sm font-semibold text-(--text)">Compte {{ ORG_WEB_SEARCH_META[linked].name }} relié</h5>
-                <div class="flex items-center gap-3">
-                    <span v-if="status?.checkedAt" class="text-[11px] text-(--text2)">Lu à {{ time(status.checkedAt) }}</span>
-                    <button type="button" class="text-xs font-medium text-(--primary) hover:underline disabled:opacity-50 disabled:no-underline"
+                <h4 class="text-[13px] font-semibold text-(--text)">Compte {{ ORG_WEB_SEARCH_META[linked].name }}</h4>
+                <div class="flex items-center gap-3 text-xs text-(--text2)">
+                    <span v-if="status?.checkedAt" class="tabular-nums">Lu à {{ time(status.checkedAt) }}</span>
+                    <button type="button" class="inline-flex items-center gap-1.5 font-medium text-(--primary) hover:underline underline-offset-2 disabled:opacity-50 cursor-pointer"
                         :disabled="loading" @click="load(true)">
-                        <i class="bi bi-arrow-repeat mr-1" :class="loading ? 'animate-spin inline-block' : ''"></i>Actualiser
+                        <i class="bi bi-arrow-repeat" :class="{ 'animate-spin': loading }" />Actualiser
                     </button>
                 </div>
             </div>
 
-            <p v-if="loadFailed" class="text-xs text-red-400">L'état du compte n'a pas pu être lu. Réessayez avec « Actualiser ».</p>
+            <p v-if="loadFailed" class="text-xs text-red-500">L'état du compte n'a pas pu être lu. Réessayez avec « Actualiser ».</p>
             <p v-else-if="!status" class="text-xs text-(--text2)">Lecture du compte…</p>
             <template v-else>
-                <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
-                    <div v-if="account?.kind === 'credits'" class="space-y-1">
-                        <dt class="text-xs text-(--text2)">Crédits restants</dt>
-                        <dd class="text-lg font-semibold text-(--text) tabular-nums">{{ money(account.balance) }}</dd>
+                <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div v-if="account" class="stat">
+                        <template v-if="account.kind === 'credits'">
+                            <dt>Crédits restants</dt>
+                            <dd class="v">{{ money(account.balance) }}</dd>
+                        </template>
+                        <template v-else-if="account.kind === 'monthly_quota'">
+                            <dt>Restant ce mois-ci</dt>
+                            <dd class="v">{{ int(account.remaining) }} <span>sur {{ int(account.limit) }}</span></dd>
+                            <dd class="mt-2 h-1 rounded-full bg-(--text)/10 overflow-hidden" role="presentation">
+                                <div class="h-full rounded-full bg-(--primary)" :style="{ width: `${Math.round((account.remaining / account.limit) * 100)}%` }" />
+                            </dd>
+                            <dd class="mt-1.5 text-[11px] text-(--text2)">Remis à zéro le {{ day(account.resetsAt) }}</dd>
+                        </template>
+                        <template v-else-if="account.kind === 'pay_as_you_go'">
+                            <dt>Facturation</dt>
+                            <dd class="mt-1.5 text-sm font-semibold text-(--text)">À l'usage, sans quota</dd>
+                        </template>
+                        <template v-else-if="account.kind === 'monthly_usage'">
+                            <dt>Facturé ce mois-ci</dt>
+                            <dd class="v">{{ int(account.used) }} <span>requêtes</span></dd>
+                        </template>
                     </div>
-                    <div v-else-if="account?.kind === 'monthly_quota'" class="space-y-1.5 sm:col-span-2">
-                        <dt class="text-xs text-(--text2)">Recherches restantes ce mois-ci</dt>
-                        <dd class="space-y-1.5">
-                            <span class="text-lg font-semibold text-(--text) tabular-nums">{{ int(account.remaining) }}</span>
-                            <span class="text-sm text-(--text2) tabular-nums"> sur {{ int(account.limit) }}</span>
-                            <div class="h-1.5 rounded-full bg-(--bg) overflow-hidden" role="presentation">
-                                <div class="h-full rounded-full bg-(--primary)" :style="{ width: `${Math.round((account.remaining / account.limit) * 100)}%` }"></div>
-                            </div>
-                            <p class="text-[11px] text-(--text2)">Remise à zéro le {{ day(account.resetsAt) }} · relevé lors d'une recherche à {{ time(account.observedAt) }}</p>
-                        </dd>
+                    <div class="stat">
+                        <dt>Recherches cette heure</dt>
+                        <dd class="v">{{ int(status.synco.searches) }} <span>sur {{ int(status.synco.searchLimit) }}</span></dd>
                     </div>
-                    <div v-else-if="account?.kind === 'pay_as_you_go'" class="space-y-1">
-                        <dt class="text-xs text-(--text2)">Facturation</dt>
-                        <dd class="text-sm font-semibold text-(--text)">À l'usage, sans quota mensuel</dd>
-                    </div>
-                    <div v-else-if="account?.kind === 'monthly_usage'" class="space-y-1">
-                        <dt class="text-xs text-(--text2)">Requêtes facturées ce mois-ci</dt>
-                        <dd class="text-lg font-semibold text-(--text) tabular-nums">{{ int(account.used) }}</dd>
-                    </div>
-
-                    <div class="space-y-1">
-                        <dt class="text-xs text-(--text2)">Recherches de l'organisation cette heure</dt>
-                        <dd class="text-sm text-(--text) tabular-nums">{{ int(status.synco.searches) }} <span class="text-(--text2)">sur {{ int(status.synco.searchLimit) }} permises par Synco</span></dd>
-                    </div>
-                    <div class="space-y-1">
-                        <dt class="text-xs text-(--text2)">Pages lues cette heure</dt>
-                        <dd class="text-sm text-(--text) tabular-nums">{{ int(status.synco.fetches) }} <span class="text-(--text2)">sur {{ int(status.synco.fetchLimit) }} permises par Synco</span></dd>
+                    <div class="stat">
+                        <dt>Pages lues cette heure</dt>
+                        <dd class="v">{{ int(status.synco.fetches) }} <span>sur {{ int(status.synco.fetchLimit) }}</span></dd>
                     </div>
                 </dl>
-                <p v-if="status.error" class="text-xs leading-relaxed" :class="status.error === 'key_rejected' ? 'text-red-400' : 'text-(--text2)'">
+                <p class="text-xs text-(--text2)">Les limites horaires sont celles de Synco, pour toute l'organisation.</p>
+                <p v-if="status.error" class="text-xs leading-relaxed" :class="status.error === 'key_rejected' ? 'text-red-500' : 'text-(--text2)'">
                     {{ accountErrorMessage(status.error, linked) }}
                     <a v-if="status.error === 'unsupported'" :href="ORG_WEB_SEARCH_META[linked].keyPage.url" target="_blank" rel="noopener noreferrer" class="underline">Ouvrir {{ ORG_WEB_SEARCH_META[linked].name }}</a>
                 </p>
             </template>
-        </section>
-
-        <template v-if="meta">
-            <p class="text-xs text-(--text2) leading-relaxed">{{ meta.desc }}</p>
-            <ProviderKeyConnect v-model="form.apiKey" :org-id="orgId" :page="meta.keyPage" :tester="test" :stored-key="storedKey"
-                :placeholder="storedKey ? '•••••••••••• (clé configurée, collez pour remplacer)' : 'Collez votre clé'" @tested="ok => ok && linked && load(true)" />
-        </template>
-        <p v-else-if="hadOwnService" class="text-xs text-(--text2) leading-relaxed">
-            Avec « Aucun », les clés enregistrées pour la recherche web seront supprimées et l'agent ne pourra plus chercher sur internet.
-        </p>
-    </div>
+        </div>
+    </section>
 </template>
 
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
     ORG_WEB_SEARCH_META, ORG_WEB_SEARCH_PROVIDERS, accountErrorMessage, fetchWebSearchStatus, testWebSearchKey,
@@ -113,10 +112,15 @@ const props = defineProps<{
     runtimeActive: boolean;
 }>();
 
-const options: Array<{ id: OrgWebSearchProvider | null; name: string }> = [
-    { id: null, name: 'Aucun' },
-    ...ORG_WEB_SEARCH_PROVIDERS.map(id => ({ id, name: ORG_WEB_SEARCH_META[id].name })),
+// SelectMenu ne prend que des chaînes : « none » représente l'absence de service (provider null).
+const options = [
+    { value: 'none', label: 'Aucun' },
+    ...ORG_WEB_SEARCH_PROVIDERS.map(id => ({ value: id as string, label: ORG_WEB_SEARCH_META[id].name })),
 ];
+const choice = computed<string>({
+    get: () => props.form.provider ?? 'none',
+    set: (v) => select(v === 'none' ? null : (v as OrgWebSearchProvider)),
+});
 
 const meta = computed(() => (props.form.provider ? ORG_WEB_SEARCH_META[props.form.provider] : null));
 // Le serveur garde une clé par service, mais n'indique que celle du service enregistré.
@@ -159,3 +163,14 @@ const money = (n: number) => new Intl.NumberFormat('fr-FR', { style: 'currency',
 const time = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 </script>
+
+<style scoped>
+/* Même surface que les autres cartes des paramètres. */
+.ws-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); overflow: hidden; }
+.ws-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
+.ws-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 0.875rem 1.25rem; }
+.stat { padding: 0.75rem 0.875rem; border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg); }
+.stat dt { font-size: 0.75rem; color: var(--text2); }
+.stat .v { margin-top: 0.375rem; font-size: 1.125rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.stat .v span { font-size: 0.75rem; font-weight: 400; color: var(--text2); }
+</style>

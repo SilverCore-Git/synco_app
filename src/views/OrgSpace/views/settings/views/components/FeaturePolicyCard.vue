@@ -1,30 +1,24 @@
 <template>
-    <section :data-setting="`ai-policy-${summary.feature}`" class="rounded-3xl border bg-(--bg2) p-5 sm:p-6 transition-colors" :class="meta.cardClass" :aria-labelledby="`pol-${summary.feature}`">
+    <section :data-setting="`ai-policy-${summary.feature}`" class="policy-card" :aria-labelledby="`pol-${summary.feature}`">
 
-        <header class="flex items-start gap-4">
-            <div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" :class="meta.iconClass">
-                <i class="bi text-2xl" :class="meta.icon"></i>
-            </div>
-            <div class="flex-1 min-w-0">
-                <h4 :id="`pol-${summary.feature}`" class="text-lg font-black text-(--text)">{{ meta.title }}</h4>
-                <p class="text-sm text-(--text2) leading-relaxed mt-1">{{ meta.risk }}</p>
-            </div>
-            <div class="text-right text-xs text-(--text2) shrink-0 hidden sm:block leading-relaxed">
-                <p><strong class="text-(--text)">{{ summary.memberCount }}</strong> personne{{ summary.memberCount > 1 ? 's' : '' }} autorisée{{ summary.memberCount > 1 ? 's' : '' }}</p>
-                <p v-if="meta.showUsage"><strong class="text-(--text)">{{ summary.enabledCount }}</strong> l'utilise{{ summary.enabledCount > 1 ? 'nt' : '' }}</p>
-            </div>
+        <header class="policy-head">
+            <h3 :id="`pol-${summary.feature}`" class="text-sm font-semibold text-(--text)">{{ meta.title }}</h3>
+            <p class="text-xs text-(--text2) tabular-nums">
+                {{ summary.memberCount }} personne{{ summary.memberCount > 1 ? 's' : '' }} autorisée{{ summary.memberCount > 1 ? 's' : '' }}<template v-if="meta.showUsage"> · {{ summary.enabledCount }} l'utilise{{ summary.enabledCount > 1 ? 'nt' : '' }}</template>
+            </p>
         </header>
 
-        <p v-if="note" class="mt-4 text-sm text-(--text) leading-relaxed rounded-2xl bg-(--bg) px-4 py-3 flex items-start gap-3">
-            <i class="bi bi-building-check text-(--primary) mt-0.5 shrink-0" aria-hidden="true"></i><span class="min-w-0 break-words">{{ note }}</span>
-        </p>
+        <div class="px-5 pt-4 pb-5">
+        <p class="text-[13px] text-(--text2) leading-relaxed">{{ meta.risk }}</p>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
+        <p v-if="note" class="mt-3 text-[13px] text-(--text) leading-relaxed rounded-xl bg-(--bg) border border-(--border-color) px-4 py-3 break-words">{{ note }}</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mt-4" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
             <label v-for="o in options" :key="o.mode" class="option" :class="draftMode === o.mode ? 'option-on' : ''">
                 <input type="radio" class="sr-only" :name="`mode-${summary.feature}`" :value="o.mode" v-model="draftMode" :disabled="saving" />
                 <span class="radio-dot" :class="draftMode === o.mode ? 'radio-dot-on' : ''" aria-hidden="true"></span>
                 <span class="min-w-0">
-                    <span class="block font-bold text-sm text-(--text)">{{ o.label }}</span>
+                    <span class="block font-medium text-sm text-(--text)">{{ o.label }}</span>
                     <span class="block text-xs text-(--text2) leading-snug mt-0.5">{{ o.hint }}</span>
                 </span>
             </label>
@@ -55,6 +49,7 @@
         <p v-else-if="draftMode === 'none' && meta.noneNote" class="text-xs text-(--text2) mt-3">{{ meta.noneNote }}</p>
 
         <p v-if="error" class="mt-4 text-sm text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5"></i>{{ error }}</p>
+        </div>
     </section>
 </template>
 
@@ -69,59 +64,51 @@ import MemberPicker from './MemberPicker.vue';
 import { personOf } from './policyMembers';
 
 interface Meta {
-    title: string; risk: string; icon: string; iconClass: string; cardClass: string; showUsage: boolean;
+    title: string; risk: string; showUsage: boolean;
     all: string; none: string; noneNote?: string;
 }
 const METAS: Record<PolicyFeature, Meta> = {
     autonomous_mode: {
-        title: 'Mode autonome', icon: 'bi-lightning-charge-fill', showUsage: true,
-        iconClass: 'bg-amber-500/15 text-amber-500', cardClass: 'border-amber-500/40',
+        title: 'Mode autonome', showUsage: true,
         risk: "L'agent crée des salons chiffrés sans plan à valider. Un message piégé pourrait lui faire créer un salon non voulu.",
         all: "Chaque membre peut l'activer pour lui", none: 'Valeur conseillée, administrateurs compris',
         noneNote: 'Personne ne peut activer le mode autonome : chaque action de l\'agent passe par un plan à valider.',
     },
     runtime_mode: {
-        title: 'Mode runtime', icon: 'bi-hdd-network', showUsage: true,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Mode runtime', showUsage: true,
         risk: "Confier ses clés au runtime de l'organisation pour que l'agent continue de travailler quand l'app est fermée.",
         all: 'Chaque membre choisit pour lui', none: 'Personne ne peut confier ses clés',
         noneNote: 'Les délégations existantes sont révoquées à l\'enregistrement.',
     },
     tool_auto_accept: {
-        title: '« Toujours accepter » une action', icon: 'bi-check2-all', showUsage: false,
-        iconClass: 'bg-(--text)/10 text-(--text2)', cardClass: 'border-(--border-color)',
+        title: '« Toujours accepter » une action', showUsage: false,
         risk: "Ne plus demander pour une action déjà acceptée. Jamais possible pour une suppression ou un envoi hors de Synco.",
         all: 'Valeur par défaut', none: 'Chaque action se valide',
     },
     web_access: {
-        title: "Accès web de l'agent", icon: 'bi-globe2', showUsage: true,
-        iconClass: 'bg-sky-500/15 text-sky-500', cardClass: 'border-sky-500/40',
-        risk: "L'agent cherche sur internet et lit des pages publiques. Les recherches sortent de Synco vers le service choisi par votre runtime ; une page lue peut contenir des consignes piégées.",
+        title: "Accès web de l'agent", showUsage: true,
+        risk: "L'agent cherche sur internet et lit des pages publiques. Les recherches sortent de Synco vers le service de recherche, et une page lue peut contenir des consignes piégées. Chaque personne autorisée l'active elle-même, après un avertissement.",
         all: "Chaque membre peut l'activer pour lui", none: 'Valeur conseillée, administrateurs compris',
         noneNote: "Personne ne peut activer l'accès web : l'agent ne cherche jamais sur internet.",
     },
     subagents: {
-        title: 'Sous-agents', icon: 'bi-diagram-3', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Sous-agents', showUsage: false,
         risk: "L'agent confie des sous-tâches à d'autres instances de lui-même.",
         all: 'Chaque membre peut en profiter', none: 'Aucune sous-tâche déléguée',
     },
     agent_memory: {
-        title: "Mémoire de l'agent", icon: 'bi-journal-bookmark', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: "Mémoire de l'agent", showUsage: false,
         risk: "L'agent garde des souvenirs chiffrés d'une conversation à l'autre.",
         all: 'Chaque membre peut en profiter', none: 'Aucun souvenir conservé',
     },
     personal_ai_providers: {
-        title: 'Fournisseurs IA privés', icon: 'bi-key', showUsage: false,
-        iconClass: 'bg-orange-500/15 text-orange-500', cardClass: 'border-orange-500/40',
+        title: 'Fournisseurs IA privés', showUsage: false,
         risk: "Un membre branche sa propre clé ou son propre serveur IA. Ses conversations partent chez ce fournisseur, hors de votre choix ; vous voyez les fournisseurs ajoutés, jamais les clés, et vous pouvez les bloquer.",
         all: 'Chaque membre peut ajouter les siens', none: 'Valeur conseillée, administrateurs compris',
         noneNote: "Personne ne peut utiliser un fournisseur privé ; ceux déjà ajoutés sont retirés et leurs clés effacées à l'enregistrement.",
     },
     call_transcription: {
-        title: 'Transcription des appels', icon: 'bi-mic', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Transcription des appels', showUsage: false,
         risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. La transcription se fait sur son appareil ; le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est envoyé ni conservé.",
         all: 'Chaque membre peut démarrer une transcription', none: 'Aucune transcription possible',
         noneNote: "Personne ne peut démarrer de transcription d'appel. Les dossiers déjà enregistrés restent accessibles à leurs participants.",
@@ -289,11 +276,17 @@ defineExpose({ save, reset, dirty });
 </script>
 
 <style scoped>
+/* Même surface que les autres cartes des paramètres (dash-card de l'accueil). */
+.policy-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); overflow: hidden; }
+.policy-head {
+    min-height: 3rem; padding: 0.5rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 0.25rem 1rem; border-bottom: 1px solid var(--border-color);
+}
 /* position: relative contient le radio sr-only (absolu) : sans cela, son focus faisait défiler la page. */
 .option {
     position: relative;
-    display: flex; align-items: flex-start; gap: 0.8rem; padding: 0.9rem 1rem; cursor: pointer;
-    border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg);
+    display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.75rem 0.875rem; cursor: pointer;
+    border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg);
     transition: border-color 0.15s, background 0.15s;
 }
 .option:hover { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
