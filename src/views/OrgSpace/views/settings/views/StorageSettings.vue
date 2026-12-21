@@ -34,7 +34,7 @@
                             <template v-if="max > 0">Forfait de <b class="font-semibold text-(--text)">{{ bytes(max) }}</b></template>
                             <template v-else>Forfait sans limite de stockage</template>
                         </p>
-                        <button v-if="isOwner" type="button" class="primary flex items-center justify-center gap-2 whitespace-nowrap" title="Bientôt disponible" @click="planSoon">
+                        <button v-if="isOwner" type="button" class="default flex items-center justify-center gap-2 whitespace-nowrap" title="Bientôt disponible" @click="planSoon">
                             <i class="bi bi-arrow-left-right" />Changer de forfait
                         </button>
                         <span v-else class="plan-lock" title="Seul le propriétaire peut changer le forfait"><i class="bi bi-lock-fill" />Réservé au propriétaire</span>
