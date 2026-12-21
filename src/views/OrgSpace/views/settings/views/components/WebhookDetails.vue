@@ -139,8 +139,6 @@
             </div>
         </div>
 
-        </div>
-
         <div class="wh-side">
             <!-- Ce que le réglage produit : le message tel qu'il arrive dans le salon (même en-tête que ThreadMessage). -->
             <div class="wh-prev">
