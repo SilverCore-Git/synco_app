@@ -532,5 +532,17 @@ export function changesFor(q: SetupQuestion, a: SetupAnswer, ctx: SetupContext, 
 export const visibleParcours = (org: SetupContext['org']): ParcoursDef[] =>
     PARCOURS.filter(p => !p.module || !!org.features?.includes(p.module));
 
+/** Droits qui ouvrent chaque parcours (miroir de SETUP_PERMISSIONS dans synco_api orgSetup.ts). */
+export const PARCOURS_PERMISSIONS: Record<ParcoursId, Permission[]> = {
+    general: ['ORG_GENERAL', 'ORG_MEMBERS', 'ORG_ROLES'],
+    todo: ['ORG_ROLES'],
+    files: ['ORG_ROLES', 'ORG_STORAGE'],
+    ai: ['ORG_AI'],
+};
+
+/** Parcours que ce membre peut faire (accueil, sans charger les rôles) : propriétaire, ou l'un des droits du parcours. */
+export const parcoursFor = (org: SetupContext['org'], isOwner: boolean, can: (p: Permission) => boolean): ParcoursDef[] =>
+    visibleParcours(org).filter(p => isOwner || PARCOURS_PERMISSIONS[p.id].some(can));
+
 /** Un administrateur peut ouvrir un parcours s'il peut en régler au moins une question. */
 export const canRunParcours = (p: ParcoursDef, ctx: SetupContext): boolean => p.questions.some(q => !q.lock(ctx));

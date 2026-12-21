@@ -4,6 +4,7 @@
  * est alors gardé sur cet appareil, pour cette organisation, sans rien casser.
  */
 import sfetch from '@/assets/utils/sfetch';
+import { openedOrg, organizations } from '@/assets/var';
 import type { ParcoursId } from './setupModel';
 
 export interface SetupEntry { state: 'done' | 'progress'; step?: number; at: string; by: string }
@@ -29,12 +30,20 @@ export function readSetupStates(orgId: string, activeModules: unknown): SetupSta
     return { ...readLocal(orgId), ...fromOrg };
 }
 
+/** Reporte l'état dans l'organisation chargée : l'accueil (carte Configuration) le lit sans attendre un rechargement. */
+function storeInOrg(orgId: string, setup: SetupStates) {
+    for (const org of [openedOrg.value, organizations.value.find(o => o.id === orgId)]) {
+        if (org?.id === orgId) org.activeModules = { ...(org.activeModules || {}), setup } as typeof org.activeModules;
+    }
+}
+
 /** Écrit l'état d'un parcours ; renvoie l'état complet, ou null si rien n'a pu être écrit nulle part. */
 export async function writeSetupState(orgId: string, parcours: ParcoursId, state: 'done' | 'progress', step?: number, userId = ''): Promise<SetupStates | null> {
     try {
         const res = await sfetch(`/api/orgs/${orgId}/setup/${parcours}`, { method: 'PUT', body: JSON.stringify({ state, ...(step !== undefined && { step }) }) });
         if (res.ok) {
             const body = await res.json() as { setup?: SetupStates };
+            if (body.setup) storeInOrg(orgId, body.setup);
             return body.setup ?? null;
         }
         if (res.status !== 404) return null;
