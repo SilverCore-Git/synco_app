@@ -117,7 +117,7 @@
 
                     <!-- Règle « Accès web » et service : une seule barre d'enregistrement pour les deux (sharedSave). -->
                     <section v-if="part === 'web-search'" data-setting="ai-web-search" class="space-y-6">
-                        <AISecuritySettings ref="webPolicy" :features="['web_access']" embedded shared-save :web-note="false"
+                        <AISecuritySettings ref="webPolicy" :features="['web_access']" embedded shared-save
                             @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
                         <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
                     </section>

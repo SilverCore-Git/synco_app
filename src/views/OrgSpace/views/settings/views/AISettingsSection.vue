@@ -4,7 +4,7 @@
              commentaire à la racine du template : la vue deviendrait un fragment que la <Transition> de
              SettingsLayout ne sait pas faire sortir. -->
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
-            <div class="mx-auto max-w-3xl">
+            <div class="mx-auto max-w-5xl">
                 <!-- La règle « Mode runtime » est réglée dans AIRuntimeSettings, avec la même barre d'enregistrement. -->
                 <AIRuntimeSettings v-if="part === 'runtime'" />
                 <AISecuritySettings v-else :features="SECURITY_ONLY" :journal-features="POLICY_FEATURES" />
