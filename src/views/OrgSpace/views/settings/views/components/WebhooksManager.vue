@@ -178,6 +178,7 @@ import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useWebhooks } from '@/composables/useWebhooks';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import useSettingsItem from '@/composables/useSettingsItem';
+import useMotion from '@/composables/useMotion';
 import WebhookCreate from './WebhookCreate.vue';
 import WebhookDetails from './WebhookDetails.vue';
 import WebhookRow from './WebhookRow.vue';
@@ -196,6 +197,7 @@ const {
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 const priv = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase() : name);
 const fmt = (n: number) => n.toLocaleString('fr-FR');
+const { animationsEnabled } = useMotion();
 const relative = (d: string | Date) => formatRelativeTime(d);
 const PAGE_SIZE = 40;
 
@@ -369,7 +371,7 @@ const openFromAlert = async (w: Webhook) => {
     const index = visible.value.findIndex(x => x.id === w.id);
     if (index >= shown.value.length) pageCount.value = Math.ceil((index + 1) / PAGE_SIZE);
     await nextTick();
-    rowEls.get(w.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    rowEls.get(w.id)?.scrollIntoView({ block: 'start', behavior: animationsEnabled.value ? 'smooth' : 'auto' });
 };
 
 const saving = ref(false);
@@ -428,7 +430,7 @@ const onCreated = (w: Webhook) => {
     // `createWebhook` l'a déjà ajouté au state, avec son adresse complète.
     if (w.secret && w.secret !== '***') freshSecrets[w.id] = w.secret;
     openId.value = w.id;
-    void nextTick(() => rowEls.get(w.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    void nextTick(() => rowEls.get(w.id)?.scrollIntoView({ block: 'start', behavior: animationsEnabled.value ? 'smooth' : 'auto' }));
 };
 
 </script>

@@ -45,7 +45,7 @@
 
 <script lang="ts" setup>
 
-import { computed, inject, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { settingsNodeOf, settingsTrail } from './settings';
@@ -54,8 +54,16 @@ import { usePermissions } from '@/composables/usePermissions';
 import { openedOrg, isLittleScreen } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
+import useMotion from '@/composables/useMotion';
 
 const route = useRoute();
+
+// Animations coupées (Paramètres utilisateur › Apparence, ou le système) : plus aucune animation tant que les
+// paramètres de l'organisation sont affichés. Sur <html>, pour toucher aussi ce qui est téléporté dans <body>
+// (menus, Popup, ConfirmDelete, barre d'enregistrement). Règle dans style.css (.settings-motionless).
+const { animationsEnabled } = useMotion();
+watch(animationsEnabled, on => document.documentElement.classList.toggle('settings-motionless', !on), { immediate: true });
+onBeforeUnmount(() => document.documentElement.classList.remove('settings-motionless'));
 // Petit écran : transition choisie par OrgLayout selon que le panneau reste ouvert, s'ouvre ou se ferme.
 const mobilePageTransition = inject<Ref<string>>('mobilePageTransition', ref(''));
 const router = useRouter();
