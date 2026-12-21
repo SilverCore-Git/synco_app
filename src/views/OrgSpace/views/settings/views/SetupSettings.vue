@@ -10,12 +10,14 @@
                 </div>
                 <div v-else-if="!ctx" class="h-48 rounded-2xl bg-(--bg2)" :class="{ 'animate-pulse': animationsEnabled }" aria-busy="true" />
 
+                <!-- Liste des parcours et parcours ouvert : l'un remplace l'autre en fondu glissé (animations désactivables). -->
+                <Transition v-else name="setup-view" mode="out-in" :css="animationsEnabled">
                 <!-- ============ Un parcours ============ -->
-                <SetupRunner v-else-if="running" :key="running.id" :parcours="running" :ctx="ctx" :start-at="startAt"
+                <SetupRunner v-if="running" :key="running.id" :parcours="running" :ctx="ctx" :start-at="startAt"
                     @progress="onProgress" @done="onDone" @exit="close" />
 
                 <!-- ============ Les parcours ============ -->
-                <template v-else>
+                <div v-else key="hub">
                     <div>
                         <h1 class="text-2xl font-bold text-(--text)">Configuration</h1>
                         <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
@@ -33,11 +35,11 @@
                                 </span>
                             </template>
 
-                            <div class="set-list">
-                                <div v-for="p in list" :key="p.id" class="sp-row">
+                            <TransitionGroup tag="div" class="set-list" name="setup-row" appear :css="animationsEnabled">
+                                <div v-for="(p, i) in list" :key="p.id" class="sp-row" :style="{ '--i': i }">
                                     <i class="bi text-(--text2) text-center text-[17px]" :class="p.icon" />
                                     <div class="min-w-0">
-                                        <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ p.name }}<span v-if="states[p.id]?.state === 'progress'" class="set-pill">En cours</span><DevId :id="p.id" full /></p>
+                                        <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ p.name }}<Transition name="setup-pop" :css="animationsEnabled"><span v-if="states[p.id]?.state === 'progress'" class="set-pill">En cours</span></Transition><DevId :id="p.id" full /></p>
                                         <p class="set-sub">{{ p.summary }} · {{ p.questions.length }} questions</p>
                                     </div>
                                     <span v-if="!canRunParcours(p, ctx)" class="text-[13px] text-(--text2) whitespace-nowrap" :title="p.questions[0]?.lock(ctx) ?? undefined"><i class="bi bi-lock-fill mr-1" />Droits manquants</span>
@@ -50,7 +52,7 @@
                                     </button>
                                     <button v-else type="button" class="set-btn" @click="open(p.id)">Commencer</button>
                                 </div>
-                                <div v-for="m in withoutParcours" :key="m.key" class="sp-row">
+                                <div v-for="(m, j) in withoutParcours" :key="m.key" class="sp-row" :style="{ '--i': list.length + j }">
                                     <i class="bi text-(--text2) text-center text-[17px]" :class="m.icon" />
                                     <div class="min-w-0">
                                         <p class="text-sm font-semibold text-(--text)">{{ m.name }}</p>
@@ -58,10 +60,11 @@
                                     </div>
                                     <span class="text-[13px] text-(--text2)">—</span>
                                 </div>
-                            </div>
+                            </TransitionGroup>
                         </SettingsSection>
                     </div>
-                </template>
+                </div>
+                </Transition>
             </div>
         </main>
     </div>
@@ -167,5 +170,18 @@ const onDone = () => { void save('done'); };
 .sp-row { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.875rem; min-height: 4.25rem; padding: 0.75rem 1.25rem; }
 .sp-primary { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.5rem; padding: 0 1rem; font-size: 0.875rem; white-space: nowrap; }
 .st-track { flex: 1; height: 0.5rem; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--primary) 14%, transparent); }
-.st-track > span { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.st-track > span { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width 500ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Liste des parcours ↔ parcours ouvert. */
+.setup-view-enter-active { transition: opacity 220ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+.setup-view-leave-active { transition: opacity 140ms ease-in, transform 140ms ease-in; }
+.setup-view-enter-from { opacity: 0; transform: translateY(12px); }
+.setup-view-leave-to { opacity: 0; transform: translateY(-6px); }
+/* Rangées des parcours, en cascade à l'arrivée. */
+.setup-row-enter-active { transition: opacity 260ms ease-out, transform 320ms cubic-bezier(0.22, 1, 0.36, 1); transition-delay: calc(var(--i, 0) * 45ms); }
+.setup-row-enter-from { opacity: 0; transform: translateY(8px); }
+.setup-pop-enter-active { transition: opacity 180ms ease-out, transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1); }
+.setup-pop-leave-active { transition: opacity 120ms ease-in; }
+.setup-pop-enter-from { opacity: 0; transform: scale(0.85); }
+.setup-pop-leave-to { opacity: 0; }
 </style>

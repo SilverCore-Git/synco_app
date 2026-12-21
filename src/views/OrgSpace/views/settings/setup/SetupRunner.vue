@@ -1,15 +1,15 @@
 <template>
-    <div>
+    <div :class="{ 'sr-animated': animationsEnabled }">
         <div>
             <h1 class="text-2xl font-bold text-(--text)">{{ parcours.name }}</h1>
-            <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
+            <Transition name="sr-fade" mode="out-in" :css="animationsEnabled"><p :key="headline" class="mt-2 text-sm text-(--text2)">{{ headline }}</p></Transition>
         </div>
 
         <div class="mt-6">
             <section class="set-sec">
                 <!-- Les questions du parcours ; une question passée reste ouverte en cliquant dessus. -->
                 <div class="min-w-0">
-                    <h2 class="set-title">{{ stage === 'questions' ? 'Questions' : stage === 'summary' ? 'Récapitulatif' : 'Résultat' }}</h2>
+                    <Transition name="sr-fade" mode="out-in" :css="animationsEnabled"><h2 :key="stage" class="set-title">{{ stage === 'questions' ? 'Questions' : stage === 'summary' ? 'Récapitulatif' : 'Résultat' }}</h2></Transition>
                     <ol v-if="stage === 'questions'" class="mt-4 flex flex-col gap-0.5">
                         <li v-for="(q, i) in parcours.questions" :key="q.id">
                             <button type="button" class="sr-step" :class="{ 'sr-step-on': i === index, 'sr-step-ok': i < index }" :aria-current="i === index ? 'step' : undefined" @click="go(i)">
@@ -23,11 +23,15 @@
                     <p v-else class="set-desc">Ce qui a été appliqué, ligne par ligne.</p>
                 </div>
 
+                <!-- Les trois états (question, récapitulatif, résultat) se remplacent en fondu glissé ; d'une question à
+                     l'autre, le panneau glisse dans le sens de la navigation. Animations désactivables (useMotion). -->
+                <Transition :name="stage === 'questions' && prevStage === 'questions' ? `sr-q-${dir}` : 'sr-stage'" mode="out-in" :css="animationsEnabled">
                 <!-- ============ Une question ============ -->
-                <div v-if="stage === 'questions' && question" class="set-panel sr-panel">
+                <div v-if="stage === 'questions' && question" :key="`q-${index}`" class="set-panel sr-panel">
                     <h3 class="sr-q">{{ question.title }}</h3>
                     <p class="mt-1.5 text-sm text-(--text2)">{{ question.help }}</p>
 
+                    <Transition name="sr-fade" :css="animationsEnabled"><p v-if="missing" class="mt-2 text-[13px] text-amber-500" role="status">{{ missing }}.</p></Transition>
                     <p v-if="lock" class="mt-5 set-panel flex items-center gap-2.5 text-[13px] text-(--text2)" role="status"><i class="bi bi-lock-fill" />{{ lock }} : cette question est passée.</p>
 
                     <div v-else class="mt-5">
@@ -49,14 +53,16 @@
 
                         <div v-else-if="question.kind === 'invite'" class="flex flex-col gap-2" role="radiogroup" :aria-label="question.title">
                             <SetupOptionRow v-for="o in INVITE_OPTIONS" :key="o.value" :option="o" name="setup-invite" :checked="invite.mode === o.value" @select="invite.mode = o.value as InviteAnswer['mode']" />
-                            <div v-if="invite.mode === 'link'" class="mt-2 flex flex-wrap items-center gap-3">
+                            <Transition name="sr-reveal" mode="out-in" :css="animationsEnabled">
+                            <div v-if="invite.mode === 'link'" key="link" class="mt-2 flex flex-wrap items-center gap-3">
                                 <SelectMenu v-model="invite.hours" :options="LINK_HOURS" prefix="Valable" aria-label="Durée du lien" />
                                 <SelectMenu v-model="invite.uses" :options="LINK_USES" aria-label="Nombre de personnes" />
                             </div>
-                            <div v-else-if="invite.mode === 'emails'" class="mt-2">
+                            <div v-else-if="invite.mode === 'emails'" key="emails" class="mt-2">
                                 <label for="setup-emails" class="sr-only">Adresses e-mail</label>
                                 <textarea id="setup-emails" v-model="invite.emails" rows="3" class="sr-input sr-area" placeholder="Une ou plusieurs adresses, séparées par une virgule ou un retour à la ligne" />
                             </div>
+                            </Transition>
                         </div>
 
                         <SetupAiWhere v-else-if="question.kind === 'ai-where'" v-model="answers[question.id] as AiWhereAnswer" :ctx="ctx" />
@@ -64,7 +70,6 @@
                     </div>
 
                     <p class="mt-4 text-[13px] text-(--text2)"><i class="bi bi-sliders mr-1.5" />Règle {{ question.sets }}.</p>
-                    <p v-if="missing" class="mt-2 text-[13px] text-amber-500" role="status">{{ missing }}.</p>
 
                     <div class="mt-6 flex flex-wrap items-center justify-between gap-2">
                         <button type="button" class="set-btn" @click="index === 0 ? emit('exit') : go(index - 1)"><i class="bi bi-arrow-left" />{{ index === 0 ? 'Configuration' : 'Précédent' }}</button>
@@ -78,11 +83,11 @@
                 </div>
 
                 <!-- ============ Récapitulatif ============ -->
-                <div v-else-if="stage === 'summary'" class="min-w-0">
+                <div v-else-if="stage === 'summary'" key="summary" class="min-w-0">
                     <div v-if="changes.length" class="set-list">
-                        <template v-for="g in groups" :key="g.page">
+                        <template v-for="(g, gi) in groups" :key="g.page">
                             <RouterLink :to="{ name: SETUP_PAGES[g.page].route }" class="block px-5 pt-3.5 pb-1 text-[13px] font-semibold text-(--text2) hover:text-(--text)">{{ SETUP_PAGES[g.page].name }}</RouterLink>
-                            <div v-for="c in g.changes" :key="c.key" class="sr-diff">
+                            <div v-for="(c, ci) in g.changes" :key="c.key" class="sr-diff sr-in" :style="{ '--i': gi * 2 + ci }">
                                 <div class="min-w-0"><p class="text-sm text-(--text) truncate">{{ c.label }}</p><p class="text-xs text-(--text2)">{{ c.target }}</p></div>
                                 <span class="sr-from">{{ c.from }}</span>
                                 <i class="bi bi-arrow-right text-xs text-(--text2)" />
@@ -101,8 +106,8 @@
                 </div>
 
                 <!-- ============ Résultat ============ -->
-                <div v-else class="min-w-0">
-                    <div v-if="inviteLink" class="set-panel mb-4 space-y-2">
+                <div v-else key="result" class="min-w-0">
+                    <div v-if="inviteLink" class="set-panel mb-4 space-y-2 sr-in">
                         <p class="text-sm font-semibold text-(--text)">Lien d’invitation à partager</p>
                         <div class="flex items-center gap-2">
                             <code class="sr-link">{{ inviteLink }}</code>
@@ -110,8 +115,8 @@
                         </div>
                     </div>
                     <div v-if="changes.length" class="set-list">
-                        <div v-for="c in changes" :key="c.key" class="sr-res">
-                            <i class="bi" :class="resultOf(c.key)?.ok ? 'bi-check-circle-fill text-(--primary)' : 'bi-exclamation-circle-fill text-red-500'" />
+                        <div v-for="(c, ci) in changes" :key="c.key" class="sr-res sr-in" :style="{ '--i': ci }">
+                            <i class="bi sr-pop" :class="resultOf(c.key)?.ok ? 'bi-check-circle-fill text-(--primary)' : 'bi-exclamation-circle-fill text-red-500'" />
                             <div class="min-w-0">
                                 <p class="text-sm text-(--text) truncate">{{ c.label }} <span class="text-(--text2)">· {{ c.target }}</span></p>
                                 <p v-if="!resultOf(c.key)?.ok" class="text-xs text-red-500">{{ resultOf(c.key)?.error }}</p>
@@ -124,6 +129,7 @@
                         <button type="button" class="primary sr-primary" @click="emit('exit')">Retour à la configuration</button>
                     </div>
                 </div>
+                </Transition>
             </section>
         </div>
     </div>
@@ -158,6 +164,11 @@ const answers = reactive<Record<string, SetupAnswer>>(JSON.parse(JSON.stringify(
 
 const index = ref(Math.min(props.startAt ?? 0, props.parcours.questions.length - 1));
 const stage = ref<'questions' | 'summary' | 'result'>('questions');
+/** Sens de la dernière navigation, pour faire glisser la question du bon côté. */
+const dir = ref<'next' | 'prev'>('next');
+/** L'état d'avant : passer d'une question à l'autre glisse, changer d'état (récapitulatif…) fond. */
+const prevStage = ref<'questions' | 'summary' | 'result'>('questions');
+watch(stage, (_n, o) => { prevStage.value = o; });
 const question = computed(() => props.parcours.questions[index.value]);
 const lock = computed(() => (question.value ? question.value.lock(props.ctx) : null));
 const missing = computed(() => (question.value && !lock.value ? missingFor(question.value, answers[question.value.id]!, props.ctx) : null));
@@ -170,18 +181,18 @@ const headline = computed(() => {
 /** Le titre court d'une question dans la liste : sans « Qui peut » ni point d'interrogation. */
 const stepLabel = (t: string) => { const s = t.replace(/^Qui (peut |voit |modère |suit )/, '').replace(/\s*\?$/, ''); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-const go = (i: number) => { index.value = i; };
+const go = (i: number) => { dir.value = i < index.value ? 'prev' : 'next'; prevStage.value = 'questions'; index.value = i; };
 watch(index, i => emit('progress', i));
 const next = () => {
     if (missing.value) return;
-    if (index.value < props.parcours.questions.length - 1) index.value++;
+    if (index.value < props.parcours.questions.length - 1) go(index.value + 1);
     else stage.value = 'summary';
 };
 /** Passer : la question garde le réglage actuel. */
 const skip = () => {
     const q = question.value;
     if (q) answers[q.id] = JSON.parse(JSON.stringify(initial[q.id]));
-    if (index.value < props.parcours.questions.length - 1) index.value++;
+    if (index.value < props.parcours.questions.length - 1) go(index.value + 1);
     else stage.value = 'summary';
 };
 
@@ -241,6 +252,35 @@ const copyLink = async () => {
 
 <style scoped>
 .sr-panel { padding: 1.5rem; }
+
+/* ---------- Animations (coupées avec les animations : :css="animationsEnabled" et html.settings-motionless) ---------- */
+/* D'une question à l'autre : glissement dans le sens de la navigation. */
+.sr-q-next-enter-active, .sr-q-prev-enter-active { transition: opacity 200ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sr-q-next-leave-active, .sr-q-prev-leave-active { transition: opacity 120ms ease-in, transform 120ms ease-in; }
+.sr-q-next-enter-from { opacity: 0; transform: translateX(24px); }
+.sr-q-next-leave-to { opacity: 0; transform: translateX(-16px); }
+.sr-q-prev-enter-from { opacity: 0; transform: translateX(-24px); }
+.sr-q-prev-leave-to { opacity: 0; transform: translateX(16px); }
+/* Question ↔ récapitulatif ↔ résultat. */
+.sr-stage-enter-active { transition: opacity 220ms ease-out, transform 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sr-stage-leave-active { transition: opacity 140ms ease-in, transform 140ms ease-in; }
+.sr-stage-enter-from { opacity: 0; transform: translateY(14px) scale(0.99); }
+.sr-stage-leave-to { opacity: 0; transform: translateY(-6px); }
+/* Petits textes qui changent, et sous-champs qui s'ouvrent. */
+.sr-fade-enter-active, .sr-fade-leave-active { transition: opacity 160ms ease-out; }
+.sr-fade-enter-from, .sr-fade-leave-to { opacity: 0; }
+.sr-reveal-enter-active { transition: opacity 200ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sr-reveal-leave-active { transition: opacity 120ms ease-in; }
+.sr-reveal-enter-from { opacity: 0; transform: translateY(-6px); }
+.sr-reveal-leave-to { opacity: 0; }
+/* Lignes du récapitulatif et du résultat : en cascade à l'arrivée ; la coche du résultat apparaît avec un léger rebond. */
+@keyframes sr-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes sr-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+.sr-animated .sr-in { animation: sr-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 50ms + 80ms); }
+.sr-animated .sr-pop { animation: sr-pop 380ms cubic-bezier(0.34, 1.45, 0.64, 1) both; animation-delay: calc(var(--i, 0) * 50ms + 160ms); }
+/* Étapes : le fond, la pastille et la coche changent en douceur. */
+.sr-animated .sr-step, .sr-animated .sr-n { transition: background-color 200ms, color 200ms, transform 200ms; }
+.sr-animated .sr-step-on .sr-n { transform: scale(1.08); }
 .sr-q { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
 .sr-step { width: 100%; display: flex; align-items: center; gap: 0.625rem; padding: 0.4375rem 0.625rem; border-radius: 0.625rem; font-size: 0.8125rem; color: var(--text2); text-align: left; cursor: pointer; transition: background-color 150ms, color 150ms; }
 .sr-step:hover { color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent); }

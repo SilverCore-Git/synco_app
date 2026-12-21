@@ -1,7 +1,8 @@
 <template>
     <!-- Accueil, pour qui peut configurer : la configuration guidée tant qu'un parcours reste à faire. Fermée, elle ne
          revient pas sur cet appareil (la page Configuration reste dans les paramètres). -->
-    <section v-if="visible" class="dash-card">
+    <Transition name="setup-card" :css="animationsEnabled" appear>
+    <section v-if="visible" class="dash-card" :class="{ 'setup-animated': animationsEnabled }">
         <header class="dash-card-header">
             <div class="flex items-center gap-2 min-w-0">
                 <i class="bi bi-signpost-2 text-(--text)"></i>
@@ -16,23 +17,26 @@
                 <b class="font-semibold text-(--text) tabular-nums">{{ done }} parcours sur {{ parcours.length }}</b> : répondez à quelques questions, les réglages se font à votre place.
             </p>
             <div class="h-2 rounded-full overflow-hidden bg-(--primary)/15" role="progressbar" :aria-valuenow="done" :aria-valuemin="0" :aria-valuemax="parcours.length" aria-label="Parcours faits">
-                <span class="block h-full rounded-full bg-(--primary)" :style="{ width: `${(done / parcours.length) * 100}%` }"></span>
+                <span class="setup-fill block h-full rounded-full bg-(--primary)" :style="{ width: `${(done / parcours.length) * 100}%` }"></span>
             </div>
             <RouterLink :to="{ name: 'OrgSettingsSetup', params: { orgId: openedOrg?.id }, ...(next && { query: { p: next } }) }" class="setup-btn">
                 {{ next ? `Continuer : ${PARCOURS.find(p => p.id === next)?.name}` : 'Ouvrir la configuration' }}<i class="bi bi-arrow-right"></i>
             </RouterLink>
         </div>
     </section>
+    </Transition>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
+import useMotion from '@/composables/useMotion';
 import { useSettingsNav } from '@/composables/useSettingsAccess';
 import { PARCOURS, visibleParcours } from '../../views/settings/setup/setupModel';
 import { readSetupStates } from '../../views/settings/setup/setupState';
 
 const orgId = computed(() => openedOrg.value?.id);
+const { animationsEnabled } = useMotion();
 const { canSeeRoute } = useSettingsNav(orgId);
 
 const DISMISS_KEY = (id: string) => `synco-setup-card-hidden-${id}`;
@@ -54,6 +58,14 @@ const visible = computed(() => !dismissed.value && canSeeRoute('OrgSettingsSetup
 </script>
 
 <style scoped>
-.setup-btn { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.5rem; padding: 0 1rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 500; color: var(--white); background: var(--primary); transition: background-color 150ms; }
+.setup-card-enter-active { transition: opacity 260ms ease-out, transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.setup-card-leave-active { transition: opacity 180ms ease-in, transform 180ms ease-in; }
+.setup-card-enter-from { opacity: 0; transform: translateY(10px); }
+.setup-card-leave-to { opacity: 0; transform: scale(0.97); }
+/* Sur l'accueil, hors des paramètres : les transitions CSS ne jouent que si les animations sont permises. */
+.setup-animated .setup-fill { transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1); }
+.setup-animated .setup-btn { transition: background-color 150ms, transform 120ms; }
+.setup-animated .setup-btn:active { transform: scale(0.97); }
+.setup-btn { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.5rem; padding: 0 1rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 500; color: var(--white); background: var(--primary); }
 .setup-btn:hover { background: var(--primary-hover); }
 </style>
