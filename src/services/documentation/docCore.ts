@@ -92,6 +92,24 @@ export function stripFrontmatter(text: string): string {
     return m ? text.slice(m[0].length).replace(/^\s*\n/, '') : text;
 }
 
+// Image Markdown à chemin relatif (`![…](./captures/x-light.webp)`) : une capture du site de doc, absente de l'archive.
+const SITE_IMAGE = String.raw`!\[[^\]\n]*\]\((?![a-z][a-z0-9+.-]*:)[^)\s]+(?:[ \t]+"[^"\n]*")?\)`;
+const SITE_IMAGE_LINE = new RegExp(String.raw`^[ \t]*(?:${SITE_IMAGE}[ \t]*)+(?:\r?\n|$)`, 'gim');
+const SITE_IMAGE_INLINE = new RegExp(SITE_IMAGE, 'gi');
+
+/**
+ * Retire les captures du site de doc : elles ne sont pas dans l'archive embarquée (l'aperçu les afficherait cassées)
+ * et l'IA ne les lit pas. Les images à URL absolue restent.
+ */
+export function stripSiteImages(text: string): string {
+    return text.replace(SITE_IMAGE_LINE, '').replace(SITE_IMAGE_INLINE, '');
+}
+
+/** Corps d'un chapitre tel que l'app l'affiche et que l'IA le lit : sans en-tête YAML ni captures du site. */
+export function docBody(text: string): string {
+    return stripSiteImages(stripFrontmatter(text));
+}
+
 // Copie du slugify de VitePress 1.6.4, celui de synco_docs/scripts/lib/markdown.mjs : les ancres du manifest, du
 // site et de l'app doivent être identiques pour qu'un `id#ancre` marche partout.
 const rControl = /[\u0000-\u001f]/g;

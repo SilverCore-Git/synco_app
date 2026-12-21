@@ -192,7 +192,7 @@ import EntityRow from './EntityRow.vue';
 import Window from '@/components/windows/Window.vue';
 import MarkdownDocumentPreview from '../popup/MarkdownDocumentPreview.vue';
 import { readDocumentation, type DocSection } from '@/services/DocumentationService';
-import { stripFrontmatter } from '@/services/documentation/docCore';
+import { docBody } from '@/services/documentation/docCore';
 import { useToast } from '@/composables/useToast';
 import { openedOrg } from '@/assets/var';
 import { resultComponentFor } from '@/components/ai/results/toolDomains';
@@ -244,8 +244,8 @@ const loadingDocId = ref<string | null>(null);
 
 async function openDoc(docId: string, title: string, content?: string) {
     if (content) {
-        // Un ancien résultat peut contenir le frontmatter YAML du chapitre, qui s'afficherait en texte.
-        openedDoc.value = { title, content: stripFrontmatter(content) };
+        // Un ancien résultat peut contenir le frontmatter YAML du chapitre (affiché en texte) ou des captures du site (cassées).
+        openedDoc.value = { title, content: docBody(content) };
         return;
     }
     loadingDocId.value = docId;
