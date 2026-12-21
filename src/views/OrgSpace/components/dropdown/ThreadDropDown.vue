@@ -4,7 +4,7 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useToast } from '@/composables/useToast';
-import { openedOrg, user, todoEnabled, filesEnabled } from '@/assets/var';
+import { openedOrg, user } from '@/assets/var';
 import type { WorkSpace } from '@/types/types';
 import sfetch from '@/assets/utils/sfetch';
 
@@ -143,7 +143,7 @@ const handleDelete = async () => {
                 </button>
             </CreateNewCategory>
 
-            <button v-if="!isHome && (todoEnabled || filesEnabled) && canHere('SPACE_STATS')" @click="router.push({ name: 'OrgSettingsStats', params: { orgId: currentWorkspace?.orgId }, query: { showView: '1', scope: currentWorkspace?.id } })" class="dropdown-item-annimate dropdown-item-style">
+            <button v-if="!isHome && canHere('SPACE_STATS')" @click="router.push({ name: 'OrgSettingsStats', params: { orgId: currentWorkspace?.orgId }, query: { showView: '1', scope: currentWorkspace?.id } })" class="dropdown-item-annimate dropdown-item-style">
                 <i class="bi bi-bar-chart-line mr-2" /> Statistiques
             </button>
 

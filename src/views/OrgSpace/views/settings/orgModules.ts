@@ -23,7 +23,7 @@ export const ORG_MODULES: OrgModuleDef[] = [
         key: 'todo', name: 'Tâches', icon: 'bi-list-check',
         desc: 'Un tableau de tâches dans chaque espace, et la liste de toutes vos tâches.',
         where: [{ icon: 'bi-layout-sidebar', label: 'SpaceBar' }, { icon: 'bi-grid', label: 'chaque espace' }],
-        link: { label: 'Statistiques', route: 'OrgSettingsStats' },
+        link: { label: 'Statistiques', route: 'OrgSettingsStatsTasks' },
         purge: 'les tâches et leurs tableaux',
     },
     {
