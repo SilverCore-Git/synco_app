@@ -96,7 +96,7 @@ const props = withDefaults(
     }>(),
     { features: undefined, embedded: false, journalFeatures: undefined, sharedSave: false },
 );
-const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null] }>();
+const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null]; loaded: [policies: PolicySummary[]] }>();
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 /** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
 const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;
@@ -146,6 +146,7 @@ const load = async () => {
     try {
         const all = await listPolicies(deps.api, orgId.value);
         policies.value = FEATURES.flatMap(f => all.filter(p => p.feature === f));
+        emit('loaded', policies.value);
         if (!props.embedded) void loadRuntimePaired();
     } catch {
         loadError.value = true;

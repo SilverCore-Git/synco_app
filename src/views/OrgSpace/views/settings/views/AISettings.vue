@@ -103,13 +103,13 @@
                     <PersonalProvidersAdmin v-if="part === 'member-keys'" />
 
                     <!-- Règle « Accès web » et service : une seule barre d'enregistrement pour les deux (sharedSave). -->
-                    <section v-if="part === 'web-search'" data-setting="ai-web-search" class="space-y-6">
+                    <SettingsSection v-if="part === 'web-search'" data-setting="ai-web-search" title="Qui peut l'activer" desc="Chacun l'active ensuite pour lui, après un avertissement.">
                         <AISecuritySettings ref="webPolicy" :features="['web_access']" embedded shared-save
-                            @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
+                            @loaded="ps => policySummary = ps[0] ?? null" @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'web-search'" title="Service" desc="Les recherches partent chez lui, avec la clé de l'organisation, et il les facture.">
                         <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
-                    </section>
-
-
+                    </SettingsSection>
                 </div>
 
             </div>
@@ -152,8 +152,8 @@ import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.v
 import AISecuritySettings from './AISecuritySettings.vue';
 import PersonalProvidersAdmin from './components/PersonalProvidersAdmin.vue';
 import WebSearchServiceCard, { type WebSearchForm } from './components/WebSearchServiceCard.vue';
-import { readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
-import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
+import { ORG_WEB_SEARCH_META, readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
+import { fetchMyFeatures, type PolicySummary } from '@/services/aiFeaturePolicies';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
     AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type AiProviderMeta, type PersonalProviderKind, type ReasoningEffort,
@@ -252,8 +252,19 @@ const headline = computed(() => {
         const def = effectiveDefault.value ? AI_PROVIDERS.find(p => p.id === effectiveDefault.value)?.name : null;
         return `${n} fournisseur${n > 1 ? 's' : ''} activé${n > 1 ? 's' : ''} pour les ${fmt(memberCount.value)} membres${def ? ` ; ${def} par défaut` : ''}.`;
     }
+    if (props.part === 'web-search') {
+        const via = webVia.value === 'runtime' ? 'Les recherches passent par le runtime'
+            : storedWebSearch.value ? `${ORG_WEB_SEARCH_META[storedWebSearch.value.provider].name} relié` : 'Aucun service relié';
+        const p = policySummary.value;
+        if (!p) return `${via}.`;
+        if (p.mode === 'none') return `${via} ; personne ne peut laisser l'agent chercher sur internet.`;
+        const who = p.mode === 'all' ? 'tout le monde peut' : `${fmt(p.memberCount)} personne${p.memberCount > 1 ? 's peuvent' : ' peut'}`;
+        return `${via} ; ${who} laisser l'agent chercher sur internet, ${fmt(p.enabledCount)} le ${p.enabledCount > 1 ? 'font' : 'fait'}.`;
+    }
     return PART_HEADERS[props.part].desc;
 });
+/** La règle de la page (Accès web, Fournisseurs IA privés), lue par AISecuritySettings : sert à la phrase d'en-tête. */
+const policySummary = ref<PolicySummary | null>(null);
 const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
 // Le défaut en premier, puis l'ordre du registre ; une seule rangée ouverte à la fois.
 const enabledOrdered = computed(() => [...enabledForms.value].sort((a, b) => Number(b.id === effectiveDefault.value) - Number(a.id === effectiveDefault.value)));
