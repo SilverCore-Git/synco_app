@@ -69,7 +69,7 @@ const mobilePageTransition = inject<Ref<string>>('mobilePageTransition', ref('')
 const router = useRouter();
 
 const orgId = computed(() => openedOrg.value?.id);
-const { canAny } = usePermissions(orgId);
+const { canAny, isLoaded } = usePermissions(orgId);
 const { canOpenSettings, statsScopes, canSeeRoute, firstRoute } = useSettingsNav(orgId);
 
 // En-tête : l'icône de la section et le chemin dans le registre (ex. « Synco AI · Runtime »).
@@ -80,11 +80,16 @@ const setting = computed(() => {
 })
 
 // Rejoué à chaque page : SettingsLayout n'est plus recréé en changeant de page (clé de vue d'OrgLayout).
-watch([() => route.name, canOpenSettings, firstRoute], () => {
+watch([() => route.name, canOpenSettings, firstRoute, () => isLoaded(), statsScopes], () => {
     // En quittant les paramètres, la route change avant le démontage : rien à vérifier.
     if (!route.matched.some(r => r.name === 'OrgSettings')) return;
-    // Sans page de réglage, seules les statistiques peuvent ouvrir les paramètres : attendre leurs portées.
-    if (!canAny(ORG_SETTINGS_PERMISSIONS) && !statsScopes.value) return;
+    // Au lancement, attendre les permissions de l'organisation : avant, can() répond « non » à tout, la page ouverte
+    // paraissait interdite et l'on partait sur la première page visible (les statistiques, dont les portées arrivaient
+    // parfois avant les permissions).
+    if (!openedOrg.value || !isLoaded()) return;
+    // Sans page de réglage, seules les statistiques peuvent ouvrir les paramètres : attendre leurs portées. De même
+    // pour une page de statistiques ouverte au lancement.
+    if (!statsScopes.value && (!canAny(ORG_SETTINGS_PERMISSIONS) || settingsNodeOf(route.name)?.permission === 'stats')) return;
     if (!canOpenSettings.value) return router.push({ name: 'OrgHome' });
 
     if (route.name === 'OrgSettings' || !canSeeRoute(route.name)) {
