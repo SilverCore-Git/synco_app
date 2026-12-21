@@ -8,6 +8,19 @@
             </div>
 
             <div class="ml-auto flex items-center gap-4 text-(--text2)">
+                <!-- Réaffiche la carte « Configurer … » masquée (tant qu'un parcours reste à faire). -->
+                <Transition name="setup-btn" :css="animationsEnabled">
+                    <button
+                        v-if="setupCard.pending.value && setupCard.hidden.value"
+                        type="button"
+                        class="hover:text-(--text) transition-colors"
+                        title="Afficher la configuration de l'organisation"
+                        aria-label="Afficher la configuration de l'organisation"
+                        @click="setupCard.show()"
+                    >
+                        <i class="bi bi-signpost-2" />
+                    </button>
+                </Transition>
                 <button
                     @click="markAllRead"
                     class="hover:text-(--text) transition-colors"
@@ -94,6 +107,8 @@
 <script lang="ts" setup>
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import SetupCard from '@/views/OrgSpace/components/Home/SetupCard.vue';
+import useSetupCard from '@/composables/useSetupCard';
+import useMotion from '@/composables/useMotion';
 import { computed, getCurrentInstance, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, whiteboardEnabled, userCardHeight } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
@@ -245,9 +260,19 @@ const findingParts = computed(() => {
     }
     return parts;
 });
+
+// Carte « Configurer … » : masquée, elle se réaffiche par le bouton de l'en-tête (useSetupCard, partagé avec la carte).
+const setupCard = useSetupCard();
+const { animationsEnabled } = useMotion();
 </script>
 
 <style scoped>
+/* Bouton « Afficher la configuration » de l'en-tête : apparaît quand la carte est masquée. */
+.setup-btn-enter-active { transition: opacity 200ms ease-out, transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1); }
+.setup-btn-leave-active { transition: opacity 120ms ease-out; }
+.setup-btn-enter-from { opacity: 0; transform: scale(0.6); }
+.setup-btn-leave-to { opacity: 0; }
+
 .home-hero {
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);

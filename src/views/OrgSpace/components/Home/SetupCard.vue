@@ -1,7 +1,6 @@
 <template>
-    <!-- Accueil, pour qui peut configurer : les parcours de la configuration guidée qui restent à faire, un par ligne.
-         Même carte que les voisines (dash-card) ; fermée, elle ne revient pas sur cet appareil (la page Configuration
-         reste dans les paramètres). -->
+    <!-- Accueil, pour qui peut configurer : les parcours de la configuration guidée qui restent à faire. Même carte que
+         les voisines (dash-card). Masquée, jamais supprimée : le bouton de l'en-tête de l'accueil la réaffiche. -->
     <Transition name="setup-card" :css="animationsEnabled" appear>
         <section v-if="visible" class="dash-card" :class="{ 'setup-animated': animationsEnabled }">
             <header class="dash-card-header">
@@ -11,8 +10,8 @@
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                     <span class="text-xs text-(--text2) tabular-nums">{{ done }} parcours fait{{ done > 1 ? 's' : '' }} sur {{ parcours.length }}</span>
-                    <button type="button" class="setup-close" title="Masquer" aria-label="Masquer la configuration guidée" @click="dismiss">
-                        <i class="bi bi-x-lg"></i>
+                    <button type="button" class="setup-close" title="Masquer ; le bouton en haut à droite de l'accueil la réaffiche" aria-label="Masquer la configuration guidée" @click="hide">
+                        <i class="bi bi-chevron-up"></i>
                     </button>
                 </div>
             </header>
@@ -42,34 +41,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { openedOrg } from '@/assets/var';
 import useMotion from '@/composables/useMotion';
-import { useSettingsNav } from '@/composables/useSettingsAccess';
-import { visibleParcours, type ParcoursId } from '../../views/settings/setup/setupModel';
-import { readSetupStates } from '../../views/settings/setup/setupState';
+import useSetupCard from '@/composables/useSetupCard';
+import type { ParcoursId } from '../../views/settings/setup/setupModel';
 
-const orgId = computed(() => openedOrg.value?.id);
 const { animationsEnabled } = useMotion();
-const { canSeeRoute } = useSettingsNav(orgId);
-
-const DISMISS_KEY = (id: string) => `synco-setup-card-hidden-${id}`;
-const dismissed = ref(false);
-watch(orgId, (id) => {
-    try { dismissed.value = !!id && localStorage.getItem(DISMISS_KEY(id)) === '1'; } catch { dismissed.value = false; }
-}, { immediate: true });
-const dismiss = () => {
-    dismissed.value = true;
-    try { if (orgId.value) localStorage.setItem(DISMISS_KEY(orgId.value), '1'); } catch { /* stockage indisponible */ }
-};
-
-const parcours = computed(() => (openedOrg.value ? visibleParcours(openedOrg.value) : []));
-const states = computed(() => (orgId.value ? readSetupStates(orgId.value, openedOrg.value?.activeModules) : {}));
+// Masquée (jamais supprimée) : le bouton de l'en-tête de l'accueil la réaffiche (useSetupCard, partagé).
+const { parcours, states, pending, hidden, hide } = useSetupCard();
 const stateOf = (id: ParcoursId): 'ok' | 'run' | 'todo' => (states.value[id]?.state === 'done' ? 'ok' : states.value[id]?.state === 'progress' ? 'run' : 'todo');
 const done = computed(() => parcours.value.filter(p => stateOf(p.id) === 'ok').length);
 /** Les parcours qui restent : celui en cours d'abord, puis l'ordre du registre. Les faits ne comptent que dans l'en-tête. */
 const remaining = computed(() => parcours.value.filter(p => stateOf(p.id) !== 'ok').sort((a, b) => Number(stateOf(b.id) === 'run') - Number(stateOf(a.id) === 'run')));
-const visible = computed(() => !dismissed.value && canSeeRoute('OrgSettingsSetup') && remaining.value.length > 0);
+const visible = computed(() => !hidden.value && pending.value && remaining.value.length > 0);
 </script>
 
 <style scoped>
