@@ -4,145 +4,132 @@
 
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto max-w-3xl space-y-6">
+            <div class="mx-auto max-w-5xl">
 
                 <div>
                     <h1 class="text-2xl font-bold text-(--text)">Modules</h1>
-                    <p class="mt-2 text-sm text-(--text2)">Désactivé, un module garde ses données. Retiré, il n'est plus facturé et ses données sont supprimées.</p>
+                    <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
                 </div>
 
-                <!-- Interrupteurs : enregistrés ensemble par la barre « Modifications non enregistrées ». -->
-                <section data-setting="general-modules" class="modules-card">
-                    <header class="modules-card-header">
-                        Modules
-                        <span class="text-xs font-normal text-(--text2) tabular-nums">{{ countLabel }}</span>
-                    </header>
+                <div class="mt-6">
 
-                    <div
-                        v-for="m in rows"
-                        :key="m.key"
-                        :data-setting="`general-module-${m.key}`"
-                        class="module-row"
-                    >
-                        <span
-                            class="w-10 h-10 rounded-xl border flex items-center justify-center text-lg shrink-0 transition-colors"
-                            :class="m.on ? 'bg-(--primary)/10 text-(--primary) border-(--primary)/20' : 'bg-(--bg) text-(--text2) border-(--border-color)'"
-                        >
-                            <i class="bi" :class="m.icon" />
-                        </span>
-
-                        <div class="flex-1 min-w-0">
-                            <div class="flex items-center gap-2.5 flex-wrap">
-                                <h2 :id="`module-${m.key}-name`" class="text-sm font-semibold text-(--text)">{{ m.name }}</h2>
-                                <span v-if="m.changed" class="pending">{{ m.draft ? 'sera activé' : 'sera désactivé' }}</span>
-                            </div>
-                            <p class="mt-1 text-[13px] text-(--text2) leading-relaxed" :class="{ 'opacity-75': !m.included }">{{ m.desc }}</p>
-
-                            <div class="mt-2 flex items-center gap-x-3.5 gap-y-1 flex-wrap text-xs text-(--text2)">
-                                <template v-if="m.included">
-                                    <span v-for="w in m.where" :key="w.label" class="inline-flex items-center gap-1.5">
-                                        <i class="bi" :class="w.icon" />{{ w.label }}
-                                    </span>
-                                    <RouterLink
-                                        v-if="m.link && canSeeRoute(m.link.route)"
-                                        :to="{ name: m.link.route }"
-                                        class="inline-flex items-center gap-1 font-medium hover:text-(--text) transition-colors"
-                                    >
-                                        {{ m.link.label }}<i class="bi bi-arrow-right text-[11px]" />
-                                    </RouterLink>
-                                </template>
-                                <span v-else>Pas encore dans l'offre de l'organisation.</span>
-                            </div>
-                        </div>
-
-                        <button
-                            v-if="m.included"
-                            type="button"
-                            role="switch"
-                            :aria-checked="m.draft"
-                            :aria-labelledby="`module-${m.key}-name`"
-                            class="switch"
-                            :class="{ on: m.draft }"
-                            @click="draft[m.key] = !draft[m.key]"
-                        />
-                        <!-- Ajout à l'offre : pas encore de facturation ni de route d'API, le bouton le dit. -->
-                        <button
-                            v-else-if="isOwner"
-                            type="button"
-                            class="default flex items-center gap-2 px-3 h-8 rounded-xl text-[13px] font-medium whitespace-nowrap"
-                            title="Bientôt disponible"
-                            @click="addModule(m)"
-                        >
-                            <i class="bi bi-plus-lg" />
-                            Ajouter
-                        </button>
-                        <span v-else class="lock" :title="ownerOnlyTitle">
-                            <i class="bi bi-lock-fill" />
-                            Non inclus
-                        </span>
-                    </div>
-                </section>
-
-                <!-- Rendre un module : plus facturé, données supprimées. Réservé au propriétaire ; l'API manque encore. -->
-                <section v-if="removable.length" data-setting="modules-remove" class="rounded-2xl border border-red-500/25 bg-red-500/5 p-5">
-                    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
+                    <!-- Dans le forfait : l'état se lit à l'interrupteur ; enregistré par la barre « Modifications non enregistrées ». -->
+                    <section data-setting="general-modules" class="md-sec">
                         <div>
-                            <h2 class="text-sm font-bold text-red-500">Retirer un module de l'organisation</h2>
-                            <p class="mt-1.5 text-[13px] text-(--text2) leading-relaxed">
-                                Il ne sera plus facturé et toutes ses données seront supprimées pour tous les membres.
-                                <template v-if="isOwner">Pour confirmer, il faudra taper le nom du module.</template>
-                                <template v-else-if="owner">Seul {{ $p(owner.name) }}, propriétaire, peut le faire.</template>
-                                <template v-else>Seul le propriétaire peut le faire.</template>
-                            </p>
+                            <h2 class="md-title">Dans le forfait</h2>
+                            <p class="md-desc">Désactivé, un module disparaît pour les membres et garde ses données.</p>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <label for="module-remove" class="sr-only">Module à retirer</label>
-                            <select
-                                id="module-remove"
-                                v-model="toRemove"
-                                class="h-9 rounded-xl border border-(--border-color) bg-(--bg) px-3 text-[13px] font-medium text-(--text) focus:outline-none focus:border-(--primary)"
-                            >
-                                <option v-for="m in removable" :key="m.key" :value="m.key">{{ m.name }}</option>
-                            </select>
-                            <button
-                                type="button"
-                                class="danger flex items-center gap-2 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-                                disabled
-                                :title="isOwner ? 'Bientôt disponible' : ownerOnlyTitle"
-                            >
-                                <i class="bi" :class="isOwner ? 'bi-trash3' : 'bi-lock-fill'" />
-                                {{ isOwner ? 'Retirer' : 'Réservé au propriétaire' }}
-                            </button>
+                        <div class="md-list">
+                            <p v-if="!included.length" class="px-5 py-6 text-sm text-(--text2)">Aucun module dans le forfait.</p>
+                            <div v-for="m in included" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row">
+                                <i class="bi md-icon" :class="m.icon" />
+                                <div class="min-w-0">
+                                    <p :id="`module-${m.key}-name`" class="text-sm font-semibold text-(--text)">{{ m.name }}</p>
+                                    <p class="mt-0.5 text-[13px] text-(--text2) truncate tabular-nums">{{ contentOf(m.key) ?? m.short }}</p>
+                                </div>
+                                <ToggleSwitch v-model="draft[m.key]" :aria-labelledby="`module-${m.key}-name`" />
+                                <DropDown align="right" content-iner-t-w="min-w-[220px]">
+                                    <template #trigger>
+                                        <button type="button" class="md-kebab" :aria-label="`Actions pour ${m.name}`"><i class="bi bi-three-dots" /></button>
+                                    </template>
+                                    <template #content>
+                                        <RouterLink v-if="m.link && canSeeRoute(m.link.route)" :to="{ name: m.link.route }" class="dropdown-item-style gap-2.5">
+                                            <i class="bi bi-arrow-right-circle text-(--text2)" />{{ m.link.label }}
+                                        </RouterLink>
+                                        <RouterLink v-if="canSeeRoute(m.stats)" :to="{ name: m.stats }" class="dropdown-item-style gap-2.5">
+                                            <i class="bi bi-bar-chart-line text-(--text2)" />Statistiques
+                                        </RouterLink>
+                                        <div v-if="(m.link && canSeeRoute(m.link.route)) || canSeeRoute(m.stats)" class="h-px bg-(--border-color) my-1 mx-1" />
+                                        <button
+                                            type="button"
+                                            class="dropdown-item-style gap-2.5"
+                                            :class="isOwner ? 'text-red-500!' : 'text-(--text2)! cursor-not-allowed!'"
+                                            :disabled="!isOwner"
+                                            :title="isOwner ? undefined : ownerOnlyTitle"
+                                            @click="isOwner && (removing = m)"
+                                        >
+                                            <i class="bi" :class="isOwner ? 'bi-trash3' : 'bi-lock-fill'" />Retirer du forfait…
+                                        </button>
+                                    </template>
+                                </DropDown>
+                            </div>
                         </div>
-                    </div>
-                    <p v-if="removeTarget" class="mt-4 pt-4 border-t border-red-500/20 flex items-start gap-2 text-[13px] text-(--text)">
-                        <i class="bi bi-exclamation-triangle text-red-500 mt-px" />
-                        Seront supprimés : {{ removeTarget.purge }}.
-                    </p>
-                </section>
+                    </section>
 
+                    <!-- À ajouter : réservé au propriétaire (l'offre de l'organisation le concerne seul). -->
+                    <section v-if="missing.length" data-setting="modules-add" class="md-sec">
+                        <div>
+                            <h2 class="md-title">À ajouter</h2>
+                            <p class="md-desc">Ajouté au forfait, un module s'active pour tous les membres.</p>
+                        </div>
+                        <div class="md-list">
+                            <div v-for="m in missing" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row md-row-add">
+                                <i class="bi md-icon" :class="m.icon" />
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-(--text)">{{ m.name }}</p>
+                                    <p class="mt-0.5 text-[13px] text-(--text2) truncate">{{ m.short }}</p>
+                                </div>
+                                <button v-if="isOwner" type="button" class="default md-add" @click="adding = m">
+                                    <i class="bi bi-plus-lg" />Ajouter
+                                </button>
+                                <span v-else class="md-lock" :title="ownerOnlyTitle"><i class="bi bi-lock-fill" />Propriétaire</span>
+                            </div>
+                        </div>
+                    </section>
+
+                </div>
             </div>
         </main>
 
         <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="unsaved.attention.value" @close="resetDraft" @save="save" />
 
+        <!-- Retrait du forfait : le nom du module à taper. La route d'API manque encore : la confirmation l'annonce. -->
+        <ConfirmDelete
+            :show="!!removing"
+            :item-name="removing?.name ?? ''"
+            :title="removing ? `Retirer ${removing.name} du forfait ?` : ''"
+            :message="removing ? `Il disparaît pour les ${fmt(memberCount)} membres et n'est plus facturé. Seront supprimés : ${removing.purge}.` : ''"
+            button-text="Retirer"
+            checktext
+            @cancel="removing = null"
+            @confirm="confirmRemove"
+        />
+
+        <Popup :is-open="!!adding" @close="adding = null">
+            <template #title>Ajouter {{ adding?.name }} au forfait</template>
+            <p class="text-sm text-(--text) leading-relaxed">
+                {{ adding?.desc }} Il s'active pour les {{ fmt(memberCount) }} membres de l'organisation, et s'ajoute à son forfait.
+            </p>
+            <template #footer>
+                <button type="button" class="default" @click="adding = null">Annuler</button>
+                <button type="button" class="primary" @click="confirmAdd">Ajouter au forfait</button>
+            </template>
+        </Popup>
     </div>
+
 </template>
 
 <script lang="ts" setup>
 
 import { ref, computed, watch } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
+import DropDown from '@/components/DropDown.vue';
+import Popup from '@/components/Popup.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import { useSettingsNav } from '@/composables/useSettingsAccess';
 import { useToast } from '@/composables/useToast';
 import { openedOrg, organizations, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import type { Org } from '@/types/types';
+import { formatBytes } from '../../../components/SpaceStats/statsFormat';
 import { ORG_MODULES as MODULES, type OrgModuleDef as ModuleDef, type OrgModuleKey as ModuleKey } from '../orgModules';
 
 const toast = useToast();
-const { canSeeRoute } = useSettingsNav(computed(() => openedOrg.value?.id));
+const { canSeeRoute, statsScopes, refreshStatsScopes } = useSettingsNav(computed(() => openedOrg.value?.id));
+refreshStatsScopes();
+const fmt = (n: number) => n.toLocaleString('fr-FR');
 
 const isIncluded = (org: Org | null | undefined, key: ModuleKey) => !!org?.features?.includes(key);
 
@@ -159,47 +146,81 @@ const savedState = (org: Org | null | undefined) =>
 
 const draft = ref(savedState(openedOrg.value));
 
-// Un autre admin a enregistré, ou l'administrateur Synco a changé l'offre : on reprend le nouvel état, sauf pour un
-// interrupteur déjà touché ici et pas encore enregistré.
+// Un autre admin a enregistré, ou l'offre a changé : on reprend le nouvel état, sauf pour un interrupteur déjà
+// touché ici et pas encore enregistré.
 watch(() => savedState(openedOrg.value), (next, prev) => {
     for (const m of MODULES) {
         if (draft.value[m.key] === prev[m.key]) draft.value[m.key] = next[m.key];
     }
 });
 
-const rows = computed(() => MODULES.map(m => {
-    const saved = savedOf(openedOrg.value, m.key);
-    const included = isIncluded(openedOrg.value, m.key);
-    return { ...m, included, on: saved, draft: draft.value[m.key], changed: included && draft.value[m.key] !== saved };
-}));
+const included = computed(() => MODULES.filter(m => isIncluded(openedOrg.value, m.key)));
+const missing = computed(() => MODULES.filter(m => !isIncluded(openedOrg.value, m.key)));
+const memberCount = computed(() => openedOrg.value?.stats?.memberCount ?? openedOrg.value?.members?.length ?? 0);
 
-const countLabel = computed(() => {
-    const on = rows.value.filter(r => r.on).length;
-    const missing = rows.value.filter(r => !r.included).length;
-    return missing ? `${on} activé${on > 1 ? 's' : ''} · ${missing} à ajouter` : `${on} activé${on > 1 ? 's' : ''} sur ${rows.value.length}`;
+const headline = computed(() => {
+    const n = included.value.length;
+    const org = openedOrg.value?.name ?? "l'organisation";
+    return `${n} module${n > 1 ? 's' : ''} dans le forfait de ${org}.`;
 });
 
 // Propriétaire réel (Organization.ownerId) : l'offre de l'organisation le concerne seul.
-const owner = computed(() => openedOrg.value?.members?.find(m => m.userId === openedOrg.value?.ownerId)?.user ?? null);
 const isOwner = computed(() => !!user.value?.id && user.value.id === openedOrg.value?.ownerId);
 const ownerOnlyTitle = 'Réservé au propriétaire';
 
-const addModule = (m: ModuleDef) => {
-    toast.show(`L'ajout du module ${m.name} sera bientôt disponible.`, 'info');
+// ---------- Ce que chaque module contient (routes de statistiques, ORG_STATS) ----------
+
+const contents = ref<Partial<Record<ModuleKey, string>>>({});
+const contentOf = (key: ModuleKey) => contents.value[key] ?? null;
+
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n > 1 ? many : one}`;
+const READ: Record<ModuleKey, { endpoint: string; text: (d: any) => string }> = {
+    todo: { endpoint: 'tasks', text: d => plural(d.kpis.todo + d.kpis.inProgress, 'tâche ouverte', 'tâches ouvertes') },
+    files: { endpoint: 'files', text: d => `${plural(d.kpis.files, 'fichier', 'fichiers')} · ${formatBytes(d.kpis.bytes)}` },
+    agenda: { endpoint: 'agenda', text: d => `${plural(d.kpis.events, 'événement', 'événements')} sur 30 jours` },
+    ai: { endpoint: 'ai', text: d => `${plural(d.kpis.requests, 'requête', 'requêtes')} en ${MONTHS[Number(String(d.usageMonths?.at(-1) ?? '').split('-')[1]) - 1] ?? 'ce mois'}` },
+    whiteboard: { endpoint: 'whiteboards', text: d => plural(d.kpis.boards, 'tableau blanc', 'tableaux blancs') },
 };
 
-const removable = computed(() => rows.value.filter(r => r.included));
-const toRemove = ref<ModuleKey | ''>('');
-watch(removable, list => {
-    if (!list.some(m => m.key === toRemove.value)) toRemove.value = list.find(m => !m.on)?.key ?? list[0]?.key ?? '';
-}, { immediate: true });
-const removeTarget = computed(() => removable.value.find(m => m.key === toRemove.value) ?? null);
+/** Sans statistiques de l'organisation (ou avec une API plus ancienne), la ligne garde la description courte. */
+async function loadContents() {
+    const org = openedOrg.value;
+    if (!org || !statsScopes.value?.org) return;
+    const to = new Date();
+    const params = new URLSearchParams({ from: new Date(to.getTime() - 30 * 86_400_000).toISOString(), to: to.toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    await Promise.all(included.value.filter(m => savedOf(org, m.key)).map(async m => {
+        try {
+            const res = await sfetch(`/api/orgs/${org.id}/stats/${READ[m.key].endpoint}?${params}`);
+            if (res.ok) contents.value[m.key] = READ[m.key].text(await res.json());
+        } catch { /* la description courte reste */ }
+    }));
+}
+watch(() => [statsScopes.value?.org, openedOrg.value?.id, included.value.map(m => m.key).join()], loadContents, { immediate: true });
 
-const hasChanges = computed(() => rows.value.some(r => r.changed));
+// ---------- Ajouter, retirer (forfait) ----------
+
+const removing = ref<ModuleDef | null>(null);
+const adding = ref<ModuleDef | null>(null);
+
+// Pas encore de route d'API ni de facturation : l'action est confirmée, puis annoncée.
+const confirmRemove = () => {
+    const m = removing.value;
+    removing.value = null;
+    if (m) toast.show(`Le retrait du module ${m.name} sera bientôt disponible.`, 'info');
+};
+const confirmAdd = () => {
+    const m = adding.value;
+    adding.value = null;
+    if (m) toast.show(`L'ajout du module ${m.name} sera bientôt disponible.`, 'info');
+};
+
+// ---------- Enregistrement des interrupteurs ----------
+
+const hasChanges = computed(() => included.value.some(m => draft.value[m.key] !== savedOf(openedOrg.value, m.key)));
 const resetDraft = () => { draft.value = savedState(openedOrg.value); };
 
 const saving = ref(false);
-
 const save = async () => {
     const org = openedOrg.value;
     if (!org || !hasChanges.value) return;
@@ -218,6 +239,7 @@ const save = async () => {
         if (listed) listed.activeModules = saved;
         draft.value = savedState(org);
         toast.show('Modules enregistrés.', 'success');
+        void loadContents();
     } catch (err) {
         console.error(err);
         toast.show("Les modules n'ont pas pu être enregistrés.", 'error');
@@ -227,94 +249,23 @@ const save = async () => {
 };
 
 const unsaved = useUnsavedChanges(hasChanges);
+
 </script>
 
 <style scoped>
-/* Même surface que les cartes du Profil et de l'accueil (dash-card). */
-.modules-card {
-    border: 1px solid var(--border-color);
-    border-radius: 1rem;
-    background: var(--bg2);
-    overflow: hidden;
-}
-.modules-card-header {
-    min-height: 3rem;
-    padding: 0 1.25rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--border-color);
-    font-size: 0.875rem;
-    font-weight: 600;
-}
-.module-row {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 1rem 1.25rem;
-}
-.module-row + .module-row { border-top: 1px solid var(--border-color); }
-.pending {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--primary);
-}
-.pending::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--primary);
-}
-.lock {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    height: 1.625rem;
-    padding: 0 0.625rem;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 500;
-    white-space: nowrap;
-    color: var(--text2);
-    border: 1px solid var(--border-color);
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-}
-.switch {
-    position: relative;
-    width: 2.75rem;
-    height: 1.5rem;
-    flex-shrink: 0;
-    border-radius: 999px;
-    border: 1px solid var(--border-color);
-    background: rgba(0, 0, 0, 0.2);
-    cursor: pointer;
-    transition: background-color 0.15s, border-color 0.15s;
-}
-.switch::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 1.125rem;
-    height: 1.125rem;
-    border-radius: 50%;
-    background: #fff;
-    transition: transform 0.15s;
-}
-.switch.on {
-    background: var(--primary);
-    border-color: var(--primary);
-}
-.switch.on::after { transform: translateX(1.25rem); }
-.switch:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-    .switch, .switch::after { transition: none; }
-}
+/* Même gabarit que le Profil : titre et aide à gauche, liste à droite. */
+.md-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.75rem 0; border-top: 1px solid var(--border-color); }
+.md-sec:first-child { border-top: 0; padding-top: 0.5rem; }
+@media (min-width: 900px) { .md-sec { grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2rem; } }
+.md-title { margin-top: 0.375rem; font-size: 1rem; font-weight: 600; }
+.md-desc { margin-top: 0.375rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text2); }
+.md-list { min-width: 0; border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg2); }
+.md-row { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto 2rem; gap: 0.875rem; align-items: center; min-height: 4rem; padding: 0.625rem 1rem 0.625rem 1.25rem; }
+.md-row-add { grid-template-columns: 1.25rem minmax(0, 1fr) auto; }
+.md-row + .md-row { border-top: 1px solid var(--border-color); }
+.md-icon { font-size: 1.0625rem; color: var(--text2); text-align: center; }
+.md-kebab { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; }
+.md-kebab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.md-add { gap: 0.5rem; height: 2.125rem; padding: 0 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; }
+.md-lock { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.875rem; padding: 0 0.75rem; border-radius: 0.75rem; font-size: 0.75rem; font-weight: 500; white-space: nowrap; color: var(--text2); border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); }
 </style>

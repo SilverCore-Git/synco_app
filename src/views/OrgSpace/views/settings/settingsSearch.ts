@@ -58,13 +58,13 @@ const settingEntries: SettingsSearchEntry[] = [
     // Organisation › Profil et Modules
     { id: 'general-logo', label: "Logo de l'organisation", route: 'OrgSettingsProfile', keywords: ['image', 'avatar', 'photo', 'icône'] },
     { id: 'general-name', label: "Nom de l'organisation", route: 'OrgSettingsProfile', keywords: ['renommer', 'titre'] },
-    { id: 'general-modules', label: 'Modules & fonctionnalités', route: 'OrgSettingsModules', keywords: ['activer', 'désactiver', 'options', 'ajouter', 'acheter', 'offre'] },
+    { id: 'general-modules', label: 'Modules & fonctionnalités', route: 'OrgSettingsModules', keywords: ['activer', 'désactiver', 'options', 'retirer', 'rendre', 'résilier', 'forfait', 'offre'] },
     { id: 'general-module-todo', label: 'Module Tâches', route: 'OrgSettingsModules', keywords: ['todo', 'to-do', 'kanban'] },
     { id: 'general-module-files', label: 'Module Fichiers', route: 'OrgSettingsModules', keywords: ['drive', 'documents'] },
     { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsModules', keywords: ['ia', 'assistant'] },
     { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsModules', keywords: ['calendrier', 'événements', 'réunions'] },
     { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsModules', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
-    { id: 'modules-remove', label: "Retirer un module de l'organisation", route: 'OrgSettingsModules', keywords: ['rendre', 'résilier', 'facturation', 'offre'] },
+    { id: 'modules-add', label: 'Ajouter un module au forfait', route: 'OrgSettingsModules', keywords: ['acheter', 'offre', 'forfait', 'facturation'] },
     { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsProfile', keywords: ['zone de danger', 'effacer', 'fermer'] },
 
     // Personnes › Membres et Invitations
