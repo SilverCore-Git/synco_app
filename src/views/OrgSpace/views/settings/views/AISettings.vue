@@ -78,29 +78,24 @@
                         </div>
                     </SettingsSection>
 
-                    <!-- Qui peut en ajouter, et quels types : une seule barre d'enregistrement pour les deux (sharedSave). -->
-                    <AISecuritySettings v-if="part === 'member-keys'" ref="keysPolicy" :features="['personal_ai_providers']" embedded shared-save
-                        @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
-
-                    <section v-if="part === 'member-keys'" data-setting="ai-personal-kinds" class="ai-card">
-                        <header class="ai-card-header">
-                            Types permis
-                            <span class="text-xs font-normal text-(--text2) tabular-nums">{{ personalKinds.length }} sur {{ PERSONAL_PROVIDER_KINDS.length }}</span>
-                        </header>
-                        <p class="px-5 pt-3 text-xs text-(--text2) leading-relaxed">Ce que les personnes autorisées peuvent brancher elles-mêmes.</p>
-                        <ul class="kinds">
+                    <!-- Fournisseurs privés : la liste d'abord ; la règle et les types permis partagent la barre (sharedSave). -->
+                    <SettingsSection v-if="part === 'member-keys'" title="Ajoutés" desc="Vous voyez qui a branché quoi, jamais la clé ni les conversations.">
+                        <PersonalProvidersAdmin @summary="x => privateSummary = x" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'member-keys'" title="Qui peut en ajouter" desc="Leurs conversations partent chez ce fournisseur, hors de votre choix.">
+                        <AISecuritySettings ref="keysPolicy" :features="['personal_ai_providers']" embedded shared-save
+                            @loaded="ps => policySummary = ps[0] ?? null" @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'member-keys'" data-setting="ai-personal-kinds" title="Types permis" desc="Retirer un type efface les clés déjà ajoutées de ce type.">
+                        <ul class="set-list kinds">
                             <li v-for="k in PERSONAL_PROVIDER_KINDS" :key="k" class="kind">
-                                <i class="bi text-base text-(--text2) w-5 text-center" :class="PERSONAL_KIND_META[k].icon" />
-                                <span class="flex-1 min-w-0">
-                                    <span :id="`kind-${k}`" class="block text-sm font-medium text-(--text) truncate">{{ PERSONAL_KIND_META[k].name }}</span>
-                                    <span class="block text-xs text-(--text2)">{{ PERSONAL_KIND_META[k].cloud ? 'Service cloud, clé du membre' : 'Serveur du membre, appelé par son navigateur' }}</span>
-                                </span>
+                                <i class="bi text-(--text2) text-center" :class="PERSONAL_KIND_META[k].icon" />
+                                <span :id="`kind-${k}`" class="min-w-0 truncate text-sm font-medium text-(--text)" :title="PERSONAL_KIND_META[k].desc">{{ PERSONAL_KIND_META[k].name }}</span>
                                 <ToggleSwitch :model-value="personalKinds.includes(k)" :aria-labelledby="`kind-${k}`" @update:model-value="togglePersonalKind(k)" />
                             </li>
                         </ul>
-                    </section>
+                    </SettingsSection>
 
-                    <PersonalProvidersAdmin v-if="part === 'member-keys'" />
 
                     <!-- Règle « Accès web » et service : une seule barre d'enregistrement pour les deux (sharedSave). -->
                     <SettingsSection v-if="part === 'web-search'" data-setting="ai-web-search" title="Qui peut l'activer" desc="Chacun l'active ensuite pour lui, après un avertissement.">
@@ -261,10 +256,16 @@ const headline = computed(() => {
         const who = p.mode === 'all' ? 'tout le monde peut' : `${fmt(p.memberCount)} personne${p.memberCount > 1 ? 's peuvent' : ' peut'}`;
         return `${via} ; ${who} laisser l'agent chercher sur internet, ${fmt(p.enabledCount)} le ${p.enabledCount > 1 ? 'font' : 'fait'}.`;
     }
-    return PART_HEADERS[props.part].desc;
+    const x = privateSummary.value;
+    if (!x) return PART_HEADERS['member-keys'].desc;
+    if (!x.count) return 'Aucun membre n’a branché sa propre IA.';
+    const n = `${x.more ? 'Plus de ' : ''}${fmt(x.count)}`;
+    return `${n} IA branchée${x.count > 1 ? 's' : ''} par des membres avec leur propre clé ou serveur${x.blocked ? ` ; ${fmt(x.blocked)} bloquée${x.blocked > 1 ? 's' : ''}` : ''}.`;
 });
 /** La règle de la page (Accès web, Fournisseurs IA privés), lue par AISecuritySettings : sert à la phrase d'en-tête. */
 const policySummary = ref<PolicySummary | null>(null);
+/** Les fournisseurs privés listés sans filtre (PersonalProvidersAdmin), pour la phrase d'en-tête. */
+const privateSummary = ref<{ count: number; more: boolean; blocked: number } | null>(null);
 const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
 // Le défaut en premier, puis l'ordre du registre ; une seule rangée ouverte à la fois.
 const enabledOrdered = computed(() => [...enabledForms.value].sort((a, b) => Number(b.id === effectiveDefault.value) - Number(a.id === effectiveDefault.value)));
@@ -457,32 +458,14 @@ const unsaved = useUnsavedChanges(hasChanges);
 </script>
 
 <style scoped>
-/* Même surface que les autres pages des paramètres (dash-card de l'accueil). */
-.ai-card {
-    border: 1px solid var(--border-color);
-    border-radius: 1rem;
-    background: var(--bg2);
-    overflow: hidden;
-}
-.ai-card-header {
-    min-height: 3rem;
-    padding: 0 1.25rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    border-bottom: 1px solid var(--border-color);
-    font-size: 0.875rem;
-    font-weight: 600;
-}
-.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.5rem; padding: 0.75rem 1.25rem 1.25rem; }
-.kind {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.625rem 0.75rem;
-    border-radius: 0.75rem;
-    border: 1px solid var(--border-color);
-    background: var(--bg);
+/* Types permis : deux colonnes d'interrupteurs dans une seule liste, sans boîte par type. */
+.kinds { display: grid; grid-template-columns: minmax(0, 1fr); }
+.kinds > * + * { border-top: 0; }
+.kind { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 3.25rem; padding: 0.5rem 1.25rem; border-top: 1px solid var(--border-color); }
+.kind:first-child { border-top: 0; }
+@media (min-width: 640px) {
+    .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kind:nth-child(2) { border-top: 0; }
+    .kind:nth-child(even) { border-left: 1px solid var(--border-color); }
 }
 </style>
