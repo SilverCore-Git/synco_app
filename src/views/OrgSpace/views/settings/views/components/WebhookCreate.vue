@@ -106,7 +106,7 @@ const { createWebhook } = useWebhooks();
 /** La signature se décide ici : les outils du marché (GitHub, Grafana…) ne signent pas leurs envois. */
 const SENDERS = [
     { id: 'tool', icon: 'bi-plug', label: 'Un outil', hint: 'GitHub, Grafana, Zapier… Ils ne signent pas leurs envois : pas de signature exigée.' },
-    { id: 'code', icon: 'bi-code-slash', label: 'Notre code', hint: 'Il signe chaque envoi avec le secret, que vous copierez juste après.' },
+    { id: 'code', icon: 'bi-code-slash', label: 'Notre code', hint: 'Avec la librairie synco_wh ou votre propre code : chaque envoi est signé avec le secret, que vous copierez juste après.' },
 ] as const;
 
 const name = ref('');

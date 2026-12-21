@@ -10,12 +10,17 @@
             <!-- Juste après la création ou une nouvelle adresse : le secret n'est rendu qu'à ce moment-là. -->
             <div v-if="isCreator && freshSecret" class="wh-fresh" role="status">
                 <p class="text-[13px] text-(--text)">
-                    <b class="font-semibold">Copiez l'adresse et le secret maintenant.</b>
-                    <span class="text-(--text2)"> Le secret ne sera plus affiché ; il sert à signer les envois quand la signature est exigée.</span>
+                    <b class="font-semibold">Copiez le secret maintenant : il ne sera plus affiché.</b>
+                    <span class="text-(--text2)"> Il signe les envois quand la signature est exigée.</span>
                 </p>
                 <div class="wh-join mt-3">
-                    <code class="wh-code">{{ freshSecret }}</code>
+                    <code class="wh-code">{{ '•'.repeat(24) }}</code>
                     <button type="button" class="wh-join-btn" @click="copySecret"><i class="bi bi-copy" />Copier le secret</button>
+                </div>
+                <!-- La librairie synco_wh lit ces deux variables par défaut (SyncoWebhook sans option). -->
+                <div v-if="webhook.url" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <button type="button" class="default wh-act" @click="copyEnv"><i class="bi bi-file-earmark-code" />Copier pour synco_wh</button>
+                    <span class="wh-hint">SYNCO_WEBHOOK_URL et SYNCO_WEBHOOK_SECRET, à ranger dans les secrets de votre code.</span>
                 </div>
             </div>
 
@@ -82,7 +87,7 @@
                     <p class="wh-hint">
                         <b class="font-medium text-(--text)">{{ form.requireSignature ? 'Exigée.' : 'Non exigée.' }}</b>
                         {{ form.requireSignature
-                            ? 'Votre code signe chaque envoi avec le secret donné à la création. GitHub, Grafana et la plupart des outils ne signent pas.'
+                            ? 'Chaque envoi doit être signé avec le secret ; la librairie synco_wh le fait pour vous. GitHub, Grafana et la plupart des outils ne signent pas.'
                             : 'Quiconque a l\'adresse peut poster. À exiger quand c\'est votre propre code qui envoie.' }}
                     </p>
                 </div>
@@ -98,22 +103,27 @@
                             À n'activer que si l'outil chiffre ses envois avec la clé publique du webhook.
                         </p>
                     </div>
-                    <button v-if="webhook.e2eeEnabled && webhook.publicKey" type="button" class="wh-link self-start" @click="copyPublicKey">
-                        <i class="bi bi-key" />Copier la clé publique
-                    </button>
+                    <div v-if="webhook.e2eeEnabled && webhook.publicKey" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <button type="button" class="default wh-act" @click="copyPublicKey"><i class="bi bi-key" />Copier la clé publique</button>
+                        <span class="wh-hint">SYNCO_WEBHOOK_PUBLIC_KEY pour synco_wh.</span>
+                    </div>
                 </div>
             </div>
 
             <div class="wh-actions">
-                <button type="button" class="default wh-btn" :disabled="testing" @click="sendTest">
-                    <i class="bi bi-send" />{{ testing ? 'Envoi…' : 'Envoyer un test' }}
+                <button type="button" class="default wh-act" :class="{ loader: testing }" :disabled="testing" title="Poste un vrai message dans le salon" @click="sendTest">
+                    <i class="bi bi-send" />Envoyer un test
                 </button>
                 <template v-if="isCreator">
-                    <button type="button" class="wh-link" @click="emit('regenerate')"><i class="bi bi-arrow-repeat" />Nouvelle adresse…</button>
-                    <button type="button" class="wh-link" :disabled="toggling" @click="toggleActive">
-                        <i class="bi" :class="webhook.isActive ? 'bi-pause-fill' : 'bi-play-fill'" />{{ webhook.isActive ? 'Pause' : 'Réactiver' }}
+                    <button type="button" class="default wh-act" title="Remplace l'adresse et le secret ; les anciens cessent de fonctionner" @click="emit('regenerate')">
+                        <i class="bi bi-arrow-repeat" />Nouvelle adresse
                     </button>
-                    <button type="button" class="wh-link wh-link-danger" @click="emit('delete')"><i class="bi bi-trash3" />Supprimer…</button>
+                    <button type="button" class="default wh-act" :class="{ loader: toggling }" :disabled="toggling" @click="toggleActive">
+                        <i class="bi" :class="webhook.isActive ? 'bi-pause-fill' : 'bi-play-fill'" />{{ webhook.isActive ? 'Mettre en pause' : 'Réactiver' }}
+                    </button>
+                    <button type="button" class="default wh-act wh-act-danger" @click="emit('delete')">
+                        <i class="bi bi-trash3" />Supprimer
+                    </button>
                 </template>
             </div>
         </div>
@@ -290,6 +300,11 @@ const copyText = async (text: string, done: string) => {
         toast.show('Échec de la copie dans le presse-papiers', 'error');
     }
 };
+/** Les deux variables que synco_wh lit par défaut, prêtes pour un fichier .env ou les secrets d'une CI. */
+const copyEnv = () => {
+    if (!props.webhook.url || !props.freshSecret) return;
+    void copyText(`SYNCO_WEBHOOK_URL=${props.webhook.url}\nSYNCO_WEBHOOK_SECRET=${props.freshSecret}\n`, 'Variables copiées');
+};
 const copySecret = () => { if (props.freshSecret) void copyText(props.freshSecret, 'Secret copié'); };
 const copyPublicKey = () => { if (props.webhook.publicKey) void copyText(props.webhook.publicKey, 'Clé publique copiée'); };
 
@@ -364,12 +379,11 @@ const createdLabel = computed(() => `le ${new Date(props.webhook.createdAt).toLo
 .wh-seg button:disabled { cursor: default; }
 .wh-seg .wh-seg-on { background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary); }
 .wh-hint { font-size: 0.75rem; line-height: 1.45; color: var(--text2); }
-.wh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.125rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
-.wh-btn { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.125rem; font-size: 0.8125rem; }
-.wh-link { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.78rem; font-weight: 500; color: var(--text2); white-space: nowrap; cursor: pointer; }
-.wh-link:hover:not(:disabled) { color: var(--text); }
-.wh-link-danger { margin-left: auto; color: #ef4444; }
-.wh-link-danger:hover { color: #dc2626 !important; }
+/* Actions de la rangée : 2 × 2 boutons de même taille (40 px de haut), la suppression en dernier. */
+.wh-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.25rem; padding-top: 0.875rem; border-top: 1px solid var(--border-color); }
+.wh-act { gap: 0.5rem; height: 2.5rem; padding: 0 1rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 500; white-space: nowrap; }
+.wh-act-danger { color: #ef4444; border-color: transparent; background: rgb(239 68 68 / 0.1); }
+.wh-act-danger:hover { background: rgb(239 68 68 / 0.18); }
 .wh-side { display: flex; flex-direction: column; gap: 0.875rem; padding-top: 0.625rem; min-width: 0; }
 .wh-prev { padding: 0.875rem 1rem; border-radius: 0.875rem; border: 1px solid var(--border-color); background: var(--bg); }
 .wh-stats { display: grid; grid-template-columns: 1fr 1fr; border-radius: 0.875rem; border: 1px solid var(--border-color); background: var(--bg); }
