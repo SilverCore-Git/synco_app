@@ -21,9 +21,9 @@
         </div>
 
         <!-- Intégrée (Recherche web, Fournisseurs privés, Runtime) : la page hôte porte le titre de la section. -->
-        <div v-else-if="embedded" class="space-y-4">
+        <div v-else-if="embedded" :class="layout === 'panel' ? 'space-y-4' : ''">
             <FeaturePolicyCard v-for="p in policies" :key="p.feature" :ref="el => setCardRef(p.feature, el)"
-                :summary="p" :api="deps.api" :org-id="orgId" layout="panel" @state="onState" />
+                :summary="p" :api="deps.api" :org-id="orgId" :layout="layout" @state="onState" @mode="(f, m) => emit('mode', f, m)" />
         </div>
 
         <!-- Page Sécurité : les règles en deux groupes, une ligne chacune. -->
@@ -71,7 +71,7 @@ import Popup from '@/components/Popup.vue';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
     listPolicies, SECURITY_SCREEN_FEATURES, listPolicyEvents,
-    type PolicyAnnouncement, type PolicyEvent, type PolicyFeature, type PolicySummary,
+    type PolicyAnnouncement, type PolicyEvent, type PolicyFeature, type PolicyMode, type PolicySummary,
 } from '@/services/aiFeaturePolicies';
 import FeaturePolicyCard from './components/FeaturePolicyCard.vue';
 import SettingsSection from './components/SettingsSection.vue';
@@ -93,10 +93,12 @@ const props = withDefaults(
         features?: readonly PolicyFeature[]; embedded?: boolean; journalFeatures?: readonly PolicyFeature[];
         /** La page hôte enregistre tout d'un coup (une seule barre) : état via `dirty`, enregistrement via `saveAll`. */
         sharedSave?: boolean;
+        /** Intégrée : `panel` (le choix seul, dans un panneau) ou `row` (une rangée, dans la liste de la page hôte). */
+        layout?: 'panel' | 'row';
     }>(),
-    { features: undefined, embedded: false, journalFeatures: undefined, sharedSave: false },
+    { features: undefined, embedded: false, journalFeatures: undefined, sharedSave: false, layout: 'panel' },
 );
-const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null]; loaded: [policies: PolicySummary[]] }>();
+const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null]; loaded: [policies: PolicySummary[]]; mode: [feature: PolicyFeature, mode: PolicyMode] }>();
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 /** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
 const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;

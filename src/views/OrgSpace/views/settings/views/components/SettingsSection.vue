@@ -3,7 +3,7 @@
          le réglage à droite. Les sections voisines sont séparées par un trait. -->
     <section class="set-sec">
         <div class="min-w-0">
-            <h2 class="set-title">{{ title }}</h2>
+            <h2 class="set-title" :class="{ 'set-title-danger': danger }">{{ title }}</h2>
             <p v-if="desc || $slots.desc" class="set-desc"><slot name="desc">{{ desc }}</slot></p>
         </div>
         <div class="min-w-0"><slot /></div>
@@ -11,7 +11,8 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ title: string; desc?: string }>();
+/** `danger` : zone de danger, en dernier sur la page (titre en rouge). */
+defineProps<{ title: string; desc?: string; danger?: boolean }>();
 </script>
 
 <style>
@@ -22,6 +23,7 @@ defineProps<{ title: string; desc?: string }>();
 .set-sec + .set-sec { border-top: 1px solid var(--border-color); }
 @media (min-width: 900px) { .set-sec { grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2rem; } }
 .set-title { margin-top: 0.375rem; font-size: 1rem; font-weight: 600; color: var(--text); }
+.set-title-danger { color: #ef4444; }
 .set-desc { margin-top: 0.375rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text2); }
 
 /* Panneau à remplir librement, ou liste de rangées séparées par un trait. Pas d'overflow: hidden (menus). */

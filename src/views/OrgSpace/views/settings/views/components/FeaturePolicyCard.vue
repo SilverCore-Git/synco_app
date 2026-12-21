@@ -105,7 +105,7 @@ const METAS: Record<PolicyFeature, Meta> = {
 
 /** `note` : remplace la ligne grise (ex. « Sans effet tant qu'aucun runtime n'est appairé »), texte seulement. */
 const props = withDefaults(defineProps<{ summary: PolicySummary; api: ApiPort; orgId: string; note?: string; layout?: 'row' | 'panel' }>(), { note: undefined, layout: 'panel' });
-const emit = defineEmits<{ state: [feature: PolicyFeature, dirty: boolean, announcement: PolicyAnnouncement] }>();
+const emit = defineEmits<{ state: [feature: PolicyFeature, dirty: boolean, announcement: PolicyAnnouncement]; mode: [feature: PolicyFeature, mode: PolicyMode] }>();
 
 const meta = computed(() => METAS[props.summary.feature]);
 const options = computed<Array<{ mode: PolicyMode; label: string; hint: string }>>(() => [
@@ -115,6 +115,8 @@ const options = computed<Array<{ mode: PolicyMode; label: string; hint: string }
 ]);
 
 const draftMode = ref<PolicyMode>(props.summary.mode);
+// Le choix en cours, pour une page qui en dépend (Runtime : « Personne » coupe aussi le mode runtime).
+watch(draftMode, (m) => emit('mode', props.summary.feature, m));
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
 /** À droite du choix (mise en page `panel`) : qui l'utilise, ou combien de personnes sont autorisées. */
 const usage = computed(() => {
