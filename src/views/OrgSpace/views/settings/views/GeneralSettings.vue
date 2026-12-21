@@ -28,13 +28,6 @@
                     <section class="pr-sec">
                         <div>
                             <h2 class="pr-title">Nom et logo</h2>
-                            <p class="pr-desc">Ce que chacun voit de l'organisation.</p>
-                            <!-- Vérifié dans le code : OrgBtn (liste des organisations), inviteView, e-mail d'orgInvites (nom seul). -->
-                            <ul class="pr-where">
-                                <li><i class="bi bi-grid" />Liste des organisations</li>
-                                <li><i class="bi bi-door-open" />Page d'invitation</li>
-                                <li><i class="bi bi-envelope" />E-mail d'invitation (nom seul)</li>
-                            </ul>
                         </div>
                         <div class="pr-panel">
                             <div data-setting="general-logo" class="flex flex-col sm:flex-row sm:items-center gap-5">
@@ -432,9 +425,6 @@ const unsaved = useUnsavedChanges(hasChanges);
 @media (min-width: 900px) { .pr-sec { grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2rem; } }
 .pr-title { margin-top: 0.375rem; font-size: 1rem; font-weight: 600; }
 .pr-desc { margin-top: 0.375rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text2); }
-.pr-where { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; font-size: 0.8125rem; color: var(--text); }
-.pr-where li { display: flex; align-items: center; gap: 0.625rem; }
-.pr-where .bi { width: 1rem; color: var(--text2); }
 .pr-panel { min-width: 0; padding: 1.25rem; border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg2); }
 .pr-logo { display: grid; place-items: center; overflow: hidden; flex-shrink: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: var(--bg); }
 .pr-logo-edit { position: relative; align-self: flex-start; cursor: pointer; border-radius: 18px; }
