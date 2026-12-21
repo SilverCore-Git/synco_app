@@ -59,7 +59,8 @@ const visible = computed(() => !hidden.value && pending.value && remaining.value
 
 <style scoped>
 /* Même surface que les cartes voisines de l'accueil (ActiveSpacesCard, NotificationsCard). */
-.dash-card { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); overflow: hidden; min-width: 0; }
+/* Contour vert : la carte qui demande d'agir se distingue de ses voisines. */
+.dash-card { display: flex; flex-direction: column; border: 1px solid var(--primary); border-radius: 1rem; background: var(--bg2); overflow: hidden; min-width: 0; }
 .dash-card-header { min-height: 3rem; padding: 0 0.75rem 0 1rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border-bottom: 1px solid var(--border-color); }
 .dash-card-body { padding: 0.5rem; }
 /* Les parcours qui restent, l'un sous l'autre (la carte prend toute la largeur de l'accueil). */
