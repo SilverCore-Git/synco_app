@@ -28,6 +28,7 @@
                     <section class="pr-sec">
                         <div>
                             <h2 class="pr-title">Nom et logo</h2>
+                            <p class="pr-desc">Ce que chacun voit de l'organisation.</p>
                         </div>
                         <div class="pr-panel">
                             <div data-setting="general-logo" class="flex flex-col sm:flex-row sm:items-center gap-5">
