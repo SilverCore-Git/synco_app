@@ -5,12 +5,7 @@
         <template #title>Nouveau webhook</template>
 
         <form id="webhook-create-form" class="flex flex-col gap-5" @submit.prevent="create">
-            <p class="text-sm text-(--text2) leading-relaxed -mt-1">
-                Vous obtiendrez une adresse à coller dans l'outil. Ce qu'il y envoie s'affiche dans le salon choisi, sous
-                ce nom et cette photo.
-            </p>
-
-            <WebhookAvatarInput v-model="avatarUrl" :name="name" :size="56" />
+            <WebhookAvatarInput v-model="avatarUrl" :name="name" :size="56" compact />
 
             <div class="flex flex-col gap-2">
                 <label for="webhook-name" class="text-[13px] font-semibold text-(--text)">Nom</label>
@@ -20,13 +15,13 @@
                     v-model="name"
                     type="text"
                     maxlength="100"
-                    placeholder="Ex. Déploiements, Alertes Grafana"
+                    placeholder="Ex. Alertes Grafana"
                     class="w-full h-10 bg-(--bg) border border-(--border-color) rounded-xl px-3.5 text-sm text-(--text) outline-none focus:border-(--primary) placeholder:text-(--text2)"
                 />
             </div>
 
             <div class="flex flex-col gap-2">
-                <span class="text-[13px] font-semibold text-(--text)">Poste dans</span>
+                <span class="text-[13px] font-semibold text-(--text)">Salon</span>
                 <div class="flex flex-wrap items-center gap-2">
                     <SpacePicker
                         v-if="spaces.length > 1"
@@ -48,7 +43,7 @@
             </div>
 
             <div class="flex flex-col gap-2">
-                <span id="webhook-sender" class="text-[13px] font-semibold text-(--text)">Qui enverra les messages ?</span>
+                <span id="webhook-sender" class="text-[13px] font-semibold text-(--text)">Qui enverra ?</span>
                 <div class="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-labelledby="webhook-sender">
                     <button
                         v-for="o in SENDERS"
@@ -58,6 +53,7 @@
                         class="wc-opt"
                         :class="{ 'wc-opt-on': sender === o.id }"
                         :aria-checked="sender === o.id"
+                        :title="o.title"
                         @click="sender = o.id"
                     >
                         <span class="flex items-center gap-2 text-[13px] font-semibold text-(--text)"><i class="bi" :class="o.icon" />{{ o.label }}</span>
@@ -105,8 +101,8 @@ const { createWebhook } = useWebhooks();
 
 /** La signature se décide ici : les outils du marché (GitHub, Grafana…) ne signent pas leurs envois. */
 const SENDERS = [
-    { id: 'tool', icon: 'bi-plug', label: 'Un outil', hint: 'GitHub, Grafana, Zapier… Ils ne signent pas leurs envois : pas de signature exigée.' },
-    { id: 'code', icon: 'bi-code-slash', label: 'Notre code', hint: 'Avec la librairie synco_wh ou votre propre code : chaque envoi est signé avec le secret, que vous copierez juste après.' },
+    { id: 'tool', icon: 'bi-plug', label: 'Un outil', hint: 'GitHub, Grafana… sans signature', title: 'Les outils du marché ne signent pas leurs envois : la signature n\'est pas exigée.' },
+    { id: 'code', icon: 'bi-code-slash', label: 'Notre code', hint: 'synco_wh ou autre, signé', title: 'Chaque envoi est signé avec le secret, affiché une fois après la création.' },
 ] as const;
 
 const name = ref('');

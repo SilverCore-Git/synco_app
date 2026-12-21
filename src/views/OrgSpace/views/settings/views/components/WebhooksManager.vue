@@ -23,14 +23,11 @@
                 <!-- Ce qui demande d'agir : un webhook dont les envois sont refusés depuis son dernier message reçu. -->
                 <div v-for="w in failing.slice(0, 3)" :key="w.id" class="wh-alert" role="alert">
                     <span class="wh-alert-ic"><i class="bi bi-exclamation-octagon" /></span>
-                    <p class="flex-1 min-w-0 text-[13px] leading-relaxed text-(--text)">
-                        <b class="font-semibold">{{ w.name }}</b> ne poste plus{{ channelNameOf(w) ? ` dans #${channelNameOf(w)}` : '' }} :
-                        {{ fmt(w.refusals!.count) }} envoi{{ w.refusals!.count > 1 ? 's' : '' }} refusé{{ w.refusals!.count > 1 ? 's' : '' }}
-                        en {{ refusalWindowDays }} jours, le dernier {{ relative(w.refusals!.lastAt) }} ({{ REFUSAL_TEXT[w.refusals!.lastReason].what }}).
-                        <span class="text-(--text2)">{{ REFUSAL_TEXT[w.refusals!.lastReason].why }}</span>
+                    <p class="flex-1 min-w-0 text-[13px] text-(--text)" :title="REFUSAL_TEXT[w.refusals!.lastReason].why">
+                        <b class="font-semibold">{{ w.name }}</b> : {{ fmt(w.refusals!.count) }} envoi{{ w.refusals!.count > 1 ? 's' : '' }} refusé{{ w.refusals!.count > 1 ? 's' : '' }}, {{ REFUSAL_TEXT[w.refusals!.lastReason].what }}
+                        <span class="text-(--text2)">· {{ relative(w.refusals!.lastAt) }}</span>
                     </p>
                     <div class="flex gap-2 shrink-0">
-                        <button type="button" class="wh-alert-btn" @click="openFromAlert(w)">Ouvrir</button>
                         <button
                             v-if="isCreator(w) && w.refusals!.lastReason === 'signature_missing'"
                             type="button"
@@ -40,11 +37,10 @@
                         >
                             Ne plus exiger la signature
                         </button>
+                        <button v-else type="button" class="wh-alert-btn" @click="openFromAlert(w)">Ouvrir</button>
                     </div>
                 </div>
-                <p v-if="failing.length > 3" class="text-xs text-(--text2) -mt-2">
-                    Et {{ failing.length - 3 }} autre{{ failing.length - 3 > 1 ? 's' : '' }} : onglet Tous, état « Refusé ».
-                </p>
+                <p v-if="failing.length > 3" class="text-xs text-(--text2) -mt-2">+ {{ failing.length - 3 }} autre{{ failing.length - 3 > 1 ? 's' : '' }}</p>
 
                 <section data-setting="webhooks-list" class="wh-card">
                     <!-- Onglets : les états de la liste, avec leur nombre (dans le filtre courant). -->
@@ -77,8 +73,6 @@
                             />
                         </div>
                         <SpacePicker v-if="isMultiSpace" v-model="space" :spaces="scopeSpaces" />
-                        <span class="flex-1" />
-                        <span class="text-xs text-(--text2) tabular-nums">{{ fmt(visible.length) }} webhook{{ visible.length > 1 ? 's' : '' }} · dernier message d'abord</span>
                     </div>
 
                     <div class="wh-head" aria-hidden="true">
@@ -90,7 +84,7 @@
                         {{ loadError }} <button type="button" class="underline underline-offset-2 cursor-pointer" @click="reload">Réessayer</button>
                     </p>
                     <p v-else-if="!webhooks.length" class="wh-empty">
-                        Aucun webhook. Créez-en un pour qu'un outil extérieur (GitHub, Grafana, un script) poste dans un salon.
+                        Aucun webhook.
                     </p>
                     <p v-else-if="!visible.length" class="wh-empty">
                         {{ query.trim() || space ? 'Aucun webhook ne correspond.' : 'Aucun webhook dans cette catégorie.' }}
@@ -301,13 +295,9 @@ const failing = computed(() => webhooks.value.filter(isFailing).sort(byLastMessa
 
 const headline = computed(() => {
     const n = webhooks.value.length;
-    const where = props.spaceId ? 'cet espace' : (openedOrg.value?.name || "l'organisation");
-    if (!loaded.value) return `Les outils extérieurs qui postent dans les salons de ${where}.`;
-    if (!n) return `Aucun webhook ne poste dans les salons de ${where} pour l'instant.`;
+    if (!loaded.value || !n) return 'Les outils extérieurs qui postent dans vos salons.';
     const k = failing.value.length;
-    const base = `${fmt(n)} webhook${n > 1 ? 's postent' : ' poste'} dans les salons de ${where}`;
-    if (!k) return `${base}.`;
-    return `${base} ; ${k > 1 ? `${k} voient leurs envois refusés` : 'l\'un voit ses envois refusés'}.`;
+    return `${fmt(n)} webhook${n > 1 ? 's' : ''}${k ? ` · ${k} en échec` : ''}`;
 });
 
 // Affichage progressif : PAGE_SIZE rangées, puis la suite quand on approche du bas.

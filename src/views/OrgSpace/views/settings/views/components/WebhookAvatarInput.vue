@@ -21,12 +21,14 @@
             </button>
 
             <div class="min-w-0">
-                <p class="text-sm font-semibold text-(--text)">Photo de profil</p>
-                <p class="text-xs text-(--text2) mt-0.5 leading-snug">
-                    Elle s'affiche à côté de chaque message envoyé par ce webhook.
-                </p>
+                <template v-if="!compact">
+                    <p class="text-sm font-semibold text-(--text)">Photo de profil</p>
+                    <p class="text-xs text-(--text2) mt-0.5 leading-snug">
+                        Elle s'affiche à côté de chaque message envoyé par ce webhook.
+                    </p>
+                </template>
 
-                <div class="flex items-center gap-3 mt-2">
+                <div class="flex items-center gap-3" :class="{ 'mt-2': !compact }">
                     <button
                         type="button"
                         class="text-xs font-semibold text-(--primary) hover:underline"
@@ -112,6 +114,8 @@ withDefaults(defineProps<{
     modelValue?: string | null;
     name?: string;
     size?: number;
+    /** Sans titre ni phrase : l'avatar et ses deux actions (rangée dépliée des webhooks). */
+    compact?: boolean;
 }>(), {
     size: 72
 });
