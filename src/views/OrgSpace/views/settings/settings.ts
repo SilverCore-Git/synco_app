@@ -169,14 +169,45 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
         ],
     },
     {
-        id: 'activity',
-        name: 'Activité',
+        // Une page par module, comme le groupe Synco AI. Droits : ORG_STATS (organisation) ou SPACE_STATS (un espace).
+        id: 'stats',
+        name: 'Statistiques',
+        permission: 'stats',
         sections: [
             {
-                route: STATS_SETTINGS_ROUTE, path: 'stats', name: 'Statistiques', icon: 'bi-bar-chart-line-fill',
-                permission: 'stats', modules: ['todo', 'files'],
-                component: () => import('./views/StatsSettings.vue'),
-                keywords: ['activité', 'usage', 'tableau de bord', 'chiffres'],
+                route: STATS_SETTINGS_ROUTE, path: 'stats', name: 'Vue d’ensemble', icon: 'bi-speedometer2',
+                component: () => import('./views/stats/StatsOverview.vue'),
+                keywords: ['statistiques', 'activité', 'usage', 'tableau de bord', 'chiffres', 'membres actifs'],
+            },
+            {
+                route: 'OrgSettingsStatsMessages', path: 'stats/messages', name: 'Messages', icon: 'bi-chat-dots',
+                component: () => import('./views/stats/StatsMessages.vue'),
+                keywords: ['statistiques', 'salons', 'réactions', 'qui écrit'],
+            },
+            {
+                route: 'OrgSettingsStatsTasks', path: 'stats/tasks', name: 'Tâches', icon: 'bi-list-check',
+                modules: ['todo'], component: () => import('./views/stats/StatsTasks.vue'),
+                keywords: ['statistiques', 'retard', 'terminées', 'délai'],
+            },
+            {
+                route: 'OrgSettingsStatsFiles', path: 'stats/files', name: 'Fichiers', icon: 'bi-file-earmark',
+                modules: ['files'], component: () => import('./views/stats/StatsFiles.vue'),
+                keywords: ['statistiques', 'volume', 'envois', 'plus gros fichiers'],
+            },
+            {
+                route: 'OrgSettingsStatsAgenda', path: 'stats/agenda', name: 'Agenda', icon: 'bi-calendar3',
+                modules: ['agenda'], component: () => import('./views/stats/StatsAgenda.vue'),
+                keywords: ['statistiques', 'réunions', 'invitations', 'événements'],
+            },
+            {
+                route: 'OrgSettingsStatsAI', path: 'stats/ai', name: 'Synco AI', icon: 'bi-robot',
+                modules: ['ai'], component: () => import('./views/stats/StatsAi.vue'),
+                keywords: ['statistiques', 'requêtes', 'jetons', 'tokens', 'consommation'],
+            },
+            {
+                route: 'OrgSettingsStatsWhiteboards', path: 'stats/whiteboards', name: 'Tableaux blancs', icon: 'bi-easel',
+                modules: ['whiteboard'], component: () => import('./views/stats/StatsWhiteboards.vue'),
+                keywords: ['statistiques', 'tableau blanc'],
             },
         ],
     },

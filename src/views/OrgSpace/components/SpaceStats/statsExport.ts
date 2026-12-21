@@ -14,7 +14,7 @@ import type { FileStatsResponse, TaskStatsResponse } from './statsTypes';
  */
 
 export type ExportFormat = 'xlsx' | 'csv' | 'json';
-type Cell = string | number | null;
+export type Cell = string | number | null;
 
 export interface StatsTable {
     name: string;
@@ -45,7 +45,7 @@ function nameMaps(data: { users: Array<{ id: string; name: string }>; tagsMeta: 
     };
 }
 
-function summary(ctx: ExportContext, period: TaskStatsResponse['period'], rows: Array<[string, Cell]>): StatsTable {
+export function summary(ctx: ExportContext, period: TaskStatsResponse['period'], rows: Array<[string, Cell]>): StatsTable {
     return {
         name: 'Résumé',
         columns: ['Indicateur', 'Valeur'],
@@ -60,7 +60,7 @@ function summary(ctx: ExportContext, period: TaskStatsResponse['period'], rows: 
     };
 }
 
-function heatmapTable(name: string, grid: number[][]): StatsTable {
+export function heatmapTable(name: string, grid: number[][]): StatsTable {
     return {
         name,
         columns: ['Jour', ...Array.from({ length: 24 }, (_, h) => `${h} h`)],
@@ -322,25 +322,18 @@ export async function toXlsx(tables: StatsTable[]): Promise<Blob> {
 
 const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'export';
 
-export async function exportStats(
-    format: ExportFormat,
-    kind: 'tasks' | 'files',
-    data: TaskStatsResponse | FileStatsResponse,
-    ctx: ExportContext,
-): Promise<void> {
+/** Exporte des tableaux déjà construits (n'importe quelle page de statistiques) ; `raw` part tel quel en JSON. */
+export async function exportTables(format: ExportFormat, tables: StatsTable[], raw: unknown, ctx: ExportContext & { kind: string }): Promise<void> {
     const base = slug(ctx.fileBase);
     if (format === 'json') {
-        const payload = { exportedAt: new Date().toISOString(), scope: ctx.scopeLabel, filters: ctx.filters, kind, data };
+        const payload = { exportedAt: new Date().toISOString(), scope: ctx.scopeLabel, filters: ctx.filters, kind: ctx.kind, data: raw };
         saveBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `${base}.json`);
         return;
     }
-
-    const tables = kind === 'tasks' ? taskTables(data as TaskStatsResponse, ctx) : fileTables(data as FileStatsResponse, ctx);
     if (format === 'xlsx') {
         saveBlob(await toXlsx(tables), `${base}.xlsx`);
         return;
     }
-
     const used = new Set<string>();
     const entries = tables.map(t => {
         let name = slug(t.name);
@@ -349,4 +342,14 @@ export async function exportStats(
         return { path: `${name}.csv`, data: new Blob([toCsv(t)], { type: 'text/csv' }) };
     });
     saveBlob(await createZipBlob(entries), `${base}-csv.zip`);
+}
+
+export async function exportStats(
+    format: ExportFormat,
+    kind: 'tasks' | 'files',
+    data: TaskStatsResponse | FileStatsResponse,
+    ctx: ExportContext,
+): Promise<void> {
+    const tables = format === 'json' ? [] : kind === 'tasks' ? taskTables(data as TaskStatsResponse, ctx) : fileTables(data as FileStatsResponse, ctx);
+    await exportTables(format, tables, data, { ...ctx, kind });
 }

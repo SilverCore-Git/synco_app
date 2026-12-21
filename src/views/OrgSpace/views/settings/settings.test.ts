@@ -39,10 +39,13 @@ describe('registre des paramètres', () => {
         expect(membersOnly[0].sections.map(s => s.node.route)).toEqual(['OrgSettingsMembers', 'OrgSettingsInvitations']);
     });
 
-    test('statistiques : portées de stats et module Tâches ou Fichiers', () => {
+    test('statistiques : un groupe, la vue d’ensemble toujours, chaque module selon son activation', () => {
         const statsOnly: SettingsAccessContext = { can: () => false, canSeeStats: true, modules: { todo: true } };
         expect(firstSettingsRoute(statsOnly)).toBe('OrgSettingsStats');
-        expect(firstSettingsRoute({ ...statsOnly, modules: {} })).toBeNull();
+        const nav = settingsNav(statsOnly);
+        expect(nav.map(g => g.group.id)).toEqual(['stats']);
+        expect(nav[0].sections.map(s => s.node.route)).toEqual(['OrgSettingsStats', 'OrgSettingsStatsMessages', 'OrgSettingsStatsTasks']);
+        expect(firstSettingsRoute({ ...statsOnly, canSeeStats: false })).toBeNull();
     });
 });
 
