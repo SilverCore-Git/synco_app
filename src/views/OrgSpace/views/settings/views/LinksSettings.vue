@@ -55,7 +55,7 @@
                             <input id="links-search" v-model="query" type="search" placeholder="Rechercher un fichier"
                                 class="w-full h-9 bg-(--bg) border border-(--border-color) rounded-xl pl-9 pr-3 text-[13px] text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
                         </div>
-                        <SelectMenu v-model="space" :options="spaceOptions" aria-label="Espace" />
+                        <SpacePicker v-model="space" :spaces="openedOrg?.spaces ?? []" />
                         <span v-if="member" class="lk-member">
                             <img :src="member.avatar" alt="" class="w-5 h-5 rounded-full object-cover" />
                             <span class="truncate max-w-36">{{ member.name }}</span>
@@ -143,6 +143,7 @@ import useSettingsItem from '@/composables/useSettingsItem';
 import Popup from '@/components/Popup.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
+import SpacePicker from '@/components/common/SpacePicker.vue';
 import MemberPicker from './components/MemberPicker.vue';
 import ShareLinkRow from './components/ShareLinkRow.vue';
 import { personOf, type DirectoryPerson } from './components/policyMembers';
@@ -183,11 +184,10 @@ const EVENTS: Record<string, { label: string; icon: string }> = {
 
 const tab = ref<Tab>('live');
 const query = ref('');
-const space = ref('');
+const space = ref<string | null>(null);
 const member = ref<DirectoryPerson | null>(null);
 const sort = ref<'expires' | 'created'>('expires');
 const noOne: ReadonlySet<string> = new Set();
-const spaceOptions = computed(() => [{ value: '', label: 'Tous les espaces' }, ...(openedOrg.value?.spaces ?? []).map(s => ({ value: s.id, label: s.name }))]);
 
 // ---------- Données ----------
 

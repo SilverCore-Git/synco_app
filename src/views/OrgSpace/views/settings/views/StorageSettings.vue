@@ -52,12 +52,8 @@
                         </div>
                         <ul class="px-5 pb-3">
                             <li v-for="row in visibleSpaces" :key="row.id" class="space-row">
-                                <span class="space-logo">
-                                    <img v-if="row.logo?.includes('data:')" :src="row.logo" alt="" class="w-full h-full object-cover" />
-                                    <i v-else-if="row.logo" class="bi" :class="row.logo" />
-                                    <i v-else-if="row.id === '__org__'" class="bi bi-building" />
-                                    <span v-else class="text-[10px] font-bold">{{ row.name.substring(0, 2).toUpperCase() }}</span>
-                                </span>
+                                <span v-if="row.id === '__org__'" class="w-7 h-7 rounded-lg grid place-items-center shrink-0 text-[13px] text-(--text2) bg-(--text)/5"><i class="bi bi-building" /></span>
+                                <SpaceLogo v-else :name="row.name" :logo="row.logo" :size="28" />
                                 <span class="flex-1 min-w-0">
                                     <span class="flex items-baseline justify-between gap-3">
                                         <span class="text-[13px] font-medium text-(--text) truncate">{{ row.name }}</span>
@@ -93,7 +89,7 @@
                                 class="w-full h-9 bg-(--bg) border border-(--border-color) rounded-xl pl-9 pr-3 text-[13px] text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
                         </div>
                         <SelectMenu v-model="typeFilter" :options="typeOptions" aria-label="Filtrer par type" />
-                        <SelectMenu v-model="spaceFilter" :options="spaceOptions" aria-label="Filtrer par espace" />
+                        <SpacePicker v-model="spaceFilter" :spaces="openedOrg?.spaces ?? []" :extras="[{ value: '__org__', label: 'Hors espaces', icon: 'bi-building' }]" aria-label="Filtrer par espace" />
                         <SelectMenu v-model="sortOrder" :options="SORTS" align="right" aria-label="Trier" />
                     </div>
 
@@ -155,6 +151,8 @@ import sfetch from '@/assets/utils/sfetch';
 import { useToast } from '@/composables/useToast';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
+import SpacePicker from '@/components/common/SpacePicker.vue';
+import SpaceLogo from '@/components/common/SpaceLogo.vue';
 import { getFileIconFor } from '@/assets/utils/getFileIcon';
 import useSettingsItem from '@/composables/useSettingsItem';
 import type { StoredFile } from '@/types/types';
@@ -222,7 +220,7 @@ const total = ref<number | null>(null);
 
 const searchQuery = ref('');
 const typeFilter = ref('all');
-const spaceFilter = ref('all');
+const spaceFilter = ref<string | null>(null);
 const sortOrder = ref<'date' | 'size-desc' | 'size-asc'>('date');
 
 let generation = 0;
@@ -235,7 +233,7 @@ const fetchPage = async (cursor?: string) => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), sort: sortOrder.value });
     if (cursor) params.set('cursor', cursor);
     if (typeFilter.value !== 'all') params.set('type', typeFilter.value);
-    if (spaceFilter.value !== 'all') params.set('space', spaceFilter.value);
+    if (spaceFilter.value) params.set('space', spaceFilter.value);
     if (searchQuery.value.trim()) params.set('q', searchQuery.value.trim());
     try {
         const res = await sfetch(`/api/orgs/${orgId}/files?${params}`);
@@ -280,11 +278,6 @@ const FILE_TYPES = [
     { value: 'other', label: 'Autres' },
 ];
 const typeOptions = [{ value: 'all', label: 'Tous les types' }, ...FILE_TYPES.map(t => ({ value: t.value, label: t.label }))];
-const spaceOptions = computed(() => [
-    { value: 'all', label: 'Tous les espaces' },
-    { value: '__org__', label: 'Hors espaces' },
-    ...(openedOrg.value?.spaces ?? []).map(sp => ({ value: sp.id, label: sp.name })),
-]);
 const SORTS: Array<{ value: 'date' | 'size-desc' | 'size-asc'; label: string }> = [
     { value: 'date', label: 'Plus récents' },
     { value: 'size-desc', label: 'Plus gros' },
@@ -302,8 +295,8 @@ const getFileType = (mime: string) => {
     return 'other';
 };
 
-const filtered = computed(() => typeFilter.value !== 'all' || spaceFilter.value !== 'all' || !!searchQuery.value.trim());
-const resetFilters = () => { typeFilter.value = 'all'; spaceFilter.value = 'all'; searchQuery.value = ''; };
+const filtered = computed(() => typeFilter.value !== 'all' || !!spaceFilter.value || !!searchQuery.value.trim());
+const resetFilters = () => { typeFilter.value = 'all'; spaceFilter.value = null; searchQuery.value = ''; };
 
 // Repli (ancienne API) : filtres, tri et pagination ici.
 const legacyShown = ref(PAGE_SIZE);
@@ -313,7 +306,7 @@ const legacyFiltered = computed(() => {
         if (q && !f.originalName.toLowerCase().includes(q)) return false;
         if (typeFilter.value !== 'all' && getFileType(f.mimeType) !== typeFilter.value) return false;
         if (spaceFilter.value === '__org__') return !f.workspaceId;
-        if (spaceFilter.value !== 'all') return f.workspaceId === spaceFilter.value;
+        if (spaceFilter.value) return f.workspaceId === spaceFilter.value;
         return true;
     });
     if (sortOrder.value === 'size-asc') return [...result].sort((a, b) => Number(a.size) - Number(b.size));
@@ -392,7 +385,6 @@ const deleteFile = async () => {
 .st-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
 .st-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
 .space-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
-.space-logo { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; font-size: 0.8125rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
 .file-list { max-height: 30rem; overflow-y: auto; overscroll-behavior: contain; }
 .plan-btn { display: inline-flex; align-items: center; gap: 0.375rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 0.8125rem; font-weight: 500; color: var(--text); cursor: pointer; }
 .plan-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
