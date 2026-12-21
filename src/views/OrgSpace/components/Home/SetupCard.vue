@@ -59,7 +59,7 @@ const visible = computed(() => !dismissed.value && canSeeRoute('OrgSettingsSetup
 
 <style scoped>
 .setup-card-enter-active { transition: opacity 260ms ease-out, transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
-.setup-card-leave-active { transition: opacity 180ms ease-in, transform 180ms ease-in; }
+.setup-card-leave-active { transition: opacity 180ms ease-out, transform 180ms ease-out; }
 .setup-card-enter-from { opacity: 0; transform: translateY(10px); }
 .setup-card-leave-to { opacity: 0; transform: scale(0.97); }
 /* Sur l'accueil, hors des paramètres : les transitions CSS ne jouent que si les animations sont permises. */

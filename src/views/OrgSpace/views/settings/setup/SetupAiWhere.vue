@@ -54,7 +54,7 @@ const setConsent = (id: AiProviderId, v: boolean) => { model.value = { ...model.
 .sw-opt { border-radius: 0.875rem; border: 1px solid var(--border-color); background: var(--bg); transition: border-color 150ms, background-color 150ms; }
 /* La clé et l'accord s'ouvrent sous le fournisseur coché. */
 .sw-reveal-enter-active { transition: opacity 200ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-.sw-reveal-leave-active { transition: opacity 120ms ease-in; }
+.sw-reveal-leave-active { transition: opacity 120ms ease-out; }
 .sw-reveal-enter-from { opacity: 0; transform: translateY(-6px); }
 .sw-reveal-leave-to { opacity: 0; }
 .sw-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--bg)); }

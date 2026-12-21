@@ -174,14 +174,14 @@ const onDone = () => { void save('done'); };
 
 /* Liste des parcours ↔ parcours ouvert. */
 .setup-view-enter-active { transition: opacity 220ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
-.setup-view-leave-active { transition: opacity 140ms ease-in, transform 140ms ease-in; }
+.setup-view-leave-active { transition: opacity 140ms ease-out, transform 140ms ease-out; }
 .setup-view-enter-from { opacity: 0; transform: translateY(12px); }
 .setup-view-leave-to { opacity: 0; transform: translateY(-6px); }
 /* Rangées des parcours, en cascade à l'arrivée. */
 .setup-row-enter-active { transition: opacity 260ms ease-out, transform 320ms cubic-bezier(0.22, 1, 0.36, 1); transition-delay: calc(var(--i, 0) * 45ms); }
 .setup-row-enter-from { opacity: 0; transform: translateY(8px); }
 .setup-pop-enter-active { transition: opacity 180ms ease-out, transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1); }
-.setup-pop-leave-active { transition: opacity 120ms ease-in; }
+.setup-pop-leave-active { transition: opacity 120ms ease-out; }
 .setup-pop-enter-from { opacity: 0; transform: scale(0.85); }
 .setup-pop-leave-to { opacity: 0; }
 </style>

@@ -47,7 +47,7 @@ const test = (apiKey: string) => testWebSearchKey(runtimeDeps().api, props.ctx.o
 <style scoped>
 /* Le service et sa clé s'ouvrent quand l'accès web est permis. */
 .sw-reveal-enter-active { transition: opacity 200ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-.sw-reveal-leave-active { transition: opacity 120ms ease-in; }
+.sw-reveal-leave-active { transition: opacity 120ms ease-out; }
 .sw-reveal-enter-from { opacity: 0; transform: translateY(-6px); }
 .sw-reveal-leave-to { opacity: 0; }
 </style>

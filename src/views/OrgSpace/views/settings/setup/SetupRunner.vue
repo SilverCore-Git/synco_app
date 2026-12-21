@@ -256,21 +256,21 @@ const copyLink = async () => {
 /* ---------- Animations (coupées avec les animations : :css="animationsEnabled" et html.settings-motionless) ---------- */
 /* D'une question à l'autre : glissement dans le sens de la navigation. */
 .sr-q-next-enter-active, .sr-q-prev-enter-active { transition: opacity 200ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
-.sr-q-next-leave-active, .sr-q-prev-leave-active { transition: opacity 120ms ease-in, transform 120ms ease-in; }
+.sr-q-next-leave-active, .sr-q-prev-leave-active { transition: opacity 120ms ease-out, transform 120ms ease-out; }
 .sr-q-next-enter-from { opacity: 0; transform: translateX(24px); }
 .sr-q-next-leave-to { opacity: 0; transform: translateX(-16px); }
 .sr-q-prev-enter-from { opacity: 0; transform: translateX(-24px); }
 .sr-q-prev-leave-to { opacity: 0; transform: translateX(16px); }
 /* Question ↔ récapitulatif ↔ résultat. */
 .sr-stage-enter-active { transition: opacity 220ms ease-out, transform 300ms cubic-bezier(0.22, 1, 0.36, 1); }
-.sr-stage-leave-active { transition: opacity 140ms ease-in, transform 140ms ease-in; }
+.sr-stage-leave-active { transition: opacity 140ms ease-out, transform 140ms ease-out; }
 .sr-stage-enter-from { opacity: 0; transform: translateY(14px) scale(0.99); }
 .sr-stage-leave-to { opacity: 0; transform: translateY(-6px); }
 /* Petits textes qui changent, et sous-champs qui s'ouvrent. */
 .sr-fade-enter-active, .sr-fade-leave-active { transition: opacity 160ms ease-out; }
 .sr-fade-enter-from, .sr-fade-leave-to { opacity: 0; }
 .sr-reveal-enter-active { transition: opacity 200ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-.sr-reveal-leave-active { transition: opacity 120ms ease-in; }
+.sr-reveal-leave-active { transition: opacity 120ms ease-out; }
 .sr-reveal-enter-from { opacity: 0; transform: translateY(-6px); }
 .sr-reveal-leave-to { opacity: 0; }
 /* Lignes du récapitulatif et du résultat : en cascade à l'arrivée ; la coche du résultat apparaît avec un léger rebond. */
