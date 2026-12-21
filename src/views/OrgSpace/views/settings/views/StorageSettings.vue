@@ -3,132 +3,132 @@
 
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto max-w-3xl space-y-6">
+            <div class="mx-auto max-w-5xl">
 
                 <div>
                     <h1 class="text-2xl font-bold text-(--text)">Stockage</h1>
-                    <p class="mt-2 text-sm text-(--text2)">La place prise par les fichiers de {{ openedOrg?.name || "l'organisation" }}, et où elle part.</p>
+                    <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
                 </div>
 
-                <!-- ============ Utilisation, puis répartition par espace ============ -->
-                <section data-setting="storage-usage" class="st-card">
-                    <div class="px-5 py-4 space-y-2.5">
-                        <div class="flex items-baseline justify-between gap-4 text-sm">
-                            <p class="text-(--text2)">
-                                <span class="text-xl font-bold text-(--text) tabular-nums">{{ bytes(used) }}</span>
-                                <template v-if="max > 0"> utilisés sur {{ bytes(max) }}</template>
-                                <template v-else> utilisés</template>
-                            </p>
-                            <p v-if="max > 0" class="tabular-nums" :class="full ? 'text-red-500 font-medium' : 'text-(--text2)'">
-                                {{ full ? 'Plein' : `${bytes(Math.max(0, max - used))} libres` }}
-                            </p>
-                        </div>
-                        <div v-if="max > 0" class="h-2 rounded-full bg-(--text)/10 overflow-hidden" role="img" :aria-label="`${bytes(used)} utilisés sur ${bytes(max)}`">
-                            <span class="block h-full" :class="ratio >= 0.9 ? 'bg-red-500' : 'bg-(--primary)'" :style="{ width: `${Math.min(100, ratio * 100)}%` }" />
-                        </div>
-                    </div>
+                <!-- Plein ou presque : ce qui demande d'agir, en tête, avec l'action qui libère de la place. -->
+                <div v-if="max > 0 && ratio >= 0.9" class="mt-6 px-5 py-4 rounded-2xl border border-red-500/40 bg-red-500/10 flex flex-wrap items-center gap-4" role="alert">
+                    <i class="bi bi-hdd-fill text-lg text-red-500" />
+                    <p class="flex-1 min-w-60 text-sm text-(--text)">
+                        <b class="font-semibold">{{ full ? 'Le stockage est plein' : `Plus que ${bytes(Math.max(0, max - used))} libres` }}</b>
+                        <span class="text-(--text2)">{{ full ? " : les nouveaux fichiers sont refusés." : ' : les envois seront refusés une fois plein.' }}</span>
+                    </p>
+                    <button type="button" class="set-btn" @click="showBiggest">Voir les plus gros fichiers</button>
+                </div>
 
-                    <!-- Forfait : boutons en place, sans facturation ni route d'API pour l'instant (comme l'ajout de module). -->
-                    <div data-setting="storage-plan" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-(--border-color)">
-                        <p class="text-[13px] text-(--text2)">
-                            <template v-if="max > 0">Forfait de <b class="font-semibold text-(--text)">{{ bytes(max) }}</b></template>
-                            <template v-else>Forfait sans limite de stockage</template>
-                        </p>
-                        <button v-if="isOwner" type="button" class="plan-btn" title="Bientôt disponible" @click="planSoon">
-                            <i class="bi bi-arrow-left-right" />Changer de forfait
-                        </button>
-                        <span v-else class="plan-lock" title="Seul le propriétaire peut changer le forfait"><i class="bi bi-lock-fill" />Réservé au propriétaire</span>
-                    </div>
+                <div class="mt-6">
 
-                    <div data-setting="storage-spaces" class="border-t border-(--border-color)">
-                        <div class="flex items-center justify-between gap-3 px-5 pt-3.5 pb-1">
-                            <h2 class="text-xs font-semibold text-(--text2)">Par espace</h2>
-                            <div v-if="spaceRows.length > SPACES_FOLDED" class="relative w-48">
-                                <i class="bi bi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-(--text2) text-[11px]" />
-                                <label for="storage-space-search" class="sr-only">Rechercher un espace</label>
-                                <input id="storage-space-search" v-model="spaceSearch" type="search" placeholder="Rechercher un espace"
-                                    class="w-full h-7 bg-(--bg) border border-(--border-color) rounded-lg pl-7 pr-2 text-xs text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
+                    <!-- ============ Utilisation ============ -->
+                    <SettingsSection data-setting="storage-usage" title="Utilisation">
+                        <template #desc>
+                            La place prise par les fichiers, espace par espace. Un espace mène à ses fichiers.
+                            <RouterLink v-if="canSeeRoute('OrgSettingsStatsFiles')" :to="{ name: 'OrgSettingsStatsFiles' }" class="block mt-1.5 font-medium text-(--primary) hover:underline underline-offset-2">Voir l'évolution dans Statistiques</RouterLink>
+                        </template>
+
+                        <div class="set-list">
+                            <div class="px-5 py-5">
+                                <div class="flex flex-wrap items-start justify-between gap-4">
+                                    <div>
+                                        <p class="st-fig">{{ bytes(used) }}<small v-if="max > 0">sur {{ bytes(max) }}</small></p>
+                                        <p class="mt-0.5 text-[13px] text-(--text2) tabular-nums">
+                                            <template v-if="max > 0"><b class="font-semibold" :class="full ? 'text-red-500' : 'text-(--text)'">{{ full ? 'Plein' : bytes(Math.max(0, max - used)) }}</b>{{ full ? '' : ' libres' }}</template>
+                                            <template v-else>Forfait sans limite de stockage</template>
+                                        </p>
+                                    </div>
+                                    <!-- Forfait : bouton en place, sans facturation ni route d'API pour l'instant. -->
+                                    <button v-if="isOwner" data-setting="storage-plan" type="button" class="set-btn" title="Bientôt disponible" @click="planSoon">
+                                        <i class="bi bi-arrow-left-right" />Changer de forfait
+                                    </button>
+                                    <span v-else data-setting="storage-plan" class="set-btn st-lock" :title="`Seul ${orgOwnerName} peut changer le forfait`"><i class="bi bi-lock-fill" />Changer de forfait</span>
+                                </div>
+                                <!-- La barre, découpée par espace dans la couleur de chacun (celle de son logo, sinon un ton du vert). -->
+                                <div v-if="max > 0 || segments.length" class="st-bar" role="img" :aria-label="barLabel">
+                                    <span v-for="seg in segments" :key="seg.id" :style="{ width: `${seg.width}%`, background: seg.color }" :title="`${seg.name} : ${bytes(seg.used)}`" />
+                                </div>
+                            </div>
+
+                            <div data-setting="storage-spaces">
+                                <div v-if="spaceRows.length > SPACES_FOLDED" class="px-5 pt-3">
+                                    <div class="relative max-w-64">
+                                        <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-xs" />
+                                        <label for="storage-space-search" class="sr-only">Rechercher un espace</label>
+                                        <input id="storage-space-search" v-model="spaceSearch" type="search" placeholder="Rechercher un espace" class="st-input pl-8" />
+                                    </div>
+                                </div>
+                                <button v-for="row in visibleSpaces" :key="row.id" type="button" class="st-space" :title="`Voir les fichiers de ${row.name}`" @click="showSpace(row.id)">
+                                    <span v-if="row.id === '__org__'" class="w-7 h-7 rounded grid place-items-center text-[13px] text-(--text2) bg-(--text)/5"><i class="bi bi-building" /></span>
+                                    <SpaceLogo v-else :name="row.name" :logo="row.logo" :size="28" />
+                                    <span class="min-w-0 flex items-center gap-2 text-sm font-medium text-(--text)">
+                                        <span class="st-swatch" :style="{ background: colorOf(row.id) }" />
+                                        <span class="truncate">{{ row.name }}</span>
+                                    </span>
+                                    <span class="text-sm text-(--text) tabular-nums text-right">{{ bytes(row.used) }}</span>
+                                    <span class="text-[13px] text-(--text2) tabular-nums text-right">{{ percent(row.used) }}</span>
+                                    <i class="bi bi-chevron-right text-xs text-(--text2)" />
+                                </button>
+                                <p v-if="!filteredSpaces.length" class="px-5 py-3 text-[13px] text-(--text2)">
+                                    {{ spaceSearch ? 'Aucun espace ne correspond.' : "Aucun espace n'utilise de stockage." }}
+                                </p>
+                                <button v-if="hiddenSpaces > 0" type="button" class="w-full px-5 py-3 text-left text-[13px] text-(--text2) hover:text-(--text) cursor-pointer" @click="showAllSpaces = true">
+                                    Afficher les {{ hiddenSpaces }} autres<template v-if="hiddenSpaces <= 3"> ({{ hiddenNames }})</template>
+                                </button>
                             </div>
                         </div>
-                        <ul class="px-5 pb-3">
-                            <li v-for="row in visibleSpaces" :key="row.id" class="space-row">
-                                <span v-if="row.id === '__org__'" class="w-7 h-7 rounded-lg grid place-items-center shrink-0 text-[13px] text-(--text2) bg-(--text)/5"><i class="bi bi-building" /></span>
-                                <SpaceLogo v-else :name="row.name" :logo="row.logo" :size="28" />
-                                <span class="flex-1 min-w-0">
-                                    <span class="flex items-baseline justify-between gap-3">
-                                        <span class="text-[13px] font-medium text-(--text) truncate">{{ row.name }}</span>
-                                        <span class="text-xs text-(--text2) tabular-nums shrink-0">{{ bytes(row.used) }}</span>
-                                    </span>
-                                    <span class="mt-1.5 block h-[3px] rounded-full bg-(--text)/8 overflow-hidden">
-                                        <span class="block h-full bg-(--primary)/70" :style="{ width: `${share(row.used)}%` }" />
-                                    </span>
-                                </span>
-                            </li>
-                            <li v-if="!filteredSpaces.length" class="py-3 text-[13px] text-(--text2)">
-                                {{ spaceSearch ? 'Aucun espace ne correspond.' : "Aucun espace n'utilise de stockage." }}
-                            </li>
-                        </ul>
-                        <button v-if="hiddenSpaces > 0" type="button" class="w-full px-5 py-2.5 border-t border-(--border-color) text-left text-[13px] text-(--text2) hover:text-(--text) cursor-pointer" @click="showAllSpaces = true">
-                            Afficher les {{ hiddenSpaces }} autres espaces
-                        </button>
-                    </div>
-                </section>
+                    </SettingsSection>
 
-                <!-- ============ Fichiers ============ -->
-                <section data-setting="storage-files" class="st-card">
-                    <header class="st-head">
-                        Fichiers
-                        <span class="text-xs font-normal text-(--text2) tabular-nums">{{ countLabel }}</span>
-                    </header>
+                    <!-- ============ Fichiers ============ -->
+                    <SettingsSection ref="filesSection" data-setting="storage-files" title="Fichiers" desc="Les plus gros d'abord, pour libérer de la place. Supprimé, un fichier l'est pour tout le monde.">
+                        <div class="set-list">
+                            <div class="flex flex-wrap items-center gap-2 px-5 py-3">
+                                <div class="relative flex-1 basis-48">
+                                    <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-sm" />
+                                    <label for="storage-file-search" class="sr-only">Rechercher un fichier</label>
+                                    <input id="storage-file-search" v-model="searchQuery" type="search" placeholder="Rechercher un fichier" class="st-input h-9 pl-9" />
+                                </div>
+                                <SelectMenu v-model="typeFilter" :options="typeOptions" aria-label="Filtrer par type" />
+                                <SpacePicker v-model="spaceFilter" :spaces="openedOrg?.spaces ?? []" :extras="[{ value: '__org__', label: 'Hors espaces', icon: 'bi-building' }]" aria-label="Filtrer par espace" />
+                                <SelectMenu v-model="sortOrder" :options="SORTS" prefix="Trier" align="right" aria-label="Trier" />
+                            </div>
 
-                    <div class="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-(--border-color)">
-                        <div class="relative flex-1 basis-52">
-                            <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-(--text2) text-sm" />
-                            <label for="storage-file-search" class="sr-only">Rechercher un fichier</label>
-                            <input id="storage-file-search" v-model="searchQuery" type="search" placeholder="Rechercher un fichier"
-                                class="w-full h-9 bg-(--bg) border border-(--border-color) rounded-xl pl-9 pr-3 text-[13px] text-(--text) focus:outline-none focus:border-(--primary) placeholder:text-(--text2)" />
+                            <p v-if="countLabel" class="px-5 py-2 text-xs text-(--text2) tabular-nums">{{ countLabel }}</p>
+                            <p v-if="loadingFiles && !files.length" class="px-5 py-6 text-sm text-(--text2)">Chargement des fichiers…</p>
+                            <p v-else-if="loadFailed && !files.length" class="px-5 py-6 text-sm text-(--text2)">
+                                La liste des fichiers n'a pas pu être chargée.
+                                <button type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="reload">Réessayer</button>
+                            </p>
+                            <p v-else-if="!shownFiles.length && !hasMore" class="px-5 py-6 text-sm text-(--text2)">
+                                {{ filtered ? 'Aucun fichier ne correspond.' : "Aucun fichier dans l'organisation." }}
+                                <button v-if="filtered" type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="resetFilters">Tout afficher</button>
+                            </p>
+
+                            <!-- Hauteur bornée ; la suite se charge à l'approche du bas, sans attente visible. -->
+                            <ul v-show="shownFiles.length || hasMore" ref="listEl" class="file-list">
+                                <li v-for="file in shownFiles" :key="file.id" class="file-row">
+                                    <i class="bi text-lg text-center" :class="[getFileIconFor(file.originalName, file.mimeType).icon, getFileIconFor(file.originalName, file.mimeType).color]" />
+                                    <span class="min-w-0">
+                                        <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span><DevId :id="file.id" /></span>
+                                        <span class="set-sub">
+                                            {{ file.place === 'dm' ? 'Message privé' : getSpaceName(file.workspaceId) }} · {{ formatDate(file.createdAt) }}<template v-if="ownerName(file)"> · {{ ownerName(file) }}</template>
+                                        </span>
+                                    </span>
+                                    <span class="text-sm text-(--text) tabular-nums text-right">{{ bytes(Number(file.size)) }}</span>
+                                    <span v-if="deleteLock(file)" class="w-8 h-8 grid place-items-center text-xs text-(--text2)" :title="deleteLock(file)">
+                                        <i class="bi bi-lock-fill" /><span class="sr-only">{{ deleteLock(file) }}</span>
+                                    </span>
+                                    <button v-else type="button" class="del-btn" :aria-label="`Supprimer ${file.originalName}`" title="Supprimer ce fichier" @click="fileToDelete = file">
+                                        <i class="bi bi-trash" />
+                                    </button>
+                                </li>
+                                <li ref="sentinel" aria-hidden="true" class="h-px" />
+                            </ul>
                         </div>
-                        <SelectMenu v-model="typeFilter" :options="typeOptions" aria-label="Filtrer par type" />
-                        <SpacePicker v-model="spaceFilter" :spaces="openedOrg?.spaces ?? []" :extras="[{ value: '__org__', label: 'Hors espaces', icon: 'bi-building' }]" aria-label="Filtrer par espace" />
-                        <SelectMenu v-model="sortOrder" :options="SORTS" align="right" aria-label="Trier" />
-                    </div>
+                    </SettingsSection>
 
-                    <p v-if="loadingFiles && !files.length" class="px-5 py-8 text-center text-sm text-(--text2)">Chargement des fichiers…</p>
-                    <p v-else-if="loadFailed && !files.length" class="px-5 py-8 text-center text-sm text-(--text2)">
-                        La liste des fichiers n'a pas pu être chargée.
-                        <button type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="reload">Réessayer</button>
-                    </p>
-                    <p v-else-if="!shownFiles.length && !hasMore" class="px-5 py-8 text-center text-sm text-(--text2)">
-                        {{ filtered ? 'Aucun fichier ne correspond.' : "Aucun fichier dans l'organisation." }}
-                        <button v-if="filtered" type="button" class="ml-1 underline underline-offset-2 cursor-pointer" @click="resetFilters">Tout afficher</button>
-                    </p>
-
-                    <!-- Hauteur bornée ; la suite se charge à l'approche du bas, sans attente visible. -->
-                    <ul v-show="shownFiles.length || hasMore" ref="listEl" class="file-list">
-                        <li v-for="file in shownFiles" :key="file.id" class="file-row">
-                            <span class="w-9 h-9 rounded-[10px] bg-(--bg) border border-(--border-color) flex items-center justify-center text-(--text2) shrink-0">
-                                <i class="bi" :class="[getFileIconFor(file.originalName, file.mimeType).icon, getFileIconFor(file.originalName, file.mimeType).color]" />
-                            </span>
-                            <span class="flex-1 min-w-0">
-                                <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span><DevId :id="file.id" /></span>
-                                <span class="block mt-0.5 text-xs text-(--text2) truncate">
-                                    {{ getSpaceName(file.workspaceId) }} · {{ formatDate(file.createdAt) }}<template v-if="ownerName(file)"> · {{ ownerName(file) }}</template>
-                                </span>
-                            </span>
-                            <span class="text-[13px] text-(--text) tabular-nums shrink-0">{{ bytes(Number(file.size)) }}</span>
-                            <span class="w-8 shrink-0 flex justify-end">
-                                <span v-if="deleteLock(file)" class="w-8 h-8 grid place-items-center text-xs text-(--text2) opacity-70" :title="deleteLock(file)">
-                                    <i class="bi bi-lock-fill" /><span class="sr-only">{{ deleteLock(file) }}</span>
-                                </span>
-                                <button v-else type="button" class="del-btn" :aria-label="`Supprimer ${file.originalName}`" title="Supprimer ce fichier" @click="fileToDelete = file">
-                                    <i class="bi bi-trash" />
-                                </button>
-                            </span>
-                        </li>
-                        <li ref="sentinel" aria-hidden="true" class="h-px" />
-                    </ul>
-                </section>
-
+                </div>
             </div>
         </main>
 
@@ -157,6 +157,9 @@ import SpaceLogo from '@/components/common/SpaceLogo.vue';
 import { getFileIconFor } from '@/assets/utils/getFileIcon';
 import useSettingsItem from '@/composables/useSettingsItem';
 import type { StoredFile } from '@/types/types';
+import SettingsSection from './components/SettingsSection.vue';
+import useSpaceColors from '@/composables/useSpaceColors';
+import { useSettingsNav } from '@/composables/useSettingsAccess';
 
 /** `place` : où vit le fichier (synco_api 3760139) ; absent d'une API antérieure, la corbeille reste alors proposée. */
 type OrgFile = StoredFile & { place?: 'dm' | 'message' | 'file' };
@@ -164,7 +167,7 @@ type OrgFile = StoredFile & { place?: 'dm' | 'message' | 'file' };
 const toast = useToast();
 const fmt = (n: number) => n.toLocaleString('fr-FR');
 const PAGE_SIZE = 50;
-const SPACES_FOLDED = 5;
+const SPACES_FOLDED = 4;
 // Même règle que $p (main.ts), utilisée hors gabarit.
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 const $p = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase() : name);
@@ -206,8 +209,46 @@ const filteredSpaces = computed(() => {
 });
 const visibleSpaces = computed(() => (showAllSpaces.value || spaceSearch.value.trim() ? filteredSpaces.value : filteredSpaces.value.slice(0, SPACES_FOLDED)));
 const hiddenSpaces = computed(() => filteredSpaces.value.length - visibleSpaces.value.length);
-const biggestSpace = computed(() => Math.max(1, ...spaceRows.value.map(r => r.used)));
-const share = (n: number) => Math.round((n / biggestSpace.value) * 100);
+const hiddenNames = computed(() => filteredSpaces.value.slice(visibleSpaces.value.length).map(r => r.name).join(', '));
+const percent = (n: number) => `${used.value > 0 ? Math.round((n / used.value) * 100) : 0} %`;
+
+// Couleur de chaque espace : celle de son logo (image, comme dans la SpaceBar), sinon un ton du vert de Synco, du plus
+// foncé au plus clair dans l'ordre des espaces sans couleur propre. Chaque espace a son segment dans la barre.
+const PRIMARY_STEPS = [100, 72, 52, 36, 24];
+const spaceColors = useSpaceColors(computed(() => (openedOrg.value?.spaces ?? []).map(s => ({ id: s.id, logo: s.logo as string | null }))));
+const colorTable = computed(() => {
+    const table: Record<string, string> = {};
+    let step = 0;
+    for (const row of spaceRows.value) {
+        table[row.id] = spaceColors.value[row.id] ?? `color-mix(in srgb, var(--primary) ${PRIMARY_STEPS[step++ % PRIMARY_STEPS.length]}%, transparent)`;
+    }
+    return table;
+});
+const colorOf = (id: string) => colorTable.value[id] ?? 'var(--primary)';
+const segments = computed(() => {
+    const scale = max.value > 0 ? max.value : Math.max(1, used.value);
+    return spaceRows.value.map(r => ({ id: r.id, name: r.name, used: r.used, width: Math.min(100, (r.used / scale) * 100), color: colorOf(r.id) }));
+});
+const barLabel = computed(() => `${bytes(used.value)}${max.value > 0 ? ` utilisés sur ${bytes(max.value)}` : ' utilisés'} : ${segments.value.map(s => `${s.name} ${bytes(s.used)}`).join(', ')}`);
+
+const headline = computed(() => {
+    const top = spaceRows.value[0];
+    const base = max.value > 0 ? `${bytes(used.value)} utilisés sur ${bytes(max.value)}` : `${bytes(used.value)} utilisés, sans limite de stockage`;
+    if (!top || used.value <= 0) return `${base}.`;
+    return `${base} ; ${top.name} en prend ${percent(top.used)}.`;
+});
+const orgOwnerName = computed(() => {
+    const id = openedOrg.value?.ownerId;
+    const name = openedOrg.value?.members?.find(m => m.userId === id)?.user?.name;
+    return name ? $p(name) : 'le propriétaire';
+});
+
+// Navigation : un espace mène à ses fichiers, l'alerte aux plus gros.
+const { canSeeRoute } = useSettingsNav(computed(() => openedOrg.value?.id));
+const filesSection = ref<{ $el: HTMLElement } | null>(null);
+const scrollToFiles = () => { void nextTick(() => filesSection.value?.$el?.scrollIntoView({ block: 'start', behavior: 'smooth' })); };
+const showSpace = (id: string) => { spaceFilter.value = id; scrollToFiles(); };
+const showBiggest = () => { sortOrder.value = 'size-desc'; scrollToFiles(); };
 
 // ---------- Fichiers ----------
 
@@ -222,7 +263,8 @@ const total = ref<number | null>(null);
 const searchQuery = ref('');
 const typeFilter = ref('all');
 const spaceFilter = ref<string | null>(null);
-const sortOrder = ref<'date' | 'size-desc' | 'size-asc'>('date');
+// Les plus gros d'abord : la page sert à libérer de la place.
+const sortOrder = ref<'date' | 'size-desc' | 'size-asc'>('size-desc');
 
 let generation = 0;
 const fetchPage = async (cursor?: string) => {
@@ -382,16 +424,19 @@ const deleteFile = async () => {
 </script>
 
 <style scoped>
-/* Même surface que les autres cartes des paramètres (dash-card de l'accueil). */
-.st-card { border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); }
-.st-head { min-height: 3rem; padding: 0 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border-color); font-size: 0.875rem; font-weight: 600; }
-.space-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
+.st-fig { font-size: 1.875rem; font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; line-height: 1.2; }
+.st-fig small { margin-left: 0.375rem; font-size: 0.875rem; color: var(--text2); letter-spacing: 0; }
+.st-lock { cursor: default; color: var(--text2); }
+.st-bar { display: flex; gap: 2px; height: 0.75rem; margin-top: 0.875rem; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.st-bar > span { display: block; height: 100%; min-width: 2px; }
+.st-swatch { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 2px; }
+.st-space { width: 100%; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto 3.5rem 1rem; align-items: center; gap: 0.75rem; min-height: 2.75rem; padding: 0.375rem 1.25rem; text-align: left; cursor: pointer; transition: background-color 150ms; }
+.st-space:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.st-input { width: 100%; height: 2rem; padding-right: 0.75rem; border-radius: 0.75rem; border: 1px solid var(--border-color); background: var(--bg); font-size: 0.8125rem; color: var(--text); outline: none; }
+.st-input:focus { border-color: var(--primary); }
+.st-input::placeholder { color: var(--text2); }
 .file-list { max-height: 30rem; overflow-y: auto; overscroll-behavior: contain; }
-.plan-btn { display: inline-flex; align-items: center; gap: 0.375rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 0.8125rem; font-weight: 500; color: var(--text); cursor: pointer; }
-.plan-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.plan-lock { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.625rem; padding: 0 0.625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 500; color: var(--text2); border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); }
-.file-row { display: flex; align-items: center; gap: 0.875rem; min-height: 3.75rem; padding: 0.625rem 1.25rem; }
-.file-row + .file-row { border-top: 1px solid var(--border-color); }
+.file-row { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto 2rem; align-items: center; gap: 0.875rem; min-height: 3.75rem; padding: 0.5rem 1rem 0.5rem 1.25rem; border-top: 1px solid var(--border-color); }
 .del-btn { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; transition: color 150ms, background-color 150ms; }
 .del-btn:hover { color: #ef4444; background: rgb(239 68 68 / 0.1); }
 </style>
