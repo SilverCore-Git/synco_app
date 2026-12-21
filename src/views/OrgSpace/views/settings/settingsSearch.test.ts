@@ -30,8 +30,9 @@ describe('searchSettings', () => {
     test('le libellé passe avant les mots-clés, le réglage avant sa page', () => {
         // « Logo » : libellé du réglage ; la page Paramètres généraux ne correspond pas.
         expect(ids('logo')[0]).toBe('general-logo');
-        // « Webhooks » : seule la page existe.
-        expect(ids('webhook')[0]).toBe('OrgSettingsWebhooks');
+        // « Webhooks » : la liste (un réglage) passe avant sa page.
+        expect(ids('webhook')[0]).toBe('webhooks-list');
+        expect(ids('webhook')).toContain('OrgSettingsWebhooks');
         // « Stockage » : les réglages dont le libellé commence par le mot passent avant la page.
         expect(ids('stockage')[0]).toBe('storage-usage');
     });

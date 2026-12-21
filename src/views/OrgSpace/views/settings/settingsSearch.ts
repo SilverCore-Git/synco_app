@@ -86,6 +86,10 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'storage-files', label: 'Fichiers stockés', route: 'OrgSettingsStorage', keywords: ['supprimer des fichiers', 'nettoyer', 'libérer'] },
     { id: 'links-list', label: 'Liens de partage de l’organisation', route: 'OrgSettingsLinks', keywords: ['révoquer un lien', 'lien public', 'mot de passe', 'téléchargement', 'journal', 'prolonger', 'suspendu'] },
 
+    // Intégrations › Webhooks
+    { id: 'webhooks-list', label: 'Webhooks de l’organisation', route: 'OrgSettingsWebhooks', keywords: ['intégration', 'github', 'grafana', 'adresse', 'url', 'signature', 'secret', 'refusé', 'pause', 'tester'] },
+    { id: 'webhooks-create', label: 'Créer un webhook', route: 'OrgSettingsWebhooks', keywords: ['nouveau webhook', 'brancher un outil', 'poster dans un salon'] },
+
     // Synco AI › Fournisseurs
     { id: 'ai-providers', label: 'Fournisseurs activés et à activer', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway', 'clé api', 'cloud', 'consommation', 'compte', 'limites'] },
     ...AI_PROVIDERS.map(p => ({
