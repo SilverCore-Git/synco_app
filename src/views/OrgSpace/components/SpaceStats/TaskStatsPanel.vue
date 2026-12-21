@@ -321,7 +321,7 @@ const spaceRows = computed(() => {
     const names = new Map(props.data.spacesMeta.map(s => [s.id, s.name]));
     return props.data.spaces.filter(s => s.total > 0).slice(0, 12).map(s => ({
         key: s.spaceId ?? 'none',
-        label: s.spaceId ? names.get(s.spaceId) ?? 'Space supprimé' : 'Hors space (Général)',
+        label: s.spaceId ? names.get(s.spaceId) ?? 'Space supprimé' : 'Perso (hors space)',
         value: s.total,
         extra: `${s.open} ouv.${s.overdue ? ` · ${s.overdue} en retard` : ''}`,
     }));
