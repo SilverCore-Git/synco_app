@@ -22,8 +22,12 @@ import type { Permission } from '@/config/permissions.config';
 /** Modules d'organisation (activeModules) dont une page peut dépendre. */
 type SettingsModule = 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard';
 
-/** 'stats' : accès calculé à part, ORG_STATS ou SPACE_STATS sur un space (voir useSettingsAccess). */
-type SettingsPermission = Permission | 'stats';
+/** 'stats' : accès calculé à part, ORG_STATS ou SPACE_STATS sur un space (voir useSettingsAccess).
+ *  'setup' : la configuration guidée, ouverte à qui a l'un des droits de ses parcours (SETUP_PERMISSIONS). */
+type SettingsPermission = Permission | 'stats' | 'setup';
+
+/** Droits qui ouvrent la configuration guidée : ceux que ses questions règlent (setup/setupModel.ts). */
+const SETUP_PERMISSIONS: Permission[] = ['ORG_GENERAL', 'ORG_MEMBERS', 'ORG_ROLES', 'ORG_STORAGE', 'ORG_AI'];
 
 type LazyComponent = () => Promise<Component | { default: Component }>;
 
@@ -70,6 +74,11 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
         name: 'Organisation',
         permission: 'ORG_GENERAL',
         sections: [
+            {
+                route: 'OrgSettingsSetup', path: 'setup', name: 'Configuration', icon: 'bi-signpost-2',
+                component: () => import('./views/SetupSettings.vue'), permission: 'setup',
+                keywords: ['configurer', 'onboarding', 'premiers pas', 'questions', 'parcours', 'assistant', 'démarrer'],
+            },
             {
                 route: 'OrgSettingsProfile', path: 'profile', name: 'Profil', icon: 'bi-building',
                 component: GeneralSettings,
@@ -282,7 +291,9 @@ interface SettingsAccessContext {
 /** Une page est visible si le membre a sa permission et qu'un de ses modules est actif ; une section sans composant,
  *  si l'une de ses sous-sections l'est. */
 function isSettingsNodeVisible(node: SettingsNode, ctx: SettingsAccessContext, nodes = SETTINGS_NODES): boolean {
-    const allowed = node.permission === 'stats' ? ctx.canSeeStats : ctx.can(node.permission);
+    const allowed = node.permission === 'stats' ? ctx.canSeeStats
+        : node.permission === 'setup' ? SETUP_PERMISSIONS.some(p => ctx.can(p))
+            : ctx.can(node.permission);
     if (!allowed) return false;
     if (node.modules.length && !node.modules.some(m => ctx.modules[m])) return false;
     if (!node.sub && !node.def.component) return childrenOf(node, nodes).some(c => isSettingsNodeVisible(c, ctx, nodes));

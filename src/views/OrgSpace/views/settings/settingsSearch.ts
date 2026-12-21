@@ -55,7 +55,8 @@ const POLICY_PAGE: Record<string, string> = {
 };
 
 const settingEntries: SettingsSearchEntry[] = [
-    // Organisation › Profil et Modules
+    // Organisation › Configuration, Profil et Modules
+    { id: 'setup-parcours', label: 'Configuration guidée, parcours par module', route: 'OrgSettingsSetup', keywords: ['configurer les tâches', 'configurer les fichiers', 'configurer synco ai', 'questions', 'onboarding'] },
     { id: 'general-logo', label: "Logo de l'organisation", route: 'OrgSettingsProfile', keywords: ['image', 'avatar', 'photo', 'icône'] },
     { id: 'general-name', label: "Nom de l'organisation", route: 'OrgSettingsProfile', keywords: ['renommer', 'titre'] },
     { id: 'general-modules', label: 'Modules & fonctionnalités', route: 'OrgSettingsModules', keywords: ['activer', 'désactiver', 'options', 'retirer', 'rendre', 'résilier', 'forfait', 'offre'] },

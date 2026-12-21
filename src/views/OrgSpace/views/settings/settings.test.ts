@@ -35,8 +35,10 @@ describe('registre des paramètres', () => {
         const noAi = settingsNav({ ...everything, modules: { ...everything.modules, ai: false } });
         expect(noAi.map(g => g.group.id)).not.toContain('ai');
         const membersOnly = settingsNav({ ...everything, can: p => p === 'ORG_MEMBERS', canSeeStats: false });
-        expect(membersOnly.map(g => g.group.id)).toEqual(['people']);
-        expect(membersOnly[0].sections.map(s => s.node.route)).toEqual(['OrgSettingsMembers', 'OrgSettingsInvitations']);
+        // La configuration guidée s'ouvre à qui a l'un des droits de ses parcours (ici, la question des invitations).
+        expect(membersOnly.map(g => g.group.id)).toEqual(['organization', 'people']);
+        expect(membersOnly[0].sections.map(s => s.node.route)).toEqual(['OrgSettingsSetup']);
+        expect(membersOnly[1].sections.map(s => s.node.route)).toEqual(['OrgSettingsMembers', 'OrgSettingsInvitations']);
     });
 
     test('statistiques : un groupe, la vue d’ensemble toujours, chaque module selon son activation', () => {
