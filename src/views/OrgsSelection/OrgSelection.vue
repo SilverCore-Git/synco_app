@@ -8,6 +8,7 @@ import sfetch from '@/assets/utils/sfetch';
 import Popup from '@/components/Popup.vue';
 import IconSelector from '@/components/common/IconSelector.vue';
 import { useToast } from '@/composables/useToast';
+import { useRouter } from 'vue-router';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import DropDown from '@/components/DropDown.vue';
@@ -47,6 +48,8 @@ const filteredOrganizations = computed(() => {
     );
 });
 
+const router = useRouter();
+
 const createNewOrg = async () => {
 
     showCreateNewOrg.value = false;
@@ -62,7 +65,9 @@ const createNewOrg = async () => {
     {
         const org = await res.json();
         organizations.value.push(org);
-        toast.show('Organisation créer avec succès.', 'success');
+        toast.show('Organisation créée.', 'success');
+        // Première étape : le parcours Général de la configuration guidée (Paramètres › Configuration).
+        if (org?.id) void router.push({ name: 'OrgSettingsSetup', params: { orgId: org.id }, query: { p: 'general' } });
     }
     else
     {

@@ -39,7 +39,11 @@
                                         <RouterLink v-if="canSeeRoute(m.stats)" :to="{ name: m.stats }" class="dropdown-item-style gap-2.5">
                                             <i class="bi bi-bar-chart-line text-(--text2)" />Statistiques
                                         </RouterLink>
-                                        <div v-if="(m.link && canSeeRoute(m.link.route)) || canSeeRoute(m.stats)" class="h-px bg-(--border-color) my-1 mx-1" />
+                                        <!-- Le parcours de la configuration guidée de ce module, s'il en a un. -->
+                                        <RouterLink v-if="parcoursOf(m.key) && canSeeRoute('OrgSettingsSetup')" :to="{ name: 'OrgSettingsSetup', query: { p: m.key } }" class="dropdown-item-style gap-2.5">
+                                            <i class="bi bi-signpost-2 text-(--text2)" />Configurer…
+                                        </RouterLink>
+                                        <div v-if="(m.link && canSeeRoute(m.link.route)) || canSeeRoute(m.stats) || (parcoursOf(m.key) && canSeeRoute('OrgSettingsSetup'))" class="h-px bg-(--border-color) my-1 mx-1" />
                                         <button
                                             type="button"
                                             class="dropdown-item-style gap-2.5"
@@ -130,6 +134,7 @@ import { openedOrg, organizations, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import type { Org } from '@/types/types';
 import { formatBytes } from '../../../components/SpaceStats/statsFormat';
+import { parcoursOf } from '../setup/setupModel';
 import { ORG_MODULES as MODULES, type OrgModuleDef as ModuleDef, type OrgModuleKey as ModuleKey } from '../orgModules';
 
 const toast = useToast();

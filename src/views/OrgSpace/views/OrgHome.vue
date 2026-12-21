@@ -67,6 +67,8 @@
                  laisse la suivante remonter au lieu de laisser un trou de rangée. -->
             <div class="home-cols" :style="hoursHeight ? { '--hours-h': `${hoursHeight}px` } : undefined">
                 <div class="home-col home-col-main">
+                    <!-- Configuration guidée, pour qui peut configurer, tant qu'un parcours reste à faire. -->
+                    <SetupCard class="order-0" />
                     <NotificationsCard ref="notificationsCard" class="order-1 notifications-card" />
                     <TodosCard v-if="todoEnabled" ref="todosCard" :key="tasksKey" class="order-3" />
                 </div>
@@ -90,6 +92,7 @@
 
 <script lang="ts" setup>
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
+import SetupCard from '@/views/OrgSpace/components/Home/SetupCard.vue';
 import { computed, getCurrentInstance, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { user, openedOrg, todoEnabled, agendaEnabled, aiEnabled, whiteboardEnabled, userCardHeight } from '@/assets/var';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
