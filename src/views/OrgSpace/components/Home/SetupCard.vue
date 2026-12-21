@@ -22,7 +22,7 @@
                 <span v-for="p in parcours" :key="p.id" :class="`setup-seg-${stateOf(p.id)}`"></span>
             </div>
 
-            <ul class="dash-card-body">
+            <ul class="dash-card-body setup-grid">
                 <li v-for="p in remaining" :key="p.id">
                     <RouterLink :to="{ name: 'OrgSettingsSetup', params: { orgId: openedOrg?.id }, query: { p: p.id } }" class="setup-row">
                         <i class="bi text-(--text2) text-center" :class="p.icon"></i>
@@ -77,6 +77,8 @@ const visible = computed(() => !dismissed.value && canSeeRoute('OrgSettingsSetup
 .dash-card { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg2); overflow: hidden; min-width: 0; }
 .dash-card-header { min-height: 3rem; padding: 0 0.75rem 0 1rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; border-bottom: 1px solid var(--border-color); }
 .dash-card-body { padding: 0.5rem; }
+/* Sur toute la largeur de l'accueil : les parcours côte à côte, en colonnes égales ; empilés sur un écran étroit. */
+.setup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.25rem; }
 
 .setup-close { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; display: grid; place-items: center; font-size: 0.75rem; color: var(--text2); cursor: pointer; }
 .setup-close:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }

@@ -63,12 +63,13 @@
                 />
             </section>
 
+            <!-- Configuration guidée, sur toute la largeur, pour qui peut configurer, tant qu'un parcours reste à faire. -->
+            <SetupCard />
+
             <!-- Deux colonnes indépendantes : une carte courte (rien à répondre)
                  laisse la suivante remonter au lieu de laisser un trou de rangée. -->
             <div class="home-cols" :style="hoursHeight ? { '--hours-h': `${hoursHeight}px` } : undefined">
                 <div class="home-col home-col-main">
-                    <!-- Configuration guidée, pour qui peut configurer, tant qu'un parcours reste à faire. -->
-                    <SetupCard class="order-0" />
                     <NotificationsCard ref="notificationsCard" class="order-1 notifications-card" />
                     <TodosCard v-if="todoEnabled" ref="todosCard" :key="tasksKey" class="order-3" />
                 </div>
