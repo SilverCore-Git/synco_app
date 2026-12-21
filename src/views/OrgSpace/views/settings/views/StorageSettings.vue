@@ -34,7 +34,7 @@
                             <template v-if="max > 0">Forfait de <b class="font-semibold text-(--text)">{{ bytes(max) }}</b></template>
                             <template v-else>Forfait sans limite de stockage</template>
                         </p>
-                        <button v-if="isOwner" type="button" class="default-primary flex items-center justify-center gap-2 whitespace-nowrap" title="Bientôt disponible" @click="planSoon">
+                        <button v-if="isOwner" type="button" class="plan-btn" title="Bientôt disponible" @click="planSoon">
                             <i class="bi bi-arrow-left-right" />Changer de forfait
                         </button>
                         <span v-else class="plan-lock" title="Seul le propriétaire peut changer le forfait"><i class="bi bi-lock-fill" />Réservé au propriétaire</span>
@@ -394,6 +394,8 @@ const deleteFile = async () => {
 .space-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
 .space-logo { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; font-size: 0.8125rem; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); }
 .file-list { max-height: 30rem; overflow-y: auto; overscroll-behavior: contain; }
+.plan-btn { display: inline-flex; align-items: center; gap: 0.375rem; height: 2rem; padding: 0 0.75rem; border-radius: 0.625rem; border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 0.8125rem; font-weight: 500; color: var(--text); cursor: pointer; }
+.plan-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .plan-lock { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.625rem; padding: 0 0.625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 500; color: var(--text2); border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); }
 .file-row { display: flex; align-items: center; gap: 0.875rem; min-height: 3.75rem; padding: 0.625rem 1.25rem; }
 .file-row + .file-row { border-top: 1px solid var(--border-color); }
