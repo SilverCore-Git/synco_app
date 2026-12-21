@@ -111,7 +111,7 @@
                     <ul v-show="shownFiles.length || hasMore" ref="listEl" class="file-list">
                         <li v-for="file in shownFiles" :key="file.id" class="file-row">
                             <span class="w-9 h-9 rounded-[10px] bg-(--bg) border border-(--border-color) flex items-center justify-center text-(--text2) shrink-0">
-                                <i class="bi" :class="getFileIcon(file.mimeType)" />
+                                <i class="bi" :class="[getFileIconFor(file.originalName, file.mimeType).icon, getFileIconFor(file.originalName, file.mimeType).color]" />
                             </span>
                             <span class="flex-1 min-w-0">
                                 <span class="block text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span>
@@ -155,6 +155,7 @@ import sfetch from '@/assets/utils/sfetch';
 import { useToast } from '@/composables/useToast';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
+import { getFileIconFor } from '@/assets/utils/getFileIcon';
 import useSettingsItem from '@/composables/useSettingsItem';
 import type { StoredFile } from '@/types/types';
 
@@ -270,13 +271,13 @@ watch(searchQuery, () => {
 });
 
 const FILE_TYPES = [
-    { value: 'image', label: 'Images', icon: 'bi-file-image' },
-    { value: 'video', label: 'Vidéos', icon: 'bi-file-play' },
-    { value: 'audio', label: 'Audio', icon: 'bi-file-music' },
-    { value: 'pdf', label: 'PDF', icon: 'bi-file-pdf' },
-    { value: 'archive', label: 'Archives', icon: 'bi-file-zip' },
-    { value: 'text', label: 'Texte', icon: 'bi-file-text' },
-    { value: 'other', label: 'Autres', icon: 'bi-file-earmark' },
+    { value: 'image', label: 'Images' },
+    { value: 'video', label: 'Vidéos' },
+    { value: 'audio', label: 'Audio' },
+    { value: 'pdf', label: 'PDF' },
+    { value: 'archive', label: 'Archives' },
+    { value: 'text', label: 'Texte' },
+    { value: 'other', label: 'Autres' },
 ];
 const typeOptions = [{ value: 'all', label: 'Tous les types' }, ...FILE_TYPES.map(t => ({ value: t.value, label: t.label }))];
 const spaceOptions = computed(() => [
@@ -300,7 +301,6 @@ const getFileType = (mime: string) => {
     if (mime.startsWith('text/') || mime.includes('json') || mime.includes('xml')) return 'text';
     return 'other';
 };
-const getFileIcon = (mime: string) => FILE_TYPES.find(t => t.value === getFileType(mime))?.icon ?? 'bi-file-earmark';
 
 const filtered = computed(() => typeFilter.value !== 'all' || spaceFilter.value !== 'all' || !!searchQuery.value.trim());
 const resetFilters = () => { typeFilter.value = 'all'; spaceFilter.value = 'all'; searchQuery.value = ''; };

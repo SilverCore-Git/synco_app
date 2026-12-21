@@ -3,7 +3,7 @@
         <div class="lk-grid">
             <!-- Fichier : type, nom, auteur, espace -->
             <div class="flex items-center gap-3 min-w-0">
-                <span class="lk-fi" :class="fileKind.tone" :title="fileKind.label"><i class="bi" :class="fileKind.icon" /></span>
+                <span class="lk-fi" :title="fileKind.label"><i class="bi" :class="[fileKind.icon, fileKind.color]" /></span>
                 <div class="min-w-0">
                     <p class="text-sm font-semibold text-(--text) truncate">{{ link.targetName ?? (link.folderId ? 'Dossier d\'un espace fermé' : 'Fichier d\'un espace fermé') }}</p>
                     <p class="mt-0.5 flex items-center gap-1.5 text-xs text-(--text2) min-w-0">
@@ -142,6 +142,7 @@ import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { formatRelativeTime } from '@/assets/utils/relativeTime';
 import useMotion from '@/composables/useMotion';
 import RecipientPicker from '@/components/shareLinks/RecipientPicker.vue';
+import { getFileIconFor } from '@/assets/utils/getFileIcon';
 import type { RecipientCandidate, ShareLinkMode, ShareLinkSummary } from '@/services/shareLinks/api';
 
 const props = defineProps<{ link: ShareLinkSummary; orgId: string; menuOpen: boolean; menuUp: boolean; recipientsOpen: boolean; busy: boolean }>();
@@ -178,18 +179,13 @@ const spaceName = computed(() => openedOrg.value?.spaces?.find(s => s.id === pro
 const canCopy = computed(() => props.link.mode === 'USERS' || !!props.link.wrappedSecret);
 const soon = computed(() => new Date(props.link.expiresAt).getTime() - Date.now() < 48 * 3600_000);
 
-/** Type du fichier d'après son nom ; un nom illisible (espace fermé) prend le cadenas. */
+/** Icône et couleur du fichier : getFileIconFor, comme partout dans l'app ; un nom illisible (espace fermé) prend le cadenas. */
 const fileKind = computed(() => {
+    // Dossier : même icône et même couleur par défaut que FolderCard (jaune).
+    if (props.link.folderId) return { icon: 'bi-folder-fill', color: 'text-yellow-500', label: 'Dossier' };
     const name = props.link.targetName;
-    if (props.link.folderId) return { icon: 'bi-folder-fill', tone: 'lk-fi-dir', label: 'Dossier' };
-    if (!name) return { icon: 'bi-lock-fill', tone: '', label: 'Espace dont vous n\'êtes pas membre' };
-    const ext = name.split('.').pop()?.toLowerCase() ?? '';
-    if (ext === 'pdf') return { icon: 'bi-file-earmark-pdf', tone: 'lk-fi-pdf', label: 'PDF' };
-    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'svg'].includes(ext)) return { icon: 'bi-file-earmark-image', tone: 'lk-fi-img', label: 'Image' };
-    if (['xls', 'xlsx', 'csv', 'ods'].includes(ext)) return { icon: 'bi-file-earmark-spreadsheet', tone: 'lk-fi-xls', label: 'Tableur' };
-    if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return { icon: 'bi-file-earmark-zip', tone: '', label: 'Archive' };
-    if (['mp4', 'mov', 'webm', 'mkv'].includes(ext)) return { icon: 'bi-file-earmark-play', tone: 'lk-fi-img', label: 'Vidéo' };
-    return { icon: 'bi-file-earmark', tone: '', label: 'Fichier' };
+    if (!name) return { icon: 'bi-lock-fill', color: 'text-(--text2)', label: 'Espace dont vous n\'êtes pas membre' };
+    return { ...getFileIconFor(name), label: name };
 });
 
 const status = computed(() => {
@@ -229,10 +225,6 @@ const canExtend = (days: number) => extended(days).getTime() > new Date(props.li
     .lk-grid > :nth-child(5) { grid-row: 1; grid-column: 2; }
 }
 .lk-fi { width: 2.375rem; height: 2.375rem; border-radius: 0.625rem; display: grid; place-items: center; font-size: 1.0625rem; flex-shrink: 0; background: var(--bg); border: 1px solid var(--border-color); color: var(--text2); }
-.lk-fi-pdf { color: #ef4444; }
-.lk-fi-img { color: #0ea5e9; }
-.lk-fi-xls { color: #16a34a; }
-.lk-fi-dir { color: #f59e0b; }
 .lk-mode { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.5rem; padding: 0 0.5625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; flex: none; }
 .lk-mode-users { color: var(--primary); background: color-mix(in srgb, var(--primary) 13%, transparent); }
 .lk-mode-pass { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid var(--border-color); }
