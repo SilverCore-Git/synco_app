@@ -51,6 +51,17 @@ describe('registre des paramètres', () => {
     });
 });
 
+describe('configuration guidée', () => {
+    test('finie : on arrive sur Profil et la page Configuration prend une coche', () => {
+        const owner: SettingsAccessContext = { can: () => true, canSeeStats: true, modules: {} };
+        expect(firstSettingsRoute(owner)).toBe('OrgSettingsSetup');
+        expect(settingsNav(owner)[0].sections[0]).toMatchObject({ target: 'OrgSettingsSetup', icon: 'bi-signpost-2' });
+        const done = { ...owner, setupDone: true };
+        expect(firstSettingsRoute(done)).toBe('OrgSettingsProfile');
+        expect(settingsNav(done)[0].sections[0]).toMatchObject({ target: 'OrgSettingsSetup', icon: 'bi-check2-circle' });
+    });
+});
+
 describe('sous-sections', () => {
     // Un registre d'essai : une section sans composant, qui mène à sa première sous-section visible.
     const groups: SettingsGroupDef[] = [{

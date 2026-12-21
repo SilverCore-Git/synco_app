@@ -285,6 +285,9 @@ const settingsTrail = (node: SettingsNode): string[] =>
 interface SettingsAccessContext {
     can: (permission: Permission) => boolean;
     canSeeStats: boolean;
+    /** Tous les parcours de la configuration guidée que le membre peut faire sont faits : la page Configuration prend
+     *  une coche pour icône, et n'est plus la page d'arrivée des paramètres. */
+    setupDone?: boolean;
     modules: Partial<Record<SettingsModule, boolean>>;
 }
 
@@ -307,9 +310,17 @@ function settingsTargetRoute(node: SettingsNode, ctx: SettingsAccessContext, nod
     return childrenOf(node, nodes).find(c => isSettingsNodeVisible(c, ctx, nodes))?.route ?? null;
 }
 
-/** La première page qu'un membre peut ouvrir, dans l'ordre du registre. */
+/** Icône de la page Configuration une fois la configuration finie. */
+const SETUP_DONE_ICON = 'bi-check2-circle';
+
+/** L'icône d'une page : la coche pour la Configuration finie, sinon celle du registre. */
+const settingsIcon = (node: SettingsNode, ctx: Pick<SettingsAccessContext, 'setupDone'>): string =>
+    (node.def.permission === 'setup' && ctx.setupDone ? SETUP_DONE_ICON : node.icon);
+
+/** La première page qu'un membre peut ouvrir, dans l'ordre du registre ; la Configuration finie est passée. */
 function firstSettingsRoute(ctx: SettingsAccessContext, nodes = SETTINGS_NODES): string | null {
     for (const node of nodes) {
+        if (node.def.permission === 'setup' && ctx.setupDone) continue;
         const target = settingsTargetRoute(node, ctx, nodes);
         if (target) return target;
     }
@@ -319,7 +330,7 @@ function firstSettingsRoute(ctx: SettingsAccessContext, nodes = SETTINGS_NODES):
 /** Arborescence affichée dans la barre : groupes non vides, sections visibles et leurs sous-sections visibles. */
 interface SettingsNavGroup {
     group: SettingsGroupDef;
-    sections: { node: SettingsNode; target: string; children: SettingsNode[] }[];
+    sections: { node: SettingsNode; target: string; icon: string; children: SettingsNode[] }[];
 }
 
 function settingsNav(ctx: SettingsAccessContext, nodes = SETTINGS_NODES): SettingsNavGroup[] {
@@ -332,7 +343,7 @@ function settingsNav(ctx: SettingsAccessContext, nodes = SETTINGS_NODES): Settin
                 .flatMap(node => {
                     const target = settingsTargetRoute(node, ctx, nodes);
                     if (!target) return [];
-                    return [{ node, target, children: childrenOf(node, nodes).filter(c => isSettingsNodeVisible(c, ctx, nodes)) }];
+                    return [{ node, target, icon: settingsIcon(node, ctx), children: childrenOf(node, nodes).filter(c => isSettingsNodeVisible(c, ctx, nodes)) }];
                 }),
         }))
         .filter(g => g.sections.length > 0);
@@ -366,6 +377,7 @@ export {
     firstSettingsRoute,
     flatten as flattenSettings,
     isSettingsNodeVisible,
+    settingsIcon,
     settingsNav,
     settingsNodeOf,
     settingsTargetRoute,

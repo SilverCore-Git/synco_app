@@ -48,7 +48,7 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { settingsNodeOf, settingsTrail } from './settings';
+import { settingsIcon, settingsNodeOf, settingsTrail } from './settings';
 import { useSettingsNav, ORG_SETTINGS_PERMISSIONS } from '@/composables/useSettingsAccess';
 import { usePermissions } from '@/composables/usePermissions';
 import { openedOrg, isLittleScreen } from '@/assets/var';
@@ -70,13 +70,13 @@ const router = useRouter();
 
 const orgId = computed(() => openedOrg.value?.id);
 const { canAny, isLoaded } = usePermissions(orgId);
-const { canOpenSettings, statsScopes, canSeeRoute, firstRoute } = useSettingsNav(orgId);
+const { canOpenSettings, statsScopes, canSeeRoute, firstRoute, ctx: settingsCtx } = useSettingsNav(orgId);
 
 // En-tête : l'icône de la section et le chemin dans le registre (ex. « Synco AI · Runtime »).
 const setting = computed(() => {
     const node = settingsNodeOf(route.name);
     if (!node) return undefined;
-    return { route: String(route.name), icon: node.icon, name: settingsTrail(node).join(' · ') };
+    return { route: String(route.name), icon: settingsIcon(node, settingsCtx.value), name: settingsTrail(node).join(' · ') };
 })
 
 // Rejoué à chaque page : SettingsLayout n'est plus recréé en changeant de page (clé de vue d'OrgLayout).

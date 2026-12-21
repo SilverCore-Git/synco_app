@@ -106,7 +106,7 @@
                             >
                                 <SettingsViewBtn
                                     :name="section.node.name"
-                                    :icon="section.node.icon"
+                                    :icon="section.icon"
                                     :active="isSettingsSectionActive(section)"
                                 />
                             </RouterLink>
