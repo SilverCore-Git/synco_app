@@ -153,9 +153,9 @@
             :show="!!regenerating"
             item-type="l'adresse"
             :item-name="regenerating?.name ?? ''"
-            title="Nouvelle adresse et nouveau secret ?"
-            message="L'adresse et le secret actuels cesseront immédiatement de fonctionner. Tout outil qui les utilise devra recevoir les nouveaux."
-            button-text="Créer une nouvelle adresse"
+            title="Remplacer l'adresse et le secret ?"
+            message="L'adresse et le secret actuels cessent aussitôt de fonctionner : l'outil qui s'en sert ne pourra plus poster tant que vous ne lui aurez pas donné les nouveaux, affichés juste après."
+            button-text="Remplacer"
             :loading="busyId === regenerating?.id"
             @cancel="regenerating = null"
             @confirm="confirmRegenerate"
@@ -328,7 +328,7 @@ onBeforeUnmount(() => observer?.disconnect());
 // ---------- Rangée dépliée ----------
 
 const openId = ref<string | null>(null);
-/** Secret rendu par la création ou une nouvelle adresse : montré tant que la rangée reste ouverte. */
+/** Secret rendu par la création ou un remplacement : montré dans la ligne Secret tant que la rangée reste ouverte. */
 const freshSecrets = reactive<Record<string, string>>({});
 /** La fiche de la rangée ouverte (une seule à la fois) : son formulaire pilote la barre d'enregistrement. */
 const detailsById = shallowReactive(new Map<string, InstanceType<typeof WebhookDetails>>());

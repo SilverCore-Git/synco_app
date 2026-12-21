@@ -379,7 +379,7 @@ async function regenerateWebhookToken(webhookId: string): Promise<RegenerateToke
       currentWebhook.value = data.webhook;
       
       const toast = useToast();
-      toast.show('Token régénéré avec succès. Le nouvel URL est actif.', 'success');
+      toast.show('Adresse et secret remplacés : copiez le nouveau secret.', 'success');
     }
     
     return data;
