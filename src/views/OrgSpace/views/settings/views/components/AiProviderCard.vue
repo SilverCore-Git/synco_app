@@ -1,32 +1,33 @@
 <template>
-    <!-- Une rangée de la carte « Fournisseurs » (activés seulement). Ouverte, elle montre ses réglages en onglets. -->
-    <div :data-setting="`ai-provider-${meta.id}`" class="provider-row" :class="{ 'provider-open': open }">
+    <!-- Une rangée de la liste « Activés ». Ouverte, elle montre ses réglages en onglets. Pas de fond coloré : l'état se
+         lit à l'interrupteur. -->
+    <div :data-setting="`ai-provider-${meta.id}`" :class="{ 'provider-open': open }">
 
-        <div class="flex items-center gap-4 px-5 py-3.5" :class="{ 'cursor-pointer': expandable }" @click="expandable && emit('update:open', !open)">
-            <span class="w-9 h-9 rounded-[11px] border flex items-center justify-center shrink-0 bg-(--primary)/10 text-(--primary) border-(--primary)/20">
-                <i class="bi" :class="meta.icon" />
-            </span>
-            <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2">
+        <div class="provider-head" :class="{ 'cursor-pointer': expandable }" @click="expandable && emit('update:open', !open)">
+            <i class="bi provider-icon" :class="meta.icon" />
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 min-w-0">
                     <h3 :id="nameId" class="text-sm font-semibold text-(--text) truncate">{{ meta.name }}</h3>
-                    <span v-if="isDefault" class="chip chip-primary">Par défaut</span>
+                    <span v-if="isDefault" class="set-pill">Par défaut</span>
                     <DevId :id="meta.id" full />
                 </div>
-                <p class="mt-0.5 text-xs text-(--text2) truncate">
+                <p class="set-sub">
                     <template v-for="(part, i) in summary" :key="i"><template v-if="i"> · </template><span :class="{ 'text-amber-500': part.warn }">{{ part.text }}</span></template>
                 </p>
             </div>
-            <button
-                v-if="expandable"
-                type="button"
-                class="w-8 h-8 rounded-[10px] flex items-center justify-center text-(--text2) hover:text-(--text) hover:bg-(--text)/10 cursor-pointer"
-                :aria-expanded="open"
-                :aria-label="open ? `Fermer les réglages de ${meta.name}` : `Ouvrir les réglages de ${meta.name}`"
-                @click.stop="emit('update:open', !open)"
-            >
-                <i class="bi" :class="open ? 'bi-chevron-up' : 'bi-chevron-down'" />
-            </button>
-            <ToggleSwitch :model-value="true" :aria-labelledby="nameId" :title="`Désactiver ${meta.name}`" @click.stop @update:model-value="disable" />
+            <div class="flex items-center gap-3">
+                <button
+                    v-if="expandable"
+                    type="button"
+                    class="set-kebab"
+                    :aria-expanded="open"
+                    :aria-label="open ? `Fermer les réglages de ${meta.name}` : `Ouvrir les réglages de ${meta.name}`"
+                    @click.stop="emit('update:open', !open)"
+                >
+                    <i class="bi" :class="open ? 'bi-chevron-up' : 'bi-chevron-down'" />
+                </button>
+                <ToggleSwitch :model-value="true" :aria-labelledby="nameId" :title="`Désactiver ${meta.name}`" @click.stop @update:model-value="disable" />
+            </div>
         </div>
 
         <template v-if="open && expandable">
@@ -50,24 +51,25 @@
                 <!-- ===== Connexion ===== -->
                 <template v-if="tab === 'connexion'">
                     <div v-if="meta.needsKey" class="space-y-2">
-                        <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''" @tested="ok => ok && loadModels(true)"
-                            :placeholder="form.hasApiKey && !form.removeKey ? '•••••••••••• (clé enregistrée, collez pour la remplacer)' : 'Collez votre clé'" />
+                        <p class="field-label">Clé API</p>
+                        <!-- Clé enregistrée : Remplacer ouvre le parcours de collage ; Supprimer est dans le menu ⋯. -->
+                        <StoredKeyRow v-if="form.hasApiKey && !replacing" :name="meta.name" :removed="form.removeKey"
+                            @replace="replacing = true" @remove="form.removeKey = true; form.apiKey = ''" @keep="form.removeKey = false" />
                         <template v-else>
-                            <label :for="keyId" class="field-label">Clé API</label>
-                            <div class="relative">
+                            <ProviderKeyConnect v-if="connectKind" v-model="form.apiKey" :kind="connectKind" :org-id="openedOrg?.id ?? ''" @tested="ok => ok && loadModels(true)"
+                                placeholder="Collez votre clé" />
+                            <div v-else class="relative">
                                 <input :id="keyId" v-model="form.apiKey" :type="showKey ? 'text' : 'password'" autocomplete="off" class="field font-mono pr-11"
-                                    :placeholder="form.hasApiKey && !form.removeKey ? '•••••••••••• (clé enregistrée, tapez pour la remplacer)' : 'sk-…'" />
+                                    placeholder="sk-…" aria-label="Clé API" />
                                 <button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-(--text2) hover:text-(--text) cursor-pointer"
                                     :aria-label="showKey ? 'Masquer la clé' : 'Afficher la clé'" @click="showKey = !showKey">
                                     <i class="bi" :class="showKey ? 'bi-eye-slash' : 'bi-eye'" />
                                 </button>
                             </div>
+                            <button v-if="form.hasApiKey" type="button" class="text-xs font-medium text-(--text2) hover:text-(--text) cursor-pointer" @click="replacing = false; form.apiKey = ''">
+                                Garder la clé enregistrée
+                            </button>
                         </template>
-                        <button v-if="form.hasApiKey" type="button" class="text-xs font-medium cursor-pointer"
-                            :class="form.removeKey ? 'text-(--text2) hover:text-(--text)' : 'text-red-500 hover:underline underline-offset-2'"
-                            @click="form.removeKey = !form.removeKey; form.apiKey = ''">
-                            {{ form.removeKey ? 'Garder la clé enregistrée' : 'Supprimer la clé enregistrée' }}
-                        </button>
                     </div>
 
                     <div v-if="meta.id === 'custom'" class="space-y-2">
@@ -76,22 +78,15 @@
                     </div>
                     <div v-if="meta.id === 'gateway'" class="space-y-2">
                         <label :for="urlId" class="field-label">Adresse de la passerelle</label>
-                        <input :id="urlId" v-model="form.gatewayUrl" type="text" placeholder="https://ia-gateway.mon-organisation.fr" class="field" @blur="fetchGatewayModels" />
-                        <p class="text-xs text-(--text2) leading-relaxed">Le navigateur du membre l'appelle directement, avec son compte Synco.</p>
+                        <input :id="urlId" v-model="form.gatewayUrl" type="text" placeholder="https://ia-gateway.mon-organisation.fr" class="field" :title="'Le navigateur du membre l’appelle directement, avec son compte Synco.'" @blur="fetchGatewayModels" />
                     </div>
 
                     <!-- Service cloud : consentement demandé à l'activation et au changement de clé (validate() dans AISettings). -->
-                    <div v-if="meta.category === 'cloud'" class="cloud-notice">
-                        <p class="text-[13px] text-(--text) leading-relaxed">
-                            <i class="bi bi-cloud-arrow-up mr-1.5 text-amber-500" />
-                            Les conversations avec cette IA sont envoyées à {{ meta.name }}, hors du chiffrement de bout en bout de Synco.
-                            <button type="button" class="underline underline-offset-2 text-(--text2) hover:text-(--text) cursor-pointer" @click="emit('learn-more')">En savoir plus</button>
-                        </p>
-                        <label class="mt-3 flex items-center gap-2.5 cursor-pointer">
-                            <input v-model="form.acceptedCloud" type="checkbox" class="w-4 h-4 accent-(--primary) cursor-pointer" />
-                            <span class="text-[13px] font-medium text-(--text)">J'accepte que ces données soient traitées par {{ meta.name }}.</span>
-                        </label>
-                    </div>
+                    <label v-if="meta.category === 'cloud'" class="flex items-center gap-2.5 cursor-pointer text-[13px] text-(--text)">
+                        <input v-model="form.acceptedCloud" type="checkbox" class="w-4 h-4 accent-(--primary) cursor-pointer shrink-0" />
+                        <span>Les conversations sont envoyées à {{ meta.name }}, hors du chiffrement de bout en bout.</span>
+                        <button type="button" class="shrink-0 underline underline-offset-2 text-(--text2) hover:text-(--text) cursor-pointer" @click.prevent="emit('learn-more')">En savoir plus</button>
+                    </label>
                 </template>
 
                 <!-- ===== Modèles ===== -->
@@ -99,7 +94,7 @@
                     <div class="space-y-2">
                         <div class="flex items-center justify-between gap-3 flex-wrap">
                             <label class="field-label" :for="modelFieldId">Modèles proposés aux membres</label>
-                            <button v-if="canListModels" type="button" class="inline-flex items-center gap-1.5 text-xs font-medium text-(--primary) hover:underline underline-offset-2 disabled:opacity-50 disabled:no-underline cursor-pointer"
+                            <button v-if="canListModels" type="button" class="set-btn"
                                 :disabled="!modelKeySource || providerModels.loading.value" @click="loadModels(true)">
                                 <i class="bi bi-arrow-repeat" :class="{ 'animate-spin': providerModels.loading.value }" />
                                 {{ providerModels.models.value.length ? `${providerModels.models.value.length} disponibles, actualiser` : `Charger les modèles de ${meta.name}` }}
@@ -111,7 +106,6 @@
                         <p v-else-if="canListModels && !modelKeySource" class="text-xs text-(--text2)">Renseignez la clé (onglet Connexion) pour charger les modèles, ou saisissez un identifiant.</p>
                         <p v-else-if="meta.id === 'gateway' && loadingModels" class="text-xs text-(--text2)"><i class="bi bi-arrow-repeat animate-spin mr-1" />Récupération des modèles de la passerelle…</p>
                         <p v-else-if="meta.id === 'gateway' && modelsError" class="text-xs text-red-500">{{ modelsError }}</p>
-                        <p v-else class="text-xs text-(--text2)">Le modèle par défaut sert tant qu'un membre n'en a pas choisi un autre.</p>
                     </div>
 
                     <div v-if="form.models.length > 1" class="space-y-2">
@@ -146,6 +140,7 @@ import { PROVIDER_KEY_PAGES, isConnectableKind, type AiProviderMeta, type Connec
 import ProviderKeyConnect from '@/components/windows/aiSettings/ProviderKeyConnect.vue';
 import ModelListEditor from '@/components/windows/aiSettings/ModelListEditor.vue';
 import ProviderAccountPanel from './ProviderAccountPanel.vue';
+import StoredKeyRow from './StoredKeyRow.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
 import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
 import { fetchProviderAccount, isAccountProvider, type AccountProvider, type ProviderAccount } from '@/services/aiProviderAccount';
@@ -180,6 +175,9 @@ const props = defineProps<{
 const emit = defineEmits<{ 'learn-more': []; 'update:open': [open: boolean] }>();
 
 const showKey = ref(false);
+/** Clé enregistrée en cours de remplacement : le parcours de collage remplace la rangée de la clé. */
+const replacing = ref(false);
+watch(() => props.form.hasApiKey, () => { replacing.value = false; });
 const connectKind = computed<ConnectableKind | null>(() => (isConnectableKind(props.meta.id) ? props.meta.id : null));
 // Compte lisible pour les fournisseurs appelés par le serveur avec la clé de l'org (pas local, custom, passerelle).
 const accountProvider = computed<AccountProvider | null>(() => (isAccountProvider(props.meta.id) && isConnectableKind(props.meta.id) ? props.meta.id : null));
@@ -318,21 +316,21 @@ const modelOptions = computed(() => {
 </script>
 
 <style scoped>
-.provider-row + .provider-row { border-top: 1px solid var(--border-color); }
 .provider-open { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
-/* Onglets et réglages alignés sur le nom (après l'icône de 36 px et son espace). */
+.provider-head { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.875rem; min-height: 4rem; padding: 0.75rem 1.25rem; }
+.provider-icon { font-size: 1.0625rem; color: var(--text2); text-align: center; }
+/* Onglets et réglages alignés sur le nom (après l'icône de 20 px et son espace). */
 .tabs {
     display: flex;
     gap: 1.25rem;
-    padding: 0 1.25rem 0 4.5rem;
-    border-bottom: 1px solid var(--border-color);
+    padding: 0 1.25rem 0 3.375rem;
+    border-top: 1px solid var(--border-color);
 }
 .tabs button {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    height: 2.5rem;
-    margin-bottom: -1px;
+    height: 2.625rem;
     border-bottom: 2px solid transparent;
     font-size: 0.8125rem;
     font-weight: 500;
@@ -344,8 +342,9 @@ const modelOptions = computed(() => {
 .provider-body {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
-    padding: 1.125rem 1.25rem 1.25rem 4.5rem;
+    gap: 1.125rem;
+    padding: 1.125rem 1.25rem 1.25rem 3.375rem;
+    border-top: 1px solid var(--border-color);
 }
 @media (max-width: 639px) {
     .tabs, .provider-body { padding-left: 1.25rem; }
@@ -363,21 +362,6 @@ const modelOptions = computed(() => {
 }
 .field:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .field::placeholder { color: var(--text2); }
-.chip {
-    flex: none;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    padding: 0.125rem 0.5rem;
-    border-radius: 999px;
-    white-space: nowrap;
-}
-.chip-primary { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
-.cloud-notice {
-    padding: 0.875rem 1rem;
-    border-radius: 0.75rem;
-    border: 1px solid rgb(245 158 11 / 0.3);
-    background: rgb(245 158 11 / 0.06);
-}
 .tier { display: block; width: 100%; }
 .tier :deep(.select-menu-trigger) { width: 100%; justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 </style>

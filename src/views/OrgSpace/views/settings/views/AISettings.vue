@@ -4,92 +4,79 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="mx-auto max-w-3xl space-y-6">
+            <div class="mx-auto max-w-5xl space-y-6">
 
                 <div>
                     <h1 class="text-2xl font-bold text-(--text)">{{ PART_HEADERS[part].title }}</h1>
-                    <p class="mt-2 text-sm text-(--text2) max-w-2xl">{{ PART_HEADERS[part].desc }}</p>
+                    <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
                 </div>
 
-                <p v-if="!aiIncluded" class="flex items-start gap-3 rounded-2xl border border-(--border-color) bg-(--bg2) px-5 py-4 text-sm text-(--text2)" role="status">
+                <p v-if="!aiIncluded" class="set-panel flex items-start gap-3 text-sm text-(--text2)" role="status">
                     <i class="bi bi-lock-fill mt-0.5" />
                     <span>Synco AI n'est pas inclus dans l'offre de l'organisation : ces réglages sont en lecture seule.</span>
                 </p>
 
-                <div class="space-y-6" :class="{ 'opacity-60 pointer-events-none': !aiIncluded }" :inert="!aiIncluded || undefined">
+                <div :class="{ 'opacity-60 pointer-events-none': !aiIncluded }" :inert="!aiIncluded || undefined">
 
                     <!-- ============ Fournisseurs ============ -->
-                    <section v-if="part === 'providers'" data-setting="ai-default-provider" class="ai-card">
-                        <header class="ai-card-header">Par défaut</header>
-                        <dl>
-                            <div class="ai-row">
-                                <dt>
-                                    <p class="text-sm text-(--text)">Fournisseur</p>
-                                    <p class="mt-0.5 text-xs text-(--text2)">Tant qu'un membre n'en a pas choisi un autre parmi ceux activés.</p>
-                                </dt>
-                                <dd>
-                                    <SelectMenu v-if="enabledForms.length" v-model="defaultChoice" :options="defaultOptions" align="right" aria-label="Fournisseur par défaut" />
-                                    <span v-else class="text-[13px] text-red-500">Activez au moins un fournisseur ci-dessous</span>
-                                </dd>
-                            </div>
-                            <div class="ai-row" data-setting="ai-reasoning">
-                                <dt>
-                                    <p class="text-sm text-(--text)">Profondeur de réflexion</p>
-                                    <p class="mt-0.5 text-xs text-(--text2)">{{ reasoningLevels.find(l => l.id === reasoningEffort)?.desc }}</p>
-                                </dt>
-                                <dd>
-                                    <div class="seg" role="radiogroup" aria-label="Profondeur de réflexion par défaut">
+                    <SettingsSection v-if="part === 'providers'" data-setting="ai-default-provider" title="Par défaut" desc="Ce que l'assistant utilise tant qu'un membre n'a rien choisi.">
+                        <div class="set-list">
+                            <div class="set-row">
+                                <SelectMenu v-if="enabledForms.length" v-model="defaultChoice" :options="defaultOptions" prefix="Fournisseur" aria-label="Fournisseur par défaut" />
+                                <span v-else class="text-[13px] text-red-500">Activez au moins un fournisseur</span>
+                                <div class="flex items-center gap-3" data-setting="ai-reasoning">
+                                    <span id="ai-reasoning-label" class="text-[13px] text-(--text2)">Réflexion</span>
+                                    <div class="set-seg" role="radiogroup" aria-labelledby="ai-reasoning-label" :title="REASONING_NOTE">
                                         <button
                                             v-for="level in reasoningLevels"
                                             :key="level.id"
                                             type="button"
                                             role="radio"
                                             :aria-checked="reasoningEffort === level.id"
-                                            :class="{ 'seg-on': reasoningEffort === level.id }"
+                                            :class="{ 'set-seg-on': reasoningEffort === level.id }"
+                                            :title="level.desc"
                                             @click="reasoningEffort = level.id"
                                         >
                                             {{ level.name }}
                                         </button>
                                     </div>
-                                </dd>
-                            </div>
-                        </dl>
-                        <p class="px-5 py-3 border-t border-(--border-color) text-xs text-(--text2) leading-relaxed">
-                            Chaque membre peut changer les deux pour lui-même dans l'assistant. La réflexion utilise le réglage natif du
-                            fournisseur quand il en a un (OpenAI o* et GPT-5, Gemini 2.5 et plus) ; sinon une consigne, dont l'effet dépend du modèle.
-                        </p>
-                    </section>
-
-                    <section v-if="part === 'providers'" data-setting="ai-providers" class="ai-card">
-                        <header class="ai-card-header">
-                            Fournisseurs
-                            <span class="text-xs font-normal text-(--text2) tabular-nums">{{ enabledForms.length }} activé{{ enabledForms.length > 1 ? 's' : '' }} sur {{ AI_PROVIDERS.length }}</span>
-                        </header>
-                        <AiProviderCard v-for="meta in enabledOrdered" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                            :is-default="effectiveDefault === meta.id" :open="openProvider === meta.id"
-                            @update:open="o => openProvider = o ? meta.id : null" @learn-more="showLearnMorePopup = true" />
-                        <p v-if="!enabledForms.length" class="px-5 py-6 text-center text-sm text-(--text2)">
-                            Aucun fournisseur activé : Synco AI n'est utilisable qu'avec au moins un. Choisissez-en un ci-dessous.
-                        </p>
-                        <div v-if="disabledProviders.length" class="border-t border-(--border-color)">
-                            <h2 class="ai-group">Non activés</h2>
-                            <div class="flex flex-wrap gap-2 px-5 pt-1.5 pb-4">
-                                <button
-                                    v-for="meta in disabledProviders"
-                                    :key="meta.id"
-                                    :data-setting="`ai-provider-${meta.id}`"
-                                    type="button"
-                                    class="add-chip"
-                                    :title="meta.desc"
-                                    @click="enableProvider(meta)"
-                                >
-                                    <i class="bi" :class="meta.icon" />
-                                    {{ meta.name }}
-                                    <i class="bi bi-plus-lg text-(--text2)" />
-                                </button>
+                                </div>
                             </div>
                         </div>
-                    </section>
+                    </SettingsSection>
+
+                    <SettingsSection v-if="part === 'providers'" data-setting="ai-providers" title="Activés" desc="Chaque membre choisit ensuite parmi eux, dans l'assistant.">
+                        <div class="set-list">
+                            <AiProviderCard v-for="meta in enabledOrdered" :key="meta.id" :meta="meta" :form="forms[meta.id]"
+                                :is-default="effectiveDefault === meta.id" :open="openProvider === meta.id"
+                                @update:open="o => openProvider = o ? meta.id : null" @learn-more="showLearnMorePopup = true" />
+                            <p v-if="!enabledForms.length" class="px-5 py-5 text-sm text-(--text2)">
+                                Aucun fournisseur activé : Synco AI n'est utilisable qu'avec au moins un.
+                            </p>
+                            <!-- Les fournisseurs non activés : un seul bouton et son menu, leurs noms écrits à côté. -->
+                            <div v-if="disabledProviders.length" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-4">
+                                <DropDown align="left" content-iner-t-w="min-w-[300px]">
+                                    <template #trigger>
+                                        <button type="button" class="set-btn"><i class="bi bi-plus-lg" />Ajouter un fournisseur</button>
+                                    </template>
+                                    <template #content>
+                                        <button
+                                            v-for="meta in disabledProviders"
+                                            :key="meta.id"
+                                            :data-setting="`ai-provider-${meta.id}`"
+                                            type="button"
+                                            class="dropdown-item-style gap-2.5"
+                                            :title="meta.desc"
+                                            @click="enableProvider(meta)"
+                                        >
+                                            <i class="bi text-(--text2)" :class="meta.icon" />{{ meta.name }}
+                                        </button>
+                                    </template>
+                                </DropDown>
+                                <span class="text-[13px] text-(--text2)">{{ disabledProviders.map(p => p.name).join(', ') }}</span>
+                            </div>
+                        </div>
+                    </SettingsSection>
 
                     <!-- Qui peut en ajouter, et quels types : une seule barre d'enregistrement pour les deux (sharedSave). -->
                     <AISecuritySettings v-if="part === 'member-keys'" ref="keysPolicy" :features="['personal_ai_providers']" embedded shared-save
@@ -134,20 +121,13 @@
 
     <Popup :is-open="showLearnMorePopup" @close="showLearnMorePopup = false">
         <template #title>Utilisation de services Cloud externes</template>
-        <div class="space-y-4 text-sm text-(--text) leading-relaxed">
-            <p>En choisissant un fournisseur IA externe (tel que OpenAI, Google Gemini, Mistral AI, etc.), vous acceptez que les données de votre organisation (requêtes, documents analysés, historiques de conversation, etc.) soient transmises et traitées sur les serveurs de ce fournisseur.</p>
-            
-            <h4 class="font-bold text-(--text) mt-4">Ce que cela implique :</h4>
-            <ul class="list-disc pl-5 space-y-2 bg-(--bg) border border-(--border-color) p-4 rounded-xl shadow-inner">
-                <li><strong class="text-(--text)">Confidentialité des données :</strong> Les données transmises sont soumises à la politique de confidentialité du fournisseur choisi.</li>
-                <li><strong class="text-(--text)">Décharge de responsabilité :</strong> SilverCore agit uniquement comme un intermédiaire. Nous n'hébergeons pas ces données sur notre infrastructure E2EE et nous déclinons toute responsabilité quant à la gestion des données de la part du fournisseur cloud.</li>
-                <li><strong class="text-(--text)">Recommandation :</strong> Assurez-vous de ne pas envoyer d'informations sensibles (données médicales, mots de passe, secrets industriels) à travers un modèle d'IA tiers si vous n'avez pas un accord d'entreprise spécifique avec le fournisseur.</li>
-            </ul>
-
-            <p class="pt-2 font-medium">Si la confidentialité absolue est requise, privilégiez l'option <span class="text-(--primary)">WebGPU (Local)</span> ou un <span class="text-(--primary)">Serveur Client (Custom)</span> hébergé sur votre propre infrastructure privée.</p>
+        <div class="space-y-3 text-sm text-(--text) leading-relaxed">
+            <p>Avec un fournisseur cloud (OpenAI, Google Gemini, Mistral AI, Anthropic), les conversations, les documents lus et les historiques sont envoyés à ce fournisseur, hors du chiffrement de bout en bout de Synco, et traités selon sa politique de confidentialité.</p>
+            <p>N'y envoyez pas de données sensibles sans accord d'entreprise avec lui.</p>
+            <p>Pour une confidentialité complète : WebGPU (local), votre propre serveur ou une passerelle Synco AI.</p>
         </div>
         <template #footer>
-            <button @click="showLearnMorePopup = false" class="primary px-6 py-2.5 rounded-xl text-sm font-medium">J'ai compris</button>
+            <button type="button" class="primary" @click="showLearnMorePopup = false">J'ai compris</button>
         </template>
     </Popup>
 
@@ -163,6 +143,8 @@ import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
 import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
+import DropDown from '@/components/DropDown.vue';
+import SettingsSection from './components/SettingsSection.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -180,7 +162,7 @@ import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
 
 /** Trois pages du registre (Fournisseurs, Recherche web, Fournisseurs privés) partagent ce formulaire et son enregistrement. */
 type AiSettingsPart = 'providers' | 'web-search' | 'member-keys';
-withDefaults(defineProps<{ part?: AiSettingsPart }>(), { part: 'providers' });
+const props = withDefaults(defineProps<{ part?: AiSettingsPart }>(), { part: 'providers' });
 
 const PART_HEADERS: Record<AiSettingsPart, { title: string; desc: string }> = {
     providers: {
@@ -203,6 +185,8 @@ const toast = useToast();
 const saving = ref<boolean>(false);
 const showLearnMorePopup = ref<boolean>(false);
 
+
+const REASONING_NOTE = "Chaque membre peut la changer pour lui dans l'assistant. Elle utilise le réglage natif du fournisseur quand il en a un (OpenAI o* et GPT-5, Gemini 2.5 et plus), sinon une consigne dont l'effet dépend du modèle.";
 
 const reasoningLevels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
     { id: 'low', name: 'Légère', desc: 'Réponses rapides et directes, moins de jetons consommés.' },
@@ -258,6 +242,18 @@ const loadWebVia = async () => {
 onMounted(loadWebVia);
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+const memberCount = computed(() => openedOrg.value?.stats?.memberCount ?? openedOrg.value?.members?.length ?? 0);
+/** Sous le titre, avec les vrais chiffres ; la phrase de PART_HEADERS pour les pages qui n'en ont pas encore. */
+const headline = computed(() => {
+    if (props.part === 'providers') {
+        const n = enabledForms.value.length;
+        if (!n) return "Aucun fournisseur activé : Synco AI n'est pas utilisable.";
+        const def = effectiveDefault.value ? AI_PROVIDERS.find(p => p.id === effectiveDefault.value)?.name : null;
+        return `${n} fournisseur${n > 1 ? 's' : ''} activé${n > 1 ? 's' : ''} pour les ${fmt(memberCount.value)} membres${def ? ` ; ${def} par défaut` : ''}.`;
+    }
+    return PART_HEADERS[props.part].desc;
+});
 const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
 // Le défaut en premier, puis l'ordre du registre ; une seule rangée ouverte à la fois.
 const enabledOrdered = computed(() => [...enabledForms.value].sort((a, b) => Number(b.id === effectiveDefault.value) - Number(a.id === effectiveDefault.value)));
@@ -468,37 +464,6 @@ const unsaved = useUnsavedChanges(hasChanges);
     font-size: 0.875rem;
     font-weight: 600;
 }
-.ai-group {
-    padding: 0.875rem 1.25rem 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text2);
-}
-.ai-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1.5rem;
-    padding: 0.875rem 1.25rem;
-}
-.ai-row + .ai-row { border-top: 1px solid var(--border-color); }
-.ai-row dt { flex: 1 1 16rem; min-width: 0; }
-.add-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2rem;
-    padding: 0 0.75rem;
-    border-radius: 0.625rem;
-    border: 1px solid var(--border-color);
-    background: color-mix(in srgb, var(--text) 5%, transparent);
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--text);
-    cursor: pointer;
-}
-.add-chip:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.5rem; padding: 0.75rem 1.25rem 1.25rem; }
 .kind {
     display: flex;
@@ -509,23 +474,4 @@ const unsaved = useUnsavedChanges(hasChanges);
     border: 1px solid var(--border-color);
     background: var(--bg);
 }
-.seg {
-    display: inline-flex;
-    gap: 0.125rem;
-    padding: 0.125rem;
-    border-radius: 0.75rem;
-    border: 1px solid var(--border-color);
-    background: var(--bg);
-}
-.seg button {
-    height: 1.875rem;
-    padding: 0 0.875rem;
-    border-radius: 0.625rem;
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--text2);
-    cursor: pointer;
-}
-.seg button:hover { color: var(--text); }
-.seg .seg-on { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
 </style>
