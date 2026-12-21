@@ -56,13 +56,18 @@
                         </div>
                     </section>
 
-                    <!-- À ajouter : réservé au propriétaire (l'offre de l'organisation le concerne seul). -->
-                    <section v-if="missing.length" data-setting="modules-add" class="md-sec">
+                    <!-- À ajouter : réservé au propriétaire (l'offre de l'organisation le concerne seul). Toujours affichée :
+                         sans module manquant, elle le dit. -->
+                    <section data-setting="modules-add" class="md-sec">
                         <div>
                             <h2 class="md-title">À ajouter</h2>
                             <p class="md-desc">Ajouté au forfait, un module s'active pour tous les membres.</p>
                         </div>
                         <div class="md-list">
+                            <p v-if="!missing.length" class="md-row md-row-all">
+                                <i class="bi bi-check2-circle md-icon" />
+                                <span class="text-sm text-(--text2)">Tous les modules sont déjà dans le forfait.</span>
+                            </p>
                             <div v-for="m in missing" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row md-row-add">
                                 <i class="bi md-icon" :class="m.icon" />
                                 <div class="min-w-0">
@@ -263,6 +268,7 @@ const unsaved = useUnsavedChanges(hasChanges);
 .md-list { min-width: 0; border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg2); }
 .md-row { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto 2rem; gap: 0.875rem; align-items: center; min-height: 4rem; padding: 0.625rem 1rem 0.625rem 1.25rem; }
 .md-row-add { grid-template-columns: 1.25rem minmax(0, 1fr) auto; }
+.md-row-all { grid-template-columns: 1.25rem minmax(0, 1fr); }
 .md-row + .md-row { border-top: 1px solid var(--border-color); }
 .md-icon { font-size: 1.0625rem; color: var(--text2); text-align: center; }
 .md-kebab { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; }
