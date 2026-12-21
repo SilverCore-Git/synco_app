@@ -114,6 +114,11 @@ export interface CreateLinkBody {
     recipients?: { userId: string; wrappedSecret: string; keyFingerprint: string }[];
 }
 
+export interface ShareLinksOverview {
+    counts: { live: number; users: number; password: number; public: number; ended: number };
+    suspended: ShareLinkSummary[];
+}
+
 export interface UpdateLinkBody {
     expiresAt?: string;
     maxDownloads?: number | null;
@@ -159,6 +164,23 @@ export const shareLinksApi = {
         params.set('scope', query.scope ?? 'mine');
         return call<ShareLinkSummary[]>(`${base(orgId)}?${params}`);
     },
+    /**
+     * Une page (synco_api e398550, 80a8d6f). Une API antérieure refuse ces paramètres : l'appelant se rabat alors sur
+     * `list`, filtrée et triée chez lui.
+     */
+    listPage: (orgId: string, query: {
+        limit: number; cursor?: string; state?: 'live' | 'ended'; mode?: ShareLinkMode; workspaceId?: string;
+        createdBy?: string; sort?: 'created' | 'expires'; q?: string;
+    }) => {
+        const params = new URLSearchParams({ scope: 'all', limit: String(query.limit) });
+        for (const k of ['cursor', 'state', 'mode', 'workspaceId', 'createdBy', 'sort', 'q'] as const) {
+            const v = query[k];
+            if (v) params.set(k, v);
+        }
+        return call<{ items: ShareLinkSummary[]; next: string | null }>(`${base(orgId)}?${params}`);
+    },
+    /** Nombres par onglet et liens suspendus (synco_api 80a8d6f). */
+    overview: (orgId: string) => call<ShareLinksOverview>(`${base(orgId)}/overview?scope=all`),
     get: (orgId: string, id: string) => call<ShareLinkDetail>(`${base(orgId)}/${encodeURIComponent(id)}`),
     update: (orgId: string, id: string, body: UpdateLinkBody) =>
         call<{ id: string }>(`${base(orgId)}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),

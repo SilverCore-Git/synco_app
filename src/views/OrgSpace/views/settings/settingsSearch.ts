@@ -84,6 +84,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'storage-plan', label: 'Forfait de stockage', route: 'OrgSettingsStorage', keywords: ['changer de forfait', 'plus d’espace', 'augmenter', 'réduire', 'abonnement', 'offre'] },
     { id: 'storage-spaces', label: 'Stockage par espace de travail', route: 'OrgSettingsStorage', keywords: ['répartition', 'spaces'] },
     { id: 'storage-files', label: 'Fichiers stockés', route: 'OrgSettingsStorage', keywords: ['supprimer des fichiers', 'nettoyer', 'libérer'] },
+    { id: 'links-list', label: 'Liens de partage de l’organisation', route: 'OrgSettingsLinks', keywords: ['révoquer un lien', 'lien public', 'mot de passe', 'téléchargement', 'journal', 'prolonger', 'suspendu'] },
 
     // Synco AI › Fournisseurs
     { id: 'ai-providers', label: 'Fournisseurs activés et à activer', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway', 'clé api', 'cloud', 'consommation', 'compte', 'limites'] },
