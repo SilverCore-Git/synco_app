@@ -116,7 +116,7 @@
                     <ul v-if="visibleEmails.length">
                         <li v-for="inv in visibleEmails" :key="inv.id" class="invite-row invite-row-mail">
                             <div class="min-w-0">
-                                <p class="text-sm font-semibold text-(--text) truncate">{{ inv.email }}</p>
+                                <p class="flex items-center gap-2 text-sm font-semibold text-(--text) min-w-0"><span class="truncate">{{ inv.email }}</span><DevId :id="inv.id" /></p>
                                 <p class="mt-0.5 text-xs text-(--text2) truncate">
                                     Envoyée{{ creatorName(inv) ? ` par ${creatorName(inv)}` : '' }}, {{ formatRelativeTime(inv.createdAt) }}
                                 </p>
@@ -225,6 +225,8 @@
                                 <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">
                                     <span class="truncate">{{ creatorName(link) ? `Lien de ${creatorName(link)}` : "Lien d'invitation" }}</span>
                                     <span v-if="isExhausted(link)" class="state-pill">Épuisé</span>
+                                    <DevId :id="link.id" />
+                                    <DevId :id="link.code" label="code" full />
                                 </p>
                                 <p class="mt-0.5 text-xs text-(--text2)">Créé {{ formatRelativeTime(link.createdAt) }}</p>
                             </div>
@@ -294,6 +296,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, watch, onMounted } from 'vue';
 import { openedOrg } from '@/assets/var';

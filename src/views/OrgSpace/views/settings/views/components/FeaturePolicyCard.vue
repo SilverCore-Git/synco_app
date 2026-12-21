@@ -2,7 +2,7 @@
     <section :data-setting="`ai-policy-${summary.feature}`" class="policy-card" :aria-labelledby="`pol-${summary.feature}`">
 
         <header class="policy-head">
-            <h3 :id="`pol-${summary.feature}`" class="text-sm font-semibold text-(--text)">{{ meta.title }}</h3>
+            <h3 :id="`pol-${summary.feature}`" class="flex flex-wrap items-center gap-2 text-sm font-semibold text-(--text)">{{ meta.title }}<DevId :id="summary.feature" full /></h3>
             <p class="text-xs text-(--text2) tabular-nums">
                 {{ summary.memberCount }} personne{{ summary.memberCount > 1 ? 's' : '' }} autorisée{{ summary.memberCount > 1 ? 's' : '' }}<template v-if="meta.showUsage"> · {{ summary.enabledCount }} l'utilise{{ summary.enabledCount > 1 ? 'nt' : '' }}</template>
             </p>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import DevId from '@/components/common/DevId.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import type { ApiPort } from '@/services/aiRuntime/ports';
 import {

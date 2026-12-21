@@ -24,7 +24,7 @@
                             <div v-for="m in included" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row">
                                 <i class="bi md-icon" :class="m.icon" />
                                 <div class="min-w-0">
-                                    <p :id="`module-${m.key}-name`" class="text-sm font-semibold text-(--text)">{{ m.name }}</p>
+                                    <p :id="`module-${m.key}-name`" class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<DevId :id="m.key" full /></p>
                                     <p class="mt-0.5 text-[13px] text-(--text2) truncate tabular-nums">{{ contentOf(m.key) ?? m.short }}</p>
                                 </div>
                                 <ToggleSwitch v-model="draft[m.key]" :aria-labelledby="`module-${m.key}-name`" />
@@ -66,7 +66,7 @@
                             <div v-for="m in missing" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row md-row-add">
                                 <i class="bi md-icon" :class="m.icon" />
                                 <div class="min-w-0">
-                                    <p class="text-sm font-semibold text-(--text)">{{ m.name }}</p>
+                                    <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<DevId :id="m.key" full /></p>
                                     <p class="mt-0.5 text-[13px] text-(--text2) truncate">{{ m.short }}</p>
                                 </div>
                                 <button v-if="isOwner" type="button" class="default md-add" @click="adding = m">
@@ -110,6 +110,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, watch } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';

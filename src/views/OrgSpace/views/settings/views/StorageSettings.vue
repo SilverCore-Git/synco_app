@@ -110,7 +110,7 @@
                                 <i class="bi" :class="[getFileIconFor(file.originalName, file.mimeType).icon, getFileIconFor(file.originalName, file.mimeType).color]" />
                             </span>
                             <span class="flex-1 min-w-0">
-                                <span class="block text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span>
+                                <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span><DevId :id="file.id" /></span>
                                 <span class="block mt-0.5 text-xs text-(--text2) truncate">
                                     {{ getSpaceName(file.workspaceId) }} · {{ formatDate(file.createdAt) }}<template v-if="ownerName(file)"> · {{ ownerName(file) }}</template>
                                 </span>
@@ -145,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import DevId from '@/components/common/DevId.vue';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { openedOrg, user } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';

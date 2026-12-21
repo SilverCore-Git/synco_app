@@ -10,6 +10,7 @@
                 <div class="flex items-center gap-2">
                     <h3 :id="nameId" class="text-sm font-semibold text-(--text) truncate">{{ meta.name }}</h3>
                     <span v-if="isDefault" class="chip chip-primary">Par défaut</span>
+                    <DevId :id="meta.id" full />
                 </div>
                 <p class="mt-0.5 text-xs text-(--text2) truncate">
                     <template v-for="(part, i) in summary" :key="i"><template v-if="i"> · </template><span :class="{ 'text-amber-500': part.warn }">{{ part.text }}</span></template>
@@ -137,6 +138,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 import { computed, ref, useId, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
 import { listGatewayModels } from '@/services/AIService';

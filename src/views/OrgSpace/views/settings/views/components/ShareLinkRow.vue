@@ -5,7 +5,7 @@
             <div class="flex items-center gap-3 min-w-0">
                 <span class="lk-fi" :title="fileKind.label"><i class="bi" :class="[fileKind.icon, fileKind.color]" /></span>
                 <div class="min-w-0">
-                    <p class="text-sm font-semibold text-(--text) truncate">{{ link.targetName ?? (link.folderId ? 'Dossier d\'un espace fermé' : 'Fichier d\'un espace fermé') }}</p>
+                    <p class="flex items-center gap-2 min-w-0 text-sm font-semibold text-(--text)"><span class="truncate">{{ link.targetName ?? (link.folderId ? 'Dossier d\'un espace fermé' : 'Fichier d\'un espace fermé') }}</span><DevId :id="link.id" /></p>
                     <p class="mt-0.5 flex items-center gap-1.5 text-xs text-(--text2) min-w-0">
                         <img :src="link.createdBy.avatarUrl || defaultAvatar($p(link.createdBy.name))" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" />
                         <span class="truncate">{{ link.createdById === meId ? 'Vous' : $p(firstName(link.createdBy.name)) }} · {{ spaceName }}</span>
@@ -136,6 +136,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 import { computed, ref } from 'vue';
 import { openedOrg, user } from '@/assets/var';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';

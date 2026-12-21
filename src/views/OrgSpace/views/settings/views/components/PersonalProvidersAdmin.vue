@@ -34,7 +34,7 @@
                 <li v-for="r in rows" :key="r.id" class="row" :class="r.state === 'blocked' ? 'bg-red-500/5' : ''">
                     <img :src="personOf(r.userId).avatar" alt="" class="w-9 h-9 rounded-full shrink-0" />
                     <div class="min-w-0">
-                        <p class="text-sm font-semibold text-(--text) truncate">{{ personOf(r.userId).name }}</p>
+                        <p class="flex items-center gap-2 min-w-0 text-sm font-semibold text-(--text)"><span class="truncate">{{ personOf(r.userId).name }}</span><DevId :id="r.id" /></p>
                         <p class="text-xs text-(--text2) truncate">
                             <i class="bi mr-1" :class="PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.icon ?? 'bi-cpu'"></i>{{ r.label }} · {{ PERSONAL_KIND_META[r.kind as PersonalProviderKind]?.name ?? r.kind }}<template v-if="r.host"> · {{ r.host }}</template>
                         </p>
@@ -63,6 +63,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';

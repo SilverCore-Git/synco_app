@@ -14,7 +14,7 @@
                     <span class="wh-dot" :class="`wh-dot-${state}`" />
                 </span>
                 <span class="min-w-0 text-left">
-                    <span class="block text-sm font-semibold text-(--text) truncate">{{ webhook.name }}</span>
+                    <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-semibold text-(--text) truncate">{{ webhook.name }}</span><DevId :id="webhook.id" /></span>
                     <span class="mt-0.5 flex items-center gap-1.5 text-xs text-(--text2) min-w-0">
                         <img :src="creatorAvatar" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" />
                         <span class="truncate">{{ creatorLabel }}</span>
@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import DevId from '@/components/common/DevId.vue';
 import SpaceLogo from '@/components/common/SpaceLogo.vue';
 import WebhookAvatar from './WebhookAvatar.vue';
 import useMotion from '@/composables/useMotion';

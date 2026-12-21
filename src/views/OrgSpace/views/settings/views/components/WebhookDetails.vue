@@ -19,8 +19,11 @@
             </div>
             <div class="wh-kv">
                 <span class="wh-k">Salon</span>
-                <SelectMenu v-if="isCreator" v-model="form.targetChannelId" :options="channelOptions" placeholder="Choisir" aria-label="Salon de destination" class="justify-self-start" />
-                <span v-else class="text-[13px] font-medium text-(--text)">{{ channelLabel || '—' }}</span>
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <SelectMenu v-if="isCreator" v-model="form.targetChannelId" :options="channelOptions" placeholder="Choisir" aria-label="Salon de destination" />
+                    <span v-else class="text-[13px] font-medium text-(--text)">{{ channelLabel || '—' }}</span>
+                    <DevId :id="form.targetChannelId" label="salon" />
+                </div>
             </div>
             <div class="wh-kv">
                 <span class="wh-k">Contenus</span>
@@ -143,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import DevId from '@/components/common/DevId.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
 import ToggleSwitch from '@/components/common/ToggleSwitch.vue';

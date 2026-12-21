@@ -93,6 +93,7 @@
                                     <span class="w-3 h-3 rounded-full shrink-0" :style="{ backgroundColor: draft.color || DEFAULT_COLOR }" />
                                     <span class="truncate">{{ isSystemRole(selectedRole) ? roleLabel(selectedRole) : (draft.name.trim() || roleLabel(selectedRole)) }}</span>
                                     <span v-if="isSystemRole(selectedRole)" class="role-tag">Système</span>
+                                    <DevId :id="selectedRole.id" label="rôle" />
                                 </span>
                             </header>
                             <dl>
@@ -199,7 +200,7 @@
                                 <ul>
                                     <li v-for="key in group.keys" :key="key" class="perm-row">
                                         <div class="min-w-0">
-                                            <p class="text-sm font-medium text-(--text)">{{ PERMISSION_REGISTRY[key].label }}</p>
+                                            <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-(--text)">{{ PERMISSION_REGISTRY[key].label }}<DevId :id="key" full /></p>
                                             <p class="mt-0.5 text-xs text-(--text2) leading-relaxed">{{ PERMISSION_REGISTRY[key].description }}</p>
                                         </div>
                                         <div class="flex items-center gap-2 shrink-0">
@@ -273,6 +274,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';

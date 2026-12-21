@@ -96,6 +96,7 @@
                                         <span class="text-sm font-semibold text-(--text) truncate group-hover:underline underline-offset-2">{{ $p(m.name) }}</span>
                                         <span v-if="m.isSelf" class="tag tag-primary">Vous</span>
                                         <span v-else-if="m.isOwner" class="tag">Propriétaire</span>
+                                        <DevId :id="m.member.userId" />
                                     </span>
                                     <span v-if="m.member.user?.email" class="block mt-0.5 text-xs text-(--text2) truncate">{{ m.member.user.email }}</span>
                                 </span>
@@ -207,6 +208,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';

@@ -108,7 +108,7 @@
                             <template v-if="owner">
                                 <img :src="owner.avatarUrl || defaultAvatar($p(owner.name))" alt="" class="w-10 h-10 rounded-full object-cover shrink-0" />
                                 <div class="min-w-0">
-                                    <p class="text-sm font-semibold text-(--text) truncate">{{ $p(owner.name) }}<span v-if="isOwner" class="ml-1.5 font-normal text-(--text2)">(vous)</span></p>
+                                    <p class="text-sm font-semibold text-(--text) truncate">{{ $p(owner.name) }}<span v-if="isOwner" class="ml-1.5 font-normal text-(--text2)">(vous)</span><DevId :id="openedOrg?.ownerId" class="ml-2" /></p>
                                     <p class="text-xs text-(--text2)">Propriétaire depuis la création</p>
                                 </div>
                             </template>
@@ -169,6 +169,7 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, watch } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
