@@ -219,6 +219,19 @@ export async function decryptFromPeer (
 };
 
 
+/**
+ * Clé AES d'un MP ouverte avec ma clé privée : `encryptedAesKey` si j'en suis le destinataire,
+ * `selfEncryptedAesKey` si j'en suis l'expéditeur. Sert aux options d'un sondage de MP, chiffrées sous la clé
+ * du message porteur (composables/polls.ts) : ni nouvelle clé, ni nouvel emballage asymétrique. Non extractible.
+ */
+export async function openDmMessageKey(encryptedAesKeyBase64: string, myPrivateKey: CryptoKey): Promise<CryptoKey>
+{
+    const wrapped = Uint8Array.from(atob(encryptedAesKeyBase64), c => c.charCodeAt(0));
+    const raw = await rsaDecrypt(myPrivateKey, wrapped);
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+
 // Mêmes fonctions que encryptForPeer/decryptFromPeer, mais sur un ArrayBuffer
 // brut plutôt qu'une chaîne — pour le partage de fichiers en session
 // éphémère (usePrivatMeet.ts). Pas de base64 ici : les objets envoyés par
