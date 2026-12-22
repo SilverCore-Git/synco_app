@@ -2,8 +2,7 @@ import sfetch from '@/assets/utils/sfetch';
 import useLiveKit, { CallEncryptionError } from './useLiveKit';
 import useWSocket from './useWSocket';
 import { useToast } from './useToast';
-import { generateThreadKey, encryptThreadKeyForMember, E2EEUnloked, privateKey } from '@/assets/utils/crypto';
-import { resolveRecipientKey } from '@/assets/utils/keyTrust';
+import { ownE2eeProblem, sealNewThreadKey } from '@/assets/utils/threadKeySealing';
 import { openedOrg, user } from '@/assets/var';
 import type { Thread } from '@/types/types';
 
@@ -30,10 +29,8 @@ const KEY_RECOVERY_TIMEOUT_MS = 8000;
  * chiffré, d'où la vérification côté serveur (count=0) avant insertion.
  */
 async function bootstrapVocalThreadE2EE(thread: Thread): Promise<void> {
-    if (!E2EEUnloked.value || !privateKey.value) return;
-
     const currentUser = user.value;
-    if (!currentUser?.publicKey || typeof currentUser.publicKey !== 'string' || !currentUser.publicKey.trim().startsWith('{')) return;
+    if (!currentUser || ownE2eeProblem(currentUser)) return;
 
     const members = (openedOrg.value?.members || [])
         .filter(m => m.user && thread.membersId.includes(m.userId))
@@ -42,18 +39,7 @@ async function bootstrapVocalThreadE2EE(thread: Thread): Promise<void> {
         members.push(currentUser);
     }
 
-    const newThreadKey = await generateThreadKey();
-    const keys: Array<{ userId: string; encryptedKey: string }> = [];
-
-    for (const member of members) {
-        if (!member.publicKey || typeof member.publicKey !== 'string' || !member.publicKey.trim().startsWith('{')) continue;
-        let trustedKey: string;
-        try { trustedKey = await resolveRecipientKey(member.id, member.publicKey); }
-        catch { continue; }
-        const encryptedKey = await encryptThreadKeyForMember(newThreadKey, trustedKey);
-        keys.push({ userId: member.id, encryptedKey });
-    }
-
+    const { keys } = await sealNewThreadKey(members);
     if (keys.length === 0) return;
 
     await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {
