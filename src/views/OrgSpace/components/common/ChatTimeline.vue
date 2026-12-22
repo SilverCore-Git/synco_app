@@ -103,8 +103,21 @@
 
         <transition name="fade-bottom">
 
+            <PollComposer
+                v-if="poll.active.value"
+                ref="pollComposerRef"
+                :composer="poll"
+                @cancel="cancelPoll"
+                @publish="publishPoll"
+            />
+
+        </transition>
+
+        <transition name="fade-bottom">
+
+            <!-- Pièces jointes gardées mais masquées en mode sondage (un sondage n'en a pas). -->
             <div
-                v-if="selectedFiles.length > 0"
+                v-if="selectedFiles.length > 0 && !poll.active.value"
                 class="z-50 flex flex-wrap gap-2 mb-2 p-2 bg-(--bg)/80 backdrop-blur-3xl rounded-lg border border-(--border-color) relative overflow-hidden"
             >
 
@@ -185,17 +198,19 @@
 
                 <ComposerPlusMenu
                     :polls="!!channel.polls"
+                    :poll-active="poll.active.value"
                     @upload="triggerFileSearch"
-                    @poll="openPollDialog"
+                    @poll="startPoll"
+                    @cancel-poll="cancelPoll"
                 />
 
                 <ThreadTextarea
                     v-model="newMessage"
-                    @send="sendMessage"
-                    :has-attachments="selectedFiles.length > 0 && fileSendProgress === null"
+                    @send="onTextareaSend"
+                    :has-attachments="selectedFiles.length > 0 && fileSendProgress === null && !poll.active.value"
                     @edit-last="editLastOwnMessage"
                     @input="handleTyping"
-                    :placeholder="placeholder"
+                    :placeholder="poll.active.value ? 'Posez votre question…' : placeholder"
                     :disabled="!channel.encryptionKey.value"
                     ref="TextareaRef"
                 />
@@ -211,6 +226,19 @@
                     </button>
 
                     <button
+                        v-if="poll.active.value"
+                        @click="publishPoll"
+                        :disabled="!newMessage.trim() || !channel.encryptionKey.value || poll.submitting.value"
+                        :class="newMessage.trim() && channel.encryptionKey.value ? 'text-(--primary)' : 'text-(--text2) opacity-50'"
+                        class="transition-colors"
+                        title="Publier le sondage"
+                        aria-label="Publier le sondage"
+                    >
+                        <i v-if="poll.submitting.value" class="bi bi-arrow-repeat animate-spin" />
+                        <i v-else class="bi bi-send-fill" />
+                    </button>
+                    <button
+                        v-else
                         @click="sendMessage"
                         :disabled="(!newMessage.trim() && selectedFiles.length === 0) || !channel.encryptionKey.value || fileSendProgress !== null"
                         :class="(newMessage.trim() || selectedFiles.length > 0) && channel.encryptionKey.value ? 'text-(--primary)' : 'text-(--text2) opacity-50'"
@@ -245,21 +273,21 @@
 
     </footer>
 
-    <PollCreateDialog
-        v-if="channel.polls"
-        :is-open="pollDialog.open"
-        :submitting="pollDialog.submitting"
-        :error="pollDialog.error"
-        :origin-point="pollDialog.origin"
-        @close="pollDialog.open = false"
-        @submit="sendPoll"
+    <ConfirmDelete
+        :show="confirmPollCancel"
+        item-name="ce sondage"
+        title="Abandonner le sondage ?"
+        message="Les options et les réglages seront perdus. La question reste dans la zone de saisie."
+        button-text="Abandonner"
+        @confirm="confirmPollCancel = false; poll.close()"
+        @cancel="confirmPollCancel = false"
     />
 
 </template>
 
 <script lang="ts" setup>
 
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
 import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
@@ -284,8 +312,10 @@ import ThreadMessage from './ThreadMessage.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import ReplyBanner from './ReplyBanner.vue';
 import ComposerPlusMenu from '@/components/polls/ComposerPlusMenu.vue';
-import PollCreateDialog from '@/components/polls/PollCreateDialog.vue';
+import PollComposer from '@/components/polls/PollComposer.vue';
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { POLL_CONTEXT_KEY, outgoingPoll, type PollDraft } from '@/composables/polls';
+import { usePollComposer } from '@/composables/pollComposer';
 
 const props = withDefaults(defineProps<{
     channel: MessageChannel;
@@ -408,6 +438,10 @@ const handleFiles = (filesList: FileList | File[] | null) => {
 
     if (!filesList) return;
     isDragging.value = false;
+    if (poll.active.value) {
+        toast.show('Un sondage ne peut pas avoir de pièce jointe.', 'warning');
+        return;
+    }
     const newFiles = Array.from(filesList);
     const LIMIT = props.maxFiles;
     const MAX_SIZE_BYTES = props.maxFileSizeBytes;
@@ -669,14 +703,38 @@ const sendMessage = async () => {
 
 // ── Sondage (« + » › Créer un sondage) ──────────────────────────────────
 
-const pollDialog = reactive<{ open: boolean; submitting: boolean; error: string | null; origin: { x: number; y: number } | null }>({
-    open: false, submitting: false, error: null, origin: null,
-});
+// Mode sondage : la question est le texte du champ, options et réglages dans PollComposer (brouillon chiffré par
+// conversation, comme le texte).
+const poll = usePollComposer(
+    () => (props.channel.polls ? props.channel.id.value : null),
+    () => props.channel.encryptionKey.value ? channelKeyCipher(props.channel.encryptionKey.value) : null,
+);
+const pollComposerRef = ref<InstanceType<typeof PollComposer> | null>(null);
+const confirmPollCancel = ref(false);
 
-const openPollDialog = (origin: { x: number; y: number } | null) => {
-    pollDialog.error = null;
-    pollDialog.origin = origin;
-    pollDialog.open = true;
+const startPoll = () => {
+    poll.open();
+    nextTick(() => TextareaRef.value?.textarea?.focus());
+};
+
+const cancelPoll = () => {
+    if (poll.submitting.value) return;
+    if (poll.dirty()) confirmPollCancel.value = true;
+    else poll.close();
+};
+
+// Entrée dans la question : vers la première option vide tant qu'il en manque, sinon publier.
+const onTextareaSend = () => {
+    if (!poll.active.value) return sendMessage();
+    if (poll.state.options.filter(o => o.trim()).length < 2) return pollComposerRef.value?.focusFirstEmpty();
+    void publishPoll();
+};
+
+const publishPoll = async () => {
+    if (poll.submitting.value) return;
+    const built = poll.build(newMessage.value);
+    if ('error' in built) { poll.error.value = built.error; return; }
+    await sendPoll(built.draft);
 };
 
 // Message comme un autre (question chiffrée et authentifiée comme un texte), plus le champ `poll` dont les
@@ -684,9 +742,8 @@ const openPollDialog = (origin: { x: number; y: number } | null) => {
 const sendPoll = async (draft: PollDraft) => {
     const key = props.channel.encryptionKey.value;
     const threadId = props.channel.id.value;
-    if (!key) { pollDialog.error = 'Clé du salon indisponible : réessayez dans un instant.'; return; }
-    pollDialog.submitting = true;
-    pollDialog.error = null;
+    if (!key) { poll.error.value = 'Clé du salon indisponible : réessayez dans un instant.'; return; }
+    poll.submitting.value = true;
     try {
         const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
             ? await encryptThreadMessageV2(draft.question, key, { threadId, senderId: user.value.id })
@@ -701,13 +758,15 @@ const sendPoll = async (draft: PollDraft) => {
         });
         if (confirmedMessage?.id) emit('message-sent', { message: confirmedMessage, text: draft.question, files: [] });
         setMessageWillBeResponded(null);
-        pollDialog.open = false;
+        newMessage.value = "";
+        poll.close();
+        stopTyping();
         scrollToBottom();
     } catch (err) {
         console.error("Erreur lors de l'envoi du sondage :", err);
-        pollDialog.error = typeof err === 'string' ? err : 'Le sondage n\'a pas pu être publié.';
+        poll.error.value = typeof err === 'string' ? err : 'Le sondage n\'a pas pu être publié.';
     } finally {
-        pollDialog.submitting = false;
+        poll.submitting.value = false;
     }
 };
 
