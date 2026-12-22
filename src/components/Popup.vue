@@ -2,7 +2,7 @@
 
   <Teleport to="body">
 
-    <Transition name="fade">
+    <Transition name="fade" :css="animationsEnabled">
 
       <div
         v-if="isOpen"
@@ -11,12 +11,13 @@
         @click.self="emit('close')"
       >
 
-        <Transition name="popup-card" appear>
+        <Transition name="popup-card" appear :css="animationsEnabled" @before-enter="applyOrigin">
 
           <div
             v-if="isOpen"
-            class="w-full sm:max-w-md bg-(--bg) border border-(--text)/10 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col sm:!h-auto sm:!max-h-[90vh]"
+            class="w-full bg-(--bg) border border-(--text)/10 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col sm:!h-auto sm:!max-h-[90vh]"
             :class="[
+              WIDTHS[props.width],
               isExpanded ? 'h-[100dvh] max-h-none' : 'max-h-[90vh]',
               isDragging ? '' : 'transition-[height,max-height] duration-300 ease-out'
             ]"
@@ -80,6 +81,10 @@
 <script setup lang="ts">
 
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
+import useMotion from '@/composables/useMotion';
+
+// Ouverture et fermeture sans fondu ni zoom quand les animations sont coupées (Paramètres › Apparence).
+const { animationsEnabled } = useMotion();
 
 // Ce composant est Teleporté à body au même titre que Window.vue — sans
 // z-index explicite passé par l'appelant, deux instances issues de
@@ -89,9 +94,28 @@ import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
 const props = withDefaults(defineProps<{
   isOpen: boolean;
   zIndex?: number;
+  /** Largeur maximale sur bureau ; `md` (défaut) reste celle de toutes les pop-ups existantes. */
+  width?: 'md' | 'lg' | 'xl';
+  /**
+   * Point de l'écran (coordonnées client) d'où la carte semble partir à l'ouverture, par exemple le
+   * centre du bouton qui l'a ouverte. Sans lui, elle s'ouvre depuis son propre centre, comme avant.
+   */
+  originPoint?: { x: number; y: number } | null;
 }>(), {
-  zIndex: 2000
+  zIndex: 2000,
+  width: 'md',
+  originPoint: null
 });
+
+// Classes écrites en entier : Tailwind ne génère que les classes qu'il trouve telles quelles dans le code.
+const WIDTHS = { md: 'sm:max-w-md', lg: 'sm:max-w-2xl', xl: 'sm:max-w-3xl' } as const;
+
+const applyOrigin = (el: Element) => {
+  const card = el as HTMLElement;
+  if (!props.originPoint) { card.style.transformOrigin = ''; return; }
+  const r = card.getBoundingClientRect();
+  card.style.transformOrigin = `${props.originPoint.x - r.left}px ${props.originPoint.y - r.top}px`;
+};
 
 const emit = defineEmits(['close']);
 

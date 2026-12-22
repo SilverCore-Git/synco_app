@@ -1,168 +1,149 @@
 <template>
-
-    <!-- Création volontairement réduite à trois décisions : qui est ce
-         webhook (photo + nom) et où il poste. Tout le reste — permissions,
-         signature, chiffrement, URL — a un défaut sûr et se règle après coup
-         dans le panneau de configuration, où l'utilisateur a le contexte pour
-         comprendre de quoi il s'agit. -->
-    <Popup :is-open="true" @close="$emit('close')">
-
+    <!-- Création réduite à ce qu'il faut décider maintenant : qui est le webhook (photo, nom), où il poste, et qui
+         enverra (ce qui règle la signature). Le reste se règle ensuite dans sa rangée. -->
+    <Popup :is-open="true" @close="emit('close')">
         <template #title>Nouveau webhook</template>
 
-        <form id="webhook-create-form" class="flex flex-col gap-6" @submit.prevent="handleCreate">
-
-            <p class="text-sm text-(--text2) leading-relaxed -mt-1">
-                Vous obtiendrez une adresse à coller dans l'outil de votre choix.
-                Ce qu'il enverra dessus s'affichera ici, sous le nom et la photo
-                que vous choisissez maintenant.
-            </p>
-
-            <WebhookAvatarInput v-model="avatarUrl" :name="name" />
+        <form id="webhook-create-form" class="flex flex-col gap-5" @submit.prevent="create">
+            <WebhookAvatarInput v-model="avatarUrl" :name="name" :size="56" compact />
 
             <div class="flex flex-col gap-2">
-                <label for="webhook-name" class="text-xs font-bold uppercase tracking-wider text-(--text2)">
-                    Nom affiché
-                </label>
+                <label for="webhook-name" class="text-[13px] font-semibold text-(--text)">Nom</label>
                 <input
                     id="webhook-name"
                     ref="nameInput"
                     v-model="name"
                     type="text"
-                    placeholder="Ex: Déploiements, Alertes Grafana..."
-                    :maxlength="100"
-                    class="w-full bg-(--bg) border border-(--border-color) rounded-xl px-4 py-2.5 text-sm text-(--text) font-semibold outline-none focus:border-(--primary) transition-colors placeholder-(--text2)/60"
+                    maxlength="100"
+                    placeholder="Ex. Alertes Grafana"
+                    class="w-full h-10 bg-(--bg) border border-(--border-color) rounded-xl px-3.5 text-sm text-(--text) outline-none focus:border-(--primary) placeholder:text-(--text2)"
                 />
-            </div>
-
-            <!-- À l'échelle de l'organisation, le salon ne suffit pas à dire
-                 où poster : il faut d'abord savoir dans quel espace chercher. -->
-            <div v-if="spaces.length > 1" class="flex flex-col gap-2">
-                <label for="webhook-space" class="text-xs font-bold uppercase tracking-wider text-(--text2)">
-                    Espace de travail
-                </label>
-                <select
-                    id="webhook-space"
-                    v-model="spaceId"
-                    class="w-full bg-(--bg) border border-(--border-color) rounded-xl px-4 py-2.5 text-sm text-(--text) font-semibold outline-none focus:border-(--primary) transition-colors"
-                >
-                    <option v-for="space in spaces" :key="space.id" :value="space.id">
-                        {{ space.name }}
-                    </option>
-                </select>
             </div>
 
             <div class="flex flex-col gap-2">
-                <label class="text-xs font-bold uppercase tracking-wider text-(--text2)">
-                    Salon de destination
-                </label>
-                <WebhookChannelPicker
-                    v-model="targetChannelId"
-                    :channels="channels"
-                    :loading="loadingChannels"
-                />
+                <span class="text-[13px] font-semibold text-(--text)">Salon</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <SpacePicker
+                        v-if="spaces.length > 1"
+                        v-model="spaceId"
+                        :spaces="spaces"
+                        all-label="Choisir un espace"
+                        aria-label="Espace du webhook"
+                        :z-index="2100"
+                    />
+                    <SelectMenu
+                        v-model="targetChannelId"
+                        :options="channelOptions"
+                        :placeholder="spaceId ? (channelOptions.length ? 'Choisir un salon' : 'Aucun salon texte') : 'Choisissez d\'abord un espace'"
+                        :disabled="!spaceId || !channelOptions.length"
+                        aria-label="Salon de destination"
+                        :z-index="2100"
+                    />
+                </div>
             </div>
 
+            <div class="flex flex-col gap-2">
+                <span id="webhook-sender" class="text-[13px] font-semibold text-(--text)">Qui enverra ?</span>
+                <div class="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-labelledby="webhook-sender">
+                    <button
+                        v-for="o in SENDERS"
+                        :key="o.id"
+                        type="button"
+                        role="radio"
+                        class="wc-opt"
+                        :class="{ 'wc-opt-on': sender === o.id }"
+                        :aria-checked="sender === o.id"
+                        :title="o.title"
+                        @click="sender = o.id"
+                    >
+                        <span class="flex items-center gap-2 text-[13px] font-semibold text-(--text)"><i class="bi" :class="o.icon" />{{ o.label }}</span>
+                        <span class="block mt-1 text-xs text-(--text2) leading-snug">{{ o.hint }}</span>
+                    </button>
+                </div>
+            </div>
         </form>
 
         <template #footer>
-            <button type="button" class="default" :disabled="loading" @click="$emit('close')">
-                Annuler
-            </button>
+            <button type="button" class="default" :disabled="busy" @click="emit('close')">Annuler</button>
             <button
                 type="submit"
                 form="webhook-create-form"
-                class="primary flex items-center gap-2"
-                :disabled="loading || !isFormValid"
-                :class="loading || !isFormValid ? 'opacity-40 cursor-not-allowed' : ''"
+                class="primary"
+                :class="{ loader: busy }"
+                :disabled="busy || !valid"
+                :title="valid ? undefined : 'Donnez un nom et choisissez un salon'"
             >
-                <span v-if="loading" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 Créer le webhook
             </button>
         </template>
-
     </Popup>
-
 </template>
 
 <script lang="ts" setup>
-
-import { ref, computed, onMounted, nextTick, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import Popup from '@/components/Popup.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
+import SpacePicker from '@/components/common/SpacePicker.vue';
 import WebhookAvatarInput from './WebhookAvatarInput.vue';
-import WebhookChannelPicker from './WebhookChannelPicker.vue';
 import { useWebhooks } from '@/composables/useWebhooks';
 import type { Webhook, WebhookScopeSpace, WebhookTargetChannel } from '@/types/webhooks';
 
 const props = defineProps<{
-    // Un seul espace en périmètre workspace, tous ceux de l'organisation
-    // depuis ses réglages.
-    spaces: WebhookScopeSpace[];
+    /** Un seul espace dans la fenêtre d'un espace, tous ceux de l'organisation depuis ses paramètres. */
+    spaces: Array<WebhookScopeSpace & { logo?: string | null }>;
     channelsBySpace: Record<string, WebhookTargetChannel[]>;
-    loadingChannels?: boolean;
+    /** Espace filtré sur la page, proposé d'emblée. */
+    initialSpaceId?: string | null;
 }>();
 
-const emit = defineEmits<{
-    (e: 'close'): void;
-    (e: 'created', webhook: Webhook): void;
-}>();
-
+const emit = defineEmits<{ close: []; created: [webhook: Webhook] }>();
 const { createWebhook } = useWebhooks();
 
-const name = ref<string>('');
+/** La signature se décide ici : les outils du marché (GitHub, Grafana…) ne signent pas leurs envois. */
+const SENDERS = [
+    { id: 'tool', icon: 'bi-plug', label: 'Un outil', hint: 'GitHub, Grafana… sans signature', title: 'Les outils du marché ne signent pas leurs envois : la signature n\'est pas exigée.' },
+    { id: 'code', icon: 'bi-code-slash', label: 'Notre code', hint: 'synco_wh ou autre, signé', title: 'Chaque envoi est signé avec le secret, affiché une fois après la création.' },
+] as const;
+
+const name = ref('');
 const avatarUrl = ref<string | null>(null);
-const spaceId = ref<string>(props.spaces[0]?.id || '');
-const targetChannelId = ref<string>('');
-
+const spaceId = ref<string | null>(props.initialSpaceId ?? (props.spaces.length === 1 ? props.spaces[0]!.id : null));
+const targetChannelId = ref('');
+const sender = ref<(typeof SENDERS)[number]['id']>('tool');
+const busy = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
-const loading = ref<boolean>(false);
 
-const channels = computed<WebhookTargetChannel[]>(() =>
-    props.channelsBySpace[spaceId.value] || []
-);
+const channelOptions = computed(() => (spaceId.value ? props.channelsBySpace[spaceId.value] ?? [] : []).map(c => ({ value: c.id, label: `# ${c.name}` })));
+const valid = computed(() => !!name.value.trim() && !!spaceId.value && !!targetChannelId.value);
 
-const isFormValid = computed<boolean>(() =>
-    name.value.trim().length > 0
-    && spaceId.value.length > 0
-    && targetChannelId.value.length > 0
-);
-
-// Un salon appartient à un espace : changer d'espace invalide le choix
-// précédent, qu'il faut donc oublier plutôt que d'envoyer un identifiant que
-// le backend rejettera.
-watch(spaceId, () => {
-    targetChannelId.value = channels.value.length === 1 ? channels.value[0]!.id : '';
-}, { immediate: true });
+// Un salon appartient à un espace : changer d'espace oublie le salon (le serveur le refuserait).
+watch(spaceId, () => { targetChannelId.value = channelOptions.value.length === 1 ? channelOptions.value[0]!.value : ''; }, { immediate: true });
 
 onMounted(() => nextTick(() => nameInput.value?.focus()));
 
-const handleCreate = async () => {
-
-    if (!isFormValid.value || loading.value) return;
-
-    loading.value = true;
-
+const create = async () => {
+    if (!valid.value || busy.value || !spaceId.value) return;
+    busy.value = true;
     try {
         const result = await createWebhook(spaceId.value, {
             name: name.value.trim(),
             avatarUrl: avatarUrl.value || undefined,
             targetChannelId: targetChannelId.value,
-            // Défauts sûrs, modifiables ensuite : de quoi poster du texte et
-            // des cartes enrichies, signature HMAC exigée, pas de E2EE (qui
-            // impose au service externe de chiffrer ses payloads).
+            // Texte et cartes ; le chiffrement se règle ensuite, seulement si l'outil sait chiffrer.
             permissions: ['send_messages', 'send_embeds'],
-            requireSignature: true,
-            e2eeEnabled: false
+            requireSignature: sender.value === 'code',
+            e2eeEnabled: false,
         });
-
-        if (result?.success && result.webhook) {
-            emit('created', result.webhook);
-        }
-    } catch (err) {
-        console.error('[Webhooks] Erreur lors de la création:', err);
+        if (result?.success && result.webhook) emit('created', result.webhook);
     } finally {
-        loading.value = false;
+        busy.value = false;
     }
-
 };
-
 </script>
+
+<style scoped>
+.wc-opt { text-align: left; padding: 0.75rem 0.875rem; border-radius: 0.875rem; border: 1px solid var(--border-color); background: var(--bg); cursor: pointer; }
+.wc-opt:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border-color)); }
+.wc-opt-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--bg)); }
+.wc-opt-on .bi { color: var(--primary); }
+</style>

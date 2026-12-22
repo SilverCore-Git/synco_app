@@ -219,11 +219,14 @@ export interface Webhook {
   updatedAt: string | Date;
   
   // Relations (optionnelles, pour le frontend)
+  // Renseignés quand la liste est demandée avec `summary` (synco_api 498ff8e) :
+  // le créateur (null s'il n'existe plus) et les appels refusés sur la fenêtre.
   creator?: {
     id: string;
     name: string;
-    avatarUrl?: string;
-  };
+    avatarUrl?: string | null;
+  } | null;
+  refusals?: WebhookRefusals | null;
   space?: {
     id: string;
     name: string;
@@ -233,6 +236,24 @@ export interface Webhook {
 // ============================================
 // Message Webhook (historique)
 // ============================================
+// Raison d'un appel refusé (journal d'audit), cf. synco_api services/webhookSummary.ts.
+export type WebhookRefusalReason =
+  | 'signature_missing'
+  | 'signature_invalid'
+  | 'bad_token'
+  | 'paused'
+  | 'content_not_allowed'
+  | 'channel_override'
+  | 'channel_unavailable'
+  | 'decryption'
+  | 'other';
+
+export interface WebhookRefusals {
+  count: number;
+  lastAt: string;
+  lastReason: WebhookRefusalReason;
+}
+
 export interface WebhookMessage {
   id: string;
   webhookId: string;
@@ -336,6 +357,8 @@ export interface ListWebhooksResponse {
   success: boolean;
   webhooks: Webhook[];
   total: number;
+  /** Fenêtre des refus, présente avec `summary`. */
+  refusalWindowDays?: number;
   error?: string;
 }
 
@@ -372,6 +395,11 @@ export interface WebhookStats {
   // Stats par période
   dailyUsage?: Record<string, number>;
   weeklyUsage?: Record<string, number>;
+  // Réponse réelle de GET /webhooks/:id/stats : comptes sur la fenêtre de purge
+  // (messages traités 7 j, échecs 30 j).
+  totalCalls?: number;
+  successCount?: number;
+  window?: { processedDays: number; failedDays: number };
 }
 
 // ============================================

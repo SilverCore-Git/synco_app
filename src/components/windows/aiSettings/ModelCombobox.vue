@@ -3,7 +3,7 @@
         <input :id="id" ref="input" :value="modelValue" type="text" autocomplete="off" spellcheck="false" role="combobox"
             :aria-expanded="open && filtered.length > 0" :aria-controls="listId" aria-autocomplete="list"
             :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
-            class="combo-field font-mono" :style="options.length ? { paddingRight: '2.5rem' } : undefined" :placeholder="placeholder"
+            class="combo-field font-mono" :class="{ bare }" :style="options.length ? { paddingRight: '2.5rem' } : undefined" :placeholder="placeholder"
             @input="onInput" @focus="open = true" @blur="open = false" @keydown="onKey" />
         <button v-if="options.length" type="button" tabindex="-1" class="absolute right-3 top-1/2 -translate-y-1/2 text-(--text2) hover:text-(--primary) transition-colors"
             aria-label="Afficher les modèles" @mousedown.prevent="toggle">
@@ -29,8 +29,10 @@ import { computed, ref, useId, watch } from 'vue';
  * Champ de modèle : saisie libre, avec la liste des modèles connus en suggestion (filtrée par le texte tapé).
  * Aucun identifiant n'est imposé : un modèle absent de la liste se tape tel quel.
  */
-const props = defineProps<{ modelValue: string; options: string[]; placeholder?: string; id?: string }>();
-const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>();
+/** `bare` : sans bordure ni fond, pour un champ posé dans une liste (ModelPickList). */
+const props = defineProps<{ modelValue: string; options: string[]; placeholder?: string; id?: string; bare?: boolean }>();
+/** `picked` : un modèle choisi dans la liste (clic ou Entrée), par opposition à du texte tapé. */
+const emit = defineEmits<{ (e: 'update:modelValue', v: string): void; (e: 'picked', v: string): void }>();
 
 const listId = `models-${useId()}`;
 const input = ref<HTMLInputElement | null>(null);
@@ -55,6 +57,7 @@ const onInput = (e: Event) => {
 };
 const pick = (m: string) => {
     emit('update:modelValue', m);
+    emit('picked', m);
     open.value = false;
 };
 const toggle = () => {
@@ -92,4 +95,6 @@ const onKey = (e: KeyboardEvent) => {
 }
 .combo-field:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .combo-field::placeholder { color: var(--text2); }
+.combo-field.bare { border-color: transparent; background: transparent; box-shadow: none; padding-left: 0; }
+.combo-field.bare:focus { border-color: transparent; box-shadow: none; }
 </style>

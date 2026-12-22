@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
     extractHeadings, extractSection, fallbackChapter, parseManifest, resolveDocId, searchDocs, slugify, splitDocRef,
-    stripFrontmatter, type DocChapter,
+    docBody, stripFrontmatter, stripSiteImages, type DocChapter,
 } from "./docCore";
 
 describe("manifest", () => {
@@ -39,6 +39,26 @@ describe("manifest", () => {
 test("frontmatter retiré", () => {
     expect(stripFrontmatter("---\ntitle: X\nkeywords: [a, b]\n---\n\n# X\n\ntexte")).toBe("# X\n\ntexte");
     expect(stripFrontmatter("# Sans en-tête\n\n---\n")).toBe("# Sans en-tête\n\n---\n");
+});
+
+describe("captures du site", () => {
+    test("les lignes d'images relatives disparaissent, le texte autour reste", () => {
+        const md = "Intro.\n\n![Le tableau](./captures/mes-taches-light.webp)\n![Le tableau](./captures/mes-taches-dark.webp)\n\nRepères :\n";
+        expect(stripSiteImages(md)).toBe("Intro.\n\n\nRepères :\n");
+    });
+
+    test("une image relative au milieu d'une ligne est retirée, avec ou sans titre", () => {
+        expect(stripSiteImages('Voir ![x](../img/a.png "titre") ici.')).toBe("Voir  ici.");
+    });
+
+    test("les images à URL absolue et les liens ordinaires restent", () => {
+        const md = "![logo](https://exemple.invalid/logo.png)\n[Tâches](./index.md)\n";
+        expect(stripSiteImages(md)).toBe(md);
+    });
+
+    test("docBody retire en-tête et captures", () => {
+        expect(docBody("---\ntitle: X\n---\n\n# X\n\n![a](./captures/a-light.webp)\ntexte")).toBe("# X\n\ntexte");
+    });
 });
 
 describe("ancres", () => {

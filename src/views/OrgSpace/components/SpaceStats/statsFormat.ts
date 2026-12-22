@@ -76,3 +76,17 @@ export function fileFamily(mime: string): FileFamily {
 }
 
 export const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+
+/** Écart écrit avec son signe : « +397 », « −3 », « 0 ». */
+export const signed = (n: number, format: (n: number) => string = formatCount): string =>
+    n > 0 ? `+${format(n)}` : n < 0 ? `−${format(-n)}` : '0';
+
+/** Part d'un total, arrondie : « un quart », sinon « 37 % ». */
+export function shareWords(part: number, total: number): string {
+    if (!total) return '0 %';
+    const r = part / total;
+    if (Math.abs(r - 0.25) < 0.03) return 'un quart';
+    if (Math.abs(r - 0.5) < 0.03) return 'la moitié';
+    if (Math.abs(r - 1 / 3) < 0.03) return 'un tiers';
+    return `${Math.round(r * 100)} %`;
+}

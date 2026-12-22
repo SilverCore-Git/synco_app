@@ -10,10 +10,8 @@ import OrgLayout from './views/OrgSpace/OrgLayout.vue';
 import SpaceView from './views/OrgSpace/views/SpaceView.vue';
 import OrgHome from './views/OrgSpace/views/OrgHome.vue';
 import ChatView from './views/OrgSpace/views/ChatView.vue';
-import GeneralSettings from './views/OrgSpace/views/settings/views/GeneralSettings.vue';
 import SettingsLayout from './views/OrgSpace/views/settings/SettingsLayout.vue';
-import MembersSettings from './views/OrgSpace/views/settings/views/MembersSettings.vue';
-import WebhooksSettings from './views/OrgSpace/views/settings/views/WebhooksSettings.vue';
+import { buildSettingsRoutes } from './views/OrgSpace/views/settings/settings';
 import InviteView from './views/inviteView.vue';
 import ThreadLayout from './views/OrgSpace/views/ThreadLayout.vue';
 import SpaceFiles from './views/OrgSpace/views/SpaceFiles.vue';
@@ -205,72 +203,8 @@ const routes = [
         props: true,
         component: SettingsLayout,
         
-        children: [
-          {
-            path: 'general',
-            name: 'OrgSettingsGeneral',
-            props: true,
-            component: GeneralSettings,
-          },
-          {
-            path: 'members',
-            name: 'OrgSettingsMembers',
-            props: true,
-            component: MembersSettings,
-          },
-          {
-            path: 'webhooks',
-            name: 'OrgSettingsWebhooks',
-            props: true,
-            component: WebhooksSettings,
-          },
-          {
-            path: 'roles',
-            name: 'OrgSettingsRoles',
-            props: true,
-            component: () => import('./views/OrgSpace/views/settings/views/RolesSettings.vue'),
-          },
-          {
-            path: 'ai',
-            name: 'OrgSettingsAI',
-            props: true,
-            component: () => import('./views/OrgSpace/views/settings/views/AISettings.vue'),
-          },
-          // Sous-pages de Synco AI (anciens onglets) : une entrée chacune sous « Synco AI » dans la barre.
-          {
-            path: 'ai/members',
-            name: 'OrgSettingsAIMembers',
-            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
-          },
-          {
-            path: 'ai/runtime',
-            name: 'OrgSettingsAIRuntime',
-            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
-          },
-          {
-            path: 'ai/security',
-            name: 'OrgSettingsAISecurity',
-            component: () => import('./views/OrgSpace/views/settings/views/AISettingsSection.vue'),
-          },
-          {
-            path: 'storage',
-            name: 'OrgSettingsStorage',
-            props: true,
-            component: () => import('./views/OrgSpace/views/settings/views/StorageSettings.vue'),
-          },
-          {
-            path: 'links',
-            name: 'OrgSettingsLinks',
-            props: true,
-            component: () => import('./views/OrgSpace/views/settings/views/LinksSettings.vue'),
-          },
-          {
-            path: 'stats',
-            name: 'OrgSettingsStats',
-            props: true,
-            component: () => import('./views/OrgSpace/views/settings/views/StatsSettings.vue'),
-          }
-        ]
+        // Pages générées depuis le registre des paramètres (views/settings/settings.ts).
+        children: buildSettingsRoutes()
 
       },
       {

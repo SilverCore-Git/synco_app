@@ -25,52 +25,7 @@
 
             <!-- Filtres : espace (perso + tous les projets où j'ai des tâches) et tags -->
             <div class="flex items-center gap-2 w-full shrink-0 flex-wrap">
-                <DropDown align="left" content-iner-t-w="min-w-[240px]">
-                    <template #trigger>
-                        <button type="button" class="flex items-center gap-2 px-3 py-1.5 rounded-xl font-bold text-xs transition-all whitespace-nowrap h-full" :class="filterSpaceId ? 'bg-(--primary)/15 text-(--primary)' : 'bg-(--text)/5 text-(--text2) hover:bg-(--text)/10'">
-                            <i class="bi bi-folder2"></i>
-                            {{ filterSpaceLabel }}
-                            <i class="bi bi-chevron-down text-[10px] opacity-60"></i>
-                        </button>
-                    </template>
-                    <template #content>
-                        <div @click.stop class="flex flex-col gap-0.5 min-w-[220px]">
-                            <button
-                                type="button"
-                                @click="filterSpaceId = null"
-                                class="text-left px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-2"
-                                :class="!filterSpaceId ? 'bg-(--primary)/15 text-(--primary)' : 'hover:bg-(--text)/5 text-(--text)'"
-                            >
-                                <i class="bi bi-collection"></i>
-                                Tous mes espaces
-                            </button>
-                            <button
-                                type="button"
-                                @click="filterSpaceId = 'personal'"
-                                class="text-left px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-2"
-                                :class="filterSpaceId === 'personal' ? 'bg-(--primary)/15 text-(--primary)' : 'hover:bg-(--text)/5 text-(--text)'"
-                            >
-                                <i class="bi bi-person"></i>
-                                Personnel
-                            </button>
-                            <div v-if="spaceOptions.length" class="h-px bg-(--border-color) my-1"></div>
-                            <button
-                                v-for="space in spaceOptions" :key="space.id"
-                                type="button"
-                                @click="filterSpaceId = space.id"
-                                class="text-left px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-2 truncate"
-                                :class="filterSpaceId === space.id ? 'bg-(--primary)/15 text-(--primary)' : 'hover:bg-(--text)/5 text-(--text)'"
-                            >
-                                <img v-if="space.logo && space.logo.includes('data:')" :src="space.logo" class="w-4 h-4 rounded object-cover shrink-0" />
-                                <i v-else-if="space.logo" class="bi shrink-0" :class="space.logo"></i>
-                                <span v-else class="w-4 h-4 rounded bg-(--primary)/20 text-(--primary) flex items-center justify-center text-[8px] font-black shrink-0">
-                                    {{ space.name.substring(0, 2).toUpperCase() }}
-                                </span>
-                                <span class="truncate">{{ $p(space.name) }}</span>
-                            </button>
-                        </div>
-                    </template>
-                </DropDown>
+                <SpacePicker v-model="filterSpaceId" :spaces="spaceOptions" all-label="Tous mes espaces" :extras="[{ value: 'personal', label: 'Personnel', icon: 'bi-person' }]" />
 
                 <DropDown align="left" content-iner-t-w="min-w-[280px]">
                     <template #trigger>
@@ -398,6 +353,7 @@ import CreateTaskModal from '../components/popup/CreateTaskModal.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import { useTaskPanels } from '@/composables/useTaskPanels';
 import DropDown from '@/components/DropDown.vue';
+import SpacePicker from '@/components/common/SpacePicker.vue';
 import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
 import TaskTagPicker from '../components/popup/TaskTagPicker.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
@@ -517,11 +473,6 @@ const spaceOptions = computed(() => {
     })).sort((a, b) => a.name.localeCompare(b.name));
 });
 
-const filterSpaceLabel = computed(() => {
-    if (!filterSpaceId.value) return 'Tous mes espaces';
-    if (filterSpaceId.value === 'personal') return 'Personnel';
-    return spaceOptions.value.find(s => s.id === filterSpaceId.value)?.name || 'Espace';
-});
 
 // Base commune à la jauge de progression (TaskProgressGauge) ET aux
 // colonnes du tableau (filteredTasks ci-dessous) — sans ça, la jauge lisait

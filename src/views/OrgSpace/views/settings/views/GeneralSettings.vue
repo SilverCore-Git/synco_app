@@ -1,253 +1,160 @@
 <template>
 
     <div class="flex flex-col h-full w-full overflow-hidden bg-(--bg3) text-(--text)">
-        
+
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="max-w-5xl mx-auto space-y-12">
+            <div class="mx-auto max-w-5xl">
 
-                <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Paramètres généraux</h3>
-                    <p class="text-sm text-(--text2)">Gérez les informations globales de votre organisation.</p>
-                </div>
+                <!-- L'organisation est le titre de la page (Taste Design, editorial greeting). -->
+                <header class="flex items-center gap-5">
+                    <span class="pr-logo w-[72px] h-[72px] rounded-2xl">
+                        <img v-if="savedLogo" :src="savedLogo" alt="" class="w-full h-full object-cover" />
+                        <span v-else class="text-2xl font-black text-(--primary)">{{ savedInitials }}</span>
+                    </span>
+                    <div class="min-w-0">
+                        <h1 class="text-[28px] font-bold tracking-tight text-(--text) truncate">{{ openedOrg?.name || 'Organisation' }}</h1>
+                        <p class="mt-1.5 text-sm text-(--text2)">
+                            <b class="font-medium text-(--text)">{{ fmt(memberCount) }} membre{{ memberCount > 1 ? 's' : '' }}</b> dans
+                            <b class="font-medium text-(--text)">{{ fmt(spaceCount) }} espace{{ spaceCount > 1 ? 's' : '' }}</b>
+                            · créée le {{ createdLabel }}<template v-if="owner"> par {{ $p(owner.name) }}</template>
+                        </p>
+                    </div>
+                </header>
 
-                <section class="space-y-6">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Informations</h4>
-                    
-                    <div data-setting="general-logo" class="w-full relative rounded-2xl bg-(--bg2) border border-(--border-color) shadow-sm hover:shadow-md transition-all p-6 sm:p-8">
-                        
-                        <div class="relative flex flex-col sm:flex-row justify-between sm:items-center gap-6">
-                            <div class="p-1.5 bg-(--bg) border border-(--border-color) rounded-2xl shadow-sm shrink-0 w-fit">
-                                <div class="relative w-[80px] h-[80px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden bg-(--bg3) cursor-pointer group" @click="triggerFileInput">
-                                    <img 
-                                        v-if="orgData.logo && orgData.logo.startsWith('data:')" 
-                                        :src="orgData.logo" 
-                                        class="w-full h-full object-cover" 
-                                    />
-                                    <div v-else class="w-full h-full bg-(--bg3) flex items-center justify-center">
-                                        <span class="text-3xl sm:text-4xl font-black text-(--primary)">{{ orgData.name ? orgData.name.substring(0, 2).toUpperCase() : '...' }}</span>
+                <div class="mt-6">
+
+                    <!-- Nom et logo : enregistrés par la barre « Modifications non enregistrées ». -->
+                    <section class="pr-sec">
+                        <div>
+                            <h2 class="pr-title">Nom et logo</h2>
+                            <p class="pr-desc">Ce que chacun voit de l'organisation.</p>
+                        </div>
+                        <div class="pr-panel">
+                            <div data-setting="general-logo" class="flex flex-col sm:flex-row sm:items-center gap-5">
+                                <button type="button" class="pr-logo-edit group" aria-label="Changer le logo" @click="pickLogo">
+                                    <span class="pr-logo w-[88px] h-[88px] rounded-[18px]">
+                                        <img v-if="hasLogo" :src="orgData.logo" alt="" class="w-full h-full object-cover" />
+                                        <span v-else class="text-3xl font-black text-(--primary)">{{ initials }}</span>
+                                    </span>
+                                    <span class="pr-cam"><i class="bi bi-camera" /></span>
+                                </button>
+                                <div class="flex flex-col gap-2 min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button type="button" class="default pr-btn" @click="pickLogo"><i class="bi bi-image" />Changer le logo</button>
+                                        <button v-if="hasLogo" type="button" class="pr-btn pr-btn-ghost" @click="removeLogo">Retirer</button>
+                                        <span v-if="logoChanged" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-(--primary)/15 text-(--primary)">Nouveau</span>
                                     </div>
-                                    <div class="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
-                                        <i class="bi bi-camera text-xl sm:text-2xl text-white"></i>
-                                    </div>
+                                    <p id="logo-hint" class="text-xs text-(--text2)">Image carrée, {{ LOGO_MAX_MB }} Mo au plus, recadrée au centre.</p>
                                 </div>
                             </div>
 
-                            <button 
-                                type="button"
-                                @click="triggerFileInput" 
-                                class="bg-(--bg3) hover:bg-(--bg) border border-(--border-color) text-(--text) flex items-center justify-center gap-2 text-sm px-4 py-2 rounded-xl transition-colors font-medium shadow-sm w-full sm:w-auto"
-                            >
-                                <i class="bi bi-camera-fill text-(--text2)"></i>
-                                Modifier le logo
-                            </button>
-                        </div>
-                    </div>
+                            <div class="h-px bg-(--border-color) my-5" />
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div data-setting="general-name" class="space-y-2">
-                            <label class="text-xs font-semibold text-(--text)">Nom de l'organisation</label>
-                            <div class="relative group">
-                                <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2) group-focus-within:text-(--primary) transition-colors">
-                                    <i class="bi bi-building"></i>
+                            <div data-setting="general-name">
+                                <div class="flex items-baseline justify-between">
+                                    <label for="org-name" class="text-sm font-semibold text-(--text)">Nom de l'organisation</label>
+                                    <span class="text-xs tabular-nums" :class="nameError ? 'text-red-500' : 'text-(--text2)'">{{ orgData.name.length }} / {{ NAME_MAX }}</span>
                                 </div>
-                                <input 
+                                <input
+                                    id="org-name"
                                     v-model="orgData.name"
                                     type="text"
-                                    class="w-full bg-(--bg) border border-(--border-color) rounded-xl pl-11 pr-4 py-3 text-sm text-(--text) focus:outline-none focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner"
-                                    placeholder="Ex: SilverCore Team"
+                                    :maxlength="NAME_MAX"
+                                    autocomplete="organization"
+                                    :aria-invalid="!!nameError"
+                                    :aria-describedby="nameError ? 'org-name-error' : undefined"
+                                    class="mt-2 w-full h-11 bg-(--bg) border rounded-xl px-3.5 text-sm text-(--text) focus:outline-none focus:ring-1 transition-colors"
+                                    :class="nameError ? 'border-red-500 focus:ring-red-500' : 'border-(--border-color) focus:border-(--primary) focus:ring-(--primary)'"
                                 />
+                                <p v-if="nameError" id="org-name-error" class="mt-2 text-xs text-red-500">{{ nameError }}</p>
                             </div>
                         </div>
+                    </section>
 
-                        <div class="space-y-2" v-if="devMode">
-                            <label class="text-xs font-semibold text-(--text)">ID Unique (Permanent)</label>
-                            <div class="relative">
-                                <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-(--text2)">
-                                    <i class="bi bi-hash"></i>
-                                </div>
-                                <input 
-                                    disabled
-                                    type="text"
-                                    :value="openedOrg?.id"
-                                    class="w-full bg-black/10 border border-(--border-color) rounded-xl pl-11 pr-4 py-3 text-sm text-(--text2) font-mono shadow-inner cursor-not-allowed"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <section data-setting="general-modules" class="space-y-6">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Modules & Fonctionnalités</h4>
-                    
-                    <div class="grid grid-cols-1 gap-6">
-                        
-                        <!-- Module Tâches -->
-                        <div data-setting="general-module-todo" 
-                            @click="toggleModule('todo')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('todo') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.todoEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('todo')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.todoEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-list-check"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Tâches</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('todo'), 'cursor-pointer': openedOrg?.features?.includes('todo')}">
-                                    <input type="checkbox" v-model="orgData.todoEnabled" :disabled="!openedOrg?.features?.includes('todo')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Gestion des tâches globales et par espace de travail.</p>
-                        </div>
-
-                        <!-- Module Fichiers -->
-                        <div data-setting="general-module-files" 
-                            @click="toggleModule('files')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('files') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.filesEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('files')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.filesEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-file-earmark"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Fichiers</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('files'), 'cursor-pointer': openedOrg?.features?.includes('files')}">
-                                    <input type="checkbox" v-model="orgData.filesEnabled" :disabled="!openedOrg?.features?.includes('files')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Système de stockage de fichiers par espace de travail.</p>
-                        </div>
-
-                        <!-- Module AI -->
-                        <div data-setting="general-module-ai" 
-                            @click="toggleModule('ai')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('ai') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' : 
-                                orgData.aiEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('ai')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.aiEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-robot"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Synco AI</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('ai'), 'cursor-pointer': openedOrg?.features?.includes('ai')}">
-                                    <input type="checkbox" v-model="orgData.aiEnabled" :disabled="!openedOrg?.features?.includes('ai')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Assistant IA local (WebGPU) ou Cloud externe.</p>
-                        </div>
-                        
-                        <!-- Module Agenda -->
-                        <div data-setting="general-module-agenda"
-                            @click="toggleModule('agenda')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('agenda') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
-                                orgData.agendaEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('agenda')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.agendaEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-calendar3"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Agenda</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('agenda'), 'cursor-pointer': openedOrg?.features?.includes('agenda')}">
-                                    <input type="checkbox" v-model="orgData.agendaEnabled" :disabled="!openedOrg?.features?.includes('agenda')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Calendrier personnel et collaboratif avec invités, RSVP et rappels.</p>
-                        </div>
-                        <!-- Module Tableau blanc -->
-                        <div data-setting="general-module-whiteboard"
-                            @click="toggleModule('whiteboard')"
-                            class="bg-(--bg2) border rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden transition-all duration-300"
-                            :class="[
-                                !openedOrg?.features?.includes('whiteboard') ? 'border-(--border-color) opacity-60 grayscale cursor-not-allowed' :
-                                orgData.whiteboardEnabled ? 'border-(--primary) shadow-sm hover:shadow-md cursor-pointer' : 'border-(--border-color) hover:border-(--text)/20 cursor-pointer'
-                            ]"
-                        >
-                            <div v-if="!openedOrg?.features?.includes('whiteboard')" class="absolute top-3 right-3">
-                                <i class="bi bi-lock-fill text-(--text2)" title="Non inclus"></i>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-xl transition-colors"
-                                    :class="orgData.whiteboardEnabled ? 'bg-(--primary)/10 text-(--primary)' : 'bg-(--bg) text-(--text2)'">
-                                    <i class="bi bi-easel"></i>
-                                </div>
-                                <div class="flex-1 pointer-events-none">
-                                    <h4 class="font-bold text-sm text-(--text)">Tableau blanc</h4>
-                                </div>
-                                <label class="relative inline-flex items-center pointer-events-none" :class="{'cursor-not-allowed': !openedOrg?.features?.includes('whiteboard'), 'cursor-pointer': openedOrg?.features?.includes('whiteboard')}">
-                                    <input type="checkbox" v-model="orgData.whiteboardEnabled" :disabled="!openedOrg?.features?.includes('whiteboard')" class="sr-only peer">
-                                    <div class="w-11 h-6 bg-black/20 border border-(--border-color) peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-(--primary) peer-checked:border-(--primary)"></div>
-                                </label>
-                            </div>
-                            <p class="text-xs text-(--text2) mt-2 pointer-events-none">Tableaux blancs personnels chiffrés, ouverts depuis l'accueil, la barre Maj ou Ctrl+Maj+B.</p>
-                        </div>
-                    </div>
-                </section>
-
-                <section data-setting="general-delete" class="space-y-6">
-                    <h4 class="text-xs font-bold uppercase tracking-widest text-red-500 mb-4">Zone de Danger</h4>
-
-                    <div class="p-6 rounded-2xl bg-red-500/5 border border-red-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                    <!-- En chiffres : ce qui compose l'organisation ; un chiffre mène à sa page quand le membre peut l'ouvrir. -->
+                    <section class="pr-sec">
                         <div>
-                            <h4 class="font-bold text-red-500 text-sm mb-1">Supprimer l'organisation</h4>
-                            <p class="text-xs text-red-500/70">
-                                La suppression est irréversible. Toutes les données, messages et fichiers seront définitivement effacés.
-                            </p>
+                            <h2 class="pr-title">En chiffres</h2>
+                            <p class="pr-desc">Ce qui compose l'organisation.</p>
                         </div>
-                        <button class="danger flex items-center justify-center gap-2 text-sm px-6 py-2.5 rounded-xl whitespace-nowrap" @click="showDeleteOrg = !showDeleteOrg">
-                            <i class="bi bi-trash-fill"></i>
-                            Supprimer
-                        </button>
-                    </div>
-                </section>
+                        <div class="pr-panel pr-figs">
+                            <component :is="canSeeRoute('OrgSettingsMembers') ? RouterLink : 'div'" :to="{ name: 'OrgSettingsMembers' }" class="pr-fig">
+                                <span class="text-[13px] text-(--text2)">Membres</span>
+                                <span class="pr-fig-v">{{ fmt(memberCount) }}<small v-if="memberLimit">/ {{ fmt(memberLimit) }}</small></span>
+                                <span class="text-xs text-(--text2)">{{ pendingInvites === null ? '—' : `${fmt(pendingInvites)} invitation${pendingInvites > 1 ? 's' : ''} en attente` }}</span>
+                                <i v-if="canSeeRoute('OrgSettingsMembers')" class="bi bi-chevron-right pr-fig-go" />
+                            </component>
+                            <div class="pr-fig">
+                                <span class="text-[13px] text-(--text2)">Espaces</span>
+                                <span class="pr-fig-v">{{ fmt(spaceCount) }}</span>
+                                <span class="text-xs text-(--text2)">{{ channelCount ? `${fmt(channelCount)} salon${channelCount > 1 ? 's' : ''}` : '—' }}</span>
+                            </div>
+                            <component :is="canSeeRoute('OrgSettingsModules') ? RouterLink : 'div'" :to="{ name: 'OrgSettingsModules' }" class="pr-fig">
+                                <span class="text-[13px] text-(--text2)">Modules</span>
+                                <span class="pr-fig-v">{{ activeModules.length }}<small>{{ activeModules.length > 1 ? 'actifs' : 'actif' }}</small></span>
+                                <span class="text-xs text-(--text2) truncate" :title="activeModules.join(', ')">{{ modulesLabel }}</span>
+                                <i v-if="canSeeRoute('OrgSettingsModules')" class="bi bi-chevron-right pr-fig-go" />
+                            </component>
+                        </div>
+                    </section>
 
+                    <section class="pr-sec">
+                        <div>
+                            <h2 class="pr-title">Propriétaire</h2>
+                            <p class="pr-desc">Le seul à pouvoir supprimer l'organisation.</p>
+                        </div>
+                        <div class="pr-panel flex items-center gap-3.5">
+                            <template v-if="owner">
+                                <img :src="owner.avatarUrl || defaultAvatar($p(owner.name))" alt="" class="w-10 h-10 rounded-full object-cover shrink-0" />
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-(--text) truncate">{{ $p(owner.name) }}<span v-if="isOwner" class="ml-1.5 font-normal text-(--text2)">(vous)</span><DevId :id="openedOrg?.ownerId" class="ml-2" /></p>
+                                    <p class="text-xs text-(--text2)">Propriétaire depuis la création</p>
+                                </div>
+                            </template>
+                            <span v-else class="text-sm text-(--text2)">—</span>
+                        </div>
+                    </section>
+
+                    <section v-if="devMode" class="pr-sec">
+                        <div>
+                            <h2 class="pr-title">Identifiant</h2>
+                            <p class="pr-desc">Mode développeur.</p>
+                        </div>
+                        <div class="pr-panel flex items-center gap-2.5 min-w-0">
+                            <code class="font-mono text-[13px] truncate">{{ openedOrg?.id }}</code>
+                            <button type="button" class="text-(--text2) hover:text-(--text) p-1 shrink-0 cursor-pointer" aria-label="Copier l'identifiant" title="Copier l'identifiant" @click="copyId">
+                                <i class="bi bi-copy" />
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Suppression : l'API la réserve au propriétaire réel (Organization.ownerId). -->
+                    <section data-setting="general-delete" class="pr-sec">
+                        <div>
+                            <h2 class="pr-title text-red-500">Supprimer l'organisation</h2>
+                            <p class="pr-desc">Efface définitivement {{ spaceCount > 1 ? `les ${fmt(spaceCount)} espaces` : 'les espaces' }}, leurs messages et leurs fichiers.</p>
+                        </div>
+                        <div class="pr-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <p class="text-[13px] text-(--text2)">
+                                <template v-if="isOwner">Il faudra taper le nom de l'organisation pour confirmer.</template>
+                                <template v-else>Seul {{ owner ? $p(owner.name) : 'le propriétaire' }} peut le faire, en tapant le nom de l'organisation.</template>
+                            </p>
+                            <button v-if="isOwner" type="button" class="pr-btn pr-btn-danger shrink-0" @click="showDeleteOrg = true">
+                                <i class="bi bi-trash3" />Supprimer
+                            </button>
+                            <span v-else class="pr-lock shrink-0"><i class="bi bi-lock-fill" />Réservé au propriétaire</span>
+                        </div>
+                    </section>
+
+                </div>
             </div>
         </main>
 
         <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
         <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
 
-
-    <ConfirmDelete 
+    <ConfirmDelete
         :show="showDeleteOrg"
         item-type="l'organisation"
         :item-name="openedOrg?.name ?? ''"
@@ -262,18 +169,24 @@
 </template>
 
 <script lang="ts" setup>
+import DevId from '@/components/common/DevId.vue';
 
 import { ref, computed, watch } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
-import { openedOrg, organizations } from '@/assets/var';
+import { openedOrg, organizations, user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import useWSocket from '@/composables/useWSocket';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
-import { useRouter } from 'vue-router';
-import { getAverageColor } from '@/assets/utils/getAverageColor';
+import { RouterLink, useRouter } from 'vue-router';
+import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import useSettingsItem from '@/composables/useSettingsItem';
+import { useSettingsNav } from '@/composables/useSettingsAccess';
+import { agendaEnabled, aiEnabled, filesEnabled, todoEnabled, whiteboardEnabled } from '@/assets/var';
+import { ORG_MODULES, type OrgModuleKey } from '../orgModules';
+
+/** Page Profil : nom, logo, informations et suppression de l'organisation. */
 
 const { Item: devMode } = useSettingsItem('devMode', false);
 
@@ -282,97 +195,137 @@ const toast = useToast();
 const router = useRouter();
 
 
-const triggerFileInput = () => {
+// Logo : carré, recadré au centre et réduit à LOGO_SIZE px avant l'envoi (il est stocké chiffré dans l'organisation).
+const LOGO_MAX_MB = 2;
+const LOGO_SIZE = 256;
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/gif'];
+
+const loadImage = (file: File) => new Promise<HTMLImageElement>((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image illisible')); };
+    img.src = url;
+});
+
+const squareLogo = async (file: File): Promise<string> => {
+    const img = await loadImage(file);
+    const w = img.naturalWidth || LOGO_SIZE;
+    const h = img.naturalHeight || LOGO_SIZE;
+    const side = Math.min(w, h);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = LOGO_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas indisponible');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, LOGO_SIZE, LOGO_SIZE);
+    return canvas.toDataURL('image/png');
+};
+
+const pickLogo = () => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = (e) => {
+    input.accept = LOGO_TYPES.join(',');
+    input.onchange = async (e) => {
         const file = (e.target as HTMLInputElement).files?.[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                orgData.value.logo = ev.target?.result as string;
-            };
-            reader.readAsDataURL(file);
+        if (!file) return;
+        if (!LOGO_TYPES.includes(file.type)) return toast.show('Choisissez une image PNG, JPG, WebP ou SVG.', 'error');
+        if (file.size > LOGO_MAX_MB * 1024 * 1024) return toast.show(`L'image dépasse ${LOGO_MAX_MB} Mo.`, 'error');
+        try {
+            orgData.value.logo = await squareLogo(file);
+        } catch {
+            toast.show("Cette image n'a pas pu être lue.", 'error');
         }
     };
     input.click();
 };
+
+const removeLogo = () => { orgData.value.logo = ''; };
+
 const saving = ref<boolean>(false);
 const showDeleteOrg = ref<boolean>(false);
-const bannerColor = ref<string>('var(--primary)');
+
     
 const orgData = ref({
     name: openedOrg.value?.name || '',
     logo: openedOrg.value?.logo || '',
-    todoEnabled: openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false,
-    filesEnabled: openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false,
-    aiEnabled: openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false,
-    agendaEnabled: openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false,
-    whiteboardEnabled: openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false
 });
 
-watch(() => orgData.value.logo, async (newLogo) => {
-    if (newLogo && newLogo.startsWith('data:')) {
-        bannerColor.value = await getAverageColor(newLogo);
-    } else {
-        bannerColor.value = 'var(--primary)';
-    }
-}, { immediate: true });
+const hasLogo = computed(() => orgData.value.logo.startsWith('data:'));
+const logoChanged = computed(() => orgData.value.logo !== (openedOrg.value?.logo || ''));
+const initials = computed(() => orgData.value.name.trim().substring(0, 2).toUpperCase() || '…');
 
-const toggleModule = (module: 'todo' | 'files' | 'ai' | 'agenda' | 'whiteboard') => {
-    if (!openedOrg.value?.features?.includes(module)) return;
-    if (module === 'todo') orgData.value.todoEnabled = !orgData.value.todoEnabled;
-    if (module === 'files') orgData.value.filesEnabled = !orgData.value.filesEnabled;
-    if (module === 'ai') orgData.value.aiEnabled = !orgData.value.aiEnabled;
-    if (module === 'agenda') orgData.value.agendaEnabled = !orgData.value.agendaEnabled;
-    if (module === 'whiteboard') orgData.value.whiteboardEnabled = !orgData.value.whiteboardEnabled;
+// En-tête : l'organisation telle qu'enregistrée (pas la saisie en cours).
+const savedLogo = computed(() => (openedOrg.value?.logo?.startsWith('data:') ? openedOrg.value.logo : ''));
+const savedInitials = computed(() => (openedOrg.value?.name ?? '').trim().substring(0, 2).toUpperCase() || '…');
+
+// ---------- En chiffres ----------
+
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+const { canSeeRoute } = useSettingsNav(computed(() => openedOrg.value?.id));
+const memberCount = computed(() => openedOrg.value?.stats?.memberCount ?? openedOrg.value?.members?.length ?? 0);
+const memberLimit = computed(() => openedOrg.value?.config?.memberLimit ?? openedOrg.value?.maxUsers ?? 0);
+/** null : le serveur ne le dit qu'au propriétaire et aux porteurs d'ORG_MEMBERS. */
+const pendingInvites = computed<number | null>(() => openedOrg.value?.stats?.pendingInviteCount ?? null);
+const spaceCount = computed(() => openedOrg.value?.spaces?.length ?? 0);
+const channelCount = computed(() => (openedOrg.value?.spaces ?? []).reduce((n, s) => n + (s.threads?.length ?? 0), 0));
+const MODULE_ON: Record<OrgModuleKey, () => boolean> = {
+    todo: () => todoEnabled.value, files: () => filesEnabled.value, agenda: () => agendaEnabled.value,
+    ai: () => aiEnabled.value, whiteboard: () => whiteboardEnabled.value,
 };
-
-// Un autre admin a enregistré (ou le panel admin a changé les fonctionnalités) : on reprend le nouvel état
-// des modules, sauf pour un interrupteur que l'utilisateur a déjà touché ici et pas encore enregistré.
-const moduleState = (org: typeof openedOrg.value) => ({
-    todoEnabled: org?.features?.includes('todo') ? (org?.activeModules?.todo || false) : false,
-    filesEnabled: org?.features?.includes('files') ? (org?.activeModules?.files !== false) : false,
-    aiEnabled: org?.features?.includes('ai') ? (org?.activeModules?.ai === true) : false,
-    agendaEnabled: org?.features?.includes('agenda') ? (org?.activeModules?.agenda || false) : false,
-    whiteboardEnabled: org?.features?.includes('whiteboard') ? (org?.activeModules?.whiteboard || false) : false,
+const activeModules = computed(() => ORG_MODULES.filter(m => MODULE_ON[m.key]()).map(m => m.name));
+const modulesLabel = computed(() => {
+    const names = activeModules.value;
+    if (!names.length) return 'aucun';
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')}…` : names.join(', ');
 });
 
-watch(
-    () => moduleState(openedOrg.value),
-    (next, prev) => {
-        for (const key of Object.keys(next) as (keyof typeof next)[]) {
-            if (orgData.value[key] === prev[key]) orgData.value[key] = next[key];
-        }
-    },
-);
+// Nom : l'API accepte 1 à 255 caractères ; la page en demande 2 à 64, vérifiés seulement si le nom change
+// (un nom plus long, enregistré avant, reste valide tant qu'on n'y touche pas).
+const NAME_MIN = 2;
+const NAME_MAX = 64;
+const nameError = computed(() => {
+    if (orgData.value.name === (openedOrg.value?.name || '')) return '';
+    const n = orgData.value.name.trim().length;
+    if (n < NAME_MIN) return `Le nom doit faire au moins ${NAME_MIN} caractères.`;
+    if (n > NAME_MAX) return `Le nom ne peut pas dépasser ${NAME_MAX} caractères.`;
+    return '';
+});
+
+// Propriétaire réel (Organization.ownerId) : lui seul peut supprimer l'organisation.
+const owner = computed(() => openedOrg.value?.members?.find(m => m.userId === openedOrg.value?.ownerId)?.user ?? null);
+const isOwner = computed(() => !!user.value?.id && user.value.id === openedOrg.value?.ownerId);
+const createdLabel = computed(() => {
+    const d = openedOrg.value?.createdAt ? new Date(openedOrg.value.createdAt) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+});
+
+const copyId = async () => {
+    try {
+        await navigator.clipboard.writeText(openedOrg.value?.id ?? '');
+        toast.show('Identifiant copié.', 'success');
+    } catch {
+        toast.show("L'identifiant n'a pas pu être copié.", 'error');
+    }
+};
 
 const hasChanges = computed(() => {
     return (
-        orgData.value.name !== openedOrg.value?.name
-        || orgData.value.logo !== openedOrg.value?.logo
-        || orgData.value.todoEnabled !== (openedOrg.value?.activeModules?.todo || false)
-        || orgData.value.filesEnabled !== (openedOrg.value?.activeModules?.files !== false)
-        || orgData.value.aiEnabled !== (openedOrg.value?.activeModules?.ai === true)
-        || orgData.value.agendaEnabled !== (openedOrg.value?.activeModules?.agenda || false)
-        || orgData.value.whiteboardEnabled !== (openedOrg.value?.activeModules?.whiteboard || false)
+        orgData.value.name !== (openedOrg.value?.name || '')
+        || orgData.value.logo !== (openedOrg.value?.logo || '')
     )
 });
 
 const resetChanges = () => {
     orgData.value.name = openedOrg.value?.name || '';
     orgData.value.logo = openedOrg.value?.logo || '';
-    orgData.value.todoEnabled = openedOrg.value?.features?.includes('todo') ? (openedOrg.value?.activeModules?.todo || false) : false;
-    orgData.value.filesEnabled = openedOrg.value?.features?.includes('files') ? (openedOrg.value?.activeModules?.files !== false) : false;
-    orgData.value.aiEnabled = openedOrg.value?.features?.includes('ai') ? (openedOrg.value?.activeModules?.ai === true) : false;
-    orgData.value.agendaEnabled = openedOrg.value?.features?.includes('agenda') ? (openedOrg.value?.activeModules?.agenda || false) : false;
-    orgData.value.whiteboardEnabled = openedOrg.value?.features?.includes('whiteboard') ? (openedOrg.value?.activeModules?.whiteboard || false) : false;
 };
 
 const saveSettings = async () => {
 
     if (!hasChanges.value) return;
+    if (nameError.value) return toast.show(nameError.value, 'error');
+    orgData.value.name = orgData.value.name.trim();
 
     saving.value = true;
 
@@ -384,15 +337,7 @@ const saveSettings = async () => {
             method: 'PATCH',
             body: JSON.stringify({
                 name: orgData.value.name,
-                logo: orgData.value.logo,
-                activeModules: {
-                    ...(openedOrg.value?.activeModules || {}),
-                    todo: orgData.value.todoEnabled,
-                    files: orgData.value.filesEnabled,
-                    ai: orgData.value.aiEnabled,
-                    agenda: orgData.value.agendaEnabled,
-                    whiteboard: orgData.value.whiteboardEnabled
-                }
+                logo: orgData.value.logo
             })
         }).then(res => res.json())
 
@@ -407,14 +352,6 @@ const saveSettings = async () => {
 
             openedOrg.value.name = orgData.value.name;
             openedOrg.value.logo = orgData.value.logo;
-            openedOrg.value.activeModules = {
-                ...(openedOrg.value.activeModules || {}),
-                todo: orgData.value.todoEnabled,
-                files: orgData.value.filesEnabled,
-                ai: orgData.value.aiEnabled,
-                agenda: orgData.value.agendaEnabled,
-                whiteboard: orgData.value.whiteboardEnabled
-            };
 
             const curentOrg = organizations.value.find(org => org.id === openedOrg.value?.id);
 
@@ -422,7 +359,6 @@ const saveSettings = async () => {
             {
                 curentOrg.name = orgData.value.name;
                 curentOrg.logo = orgData.value.logo;
-                curentOrg.activeModules = openedOrg.value.activeModules;
             }
 
             socket.value?.emit('update-org-data', { 
@@ -477,13 +413,41 @@ watch(() => openedOrg.value, (newOrg) => {
     {
         orgData.value.name = newOrg.name;
         orgData.value.logo = newOrg.logo || '';
-        orgData.value.todoEnabled = newOrg.features?.includes('todo') ? (newOrg.activeModules?.todo || false) : false;
-        orgData.value.filesEnabled = newOrg.features?.includes('files') ? (newOrg.activeModules?.files !== false) : false;
-        orgData.value.aiEnabled = newOrg.features?.includes('ai') ? (newOrg.activeModules?.ai === true) : false;
-        orgData.value.agendaEnabled = newOrg.features?.includes('agenda') ? (newOrg.activeModules?.agenda || false) : false;
     }
 }, { deep: true });
 
 
 const unsaved = useUnsavedChanges(hasChanges);
 </script>
+
+<style scoped>
+/* Sections en deux colonnes : titre et aide à gauche, panneau à droite (editorial greeting). */
+.pr-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.75rem 0; border-top: 1px solid var(--border-color); }
+.pr-sec:first-child { border-top: 0; padding-top: 0.5rem; }
+@media (min-width: 900px) { .pr-sec { grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2rem; } }
+.pr-title { margin-top: 0.375rem; font-size: 1rem; font-weight: 600; }
+.pr-desc { margin-top: 0.375rem; font-size: 0.8125rem; line-height: 1.5; color: var(--text2); }
+.pr-panel { min-width: 0; padding: 1.25rem; border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg2); }
+.pr-logo { display: grid; place-items: center; overflow: hidden; flex-shrink: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: var(--bg); }
+.pr-logo-edit { position: relative; align-self: flex-start; cursor: pointer; border-radius: 18px; }
+.pr-logo-edit:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.pr-cam { position: absolute; right: -6px; bottom: -6px; width: 1.875rem; height: 1.875rem; border-radius: 999px; display: grid; place-items: center; font-size: 0.8125rem; color: var(--text2); background: var(--bg); border: 1px solid var(--border-color); transition: color 0.15s; }
+.pr-logo-edit:hover .pr-cam { color: var(--text); }
+.pr-btn { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 1rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.pr-btn-ghost { color: var(--text2); }
+.pr-btn-ghost:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.pr-btn-danger { color: #ef4444; background: rgb(239 68 68 / 0.1); }
+.pr-btn-danger:hover { background: rgb(239 68 68 / 0.18); }
+.pr-lock { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.25rem; padding: 0 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--text2); background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid var(--border-color); }
+.pr-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
+.pr-fig { position: relative; display: flex; flex-direction: column; gap: 0.25rem; padding: 1rem 1.25rem; min-width: 0; }
+.pr-fig + .pr-fig { border-left: 1px solid var(--border-color); }
+a.pr-fig:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.pr-fig-v { font-size: 1.5rem; font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums; }
+.pr-fig-v small { margin-left: 0.25rem; font-size: 0.8125rem; color: var(--text2); }
+.pr-fig-go { position: absolute; top: 1rem; right: 1rem; font-size: 0.75rem; color: var(--text2); }
+@media (max-width: 640px) {
+    .pr-figs { grid-template-columns: minmax(0, 1fr); }
+    .pr-fig + .pr-fig { border-left: 0; border-top: 1px solid var(--border-color); }
+}
+</style>

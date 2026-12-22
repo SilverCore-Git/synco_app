@@ -6,19 +6,20 @@ import { openedOrg } from '@/assets/var';
 import type { WorkSpace } from '@/types/types';
 
 import DropDown from '@/components/DropDown.vue';
-import CreateNewCategory from '../popup/CreateNewCategory.vue';
 import CreateNewThread from '../popup/CreateNewThread.vue';
 import { useHerePermissions } from '@/composables/useHerePermissions';
+import { useCategoryCreation } from '@/composables/useCategoryCreation';
 
 const { canHere } = useHerePermissions();
+// La catégorie se crée en place, à la fin de la barre des salons (NewCategoryRow dans ThreadsBar).
+const { start: startCategoryCreation } = useCategoryCreation();
 
-// Plusieurs racines (menu + pop-ups) : la classe passée par ThreadsBar va au menu.
+// Plusieurs racines (menu + pop-up) : la classe passée par ThreadsBar va au menu.
 defineOptions({ inheritAttrs: false });
 
-// Les pop-ups vivent HORS du contenu du menu : montées dedans, le menu (resté
+// La pop-up vit HORS du contenu du menu : montée dedans, le menu (resté
 // ouvert derrière) prenait le premier clic dans la pop-up pour un clic
 // extérieur, se fermait et la démontait avec lui.
-const categoryModal = ref<InstanceType<typeof CreateNewCategory> | null>(null);
 const threadModal = ref<InstanceType<typeof CreateNewThread> | null>(null);
 
 
@@ -45,7 +46,7 @@ const currentWorkspace = computed(() => {
 
             <button
                 v-if="canHere('CATEGORY_MANAGE')"
-                @click="categoryModal?.open()"
+                @click="startCategoryCreation()"
                 class="dropdown-item-annimate dropdown-item-style"
             >
                 <i class="bi bi-folder-plus mr-2" /> Créer une catégorie
@@ -62,13 +63,6 @@ const currentWorkspace = computed(() => {
         </template>
 
     </Dropdown>
-
-    <CreateNewCategory
-        v-if="canHere('CATEGORY_MANAGE')"
-        ref="categoryModal"
-        :index="(currentWorkspace?.categories?.length || 0) + 1"
-        :key="'createNewCategory-' + currentWorkspace?.id"
-    />
 
     <CreateNewThread
         v-if="canHere('THREAD_CREATE')"

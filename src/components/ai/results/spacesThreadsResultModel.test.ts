@@ -25,6 +25,24 @@ describe('rendu des domaines Espaces et Salons', () => {
         expect(v).toEqual({ kind: 'stats', rows: [{ label: 'Total', value: '10' }, { label: 'Terminées', value: '4' }] });
     });
 
+    test('get_stats : libellés propres à chaque page, volumes et heures formatés', () => {
+        expect(buildSpacesView('get_stats', { kind: 'messages', kpis: { messages: 12, previous: 8, authors: 3, pinned: 1 } })).toEqual({
+            kind: 'stats', rows: [{ label: 'Messages', value: '12' }, { label: 'Période précédente', value: '8' }, { label: 'Auteurs', value: '3' }],
+        });
+        const files = buildSpacesView('get_stats', { kind: 'files', kpis: { files: 2, bytes: 2048 } });
+        expect(files.kind === 'stats' && files.rows).toEqual([{ label: 'Fichiers', value: '2' }, { label: 'Volume', value: '2 Ko' }]);
+        const agenda = buildSpacesView('get_stats', { kind: 'agenda', kpis: { events: 1, meetingHours: 1.5 } });
+        expect(agenda.kind === 'stats' && agenda.rows[1]).toEqual({ label: 'Heures de réunion', value: '1,5 h' });
+        const overview = buildSpacesView('get_stats', { kind: 'overview', activeMembers: 40, previousActiveMembers: 35 });
+        expect(overview.kind === 'stats' && overview.rows.map(r => r.value)).toEqual(['40', '35']);
+    });
+
+    test('get_stats scopes : l’organisation puis les espaces consultables', () => {
+        const v = buildSpacesView('get_stats', { kind: 'scopes', org: true, spaces: [{ id: 's1', name: 'Chantiers', logo: null }] });
+        expect(v.kind === 'cards' && v.cards.map(c => [c.icon, c.title])).toEqual([['bi-building', 'Organisation'], ['bi-folder', 'Chantiers']]);
+        expect(buildSpacesView('get_stats', { kind: 'scopes', org: false, spaces: [] })).toEqual({ kind: 'message', text: 'Aucune statistique consultable.' });
+    });
+
     test('messages de confirmation propres à chaque outil', () => {
         expect(buildSpacesView('delete_space', { deleted: true })).toEqual({ kind: 'message', text: 'Espace supprimé.' });
         expect(buildThreadsView('delete_category', null)).toEqual({ kind: 'message', text: 'Catégorie supprimée avec ses salons.' });

@@ -4,134 +4,125 @@
         
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
 
-            <div class="max-w-5xl mx-auto space-y-12">
+            <div class="mx-auto max-w-5xl space-y-6">
 
-                <div class="mb-8">
-                    <h3 class="text-2xl font-black text-(--text) mb-2">Fournisseurs</h3>
-                    <p class="text-sm text-(--text2)">Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.</p>
+                <div>
+                    <h1 class="text-2xl font-bold text-(--text)">{{ PART_HEADERS[part].title }}</h1>
+                    <p class="mt-2 text-sm text-(--text2)">{{ headline }}</p>
                 </div>
 
-                <div v-if="!openedOrg?.features?.includes('ai')" class="mb-8 p-6 bg-(--bg2) border border-(--border-color) rounded-2xl shadow-sm flex items-start gap-4">
-                    <div class="w-10 h-10 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0">
-                        <i class="bi bi-shield-lock-fill text-xl"></i>
-                    </div>
-                    <div>
-                        <h4 class="text-(--text) font-bold text-sm">Module non inclus</h4>
-                        <p class="text-(--text2) text-xs mt-1">Le module Synco AI n'est pas inclus dans votre abonnement actuel. Vous ne pouvez pas modifier ces paramètres.</p>
-                    </div>
-                </div>
+                <p v-if="!aiIncluded" class="set-panel flex items-start gap-3 text-sm text-(--text2)" role="status">
+                    <i class="bi bi-lock-fill mt-0.5" />
+                    <span>Synco AI n'est pas inclus dans l'offre de l'organisation : ces réglages sont en lecture seule.</span>
+                </p>
 
-                <div class="space-y-12" :class="{'opacity-50 pointer-events-none grayscale': !openedOrg?.features?.includes('ai')}">
+                <div :class="{ 'opacity-60 pointer-events-none': !aiIncluded }" :inert="!aiIncluded || undefined">
 
-                    <section data-setting="ai-local-providers" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Local / Auto-hébergé</h4>
-                        <AiProviderCard v-for="meta in localProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                            :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
-                    </section>
-
-                    <section data-setting="ai-cloud-providers" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs API Cloud</h4>
-                        <AiProviderCard v-for="meta in cloudProviders" :key="meta.id" :meta="meta" :form="forms[meta.id]"
-                            :is-default="effectiveDefault === meta.id" @learn-more="showLearnMorePopup = true" />
-                    </section>
-
-                    <section data-setting="ai-default-provider" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseur par défaut</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Utilisé tant qu'un membre n'a pas choisi un autre fournisseur dans l'assistant. Chaque membre peut
-                            en changer pour lui-même parmi ceux que vous avez activés.
-                        </p>
-                        <div v-if="enabledForms.length" class="relative max-w-md">
-                            <select v-model="defaultProvider"
-                                class="w-full bg-(--bg) border border-(--border-color) px-4 py-3 text-sm focus:outline-none rounded-xl focus:border-(--primary) focus:ring-1 focus:ring-(--primary) transition-all shadow-inner text-(--text)">
-                                <option v-for="meta in enabledForms" :key="meta.id" :value="meta.id">{{ meta.name }}</option>
-                            </select>
-                        </div>
-                        <p v-else class="text-xs text-red-400">Activez au moins un fournisseur pour que l'assistant soit utilisable.</p>
-                    </section>
-
-                    <section data-setting="ai-personal-kinds" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Fournisseurs privés des membres : types permis</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Si vous autorisez les fournisseurs privés (page Fournisseurs des membres, ou Sécurité), les membres peuvent brancher leur propre clé ou leur propre serveur,
-                            parmi les types cochés ici. Ils voient la liste complète de ce qu'ils ajoutent dans la page « Fournisseurs des membres ».
-                        </p>
-                        <div class="flex flex-wrap gap-2">
-                            <label v-for="k in PERSONAL_PROVIDER_KINDS" :key="k"
-                                class="relative flex items-center gap-2 px-4 py-2 rounded-full border text-sm cursor-pointer transition-colors"
-                                :class="personalKinds.includes(k) ? 'border-(--primary) bg-(--primary)/10 text-(--primary)' : 'border-(--border-color) text-(--text2)'">
-                                <input type="checkbox" class="sr-only" :checked="personalKinds.includes(k)" @change="togglePersonalKind(k)" />
-                                <i class="bi" :class="personalKinds.includes(k) ? 'bi-check-circle-fill' : 'bi-circle'"></i>{{ PERSONAL_KIND_META[k].name }}
-                            </label>
-                        </div>
-                    </section>
-
-                    <section data-setting="ai-web-search" class="space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2)">Recherche sur le web</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Permet à Synco AI de chercher sur internet et de lire des pages publiques. Sans runtime, les recherches partent
-                            chez le service que vous reliez ci-dessous, avec votre clé ; avec un runtime, elles passent uniquement par lui. Chaque membre autorisé l'active ensuite
-                            lui-même, après un avertissement, et confirme tout envoi qui semble contenir une information de Synco.
-                        </p>
-                        <!-- La même politique que dans Sécurité (« Accès web »), réglable aussi ici. -->
-                        <AISecuritySettings :features="['web_access']" embedded />
-                        <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
-                    </section>
-
-                    <section data-setting="ai-reasoning" class="space-y-6">
-                        <h4 class="text-xs font-bold uppercase tracking-widest text-(--text2) mb-4">Profondeur de réflexion par défaut</h4>
-                        <p class="text-xs text-(--text2) leading-relaxed -mt-2">
-                            Contrôle combien l'IA réfléchit avant de répondre. Chaque membre peut l'ajuster pour lui-même depuis
-                            l'assistant. Les fournisseurs avec un réglage natif (OpenAI o*/GPT-5, Gemini 2.5+) l'utilisent
-                            directement ; les autres suivent une consigne adaptée dans le prompt système — l'effet dépend alors
-                            aussi du modèle choisi.
-                        </p>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <label v-for="level in reasoningLevels" :key="level.id"
-                                class="relative flex flex-col p-5 border rounded-2xl cursor-pointer transition-all hover:shadow-md group"
-                                :class="reasoningEffort === level.id ? 'border-(--primary) bg-(--primary)/5 shadow-sm' : 'border-(--border-color) bg-(--bg2) hover:border-(--text)/20'">
-
-                                <input type="radio" :value="level.id" v-model="reasoningEffort" name="reasoningEffort" class="sr-only">
-
-                                <div class="flex items-center justify-between mb-3">
-                                    <span class="font-bold text-sm text-(--text)">{{ level.name }}</span>
-                                    <div class="w-5 h-5 rounded-full border flex items-center justify-center transition-colors"
-                                         :class="reasoningEffort === level.id ? 'border-(--primary) bg-(--primary)' : 'border-(--text)/30 group-hover:border-(--text)/50 bg-transparent'">
-                                        <i v-if="reasoningEffort === level.id" class="bi bi-check text-white text-xs"></i>
+                    <!-- ============ Fournisseurs ============ -->
+                    <SettingsSection v-if="part === 'providers'" data-setting="ai-default-provider" title="Par défaut" desc="Ce que l'assistant utilise tant qu'un membre n'a rien choisi.">
+                        <div class="set-list">
+                            <div class="set-row">
+                                <SelectMenu v-if="enabledForms.length" v-model="defaultChoice" :options="defaultOptions" prefix="Fournisseur" aria-label="Fournisseur par défaut" />
+                                <span v-else class="text-[13px] text-red-500">Activez au moins un fournisseur</span>
+                                <div class="flex items-center gap-3" data-setting="ai-reasoning">
+                                    <span id="ai-reasoning-label" class="text-[13px] text-(--text2)">Réflexion</span>
+                                    <div class="set-seg" role="radiogroup" aria-labelledby="ai-reasoning-label" :title="REASONING_NOTE">
+                                        <button
+                                            v-for="level in reasoningLevels"
+                                            :key="level.id"
+                                            type="button"
+                                            role="radio"
+                                            :aria-checked="reasoningEffort === level.id"
+                                            :class="{ 'set-seg-on': reasoningEffort === level.id }"
+                                            :title="level.desc"
+                                            @click="reasoningEffort = level.id"
+                                        >
+                                            {{ level.name }}
+                                        </button>
                                     </div>
                                 </div>
-                                <p class="text-xs text-(--text2) leading-relaxed">{{ level.desc }}</p>
-
-                            </label>
+                            </div>
                         </div>
-                    </section>
+                    </SettingsSection>
 
+                    <SettingsSection v-if="part === 'providers'" data-setting="ai-providers" title="Activés" desc="Chaque membre choisit ensuite parmi eux, dans l'assistant.">
+                        <div class="set-list">
+                            <AiProviderCard v-for="meta in enabledOrdered" :key="meta.id" :meta="meta" :form="forms[meta.id]"
+                                :is-default="effectiveDefault === meta.id" :open="openProvider === meta.id"
+                                @update:open="o => openProvider = o ? meta.id : null" @learn-more="showLearnMorePopup = true" />
+                            <p v-if="!enabledForms.length" class="px-5 py-5 text-sm text-(--text2)">
+                                Aucun fournisseur activé : Synco AI n'est utilisable qu'avec au moins un.
+                            </p>
+                            <!-- Les fournisseurs non activés : un seul bouton et son menu, leurs noms écrits à côté. -->
+                            <div v-if="disabledProviders.length" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-4">
+                                <DropDown align="left" content-iner-t-w="min-w-[300px]">
+                                    <template #trigger>
+                                        <button type="button" class="set-btn"><i class="bi bi-plus-lg" />Ajouter un fournisseur</button>
+                                    </template>
+                                    <template #content>
+                                        <button
+                                            v-for="meta in disabledProviders"
+                                            :key="meta.id"
+                                            :data-setting="`ai-provider-${meta.id}`"
+                                            type="button"
+                                            class="dropdown-item-style gap-2.5"
+                                            :title="meta.desc"
+                                            @click="enableProvider(meta)"
+                                        >
+                                            <i class="bi text-(--text2)" :class="meta.icon" />{{ meta.name }}
+                                        </button>
+                                    </template>
+                                </DropDown>
+                                <span class="text-[13px] text-(--text2)">{{ disabledProviders.map(p => p.name).join(', ') }}</span>
+                            </div>
+                        </div>
+                    </SettingsSection>
+
+                    <!-- Fournisseurs privés : la liste d'abord ; la règle et les types permis partagent la barre (sharedSave). -->
+                    <SettingsSection v-if="part === 'member-keys'" title="Ajoutés" desc="Vous voyez qui a branché quoi, jamais la clé ni les conversations.">
+                        <PersonalProvidersAdmin @summary="x => privateSummary = x" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'member-keys'" title="Qui peut en ajouter" desc="Leurs conversations partent chez ce fournisseur, hors de votre choix.">
+                        <AISecuritySettings ref="keysPolicy" :features="['personal_ai_providers']" embedded shared-save
+                            @loaded="ps => policySummary = ps[0] ?? null" @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'member-keys'" data-setting="ai-personal-kinds" title="Types permis" desc="Retirer un type efface les clés déjà ajoutées de ce type.">
+                        <ul class="set-list kinds">
+                            <li v-for="k in PERSONAL_PROVIDER_KINDS" :key="k" class="kind">
+                                <i class="bi text-(--text2) text-center" :class="PERSONAL_KIND_META[k].icon" />
+                                <span :id="`kind-${k}`" class="min-w-0 truncate text-sm font-medium text-(--text)" :title="PERSONAL_KIND_META[k].desc">{{ PERSONAL_KIND_META[k].name }}</span>
+                                <ToggleSwitch :model-value="personalKinds.includes(k)" :aria-labelledby="`kind-${k}`" @update:model-value="togglePersonalKind(k)" />
+                            </li>
+                        </ul>
+                    </SettingsSection>
+
+
+                    <!-- Règle « Accès web » et service : une seule barre d'enregistrement pour les deux (sharedSave). -->
+                    <SettingsSection v-if="part === 'web-search'" data-setting="ai-web-search" title="Qui peut l'activer" desc="Chacun l'active ensuite pour lui, après un avertissement.">
+                        <AISecuritySettings ref="webPolicy" :features="['web_access']" embedded shared-save
+                            @loaded="ps => policySummary = ps[0] ?? null" @dirty="(d, m) => { policyDirty = d; policyMessage = m; }" />
+                    </SettingsSection>
+                    <SettingsSection v-if="part === 'web-search'" title="Service" desc="Les recherches partent chez lui, avec la clé de l'organisation, et il les facture.">
+                        <WebSearchServiceCard :form="webSearchForm" :stored="storedWebSearch" :org-id="openedOrg?.id ?? ''" :runtime-active="webVia === 'runtime'" />
+                    </SettingsSection>
                 </div>
 
             </div>
         </main>
 
         <!-- Modifications non enregistrées : Annuler ou Enregistrer, et pas de sortie de la page avant. -->
-        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
+        <SaveUpdateOverlay teleport :show="hasChanges" :saving="saving" :message="overlayMessage" :attention="unsaved.attention.value" @close="resetChanges" @save="saveSettings" />
 
 
     <Popup :is-open="showLearnMorePopup" @close="showLearnMorePopup = false">
         <template #title>Utilisation de services Cloud externes</template>
-        <div class="space-y-4 text-sm text-(--text) leading-relaxed">
-            <p>En choisissant un fournisseur IA externe (tel que OpenAI, Google Gemini, Mistral AI, etc.), vous acceptez que les données de votre organisation (requêtes, documents analysés, historiques de conversation, etc.) soient transmises et traitées sur les serveurs de ce fournisseur.</p>
-            
-            <h4 class="font-bold text-(--text) mt-4">Ce que cela implique :</h4>
-            <ul class="list-disc pl-5 space-y-2 bg-(--bg) border border-(--border-color) p-4 rounded-xl shadow-inner">
-                <li><strong class="text-(--text)">Confidentialité des données :</strong> Les données transmises sont soumises à la politique de confidentialité du fournisseur choisi.</li>
-                <li><strong class="text-(--text)">Décharge de responsabilité :</strong> SilverCore agit uniquement comme un intermédiaire. Nous n'hébergeons pas ces données sur notre infrastructure E2EE et nous déclinons toute responsabilité quant à la gestion des données de la part du fournisseur cloud.</li>
-                <li><strong class="text-(--text)">Recommandation :</strong> Assurez-vous de ne pas envoyer d'informations sensibles (données médicales, mots de passe, secrets industriels) à travers un modèle d'IA tiers si vous n'avez pas un accord d'entreprise spécifique avec le fournisseur.</li>
-            </ul>
-
-            <p class="pt-2 font-medium">Si la confidentialité absolue est requise, privilégiez l'option <span class="text-(--primary)">WebGPU (Local)</span> ou un <span class="text-(--primary)">Serveur Client (Custom)</span> hébergé sur votre propre infrastructure privée.</p>
+        <div class="space-y-3 text-sm text-(--text) leading-relaxed">
+            <p>Avec un fournisseur cloud (OpenAI, Google Gemini, Mistral AI, Anthropic), les conversations, les documents lus et les historiques sont envoyés à ce fournisseur, hors du chiffrement de bout en bout de Synco, et traités selon sa politique de confidentialité.</p>
+            <p>N'y envoyez pas de données sensibles sans accord d'entreprise avec lui.</p>
+            <p>Pour une confidentialité complète : WebGPU (local), votre propre serveur ou une passerelle Synco AI.</p>
         </div>
         <template #footer>
-            <button @click="showLearnMorePopup = false" class="primary px-6 py-2.5 rounded-xl text-sm font-medium">J'ai compris</button>
+            <button type="button" class="primary" @click="showLearnMorePopup = false">J'ai compris</button>
         </template>
     </Popup>
 
@@ -145,19 +136,43 @@ import { ref, reactive, computed, watch, onMounted } from 'vue';
 import SaveUpdateOverlay from '@/components/overlay/SaveUpdateOverlay.vue';
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges';
 import Popup from '@/components/Popup.vue';
+import SelectMenu from '@/components/common/SelectMenu.vue';
+import ToggleSwitch from '@/components/common/ToggleSwitch.vue';
+import DropDown from '@/components/DropDown.vue';
+import SettingsSection from './components/SettingsSection.vue';
 import { openedOrg, organizations } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import AiProviderCard, { type ProviderForm } from './components/AiProviderCard.vue';
 import AISecuritySettings from './AISecuritySettings.vue';
+import PersonalProvidersAdmin from './components/PersonalProvidersAdmin.vue';
 import WebSearchServiceCard, { type WebSearchForm } from './components/WebSearchServiceCard.vue';
-import { readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
-import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
+import { ORG_WEB_SEARCH_META, readOrgWebSearch, webSearchPayload } from '@/services/orgWebSearch';
+import { fetchMyFeatures, type PolicySummary } from '@/services/aiFeaturePolicies';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
-    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type PersonalProviderKind, type ReasoningEffort,
+    AI_PROVIDERS, PERSONAL_PROVIDER_KINDS, allowedPersonalKinds, normalizeAiConfig, type AiProviderId, type AiProviderMeta, type PersonalProviderKind, type ReasoningEffort,
 } from '@/services/aiProviders';
 import { PERSONAL_KIND_META } from '@/services/aiPersonalProviders';
+
+/** Trois pages du registre (Fournisseurs, Recherche web, Fournisseurs privés) partagent ce formulaire et son enregistrement. */
+type AiSettingsPart = 'providers' | 'web-search' | 'member-keys';
+const props = withDefaults(defineProps<{ part?: AiSettingsPart }>(), { part: 'providers' });
+
+const PART_HEADERS: Record<AiSettingsPart, { title: string; desc: string }> = {
+    providers: {
+        title: 'Fournisseurs',
+        desc: "Activez les fournisseurs que les membres de votre organisation peuvent utiliser avec Synco AI, puis choisissez celui proposé par défaut. Chaque membre peut ensuite en changer pour lui-même.",
+    },
+    'web-search': {
+        title: 'Recherche web',
+        desc: "Qui peut laisser Synco AI chercher sur internet, et par quel service passent ses recherches.",
+    },
+    'member-keys': {
+        title: 'Fournisseurs privés',
+        desc: "Les IA que les membres branchent eux-mêmes, avec leur propre clé ou leur propre serveur. Vous voyez qui a ajouté quoi, jamais la clé ni l'usage.",
+    },
+};
 
 const toast = useToast();
 
@@ -165,13 +180,13 @@ const toast = useToast();
 const saving = ref<boolean>(false);
 const showLearnMorePopup = ref<boolean>(false);
 
-const localProviders = AI_PROVIDERS.filter(p => p.category === 'local');
-const cloudProviders = AI_PROVIDERS.filter(p => p.category === 'cloud');
+
+const REASONING_NOTE = "Chaque membre peut la changer pour lui dans l'assistant. Elle utilise le réglage natif du fournisseur quand il en a un (OpenAI o* et GPT-5, Gemini 2.5 et plus), sinon une consigne dont l'effet dépend du modèle.";
 
 const reasoningLevels: Array<{ id: ReasoningEffort; name: string; desc: string }> = [
-    { id: 'low', name: 'Bas', desc: 'Réponses rapides et directes, raisonnement minimal, moins de tokens consommés.' },
-    { id: 'medium', name: 'Moyen', desc: "Comportement par défaut : bon équilibre entre rapidité et pertinence." },
-    { id: 'high', name: 'Haut', desc: "Réflexion plus poussée avant de répondre : réponses plus pertinentes, mais plus lentes et plus coûteuses en tokens." },
+    { id: 'low', name: 'Légère', desc: 'Réponses rapides et directes, moins de jetons consommés.' },
+    { id: 'medium', name: 'Moyenne', desc: 'Un équilibre entre rapidité et pertinence.' },
+    { id: 'high', name: 'Poussée', desc: 'Réponses plus réfléchies, mais plus lentes et plus coûteuses en jetons.' },
 ];
 
 const buildForms = (): Record<AiProviderId, ProviderForm> => {
@@ -222,6 +237,55 @@ const loadWebVia = async () => {
 onMounted(loadWebVia);
 
 const enabledForms = computed(() => AI_PROVIDERS.filter(p => forms[p.id].enabled));
+const fmt = (n: number) => n.toLocaleString('fr-FR');
+const memberCount = computed(() => openedOrg.value?.stats?.memberCount ?? openedOrg.value?.members?.length ?? 0);
+/** Sous le titre, avec les vrais chiffres ; la phrase de PART_HEADERS pour les pages qui n'en ont pas encore. */
+const headline = computed(() => {
+    if (props.part === 'providers') {
+        const n = enabledForms.value.length;
+        if (!n) return "Aucun fournisseur activé : Synco AI n'est pas utilisable.";
+        const def = effectiveDefault.value ? AI_PROVIDERS.find(p => p.id === effectiveDefault.value)?.name : null;
+        return `${n} fournisseur${n > 1 ? 's' : ''} activé${n > 1 ? 's' : ''} pour les ${fmt(memberCount.value)} membres${def ? ` ; ${def} par défaut` : ''}.`;
+    }
+    if (props.part === 'web-search') {
+        const via = webVia.value === 'runtime' ? 'Les recherches passent par le runtime'
+            : storedWebSearch.value ? `${ORG_WEB_SEARCH_META[storedWebSearch.value.provider].name} relié` : 'Aucun service relié';
+        const p = policySummary.value;
+        if (!p) return `${via}.`;
+        if (p.mode === 'none') return `${via} ; personne ne peut laisser l'agent chercher sur internet.`;
+        const who = p.mode === 'all' ? 'tout le monde peut' : `${fmt(p.memberCount)} personne${p.memberCount > 1 ? 's peuvent' : ' peut'}`;
+        return `${via} ; ${who} laisser l'agent chercher sur internet, ${fmt(p.enabledCount)} le ${p.enabledCount > 1 ? 'font' : 'fait'}.`;
+    }
+    const x = privateSummary.value;
+    if (!x) return PART_HEADERS['member-keys'].desc;
+    if (!x.count) return 'Aucun membre n’a branché sa propre IA.';
+    const n = `${x.more ? 'Plus de ' : ''}${fmt(x.count)}`;
+    return `${n} IA branchée${x.count > 1 ? 's' : ''} par des membres avec leur propre clé ou serveur${x.blocked ? ` ; ${fmt(x.blocked)} bloquée${x.blocked > 1 ? 's' : ''}` : ''}.`;
+});
+/** La règle de la page (Accès web, Fournisseurs IA privés), lue par AISecuritySettings : sert à la phrase d'en-tête. */
+const policySummary = ref<PolicySummary | null>(null);
+/** Les fournisseurs privés listés sans filtre (PersonalProvidersAdmin), pour la phrase d'en-tête. */
+const privateSummary = ref<{ count: number; more: boolean; blocked: number } | null>(null);
+const aiIncluded = computed(() => !!openedOrg.value?.features?.includes('ai'));
+// Le défaut en premier, puis l'ordre du registre ; une seule rangée ouverte à la fois.
+const enabledOrdered = computed(() => [...enabledForms.value].sort((a, b) => Number(b.id === effectiveDefault.value) - Number(a.id === effectiveDefault.value)));
+const disabledProviders = computed(() => AI_PROVIDERS.filter(p => !forms[p.id].enabled));
+const openProvider = ref<AiProviderId | null>(null);
+const enableProvider = (meta: AiProviderMeta) => {
+    const f = forms[meta.id];
+    f.enabled = true;
+    if (!f.models.length && meta.defaultModel) {
+        f.models = [meta.defaultModel];
+        f.modelId = meta.defaultModel;
+    }
+    openProvider.value = meta.id === 'local' ? null : meta.id;
+};
+const defaultOptions = computed(() => enabledForms.value.map(m => ({ value: m.id, label: m.name })));
+// La liste montre le défaut effectif (un défaut désactivé retombe sur le premier activé) ; choisir l'enregistre.
+const defaultChoice = computed<AiProviderId>({
+    get: () => effectiveDefault.value ?? enabledForms.value[0]!.id,
+    set: (id) => { defaultProvider.value = id; },
+});
 // Un défaut désactivé ou jamais choisi retombe sur le premier fournisseur activé.
 const effectiveDefault = computed<AiProviderId | null>(() =>
     forms[defaultProvider.value]?.enabled ? defaultProvider.value : (enabledForms.value[0]?.id ?? null));
@@ -233,7 +297,16 @@ const snapshot = (f: Record<AiProviderId, SnapForm>, def: AiProviderId | null, e
     providers: AI_PROVIDERS.map(p => [p.id, f[p.id].enabled, f[p.id].modelId, f[p.id].models, f[p.id].lightModelId, f[p.id].strongModelId, f[p.id].endpointUrl, f[p.id].gatewayUrl, f[p.id].acceptedCloud]),
 });
 
-const hasChanges = computed(() => {
+// Règle « Accès web » (page Recherche web) : enregistrée avec le reste, par la même barre.
+type PolicyHandle = { saveAll: () => Promise<boolean>; cancel: () => void };
+const webPolicy = ref<PolicyHandle | null>(null);
+// Règle « Fournisseurs IA privés » (page Fournisseurs privés), même principe.
+const keysPolicy = ref<PolicyHandle | null>(null);
+const policyRef = () => webPolicy.value ?? keysPolicy.value;
+const policyDirty = ref(false);
+const policyMessage = ref<string | null>(null);
+
+const configDirty = computed(() => {
     const initialForms = (() => {
         const cfg = initialConfig();
         return Object.fromEntries(AI_PROVIDERS.map(p => {
@@ -246,7 +319,26 @@ const hasChanges = computed(() => {
     return keysTouched || webSearchChanged.value || snapshot(forms, effectiveDefault.value, reasoningEffort.value, personalKinds.value) !== snapshot(initialForms, initial.defaultProvider, initial.reasoningEffort, allowedPersonalKinds(initial));
 });
 
+const hasChanges = computed(() => configDirty.value || policyDirty.value);
+// Un type retiré efface les clés des membres de ce type à l'enregistrement (withdrawDisallowedKinds dans l'API).
+const removedKinds = computed(() => allowedPersonalKinds(initialConfig()).filter(k => !personalKinds.value.includes(k)));
+const overlayMessage = computed(() => {
+    const parts: string[] = [];
+    if (removedKinds.value.length) {
+        const names = removedKinds.value.map(k => PERSONAL_KIND_META[k].name).join(', ');
+        parts.push(`Les clés déjà ajoutées par les membres pour ${names} seront effacées.`);
+    }
+    if (policyDirty.value && policyMessage.value) parts.push(policyMessage.value);
+    return parts.length ? parts.join(' ') : null;
+});
+
 const resetChanges = () => {
+    policyRef()?.cancel();
+    resetConfig();
+};
+
+/** Le formulaire revient à la configuration enregistrée (la règle Accès web n'est pas touchée). */
+const resetConfig = () => {
     Object.assign(forms, buildForms());
     defaultProvider.value = initialConfig().defaultProvider;
     reasoningEffort.value = initialConfig().reasoningEffort;
@@ -257,29 +349,42 @@ const resetChanges = () => {
 
 const validate = (): string | null => {
     if (enabledForms.value.length === 0) return 'Activez au moins un fournisseur.';
+    const fail = (meta: AiProviderMeta, msg: string) => { openProvider.value = meta.id; return msg; };
     const initial = initialConfig();
     for (const meta of enabledForms.value) {
         const f = forms[meta.id];
         const keyAvailable = !!f.apiKey || (f.hasApiKey && !f.removeKey);
-        if (meta.needsKey && !keyAvailable) return `Veuillez entrer une clé API pour ${meta.name}.`;
-        if (meta.id === 'custom' && !f.endpointUrl) return "Veuillez entrer l'URL de l'endpoint pour le serveur custom.";
-        if (meta.id === 'gateway' && !f.gatewayUrl) return "Veuillez entrer l'URL de votre Synco AI Gateway.";
-        if (meta.id !== 'local' && (!f.models.length || !f.modelId)) return `Ajoutez au moins un modèle pour ${meta.name}.`;
+        if (meta.needsKey && !keyAvailable) return fail(meta, `Il manque la clé API de ${meta.name}.`);
+        if (meta.id === 'custom' && !f.endpointUrl) return fail(meta, `Il manque l'adresse du serveur pour ${meta.name}.`);
+        if (meta.id === 'gateway' && !f.gatewayUrl) return fail(meta, "Il manque l'adresse de la passerelle Synco AI.");
+        if (meta.id !== 'local' && (!f.models.length || !f.modelId)) return fail(meta, `Ajoutez au moins un modèle pour ${meta.name}.`);
         // Consentement demandé à l'activation d'un fournisseur cloud ou au changement de sa clé, pas à chaque enregistrement.
         const newlyEnabled = !initial.providers[meta.id]?.enabled;
         if (meta.category === 'cloud' && (newlyEnabled || !!f.apiKey) && !f.acceptedCloud) {
-            return `Vous devez accepter les conditions d'utilisation de ${meta.name} (service cloud externe).`;
+            return fail(meta, `Acceptez l'envoi des données à ${meta.name} (onglet Connexion).`);
         }
     }
     return null;
 };
 
 const saveSettings = async () => {
-
     if (!hasChanges.value) return;
+    // La configuration d'abord (elle peut être refusée), puis la règle.
+    if (configDirty.value && !(await saveConfig())) return;
+    if (policyDirty.value) {
+        saving.value = true;
+        const ok = await policyRef()?.saveAll();
+        saving.value = false;
+        if (!ok) return;
+    }
+    toast.show('Réglages enregistrés.', 'success');
+};
+
+/** Enregistre aiConfig ; vrai si c'est fait. */
+const saveConfig = async (): Promise<boolean> => {
 
     const problem = validate();
-    if (problem) return toast.show(problem, 'error');
+    if (problem) { toast.show(problem, 'error'); return false; }
 
     saving.value = true;
 
@@ -309,6 +414,9 @@ const saveSettings = async () => {
             // Absent = inchangé ; envoyé seulement s'il a été touché (null = « Aucun », clés supprimées).
             ...(webSearchChanged.value && { webSearch: webSearchPayload(webSearchForm.provider, webSearchForm.apiKey) }),
         };
+        // activeModules en entier, modules inchangés compris : une API antérieure à synco_api d846d1b remplace tout
+        // activeModules quand aiConfig est présent (envoyer aiConfig seul y effaçait les modules). L'API actuelle
+        // n'exige ORG_GENERAL que si un module change vraiment : ORG_AI suffit ici.
         const activeModules = { ...(openedOrg.value?.activeModules || {}), aiConfig };
 
         const res = await sfetch(`/api/orgs/${openedOrg.value?.id}`, {
@@ -318,8 +426,9 @@ const saveSettings = async () => {
 
         if (res.error) {
             toast.show(res.error, 'error');
+            return false;
         } else {
-            if (!openedOrg.value) return;
+            if (!openedOrg.value) return false;
 
             // La réponse porte la config telle que le serveur l'a normalisée (drapeaux hasApiKey recalculés).
             const saved = res.activeModules || activeModules;
@@ -330,12 +439,13 @@ const saveSettings = async () => {
                 currentOrg.activeModules = saved;
             }
 
-            resetChanges();
-            toast.show('Configuration IA sauvegardée avec succès.', 'success');
+            resetConfig();
+            return true;
         }
     } catch (err) {
         console.error(err);
-        toast.show('Erreur lors de la sauvegarde.', 'error');
+        toast.show("L'enregistrement a échoué. Réessayez.", 'error');
+        return false;
     } finally {
         saving.value = false;
     }
@@ -348,11 +458,14 @@ const unsaved = useUnsavedChanges(hasChanges);
 </script>
 
 <style scoped>
-.animate-fade-in {
-    animation: fadeIn 0.3s ease-out forwards;
-}
-@keyframes fadeIn {
-    from { opacity: 0; transform: translateY(-5px); }
-    to { opacity: 1; transform: translateY(0); }
+/* Types permis : deux colonnes d'interrupteurs dans une seule liste, sans boîte par type. */
+.kinds { display: grid; grid-template-columns: minmax(0, 1fr); }
+.kinds > * + * { border-top: 0; }
+.kind { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; min-height: 3.25rem; padding: 0.5rem 1.25rem; border-top: 1px solid var(--border-color); }
+.kind:first-child { border-top: 0; }
+@media (min-width: 640px) {
+    .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kind:nth-child(2) { border-top: 0; }
+    .kind:nth-child(even) { border-left: 1px solid var(--border-color); }
 }
 </style>

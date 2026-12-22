@@ -17,18 +17,19 @@
                             @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="pickActive" @keydown.esc.stop="open = false" />
                     </div>
                 </div>
-                <ul class="px-2 pb-1 max-sm:flex-1 max-sm:overflow-y-auto" role="listbox">
-                    <li v-for="(p, i) in results.people" :key="p.userId" role="option" :aria-selected="i === active">
+                <!-- Liste immédiate (membres déjà chargés), environ cinq rangées visibles ; la suite se rend au défilement. -->
+                <ul ref="listEl" class="picker-list px-2 pb-1" role="listbox" @scroll="onScroll">
+                    <li v-for="(p, i) in visible" :key="p.userId" role="option" :aria-selected="i === active">
                         <button type="button" class="picker-row" :class="i === active ? 'picker-row-active' : ''" @mouseenter="active = i" @click="pick(p.userId)">
                             <img :src="p.avatar" alt="" class="w-7 h-7 rounded-full object-cover shrink-0" />
                             <span class="flex-1 min-w-0 truncate text-left font-medium">{{ p.name }}</span>
                             <span class="text-xs text-(--text2) truncate max-w-32">{{ p.role }}</span>
                         </button>
                     </li>
-                    <li v-if="hint" class="px-3 py-4 text-sm text-(--text2)">{{ hint }}</li>
+                    <li v-if="!people.length" class="px-3 py-4 text-sm text-(--text2)">{{ query.trim() ? 'Personne ne correspond.' : 'Tout le monde est déjà dans la liste.' }}</li>
                 </ul>
-                <p class="px-4 py-3 text-xs text-(--text2)">
-                    {{ total }} membres · {{ results.truncated ? 'tapez plus de lettres pour affiner' : 'recherche par nom, pseudo ou e-mail' }}
+                <p class="px-4 py-2.5 border-t border-(--border-color) text-xs text-(--text2) tabular-nums">
+                    {{ query.trim() ? `${people.length} résultat${people.length > 1 ? 's' : ''}` : `${total} membres` }}
                 </p>
             </div>
         </Transition>
@@ -38,7 +39,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
-import { MIN_QUERY, orgMemberCount, searchPeople, type DirectoryPerson } from './policyMembers';
+import { MIN_QUERY, localPeople, orgMemberCount, searchPeople, type DirectoryPerson } from './policyMembers';
 
 const props = defineProps<{ exclude: ReadonlySet<string>; disabled?: boolean; label?: string }>();
 const emit = defineEmits<{ pick: [userId: string] }>();
@@ -51,33 +52,42 @@ const root = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
 
 const DEBOUNCE_MS = 250;
-const results = ref<{ people: DirectoryPerson[]; truncated: boolean; failed: boolean }>({ people: [], truncated: false, failed: false });
-const loading = ref(false);
+const PAGE = 30;
+const listEl = ref<HTMLElement | null>(null);
+
+// Affichage immédiat : les membres déjà chargés, filtrés à chaque frappe. Le serveur ne fait que compléter (personnes
+// trouvées par pseudo ou absentes de la liste chargée) ; jamais d'attente ni de « Recherche… » à l'écran.
+const local = computed(() => localPeople(query.value, props.exclude));
+const serverExtra = ref<DirectoryPerson[]>([]);
+const people = computed(() => {
+    const seen = new Set(local.value.map(p => p.userId));
+    return [...local.value, ...serverExtra.value.filter(p => !seen.has(p.userId) && !props.exclude.has(p.userId))];
+});
+const shown = ref(PAGE);
+const visible = computed(() => people.value.slice(0, shown.value));
+const onScroll = () => {
+    const el = listEl.value;
+    if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 120 && shown.value < people.value.length) shown.value += PAGE;
+};
+
 let timer: ReturnType<typeof setTimeout> | null = null;
 let ctrl: AbortController | null = null;
-const hint = computed(() => {
-    if (query.value.trim().length < MIN_QUERY) return `Tapez au moins ${MIN_QUERY} lettres.`;
-    if (loading.value) return 'Recherche…';
-    if (results.value.failed) return 'Recherche indisponible, réessayez.';
-    return results.value.people.length ? '' : 'Personne ne correspond.';
-});
 const run = async () => {
     ctrl?.abort();
     ctrl = new AbortController();
     const mine = ctrl;
-    loading.value = true;
     const r = await searchPeople(openedOrg.value?.id ?? '', query.value, props.exclude, mine.signal);
     if (mine !== ctrl) return; // une frappe plus récente a pris le relais
-    results.value = r;
-    loading.value = false;
+    serverExtra.value = r.failed ? [] : r.people;
 };
 const total = computed(() => orgMemberCount());
 watch(query, () => {
     active.value = 0;
+    shown.value = PAGE;
+    if (listEl.value) listEl.value.scrollTop = 0;
     if (timer) clearTimeout(timer);
-    results.value = { people: [], truncated: false, failed: false };
-    if (query.value.trim().length < MIN_QUERY) { ctrl?.abort(); ctrl = null; loading.value = false; return; }
-    loading.value = true;
+    serverExtra.value = [];
+    if (query.value.trim().length < MIN_QUERY) { ctrl?.abort(); ctrl = null; return; }
     timer = setTimeout(() => { void run(); }, DEBOUNCE_MS);
 });
 
@@ -91,15 +101,18 @@ const toggle = async () => {
     }
 };
 const move = (d: number) => {
-    const n = results.value.people.length;
-    if (n) active.value = (active.value + d + n) % n;
+    const n = visible.value.length;
+    if (!n) return;
+    active.value = (active.value + d + n) % n;
+    if (active.value >= shown.value - 3) shown.value += PAGE;
+    void nextTick(() => listEl.value?.children[active.value]?.scrollIntoView({ block: 'nearest' }));
 };
 const pick = (userId: string) => {
     emit('pick', userId);
     open.value = false;
 };
 const pickActive = () => {
-    const p = results.value.people[active.value];
+    const p = visible.value[active.value];
     if (p) pick(p.userId);
 };
 
@@ -132,6 +145,8 @@ onBeforeUnmount(() => { document.removeEventListener('mousedown', onDown); if (t
     background: var(--bg2); border: 1px solid var(--border-color); color: var(--text); outline: none;
 }
 .picker-input:focus { border-color: var(--primary); }
+.picker-list { max-height: 13.5rem; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 639px) { .picker-list { max-height: none; flex: 1; } }
 .picker-row {
     display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.5rem 0.6rem;
     border-radius: 0.7rem; font-size: 0.875rem; color: var(--text);

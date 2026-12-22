@@ -89,6 +89,12 @@ export function usePermissions(orgId: Ref<string | undefined>) {
     return perms[permission] === true;
   }
 
+  /** Les permissions de cette portée sont-elles chargées ? Avant, `can()` répond `false` faute de savoir. */
+  function isLoaded(spaceId?: string, folderId?: string, fileId?: string): boolean {
+    if (!orgId.value) return false;
+    return permissionsCache.value.has(cacheKey(orgId.value, spaceId, folderId, fileId));
+  }
+
   /** Vérifie plusieurs permissions (AND) */
   function canAll(
     permissions: Permission[],
@@ -217,6 +223,7 @@ export function usePermissions(orgId: Ref<string | undefined>) {
     can,
     canAll,
     canAny,
+    isLoaded,
     fetchPermissions,
     loading,
 
