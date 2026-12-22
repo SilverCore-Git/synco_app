@@ -35,6 +35,7 @@
     "@huggingface/transformers": "4.3.2",
     "@mlc-ai/web-llm": "^0.2.84",
     "@noble/curves": "2.4.0",
+    "@noble/post-quantum": "0.8.0",
     "@orama/orama": "^3.1.18",
     "@ricky0123/vad-web": "0.0.31",
     "@sapphi-red/web-noise-suppressor": "^0.4.1",
