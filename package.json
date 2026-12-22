@@ -73,7 +73,6 @@
     "vuedraggable": "^4.1.0"
   },
   "devDependencies": {
-    "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^8.4.3",
     "@tauri-apps/cli": "^2.11.4",
     "@types/dompurify": "^3.0.5",
@@ -92,9 +91,7 @@
     "@firebase/util@1.15.4": true,
     "vue-demi@0.14.10": true,
     "esbuild@0.27.3": true,
-    "protobufjs@6.11.6": true,
-    "protobufjs@7.6.5": true,
-    "sharp@0.32.6": true
+    "protobufjs@7.6.5": true
   },
   "overrides": {
     "@babel/runtime": "7.29.17",
