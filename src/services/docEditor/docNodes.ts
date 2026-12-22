@@ -14,6 +14,17 @@ export const isCalloutKind = (v: unknown): v is CalloutKind => typeof v === 'str
 /** Texte brut d'un bloc de code (texte sans marque). */
 const plainText = (node: JSONContent): string => (node.content ?? []).map((c) => c.text ?? '').join('');
 
+declare module '@tiptap/core' {
+    interface Commands<ReturnType> {
+        callout: {
+            /** Encadre les blocs sélectionnés dans un callout du type donné. */
+            setCallout: (kind: CalloutKind) => ReturnType;
+            /** Change le type du callout qui contient la sélection. */
+            setCalloutKind: (kind: CalloutKind) => ReturnType;
+        };
+    }
+}
+
 /** Préfixe chaque ligne (lignes vides comprises) comme une citation Markdown. */
 const quoteLines = (text: string): string => text.split('\n').map((l) => (l.trim() === '' ? '>' : `> ${l}`)).join('\n');
 
@@ -42,6 +53,12 @@ export const Callout = Node.create({
             renderHTML: (attrs) => ({ 'data-kind': isCalloutKind(attrs.kind) ? attrs.kind : 'note' }),
         },
     }),
+    addCommands() {
+        return {
+            setCallout: (kind) => ({ commands }) => commands.wrapIn(this.name, { kind }),
+            setCalloutKind: (kind) => ({ commands }) => commands.updateAttributes(this.name, { kind }),
+        };
+    },
     parseHTML: () => [{ tag: 'div[data-type="callout"]' }],
     renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'callout', class: 'doc-callout' }), 0],
     renderMarkdown: (node, h) => {

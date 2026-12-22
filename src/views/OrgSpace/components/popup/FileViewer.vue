@@ -27,22 +27,33 @@
                   <i class="bi bi-eye" />
                   Lecture seule
                 </span>
-                <div v-if="isMarkdown" class="flex items-center rounded-lg bg-(--bg2)/50 p-0.5 mr-1">
-                  <button
-                    @click="viewMode = 'preview'"
-                    class="px-3 py-1.5 text-sm rounded-md transition-colors"
-                    :class="viewMode === 'preview' ? 'bg-(--primary) text-white' : 'text-(--text2) hover:text-(--text)'"
+                <template v-if="isMarkdown && docStatus?.synced">
+                  <span
+                    v-if="docStatus.live"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                    :title="docStatus.isSaver ? 'Modification à plusieurs : ce poste enregistre le document automatiquement' : 'Modification à plusieurs : le document est enregistré automatiquement'"
                   >
-                    Aperçu
-                  </button>
-                  <button
-                    @click="viewMode = 'edit'"
-                    class="px-3 py-1.5 text-sm rounded-md transition-colors"
-                    :class="viewMode === 'edit' ? 'bg-(--primary) text-white' : 'text-(--text2) hover:text-(--text)'"
+                    <i class="bi bi-broadcast" />
+                    En direct · {{ docStatus.peerCount + 1 }}
+                  </span>
+                  <span
+                    v-if="!docStatus.canWrite"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                    title="Vous n'avez pas le droit de modifier ce document"
                   >
-                    Édition
-                  </button>
-                </div>
+                    <i class="bi bi-eye" />
+                    Lecture seule
+                  </span>
+                  <span
+                    v-else-if="docStatus.isSaver || !docStatus.live"
+                    class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                    role="status"
+                  >
+                    <template v-if="docStatus.saving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                    <template v-else-if="docStatus.dirty"><i class="bi bi-pencil" />Modifié</template>
+                    <template v-else><i class="bi bi-check2" />Enregistré</template>
+                  </span>
+                </template>
                 <button
                   v-if="isDirty"
                   @click="saveContent"
@@ -138,11 +149,37 @@
                 </div>
               </template>
 
-              <template v-else-if="isMarkdown && viewMode === 'preview'">
-                <MarkdownDocumentPreview :content="fileContent" />
+              <template v-else-if="isMarkdown">
+                <DocEditor
+                  v-if="docReady && loadedMeta && me"
+                  ref="docEditor"
+                  :key="docKey"
+                  :file-id="file.id"
+                  :user-id="me"
+                  :markdown="fileContent"
+                  :can-write="canEditDoc"
+                  :collaborative="isCollaborative(loadedMeta)"
+                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :key-version="() => loadedMeta!.keyVersion"
+                  :display-name="memberName"
+                  :save-markdown="saveMarkdown"
+                  class="w-full h-full text-left"
+                  @status="docStatus = $event"
+                  @conflict="showBoardConflict = true"
+                  @reload="reloadDoc"
+                  @error="onDocError"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi bi-file-earmark-text text-6xl text-(--text2)" />
+                  <p class="text-(--text2)">{{ docError || "Le document n'a pas pu être ouvert." }}</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
               </template>
 
-              <template v-else-if="isTextFile || isMarkdown">
+              <template v-else-if="isTextFile">
                 <VueMonacoEditor
                   v-model:value="fileContent"
                   :language="getMonacoLanguage(file.mimeType, file.originalName)"
@@ -190,18 +227,22 @@
   />
 
   <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
-    <template #title>Tableau modifié entre-temps</template>
+    <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
     <p class="text-(--text) text-sm">
       Quelqu'un a enregistré <strong>{{ file.originalName }}</strong> pendant que vous le modifiiez.
       Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
     </p>
-    <p class="text-(--text2) text-sm mt-3">
+    <p v-if="isMarkdown" class="text-(--text2) text-sm mt-3">
+      Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
+      copiez-les d'abord.
+    </p>
+    <p v-else class="text-(--text2) text-sm mt-3">
       Recharger le tableau affiche sa dernière version et abandonne vos modifications. Pour les garder,
       exportez-les d'abord depuis le menu du tableau.
     </p>
     <template #footer>
       <button @click="showBoardConflict = false" class="default">Continuer sans enregistrer</button>
-      <button @click="reloadBoard" class="danger">Recharger le tableau</button>
+      <button @click="isMarkdown ? reloadDoc() : reloadBoard()" class="danger">{{ isMarkdown ? 'Recharger le document' : 'Recharger le tableau' }}</button>
     </template>
   </Popup>
 
@@ -232,7 +273,6 @@ import sfetch from '@/assets/utils/sfetch';
 import Window from '@/components/windows/Window.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import Popup from '@/components/Popup.vue';
-import MarkdownDocumentPreview from './MarkdownDocumentPreview.vue';
 import { VueMonacoEditor, loader } from '@guolao/vue-monaco-editor';
 import { keycloak } from '@/assets/keycloak';
 import { usePermissions } from '@/composables/usePermissions';
@@ -242,10 +282,13 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialD
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
+import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import { openedOrg } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
+// Tiptap et Yjs, à l'ouverture d'un document Markdown seulement.
+const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
@@ -324,7 +367,6 @@ const showUnsavedConfirm = ref(false);
 
 const fileContent = ref('');
 const originalFileContent = ref('');
-const viewMode = ref<'edit' | 'preview'>('preview');
 
 // Aperçu (image, PDF) : contenu déchiffré localement, exposé en URL blob:.
 const previewUrl = ref<string | null>(null);
@@ -398,7 +440,7 @@ const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && 
 // À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
 const isDirty = computed(() => isWhiteboard.value
   ? isBoardDirty.value && (!boardLive.value || boardIsSaver.value)
-  : (isTextFile.value || isMarkdown.value) && fileContent.value !== originalFileContent.value);
+  : isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value);
 
 const fingerprintOf = (elements: readonly OrderedExcalidrawElement[], appState: Pick<AppState, 'viewBackgroundColor'>, files: BinaryFiles) =>
   `${excalidrawRt!.excalidraw.hashElementsVersion(elements)}|${appState.viewBackgroundColor}|${Object.keys(files).length}`;
@@ -466,13 +508,15 @@ const memberName = (userId: string): string => {
 };
 
 /** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
+const isCollaborative = (meta: FileMetadata): boolean =>
+  !(meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) && !!(meta.workspaceId || meta.threadId);
+
 const startCollaboration = async () => {
   const meta = loadedMeta.value;
   const api = boardApi;
   const me = keycloak.userInfo?.sub ?? keycloak.subject;
   if (!meta || !api || !excalidrawRt || !me || boardSession.value) return;
-  if (meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) return;
-  if (!meta.workspaceId && !meta.threadId) return;
+  if (!isCollaborative(meta)) return;
   // Chargé avec le tableau seulement (rien dans le bundle de démarrage).
   const { useBoardSession } = await import('@/composables/useBoardSession');
   if (boardApi !== api || boardSession.value) return; // tableau rechargé ou fermé entre-temps
@@ -504,6 +548,48 @@ const startCollaboration = async () => {
   });
   boardSession.value = session;
   void session.start();
+};
+
+// ── Document Markdown ──────────────────────────────────────────────────────
+const me = keycloak.userInfo?.sub ?? keycloak.subject ?? null;
+const docEditor = ref<{ leave: () => Promise<boolean>; saveNow: () => Promise<void> } | null>(null);
+const docReady = ref(false);
+const docKey = ref(0);
+const docStatus = ref<DocEditorStatus | null>(null);
+const docError = ref('');
+const canEditDoc = ref(false);
+
+/** Remplace le fichier (rechiffré côté client), refusé avec `file_changed` s'il a changé depuis notre lecture. */
+const saveMarkdown = async (markdown: string): Promise<void> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('Document non chargé.');
+  const updatedMetadata = await replaceFileContent(
+    props.file.id,
+    new Blob([markdown], { type: 'text/markdown' }),
+    props.file.originalName,
+    writeContext(meta),
+    { expectedBlobId: meta.blobId },
+  );
+  loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  fileContent.value = markdown;
+  originalFileContent.value = markdown;
+  emit('updated', updatedMetadata);
+};
+
+const onDocError = (message: string) => {
+  docError.value = message;
+  docReady.value = false;
+  hasError.value = true;
+};
+
+/** Dernière version du fichier, éditeur remonté (conflit, session qui suit une autre version). */
+const reloadDoc = async () => {
+  showBoardConflict.value = false;
+  hasError.value = false;
+  docReady.value = false;
+  docStatus.value = null;
+  await fetchTextContent();
+  docKey.value++;
 };
 
 const onBoardPointer = (payload: Parameters<BoardSession['onPointer']>[0]) => boardSession.value?.onPointer(payload);
@@ -627,6 +713,10 @@ const fetchTextContent = async () => {
     const text = new TextDecoder().decode(buffer);
     fileContent.value = text;
     originalFileContent.value = text;
+    if (isMarkdown.value) {
+      canEditDoc.value = await resolveCanWrite(metadata);
+      docReady.value = true;
+    }
   } catch (err) {
     console.error('[FileViewer] lecture du fichier texte', err);
     hasError.value = true;
@@ -653,6 +743,7 @@ const loadPreview = async () => {
 
 const saveContent = async () => {
   if (isWhiteboard.value) return saveBoard();
+  if (isMarkdown.value) return docEditor.value?.saveNow();
   if (fileContent.value === originalFileContent.value || isSaving.value) return;
   const meta = loadedMeta.value;
   if (!meta) return;
@@ -729,6 +820,12 @@ onMounted(() => {
 });
 
 const closeViewer = async () => {
+  if (isMarkdown.value && docEditor.value) {
+    // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
+    if (await docEditor.value.leave()) return emit('close');
+    showUnsavedConfirm.value = true;
+    return;
+  }
   const session = boardSession.value;
   if (session?.live.value) {
     // Les dernières modifications partent aux autres ; l'élu enregistre avant de partir.
@@ -753,6 +850,8 @@ const handleKeydown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     // Échap sert à Excalidraw (désélection, fermeture de ses menus) : il ne ferme pas la fenêtre.
     if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;
+    // Idem dans un document (fermeture du menu « / », de la saisie d'un lien).
+    if (isMarkdown.value && (e.target as Element | null)?.closest?.('.doc-editor, .doc-floating')) return;
     closeViewer();
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {

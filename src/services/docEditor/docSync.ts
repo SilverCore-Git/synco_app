@@ -29,7 +29,11 @@ export function splitParts(data: string, max = MAX_PART_CHARS): string[] {
 export class PartAssembler {
     private readonly pending = new Map<string, { parts: (string | undefined)[]; received: number; startedAt: number }>();
 
-    constructor(private readonly now: () => number = Date.now) {}
+    private readonly now: () => number;
+
+    constructor(now: () => number = Date.now) {
+        this.now = now;
+    }
 
     /** Rend la chaîne complète au dernier morceau, sinon `null` (morceau invalide, doublon ou incomplet). */
     add(stream: string, p: unknown): string | null {
