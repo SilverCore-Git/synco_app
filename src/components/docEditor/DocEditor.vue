@@ -5,6 +5,38 @@
             Ouverture du document…
         </div>
 
+        <!-- Recherche (Ctrl+F) : collée en haut de la zone qui défile, sans pousser le texte. -->
+        <div v-if="search.open" class="sticky top-3 z-20 h-0 flex items-start justify-end px-4" @click.stop>
+            <div class="doc-floating flex items-center gap-1 p-1" role="search">
+                <div class="relative">
+                    <i class="bi bi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-(--text2)" aria-hidden="true" />
+                    <input
+                        ref="searchInput"
+                        :value="search.query"
+                        type="search"
+                        placeholder="Rechercher dans le document"
+                        aria-label="Rechercher dans le document"
+                        class="w-64 h-8 bg-(--bg2)/30 border border-(--text)/10 rounded-md pl-7 pr-2.5 text-sm text-(--text) placeholder:text-(--text2)/60 focus:outline-none focus:border-(--primary)/50"
+                        @input="setSearchQuery(($event.target as HTMLInputElement).value)"
+                        @keydown.enter.prevent="stepSearch($event.shiftKey ? -1 : 1)"
+                        @keydown.esc.prevent.stop="closeSearch"
+                    />
+                </div>
+                <span class="min-w-[4.5rem] text-center text-xs tabular-nums text-(--text2)" aria-live="polite">
+                    {{ search.query ? (search.count ? `${search.index + 1} sur ${search.count}${search.count >= MAX_MATCHES ? '+' : ''}` : 'Aucun résultat') : '' }}
+                </span>
+                <button type="button" class="doc-tool" title="Précédent (Maj+Entrée)" aria-label="Résultat précédent" :disabled="!search.count" @click="stepSearch(-1)">
+                    <i class="bi bi-chevron-up" aria-hidden="true" />
+                </button>
+                <button type="button" class="doc-tool" title="Suivant (Entrée)" aria-label="Résultat suivant" :disabled="!search.count" @click="stepSearch(1)">
+                    <i class="bi bi-chevron-down" aria-hidden="true" />
+                </button>
+                <button type="button" class="doc-tool" title="Fermer (Échap)" aria-label="Fermer la recherche" @click="closeSearch">
+                    <i class="bi bi-x-lg" aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+
         <div class="doc-page mx-auto w-full max-w-[46rem] px-6 sm:px-10 pt-10 pb-[40vh]" :class="{ invisible: !synced }">
             <EditorContent v-if="editor" :editor="editor" @click.stop />
         </div>
@@ -122,6 +154,7 @@ import { DOC_FRAGMENT, docExtensions, isAllowedDocUrl } from '@/services/docEdit
 import { Callout } from '@/services/docEditor/docNodes';
 import { seedClientId, seedUpdate, yDocToMarkdown } from '@/services/docEditor/docSeed';
 import { SlashCommands, type SlashItem } from '@/services/docEditor/slashCommands';
+import { DocSearch, MAX_MATCHES, searchKey } from '@/services/docEditor/docSearch';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
@@ -264,6 +297,7 @@ const extensions: AnyExtension[] = [
         render: renderCaret,
     }),
     SlashCommands(slashBridge),
+    DocSearch,
 ];
 
 /** Lien cliqué : ouvert dans un nouvel onglet en lecture seule, ou avec Ctrl/Cmd en édition. */
@@ -295,6 +329,69 @@ const editor = useEditor({
 });
 
 watch(editable, (v) => editor.value?.setEditable(v, false), { immediate: true });
+
+// ── Recherche (Ctrl+F) ───────────────────────────────────────────────────────
+
+const search = reactive({ open: false, query: '', count: 0, index: -1 });
+const searchInput = ref<HTMLInputElement | null>(null);
+
+const syncSearch = () => {
+    const st = editor.value ? searchKey.getState(editor.value.state) : undefined;
+    search.count = st?.matches.length ?? 0;
+    search.index = st?.index ?? -1;
+};
+watch(editor, (e) => e?.on('transaction', syncSearch), { immediate: true });
+
+const scrollToCurrent = () => nextTick(() => {
+    const el = editor.value?.view.dom.querySelector('.doc-search-current');
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+
+function setSearchQuery(q: string) {
+    search.query = q;
+    const e = editor.value;
+    if (!e) return;
+    e.view.dispatch(e.state.tr.setMeta(searchKey, { query: q }));
+    scrollToCurrent();
+}
+
+function stepSearch(delta: number) {
+    const e = editor.value;
+    if (!e || !search.count) return;
+    e.view.dispatch(e.state.tr.setMeta(searchKey, { index: search.index + delta }));
+    scrollToCurrent();
+}
+
+function openSearch() {
+    const e = editor.value;
+    if (!e) return;
+    // Texte sélectionné (court, sur une ligne) : cherché tout de suite.
+    const { from, to } = e.state.selection;
+    const picked = from !== to ? e.state.doc.textBetween(from, to, ' ') : '';
+    search.open = true;
+    if (picked && picked.length <= 100 && !picked.includes('\n')) setSearchQuery(picked);
+    else if (search.query) setSearchQuery(search.query);
+    void nextTick(() => { searchInput.value?.focus(); searchInput.value?.select(); });
+}
+
+/** Fermeture : surlignage retiré ; en édition, le curseur se pose sur le résultat courant. */
+function closeSearch() {
+    const e = editor.value;
+    const current = e ? searchKey.getState(e.state)?.matches[search.index] : undefined;
+    search.open = false;
+    if (!e) return;
+    e.view.dispatch(e.state.tr.setMeta(searchKey, { query: '' }));
+    if (current && e.isEditable) e.chain().setTextSelection(current).focus().scrollIntoView().run();
+}
+
+const onSearchShortcut = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 'f' || !synced.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openSearch();
+};
+onMounted(() => window.addEventListener('keydown', onSearchShortcut, true));
+onBeforeUnmount(() => window.removeEventListener('keydown', onSearchShortcut, true));
 watch(editor, (e) => e?.setEditable(editable.value, false));
 
 /** Un clic sous le texte place le curseur à la fin (comme une page). */
@@ -683,6 +780,11 @@ onBeforeUnmount(() => {
 .doc-editor :deep(button.doc-callout-icon:hover) { background: color-mix(in srgb, var(--hue) 15%, transparent); }
 .doc-editor :deep(.doc-callout-body) { flex: 1; min-width: 0; }
 .doc-editor :deep(.doc-callout-body > * + *) { margin-top: 0.5rem; }
+
+/* Résultats de recherche : tous en teinte légère, le courant plus marqué. */
+.doc-editor :deep(.doc-search-match) { background: color-mix(in srgb, #facc15 30%, transparent); border-radius: 2px; }
+.doc-editor :deep(.doc-search-current) { background: color-mix(in srgb, #facc15 70%, transparent); color: #000; }
+.doc-tool:disabled { opacity: 0.4; pointer-events: none; }
 
 /* Texte d'aide sur la ligne vide où se trouve le curseur. */
 .doc-editor :deep(.doc-prose .is-empty)::before {

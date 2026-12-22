@@ -246,7 +246,7 @@ export default defineConfig({
   // l'éditeur prend le nouveau, et deux Vue cohabitent (« Missing ref owner context », affichage cassé).
   optimizeDeps: {
     include: [
-      '@tiptap/core', '@tiptap/pm/state', '@tiptap/pm/model', '@tiptap/vue-3', '@tiptap/vue-3/menus',
+      '@tiptap/core', '@tiptap/pm/state', '@tiptap/pm/model', '@tiptap/pm/view', '@tiptap/vue-3', '@tiptap/vue-3/menus',
       '@tiptap/starter-kit', '@tiptap/markdown', '@tiptap/extensions', '@tiptap/extension-list',
       '@tiptap/extension-table', '@tiptap/extension-image', '@tiptap/extension-collaboration',
       '@tiptap/extension-collaboration-caret', '@tiptap/extension-drag-handle-vue-3', '@tiptap/suggestion',
