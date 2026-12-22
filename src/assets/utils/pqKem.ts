@@ -49,10 +49,15 @@ export function toB64(bytes: Uint8Array): string {
     return btoa(s);
 }
 
-/** base64 standard strict (avec remplissage) : tout autre caractère est refusé. */
+/**
+ * base64 standard strict : remplissage obligatoire et forme canonique (bits de fin nuls), comme
+ * `from_b64` de synco-e2ee (Rust) : un même scellé est accepté ou refusé des deux côtés.
+ */
 export function fromB64(b64: string): Uint8Array {
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) throw new Error('base64 invalide');
-    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    if (toB64(bytes) !== b64) throw new Error('base64 non canonique');
+    return bytes;
 }
 
 /** base64url sans remplissage (membres `pub` des clés AKP, RFC 9964). */

@@ -41,6 +41,9 @@ describe("pqKem : clé publique ML-KEM-1024", () => {
         expect(() => canonicalEncryptionKey({ ...pub, pub: pub.pub + "=" })).toThrow();
         expect(fromB64u("AA")).toEqual(new Uint8Array([0]));
         expect(() => fromB64u("AB")).toThrow(); // bits de remplissage non nuls
+        expect(fromB64("AA==")).toEqual(new Uint8Array([0]));
+        expect(() => fromB64("AB==")).toThrow(); // idem en base64 standard (comme from_b64 en Rust)
+        expect(() => fromB64("AA")).toThrow(); // remplissage obligatoire
     });
 });
 
