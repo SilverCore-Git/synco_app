@@ -33,6 +33,7 @@ import { rememberDesktopAccount } from './assets/desktopAccount';
 import { E2EEUnloked, setupFirstTimeSecurityV3, unlockSecurity, unlockSecurityV3, SALT_V2_PREFIX, SALT_V3_PREFIX, privateKey, lockSecurity, assertOwnPublicKeyMatches, OwnKeyMismatchError, rewrapLegacyPrivateKeyV3, generateSigningKeypairForMigration, openV3IdentityForMigration } from './assets/utils/crypto';
 import sfetch from './assets/utils/sfetch';
 import { useToast } from './composables/useToast';
+import { startPendingKeyRequests } from './services/e2ee/pendingKeyRequests';
 import TopBar from './components/layout/topBar.vue';
 import useSecurePeer from './composables/useSecurePeer';
 import useAppPresence from './composables/useAppPresence';
@@ -115,6 +116,9 @@ watch(() => theme.value, () => {
   // Android : barres système au fond du thème qui vient d'être posé (nativeSystemBars.ts).
   syncSystemBars(theme.value);
 }, { immediate: true })
+
+// Demandes de clé de salon en attente : servies à chaque connexion déverrouillée (pendingKeyRequests.ts).
+startPendingKeyRequests();
 
 watch(() => E2EEUnloked.value, (isUnlocked) => {
   if (!isUnlocked) {

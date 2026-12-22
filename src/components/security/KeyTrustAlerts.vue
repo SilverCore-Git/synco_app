@@ -33,6 +33,7 @@ import { computed, ref, watch } from 'vue';
 import Popup from '@/components/Popup.vue';
 import { openedOrg } from '@/assets/var';
 import { keyTrustAlerts, dismissKeyTrustAlert, trustKey, computeKeyFingerprint } from '@/assets/utils/keyTrust';
+import { processPendingKeyRequestsSoon } from '@/services/e2ee/pendingKeyRequests';
 
 /**
  * Clés publiques refusées par un chemin automatique de partage de clés
@@ -54,5 +55,7 @@ const trust = async () => {
     if (!current.value) return;
     await trustKey(current.value.userId, current.value.publicKey);
     dismissKeyTrustAlert(current.value.userId);
+    // Ses demandes de clé en attente (salons qu'il ne peut plus lire) peuvent maintenant être servies.
+    processPendingKeyRequestsSoon(0);
 };
 </script>
