@@ -18,8 +18,9 @@ async function createAccount(withRecovery = true) {
 }
 
 /** Lie un second appareil depuis `from`. */
-async function link(server: ReturnType<typeof fakeServer>, from: ReturnType<typeof device>, pin = "1111") {
+async function link(server: ReturnType<typeof fakeServer>, from: ReturnType<typeof device>, pin = "1111", trust?: ReturnType<typeof trustStore>) {
     const b = device(server.api, pin);
+    if (trust) b.dev.trust = trust;
     const started = await startLink(b.dev, "Nouveau", "web");
     const fromQr = await parseLinkQr(started.qrPayload);
     const pending = (await server.api.pendingLinks()).find(p => p.id === fromQr!.requestId)!;
@@ -283,6 +284,30 @@ describe("réinitialisation de dernier recours", () => {
         expect(server.state.devices.size).toBe(1);
         await unlockV4(a.dev, sealedOf(server.state), served(server.state), a.ctx);
     });
+
+    test("après la réinitialisation, un appareil qui connaissait l'ancienne identité se reconnecte par QR", async () => {
+        const { server, a } = await createAccount();
+        const old = await link(server, a);
+        const prepared = await prepareV4Account(a.dev, { ...a.opts, mode: "reset" });
+        await prepared.commit(false);
+        expect(server.state.transitions.length).toBe(0);
+        // même navigateur / même appli de bureau : l'ancienne identité y est épinglée
+        const staleTrust = old.dev.trust as ReturnType<typeof trustStore>;
+        const again = await link(server, a, "5555", staleTrust);
+        expect(staleTrust.pinned!.publicKey).toBe(server.state.user!.publicKey);
+        await unlockV4(again.dev, sealedOf(server.state), served(server.state), again.ctx);
+    });
+
+    test("après la réinitialisation, même cas par la clé de récupération", async () => {
+        const { server, a } = await createAccount();
+        const old = await link(server, a);
+        const prepared = await prepareV4Account(a.dev, { ...a.opts, mode: "reset" });
+        await prepared.commit(true);
+        const c = device(server.api, "6666");
+        c.dev.trust = old.dev.trust;
+        await recoverWithKey(c.dev, prepared.recoveryKeyText, sealedOf(server.state), served(server.state), c.opts);
+        await unlockV4(c.dev, sealedOf(server.state), served(server.state), c.ctx);
+    });
 });
 
 describe("migration v3 → v4", () => {
@@ -419,18 +444,17 @@ describe("rotation d'identité", () => {
         expect((b.dev.trust as ReturnType<typeof trustStore>).pinned!.publicKey).toBe(server.state.user!.publicKey);
     });
 
-    test("même cas sans chaîne justificative : refusé, aucun appareil n'est enregistré", async () => {
+    test("même cas sans chaîne justificative : la clé de récupération suffit (AK hors de portée du serveur)", async () => {
         const { server, a } = await createAccount();
         const b = await link(server, a);
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
         const result = await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
         server.state.transitions = [];
-        const devicesBefore = server.state.devices.size;
         const c = device(server.api, "2222");
         c.dev.trust = b.dev.trust;
-        expect(await errName(recoverWithKey(c.dev, result.recoveryKeyText!, sealedOf(server.state), served(server.state), c.opts))).toBe("IdentityMismatchError");
-        expect(server.state.devices.size).toBe(devicesBefore);
-        expect(await getLocalDevice(c.dev.store, U)).toBeUndefined();
+        await recoverWithKey(c.dev, result.recoveryKeyText!, sealedOf(server.state), served(server.state), c.opts);
+        expect((b.dev.trust as ReturnType<typeof trustStore>).pinned!.publicKey).toBe(server.state.user!.publicKey);
+        await unlockV4(c.dev, sealedOf(server.state), served(server.state), c.ctx);
     });
 
     test("clé de récupération après rotation : un appareil neuf obtient aussi l'archive", async () => {
