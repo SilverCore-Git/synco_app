@@ -115,17 +115,17 @@
 
                         <div class="h-px my-1 bg-(--border-color)" />
 
-                        <button @click="showFolderNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button @click="startCreate('folder')" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-folder-plus" />
                             Nouveau dossier
                         </button>
 
-                        <button @click="newFileExt = undefined; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button @click="startCreate('file')" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-file-earmark-plus" />
                             Nouveau fichier
                         </button>
 
-                        <button @click="newFileExt = WHITEBOARD_FORMAT.ext; showFileNamePrompt = true" class="dropdown-item-annimate dropdown-item-style gap-2">
+                        <button @click="startCreate('board')" class="dropdown-item-annimate dropdown-item-style gap-2">
                             <i class="bi bi-easel2" />
                             Nouveau tableau blanc
                         </button>
@@ -250,6 +250,16 @@
                     </div>
                 </div>
 
+                <!-- Nouveau dossier, fichier ou tableau blanc : saisi en tête de liste, sans fenêtre. -->
+                <NewItemRow
+                    v-if="creatingKind"
+                    :key="creatingKind"
+                    :kind="creatingKind"
+                    :create="createItem"
+                    @done="creatingKind = null"
+                    @cancel="creatingKind = null"
+                />
+
                 <div
                     v-if="filteredFolders.length > 0 || filteredFiles.length > 0"
                     class="grid grid-cols-1 gap-3"
@@ -310,7 +320,7 @@
 
                 </div>
 
-                <div v-if="filteredFolders.length === 0 && filteredFiles.length === 0" class="py-20 flex flex-col items-center justify-center text-(--text2)">
+                <div v-if="filteredFolders.length === 0 && filteredFiles.length === 0 && !creatingKind" class="py-20 flex flex-col items-center justify-center text-(--text2)">
                     <i class="bi bi-folder2-open text-5xl mb-3" />
                     <p class="text-sm font-medium">Ce dossier est vide</p>
                 </div>
@@ -433,22 +443,22 @@
     <!-- Dropdown for empty space right click -->
     <DropDown ref="emptySpaceDropdown" align="mouse">
         <template #content>
-            <button 
-                @click.stop.prevent="openCreateFolderPrompt"
+            <button
+                @click.stop.prevent="openCreateFromMenu('folder')"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
                 <i class="bi bi-folder-plus" />
                 Nouveau dossier
             </button>
-            <button 
-                @click.stop.prevent="openCreateFilePrompt()"
+            <button
+                @click.stop.prevent="openCreateFromMenu('file')"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
                 <i class="bi bi-file-earmark-plus" />
                 Nouveau fichier
             </button>
-            <button 
-                @click.stop.prevent="openCreateFilePrompt(WHITEBOARD_FORMAT.ext)"
+            <button
+                @click.stop.prevent="openCreateFromMenu('board')"
                 class="dropdown-item-annimate dropdown-item-style gap-2"
             >
                 <i class="bi bi-easel2" />
@@ -471,19 +481,6 @@
         ref="fileInputRef" 
         class="hidden" 
         @change="(e) => handleFiles((e.target as any)!.files)"
-    />
-
-    <CreateNewFolder
-        :show="showFolderNamePrompt"
-        @close="showFolderNamePrompt = false"
-        @save="createFolder"
-    />
-
-    <CreateNewFile
-        :show="showFileNamePrompt"
-        :initial-ext="newFileExt"
-        @close="showFileNamePrompt = false"
-        @save="createFile"
     />
 
     <ConfirmDelete
@@ -662,8 +659,7 @@ import { useRoute, useRouter } from 'vue-router';
 import sfetch from '@/assets/utils/sfetch';
 import UsersBarToggle from '@/views/OrgSpace/components/layouts/UsersBarToggle.vue';
 import { openedOrg } from '@/assets/var';
-import CreateNewFolder from '../components/popup/CreateNewFolder.vue';
-import CreateNewFile from '../components/popup/CreateNewFile.vue';
+import NewItemRow, { type NewItemKind } from '../components/SpaceFiles/NewItemRow.vue';
 import { createFolderRequest, createTextFile, createWhiteboardFile } from '@/services/fileActions';
 import { WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
 import VerifyWatermark from '../components/popup/VerifyWatermark.vue';
@@ -1065,22 +1061,22 @@ const handleEmptyContextMenu = (e: MouseEvent) => {
 };
 
 const currentFolderId = ref<string>('root');
-const showFolderNamePrompt = ref<boolean>(false);
 
-const openCreateFolderPrompt = () => {
-    emptySpaceDropdown.value?.closeDropdown();
-    setTimeout(() => {
-        showFolderNamePrompt.value = true;
-    }, 10);
+/** Élément en cours de création en tête de liste (NewItemRow), null sinon. */
+const creatingKind = ref<NewItemKind | null>(null);
+
+const startCreate = (kind: NewItemKind) => {
+    creatingKind.value = kind;
 };
 
-const openCreateFilePrompt = (ext?: string) => {
-    newFileExt.value = ext;
+// Depuis le clic droit dans la zone vide : le menu se ferme avant que la ligne ne prenne le focus.
+const openCreateFromMenu = (kind: NewItemKind) => {
     emptySpaceDropdown.value?.closeDropdown();
-    setTimeout(() => {
-        showFileNamePrompt.value = true;
-    }, 10);
+    setTimeout(() => startCreate(kind), 10);
 };
+
+// Changer de dossier abandonne une création en cours : elle visait le dossier quitté.
+watch(currentFolderId, () => { creatingKind.value = null; });
 
 const openFileSearchPrompt = () => {
     emptySpaceDropdown.value?.closeDropdown();
@@ -1316,6 +1312,15 @@ const goBack = () => {
 
 };
 
+/**
+ * Création demandée par NewItemRow. Une erreur est relancée avec un message lisible : la ligne l'affiche et
+ * garde le nom tapé.
+ */
+const createItem = async (item: { name: string; ext?: string }) => {
+    if (creatingKind.value === 'folder') await createFolder(item.name);
+    else await createFile({ name: item.name, ext: item.ext ?? 'txt' });
+};
+
 const createFolder = async (name: string) => {
 
     try {
@@ -1333,20 +1338,12 @@ const createFolder = async (name: string) => {
 
     } catch (e) {
         console.error("Erreur lors de la création du dossier:", e);
-        toast.show((e as Error).message || "Erreur lors de la création du dossier", "error");
-    } finally {
-        showFolderNamePrompt.value = false;
+        throw new Error((e as Error).message || "Création du dossier impossible, réessayez.");
     }
 
 };
 
-const showFileNamePrompt = ref<boolean>(false);
-// Extension présélectionnée dans « Créer un fichier » (« Nouveau tableau blanc » : excalidraw).
-const newFileExt = ref<string | undefined>(undefined);
-
 const createFile = async (payload: { name: string, ext: string }) => {
-
-    showFileNamePrompt.value = false;
 
     try {
 
@@ -1374,7 +1371,7 @@ const createFile = async (payload: { name: string, ext: string }) => {
 
     } catch (e) {
         console.error("Erreur lors de la création du fichier:", e);
-        toast.show((e as Error).message || "Erreur lors de la création du fichier", "error");
+        throw new Error((e as Error).message || "Création du fichier impossible, réessayez.");
     } finally {
         isUploading.value = false;
         fileSendProgress.value = 0;
