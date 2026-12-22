@@ -70,7 +70,12 @@ export const generateAccountKeyBytes = (): Uint8Array => randomBytes(KEY_LENGTH)
 /** Clé AES-GCM non extractable pour le quotidien : envelopper / ouvrir les clés d'identité. */
 export const importAccountKey = (akBytes: Uint8Array): Promise<CryptoKey> => aesKey(akBytes, ['encrypt', 'decrypt']);
 
-export type IdentityPurpose = 'rsa' | 'sign';
+/**
+ * But de la clé enveloppée, inscrit dans l'AAD. v5 (kemKey.worker.ts) : `kem` (graine ML-KEM-1024),
+ * `sign-pq` (graine ML-DSA-87), `msg-pq` (graine ML-DSA-44 de la clé de messages d'un appareil :
+ * le sujet vaut alors `<userId>|<deviceId>`, format provisoire à confirmer en P1).
+ */
+export type IdentityPurpose = 'rsa' | 'sign' | 'kem' | 'sign-pq' | 'msg-pq';
 
 const identityAad = (purpose: IdentityPurpose, userId: string) => `synco-e4-identity|${purpose}|${userId}`;
 
