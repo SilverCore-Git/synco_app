@@ -254,6 +254,7 @@ import RefChipView from './RefChipView.vue';
 import ImageView from './ImageView.vue';
 import { DocImageUpload, type ImageUploadError } from '@/services/docEditor/docImageUpload';
 import { docImageBlob, syncoFileId } from '@/composables/useDocImages';
+import { saveBlob } from '@/assets/utils/downloadFile';
 import type { PdfImage } from '@/services/docEditor/docPdf';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
@@ -932,10 +933,7 @@ async function exportPdf(fileName: string): Promise<void> {
     const e = editor.value;
     if (!e || !synced.value) return;
     try {
-        const [{ docToPdfBlob, pdfFileName }, { saveBlob }] = await Promise.all([
-            import('@/services/docEditor/docPdf'),
-            import('@/assets/utils/downloadFile'),
-        ]);
+        const { docToPdfBlob, pdfFileName } = await import('@/services/docEditor/docPdf');
         // Les chips gardent le libellé affiché ; un libellé inaccessible ne part pas dans le PDF.
         const json = e.getJSON();
         saveBlob(await docToPdfBlob(json, fileName, shownLabel, await pdfImages(json)), pdfFileName(fileName));
@@ -967,10 +965,7 @@ async function exportHtml(fileName: string): Promise<void> {
     const e = editor.value;
     if (!e || !synced.value) return;
     try {
-        const [{ docToHtml, htmlFileName }, { saveBlob }] = await Promise.all([
-            import('@/services/docEditor/docHtml'),
-            import('@/assets/utils/downloadFile'),
-        ]);
+        const { docToHtml, htmlFileName } = await import('@/services/docEditor/docHtml');
         const json = e.getJSON();
         const html = docToHtml(json, fileName, shownLabel, await imageDataUrls(json));
         saveBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), htmlFileName(fileName));
