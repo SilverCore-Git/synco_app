@@ -116,6 +116,15 @@ export async function verifyKeyEnvelopeFrom(
 }
 
 /**
+ * Contexte FC4 d'une clé de MP, tel que son créateur l'a signé : `dm:<son pair>`. Le créateur
+ * signe `dm:<l'autre participant>` ; lu par cet autre participant, ce contexte est donc
+ * `dm:<moi>`, pas `dm:<peerId>` (qui reste le contexte d'épinglage local).
+ */
+export function dmEnvelopeContext(creatorId: string | null | undefined, peerId: string, myId: string): KeyContext {
+    return `dm:${creatorId === peerId ? myId : peerId}`;
+}
+
+/**
  * Point d'appel unique côté réception, utilisé par les cinq contextes
  * (espace, salon, DM, session IA). Tolérant par construction dans un seul
  * cas : aucune enveloppe du tout (compte émetteur pas encore migré, ou

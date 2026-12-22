@@ -4,7 +4,7 @@ import { openedOrg, user } from '@/assets/var';
 import { registerKeyCache } from './keyCaches';
 import { requireTrustedKey } from './keyTrust';
 import { pinOrCheckKey } from './keyPinning';
-import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
+import { dmEnvelopeContext, signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
 
 // Cache for DM conversation keys, keyed by peerId
 const dmKeyCache = new Map<string, CryptoKey>();
@@ -42,7 +42,8 @@ async function fetchDMConversationKey(peerId: string, response?: Response): Prom
     if (!res.ok) return null;
     const data = await res.json();
     const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value!);
-    await verifyKeyEnvelopeIfPresent(decryptedKey, `dm:${peerId}`, data.version, data); // audit FC4 §2
+    // audit FC4 §2 : contexte signé par le créateur (`dm:<son pair>`), qui est `dm:<moi>` quand le pair l'a créée.
+    await verifyKeyEnvelopeIfPresent(decryptedKey, dmEnvelopeContext(data.creatorId, peerId, user.value?.id ?? ""), data.version, data);
     await pinOrCheckKey(decryptedKey, `dm:${peerId}`, data.version); // audit FC4 §1
     dmKeyCache.set(peerId, decryptedKey);
     dmKeyVersionCache.set(peerId, data.version);

@@ -9,7 +9,7 @@ mock.module("idb-keyval", () => ({
 
 const { user, openedOrg } = await import("@/assets/var");
 const { privateSignKey } = await import("./crypto");
-const { signKeyEnvelope, verifyKeyEnvelope, verifyKeyEnvelopeIfPresent, KeyEnvelopeError } = await import("./keyEnvelope");
+const { dmEnvelopeContext, signKeyEnvelope, verifyKeyEnvelope, verifyKeyEnvelopeIfPresent, KeyEnvelopeError } = await import("./keyEnvelope");
 const { UntrustedKeyError } = await import("./keyTrust");
 
 const newSymKey = () => crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
@@ -123,3 +123,22 @@ describe("verifyKeyEnvelopeIfPresent — point d'appel côté réception", () =>
         ).rejects.toBeInstanceOf(UntrustedKeyError);
     });
 });
+
+describe("keyEnvelope — clé de MP créée par l'un ou l'autre participant", () => {
+    test("le lecteur vérifie le contexte signé par le créateur", async () => {
+        const signingPair = await newSigningPair();
+        const pubJwk = await crypto.subtle.exportKey("jwk", signingPair.publicKey);
+        const key = await newSymKey();
+        // Alice crée la clé de sa conversation avec Bob : elle signe `dm:bob`.
+        (user as any).value = { id: "alice" };
+        privateSignKey.value = signingPair.privateKey;
+        const { commitment, signature } = await signKeyEnvelope(key, dmEnvelopeContext("alice", "bob", "alice"), 1);
+        // Bob la lit (pair = alice, créatrice = alice) : contexte `dm:bob`, pas `dm:alice`.
+        expect(dmEnvelopeContext("alice", "alice", "bob")).toBe("dm:bob");
+        await verifyKeyEnvelope(key, { ctx: dmEnvelopeContext("alice", "alice", "bob"), version: 1, commitment, signature }, pubJwk);
+        await expect(verifyKeyEnvelope(key, { ctx: "dm:alice", version: 1, commitment, signature }, pubJwk)).rejects.toBeInstanceOf(KeyEnvelopeError);
+        // Alice la relit (pair = bob, créatrice = alice) : `dm:bob` aussi.
+        expect(dmEnvelopeContext("alice", "bob", "alice")).toBe("dm:bob");
+    });
+});
+
