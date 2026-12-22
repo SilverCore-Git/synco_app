@@ -60,8 +60,10 @@
                     </button>
 
                     <!-- Votants : trois avatars au plus, la liste entière à la demande (orgs de 1000 membres). -->
+                    <!-- Colonne de largeur fixe : les barres gardent toutes la même longueur, avec ou sans votant. -->
+                    <div v-if="!poll.anonymous" class="w-[4.5rem] shrink-0 flex justify-end">
                     <DropDown
-                        v-if="!poll.anonymous && o.count > 0"
+                        v-if="o.count > 0"
                         align="right"
                         content-iner-t-w="w-64"
                         @toggled="(open: boolean) => open && loadVoters(o.id)"
@@ -102,6 +104,7 @@
                             </ul>
                         </template>
                     </DropDown>
+                    </div>
 
                 </li>
             </ul>
@@ -140,10 +143,10 @@
                 </button>
             </template>
 
-            <div class="mt-3 flex items-center gap-2 text-xs text-(--text2)">
-                <span class="tabular-nums">{{ poll.totalVoters }} votant{{ poll.totalVoters > 1 ? 's' : '' }}</span>
+            <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-(--text2)">
+                <span class="tabular-nums whitespace-nowrap">{{ poll.totalVoters }} votant{{ poll.totalVoters > 1 ? 's' : '' }}</span>
                 <span aria-hidden="true">·</span>
-                <span :class="open ? '' : 'font-semibold text-(--text)'" :title="endTitle">{{ statusLine }}</span>
+                <span class="whitespace-nowrap" :class="open ? '' : 'font-semibold text-(--text)'" :title="endTitle">{{ statusLine }}</span>
                 <button
                     v-if="open && poll.creatorId === user?.id"
                     type="button"
