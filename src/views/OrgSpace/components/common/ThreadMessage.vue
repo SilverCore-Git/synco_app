@@ -232,16 +232,19 @@
                                 </p>
                             </div>
                             <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
-                                <MarkdownRender
-                                    :content="forwarded ? forwarded.note : msg.content"
-                                    :mention-source="channel.mentions"
-                                    :show-reference-cards="channel.referencesEnabled"
-                                    @user-click="(u: User, e: MouseEvent) => channel.openProfile?.(u, e)"
-                                    @reference-click="onReferenceClick"
-                                />
-                                <WebhookEmbed v-if="msg.isWebhook && msg.embeds && msg.embeds.length > 0" :embeds="msg.embeds" />
-                                <LinkPreview v-else :content="forwarded ? forwarded.note : msg.content" />
+                                <PollCard v-if="msg.isPoll" :msg="msg" :question="msg.content" />
+                                <template v-else>
+                                    <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
+                                    <MarkdownRender
+                                        :content="forwarded ? forwarded.note : msg.content"
+                                        :mention-source="channel.mentions"
+                                        :show-reference-cards="channel.referencesEnabled"
+                                        @user-click="(u: User, e: MouseEvent) => channel.openProfile?.(u, e)"
+                                        @reference-click="onReferenceClick"
+                                    />
+                                    <WebhookEmbed v-if="msg.isWebhook && msg.embeds && msg.embeds.length > 0" :embeds="msg.embeds" />
+                                    <LinkPreview v-else :content="forwarded ? forwarded.note : msg.content" />
+                                </template>
                                 <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                 <MessageAuthBadge v-if="!msg.isWebhook && channel.authenticatedMessages" :state="msg.authState" />
                                 <AgentMessageMark v-if="!msg.isWebhook" :mark="msg.agentMark" :auth-state="msg.authState" :sender-name="msg.sender?.name" />
@@ -320,6 +323,7 @@ import MessageActionSheet, { type SheetAction } from '@/components/common/Messag
 import { useLongPress } from '@/composables/useLongPress';
 import type { Message } from '@/types/types';
 import MessageAttachments from './MessageAttachments.vue';
+import PollCard from '@/components/polls/PollCard.vue';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
