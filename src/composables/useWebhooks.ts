@@ -82,6 +82,24 @@ function normalizeWebhook(webhook: Webhook): Webhook {
   return webhook;
 }
 
+/**
+ * Remplace un webhook dans le state sans perdre ce que seule la liste fournit
+ * (créateur et refus, demandés avec `summary`) : les routes de lecture, de
+ * mise à jour et de régénération ne les renvoient pas.
+ */
+function replaceInState(webhook: Webhook): Webhook {
+  const index = webhooks.value.findIndex(wh => wh.id === webhook.id);
+  if (index === -1) return webhook;
+  const previous = webhooks.value[index]!;
+  const merged: Webhook = {
+    ...webhook,
+    creator: webhook.creator !== undefined ? webhook.creator : previous.creator,
+    refusals: webhook.refusals !== undefined ? webhook.refusals : previous.refusals
+  };
+  webhooks.value[index] = merged;
+  return merged;
+}
+
 // ============================================
 // Fonctions API
 // ============================================
@@ -137,12 +155,12 @@ async function createWebhook(
 /**
  * Liste tous les webhooks d'un space
  */
-async function listWebhooks(spaceId: string): Promise<ListWebhooksResponse | null> {
+async function listWebhooks(spaceId: string, opts: { summary?: boolean } = {}): Promise<ListWebhooksResponse | null> {
   loading.value = true;
   error.value = null;
   
   try {
-    const response = await sfetch(`/api/space/${spaceId}/webhooks`, {
+    const response = await sfetch(`/api/space/${spaceId}/webhooks${opts.summary ? '?summary=1' : ''}`, {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' }
     });
@@ -177,12 +195,12 @@ async function listWebhooks(spaceId: string): Promise<ListWebhooksResponse | nul
  * aller-retours et ferait remonter un toast d'erreur pour chacun de ceux que
  * l'utilisateur n'a pas le droit de voir.
  */
-async function listOrgWebhooks(orgId: string): Promise<ListWebhooksResponse | null> {
+async function listOrgWebhooks(orgId: string, opts: { summary?: boolean } = {}): Promise<ListWebhooksResponse | null> {
   loading.value = true;
   error.value = null;
 
   try {
-    const response = await sfetch(`/api/orgs/${orgId}/webhooks`, {
+    const response = await sfetch(`/api/orgs/${orgId}/webhooks${opts.summary ? '?summary=1' : ''}`, {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' }
     });
@@ -271,10 +289,7 @@ async function updateWebhook(
     if (data.success && data.webhook) {
       normalizeWebhook(data.webhook);
       // Mettre à jour dans la liste locale
-      const index = webhooks.value.findIndex(wh => wh.id === webhookId);
-      if (index !== -1) {
-        webhooks.value[index] = data.webhook;
-      }
+      replaceInState(data.webhook);
       currentWebhook.value = data.webhook;
     }
     
@@ -360,14 +375,11 @@ async function regenerateWebhookToken(webhookId: string): Promise<RegenerateToke
     if (data.success && data.webhook) {
       normalizeWebhook(data.webhook);
       // Mettre à jour dans la liste locale
-      const index = webhooks.value.findIndex(wh => wh.id === webhookId);
-      if (index !== -1) {
-        webhooks.value[index] = data.webhook;
-      }
+      replaceInState(data.webhook);
       currentWebhook.value = data.webhook;
       
       const toast = useToast();
-      toast.show('Token régénéré avec succès. Le nouvel URL est actif.', 'success');
+      toast.show('Adresse et secret remplacés : copiez le nouveau secret.', 'success');
     }
     
     return data;
@@ -405,10 +417,7 @@ async function toggleWebhookActive(webhookId: string, isActive: boolean): Promis
     if (data.success && data.webhook) {
       normalizeWebhook(data.webhook);
       // Mettre à jour dans la liste locale
-      const index = webhooks.value.findIndex(wh => wh.id === webhookId);
-      if (index !== -1) {
-        webhooks.value[index] = data.webhook;
-      }
+      replaceInState(data.webhook);
       currentWebhook.value = data.webhook;
       
       const toast = useToast();
@@ -826,6 +835,7 @@ export function useWebhooks() {
     hasPermission,
     formatPermission,
     webhookAvatarFallback,
+    replaceInState,
     generateDefaultTestPayload,
     refreshWebhooks,
     resetState

@@ -1,20 +1,15 @@
 <template>
 
-    <div 
+    <FileItemCard
         v-bind="$attrs"
+        :selected="isSelected"
+        :highlighted="isDropdownOpen"
+        :dimmed="draggedFileId === file.id"
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
         @pointerleave="onPointerUp"
         @click="handleClick"
         @contextmenu.prevent.stop="handleContextMenu"
-        :class="[
-            draggedFileId === file.id ? 'opacity-40 grayscale-50' : '',
-            'max-w-full group flex items-center gap-3 p-3 bg-(--bg2)/40 border rounded-xl transition-all cursor-pointer shadow-sm select-none',
-            isSelected 
-                ? 'border-(--primary) bg-(--primary)/10'
-                : 'border-(--border-color) hover:border-(--primary)/50 hover:bg-(--primary)/5',
-            isDropdownOpen && !isSelected ? 'border-(--primary)/50 bg-(--primary)/5' : ''
-        ]"
     >
         <!-- Selection Checkbox (Only visible in selection mode) -->
         <button 
@@ -30,18 +25,13 @@
             <i v-if="isSelected" class="bi bi-check text-sm" />
         </button>
 
-        <div 
+        <FileItemIcon
+            kind="file"
+            :name="file.originalName"
+            :mime-type="file.mimeType"
+            class="hover:bg-black/30 transition-colors"
             @click.stop="onOpenClick"
-            class="
-                w-10 h-10 flex items-center justify-center 
-                rounded-lg bg-black/20 border border-(--border-color) shrink-0 hover:bg-black/30 transition-colors
-            "
-        >
-            <i 
-                :class="[getFileInfo(file).icon, getFileInfo(file).color]" 
-                class="text-xl transition-transform group-hover:scale-110 duration-300" 
-            />
-        </div>
+        />
 
         <div class="flex-1 min-w-0" @click.stop="onOpenClick">
             <div class="flex items-center gap-1.5">
@@ -157,7 +147,7 @@
             </DropDown>
         </div>
 
-    </div>
+    </FileItemCard>
 
     <EditFile
         :is-open="showEditFile"
@@ -188,7 +178,8 @@
 
 import { useRouter, useRoute } from 'vue-router';
 import { user } from '@/assets/var';
-import { getFileInfo } from '@/assets/utils/getFileIcon';
+import FileItemCard from './FileItemCard.vue';
+import FileItemIcon from './FileItemIcon.vue';
 import { downloadFile } from '@/assets/utils/downloadFile';
 import DropDown from '@/components/DropDown.vue';
 import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';

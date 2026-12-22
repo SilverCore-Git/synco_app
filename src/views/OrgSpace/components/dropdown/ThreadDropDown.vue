@@ -4,17 +4,19 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useToast } from '@/composables/useToast';
-import { openedOrg, user, todoEnabled, filesEnabled } from '@/assets/var';
+import { openedOrg, user } from '@/assets/var';
 import type { WorkSpace } from '@/types/types';
 import sfetch from '@/assets/utils/sfetch';
 
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import DropDown from '@/components/DropDown.vue';
-import CreateNewCategory from '../popup/CreateNewCategory.vue';
 import { useHerePermissions } from '@/composables/useHerePermissions';
+import { useCategoryCreation } from '@/composables/useCategoryCreation';
 import SpaceSettings from '@/components/windows/SpaceSettings.vue';
 
 const { canHere } = useHerePermissions();
+// La catégorie se crée en place, à la fin de la barre des salons (NewCategoryRow dans ThreadsBar).
+const { start: startCategoryCreation } = useCategoryCreation();
 
 
 const toast = useToast();
@@ -133,17 +135,11 @@ const handleDelete = async () => {
 
         <template #content>
 
-            <CreateNewCategory
-                v-if="canHere('CATEGORY_MANAGE')"
-                :index="currentWorkspace?.categories.length || 0 + 1"
-                :key="'createNewSpace-' + currentWorkspace?.id"
-            >
-                <button @click="" class="dropdown-item-annimate dropdown-item-style">
-                    <i class="bi bi-folder-plus mr-2" /> Créer une catégorie
-                </button>
-            </CreateNewCategory>
+            <button v-if="canHere('CATEGORY_MANAGE')" @click="startCategoryCreation()" class="dropdown-item-annimate dropdown-item-style">
+                <i class="bi bi-folder-plus mr-2" /> Créer une catégorie
+            </button>
 
-            <button v-if="!isHome && (todoEnabled || filesEnabled) && canHere('SPACE_STATS')" @click="router.push({ name: 'OrgSettingsStats', params: { orgId: currentWorkspace?.orgId }, query: { showView: '1', scope: currentWorkspace?.id } })" class="dropdown-item-annimate dropdown-item-style">
+            <button v-if="!isHome && canHere('SPACE_STATS')" @click="router.push({ name: 'OrgSettingsStats', params: { orgId: currentWorkspace?.orgId }, query: { showView: '1', scope: currentWorkspace?.id } })" class="dropdown-item-annimate dropdown-item-style">
                 <i class="bi bi-bar-chart-line mr-2" /> Statistiques
             </button>
 

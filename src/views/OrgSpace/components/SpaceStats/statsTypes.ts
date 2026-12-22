@@ -124,3 +124,72 @@ export interface FileStatsResponse {
     tagsMeta: StatsTag[];
     spacesMeta: StatsSpaceRef[];
 }
+
+// ── Pages ajoutées (synco_api d0d6d30, services/spaceStats/moduleStats.ts) ──
+
+/** [jour 0 = lundi][heure 0-23] */
+export type HourGrid = number[][];
+
+export interface OverviewStatsResponse {
+    scope: StatsScopeKind;
+    period: StatsPeriodInfo;
+    activeMembers: number;
+    previousActiveMembers: number;
+    memberCount: number;
+    series: Array<{ bucket: string; active: number }>;
+    spaces: Array<{ spaceId: string; actions: number }>;
+    spacesMeta: StatsSpaceRef[];
+    truncated: boolean;
+}
+
+export interface MessageStatsResponse {
+    scope: StatsScopeKind;
+    period: StatsPeriodInfo;
+    canSeeMembers: boolean;
+    kpis: { messages: number; previous: number; authors: number; reactions: number; replies: number; webhookMessages: number; pinned: number; activeChannels: number };
+    series: Array<{ bucket: string; messages: number }>;
+    heatmap: HourGrid;
+    /** `name` null : salon privé dont l'utilisateur n'est pas membre. */
+    channels: Array<{ threadId: string; messages: number; name: string | null; spaceId: string | null }>;
+    members: Array<{ userId: string; messages: number }>;
+    channelCount: number;
+    memberCount: number;
+    truncated: boolean;
+    users: StatsUser[];
+    spacesMeta: StatsSpaceRef[];
+}
+
+export interface AgendaStatsResponse {
+    scope: StatsScopeKind;
+    period: StatsPeriodInfo;
+    canSeeMembers: boolean;
+    kpis: { events: number; previous: number; meetingHours: number; invitations: number; accepted: number; declined: number; tentative: number; pending: number };
+    series: Array<{ bucket: string; events: number; hours: number }>;
+    heatmap: HourGrid;
+    organizers: Array<{ userId: string; events: number; hours: number }>;
+    pendingUpcoming: Array<{ id: string; startAt: string; pending: number; title: string | null }>;
+    connections: { total: number; byProvider: Record<string, number> };
+    memberCount: number;
+    users: StatsUser[];
+}
+
+export interface AiStatsResponse {
+    scope: StatsScopeKind;
+    period: StatsPeriodInfo;
+    usageMonths: string[];
+    kpis: { requests: number; inputTokens: number; outputTokens: number; users: number; conversations: number; previousConversations: number };
+    months: Array<{ month: string; requests: number; tokens: number }>;
+    providers: Array<{ provider: string; requests: number; tokens: number }>;
+    series: Array<{ bucket: string; conversations: number }>;
+    plans: { done: number; rejected: number; expired: number; open: number; other: number; total: number };
+    memberCount: number;
+}
+
+export interface WhiteboardStatsResponse {
+    scope: StatsScopeKind;
+    period: StatsPeriodInfo;
+    kpis: { boards: number; created: number; updated: number; authors: number; bytes: number };
+    series: Array<{ bucket: string; updated: number }>;
+    age: { week: number; month: number; quarter: number; older: number };
+    memberCount: number;
+}

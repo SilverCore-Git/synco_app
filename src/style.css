@@ -1131,6 +1131,20 @@ button.tab:not(.active) {
   100% { outline-color: transparent; }
 }
 .motion-off .setting-flash { animation: none; }
+
+/* Paramètres de l'organisation avec les animations coupées (SettingsLayout) : aucune transition, aucune animation,
+   aucun mouvement au clic, aucun défilement doux. Les <Transition> de Vue se terminent alors immédiatement. */
+html.settings-motionless *,
+html.settings-motionless *::before,
+html.settings-motionless *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+html.settings-motionless button:active,
+html.settings-motionless [role="button"]:active {
+  transform: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .setting-flash { animation: none; }
 }

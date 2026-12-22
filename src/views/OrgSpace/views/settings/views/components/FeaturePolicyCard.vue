@@ -1,40 +1,28 @@
 <template>
-    <section :data-setting="`ai-policy-${summary.feature}`" class="rounded-3xl border bg-(--bg2) p-5 sm:p-6 transition-colors" :class="meta.cardClass" :aria-labelledby="`pol-${summary.feature}`">
+    <!-- Une règle « qui peut » : le choix en boutons groupés, les visages de la liste dessous. Le risque complet est en
+         infobulle. `row` (page Sécurité) : nom et une ligne à gauche, le choix à droite ; `panel` : le choix seul, dans
+         la section qui porte déjà le titre. -->
+    <div :data-setting="`ai-policy-${summary.feature}`" class="pol" :class="layout === 'row' ? 'pol-row' : 'set-panel'" :title="meta.risk">
 
-        <header class="flex items-start gap-4">
-            <div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" :class="meta.iconClass">
-                <i class="bi text-2xl" :class="meta.icon"></i>
+        <div class="pol-top">
+            <div v-if="layout === 'row'" class="min-w-0">
+                <h3 :id="`pol-${summary.feature}`" class="flex flex-wrap items-center gap-2 text-sm font-semibold text-(--text)">{{ meta.title }}<DevId :id="summary.feature" full /></h3>
+                <p class="set-sub" :class="{ 'pol-note': !!note }"><i v-if="note" class="bi bi-hdd-rack mr-1" />{{ note || meta.short }}</p>
             </div>
-            <div class="flex-1 min-w-0">
-                <h4 :id="`pol-${summary.feature}`" class="text-lg font-black text-(--text)">{{ meta.title }}</h4>
-                <p class="text-sm text-(--text2) leading-relaxed mt-1">{{ meta.risk }}</p>
+            <div class="set-seg" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
+                <label v-for="o in options" :key="o.mode" :class="{ 'set-seg-on': draftMode === o.mode }" :title="o.hint">
+                    <input type="radio" class="sr-only" :name="`mode-${summary.feature}`" :value="o.mode" v-model="draftMode" :disabled="saving" />
+                    {{ o.label }}
+                </label>
             </div>
-            <div class="text-right text-xs text-(--text2) shrink-0 hidden sm:block leading-relaxed">
-                <p><strong class="text-(--text)">{{ summary.memberCount }}</strong> personne{{ summary.memberCount > 1 ? 's' : '' }} autorisée{{ summary.memberCount > 1 ? 's' : '' }}</p>
-                <p v-if="meta.showUsage"><strong class="text-(--text)">{{ summary.enabledCount }}</strong> l'utilise{{ summary.enabledCount > 1 ? 'nt' : '' }}</p>
-            </div>
-        </header>
-
-        <p v-if="note" class="mt-4 text-sm text-(--text) leading-relaxed rounded-2xl bg-(--bg) px-4 py-3 flex items-start gap-3">
-            <i class="bi bi-building-check text-(--primary) mt-0.5 shrink-0" aria-hidden="true"></i><span class="min-w-0 break-words">{{ note }}</span>
-        </p>
-
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5" role="radiogroup" :aria-label="`Qui peut utiliser : ${meta.title}`">
-            <label v-for="o in options" :key="o.mode" class="option" :class="draftMode === o.mode ? 'option-on' : ''">
-                <input type="radio" class="sr-only" :name="`mode-${summary.feature}`" :value="o.mode" v-model="draftMode" :disabled="saving" />
-                <span class="radio-dot" :class="draftMode === o.mode ? 'radio-dot-on' : ''" aria-hidden="true"></span>
-                <span class="min-w-0">
-                    <span class="block font-bold text-sm text-(--text)">{{ o.label }}</span>
-                    <span class="block text-xs text-(--text2) leading-snug mt-0.5">{{ o.hint }}</span>
-                </span>
-            </label>
+            <p v-if="layout === 'panel' && usage" class="pol-use">{{ usage }}<DevId :id="summary.feature" full class="ml-2" /></p>
         </div>
 
-        <div v-if="draftMode === 'list'" class="mt-4">
+        <div v-if="draftMode === 'list'" class="mt-3.5">
             <div class="flex flex-wrap items-center gap-2">
                 <span v-for="p in visibleChips" :key="p.userId" class="chip" :class="p.removed ? 'chip-removed' : ''">
-                    <img :src="personOf(p.userId).avatar" alt="" class="w-5 h-5 rounded-full object-cover" />
-                    <span :class="p.removed ? 'line-through' : ''">{{ personOf(p.userId).name }}</span>
+                    <img :src="personOf(p.userId).avatar" alt="" class="w-6 h-6 rounded-full object-cover" />
+                    <span :class="p.removed ? 'line-through' : ''">{{ $p(personOf(p.userId).name) }}</span>
                     <button v-if="!p.removed" type="button" class="chip-x" :aria-label="`Retirer ${personOf(p.userId).name}`" :disabled="saving" @click="removeChip(p.userId)"><i class="bi bi-x-lg"></i></button>
                     <button v-else type="button" class="chip-x" :aria-label="`Garder ${personOf(p.userId).name}`" :disabled="saving" @click="undoRemove(p.userId)"><i class="bi bi-arrow-counterclockwise"></i></button>
                 </span>
@@ -52,13 +40,12 @@
             <p v-if="!allChips.length" class="text-xs text-(--text2) mt-3">Aucune personne choisie : c'est équivalent à « Personne ».</p>
         </div>
 
-        <p v-else-if="draftMode === 'none' && meta.noneNote" class="text-xs text-(--text2) mt-3">{{ meta.noneNote }}</p>
-
-        <p v-if="error" class="mt-4 text-sm text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5"></i>{{ error }}</p>
-    </section>
+        <p v-if="error" class="mt-3 text-sm text-red-500 flex items-start gap-2" role="alert"><i class="bi bi-exclamation-octagon-fill mt-0.5"></i>{{ error }}</p>
+    </div>
 </template>
 
 <script setup lang="ts">
+import DevId from '@/components/common/DevId.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import type { ApiPort } from '@/services/aiRuntime/ports';
 import {
@@ -69,68 +56,56 @@ import MemberPicker from './MemberPicker.vue';
 import { personOf } from './policyMembers';
 
 interface Meta {
-    title: string; risk: string; icon: string; iconClass: string; cardClass: string; showUsage: boolean;
-    all: string; none: string; noneNote?: string;
+    /** `short` : la ligne grise sous le nom (page Sécurité) ; `risk` : le détail, en infobulle. */
+    title: string; short: string; risk: string; showUsage: boolean;
+    all: string; none: string;
 }
 const METAS: Record<PolicyFeature, Meta> = {
     autonomous_mode: {
-        title: 'Mode autonome', icon: 'bi-lightning-charge-fill', showUsage: true,
-        iconClass: 'bg-amber-500/15 text-amber-500', cardClass: 'border-amber-500/40',
+        title: 'Mode autonome', short: "Crée des salons chiffrés sans plan à valider", showUsage: true,
         risk: "L'agent crée des salons chiffrés sans plan à valider. Un message piégé pourrait lui faire créer un salon non voulu.",
         all: "Chaque membre peut l'activer pour lui", none: 'Valeur conseillée, administrateurs compris',
-        noneNote: 'Personne ne peut activer le mode autonome : chaque action de l\'agent passe par un plan à valider.',
     },
     runtime_mode: {
-        title: 'Mode runtime', icon: 'bi-hdd-network', showUsage: true,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Mode runtime', short: "Confier ses clés au runtime de l'organisation", showUsage: true,
         risk: "Confier ses clés au runtime de l'organisation pour que l'agent continue de travailler quand l'app est fermée.",
         all: 'Chaque membre choisit pour lui', none: 'Personne ne peut confier ses clés',
-        noneNote: 'Les délégations existantes sont révoquées à l\'enregistrement.',
     },
     tool_auto_accept: {
-        title: '« Toujours accepter » une action', icon: 'bi-check2-all', showUsage: false,
-        iconClass: 'bg-(--text)/10 text-(--text2)', cardClass: 'border-(--border-color)',
+        title: '« Toujours accepter » une action', short: "Jamais pour supprimer ni envoyer hors de Synco", showUsage: false,
         risk: "Ne plus demander pour une action déjà acceptée. Jamais possible pour une suppression ou un envoi hors de Synco.",
         all: 'Valeur par défaut', none: 'Chaque action se valide',
     },
     web_access: {
-        title: "Accès web de l'agent", icon: 'bi-globe2', showUsage: true,
-        iconClass: 'bg-sky-500/15 text-sky-500', cardClass: 'border-sky-500/40',
-        risk: "L'agent cherche sur internet et lit des pages publiques. Les recherches sortent de Synco vers le service choisi par votre runtime ; une page lue peut contenir des consignes piégées.",
+        title: "Accès web de l'agent", short: "Chercher sur internet et lire des pages publiques", showUsage: true,
+        risk: "L'agent cherche sur internet et lit des pages publiques. Les recherches sortent de Synco vers le service de recherche, et une page lue peut contenir des consignes piégées. Chaque personne autorisée l'active elle-même, après un avertissement.",
         all: "Chaque membre peut l'activer pour lui", none: 'Valeur conseillée, administrateurs compris',
-        noneNote: "Personne ne peut activer l'accès web : l'agent ne cherche jamais sur internet.",
     },
     subagents: {
-        title: 'Sous-agents', icon: 'bi-diagram-3', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Sous-agents', short: "Confie des sous-tâches à d'autres agents", showUsage: false,
         risk: "L'agent confie des sous-tâches à d'autres instances de lui-même.",
         all: 'Chaque membre peut en profiter', none: 'Aucune sous-tâche déléguée',
     },
     agent_memory: {
-        title: "Mémoire de l'agent", icon: 'bi-journal-bookmark', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: "Mémoire de l'agent", short: "Souvenirs chiffrés d'une conversation à l'autre", showUsage: false,
         risk: "L'agent garde des souvenirs chiffrés d'une conversation à l'autre.",
         all: 'Chaque membre peut en profiter', none: 'Aucun souvenir conservé',
     },
     personal_ai_providers: {
-        title: 'Fournisseurs IA privés', icon: 'bi-key', showUsage: false,
-        iconClass: 'bg-orange-500/15 text-orange-500', cardClass: 'border-orange-500/40',
+        title: 'Fournisseurs IA privés', short: "Brancher sa propre clé ou son propre serveur IA", showUsage: false,
         risk: "Un membre branche sa propre clé ou son propre serveur IA. Ses conversations partent chez ce fournisseur, hors de votre choix ; vous voyez les fournisseurs ajoutés, jamais les clés, et vous pouvez les bloquer.",
         all: 'Chaque membre peut ajouter les siens', none: 'Valeur conseillée, administrateurs compris',
-        noneNote: "Personne ne peut utiliser un fournisseur privé ; ceux déjà ajoutés sont retirés et leurs clés effacées à l'enregistrement.",
     },
     call_transcription: {
-        title: 'Transcription des appels', icon: 'bi-mic', showUsage: false,
-        iconClass: 'bg-(--primary)/15 text-(--primary)', cardClass: 'border-(--border-color)',
+        title: 'Transcription des appels', short: "Sur l'appareil, chiffrée, avec l'accord de chacun", showUsage: false,
         risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. La transcription se fait sur son appareil ; le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est envoyé ni conservé.",
         all: 'Chaque membre peut démarrer une transcription', none: 'Aucune transcription possible',
-        noneNote: "Personne ne peut démarrer de transcription d'appel. Les dossiers déjà enregistrés restent accessibles à leurs participants.",
     },
 };
 
-/** `note` : précision propre à l'org (ex. service de recherche déclaré par le runtime), texte seulement. */
-const props = defineProps<{ summary: PolicySummary; api: ApiPort; orgId: string; note?: string }>();
-const emit = defineEmits<{ state: [feature: PolicyFeature, dirty: boolean, announcement: PolicyAnnouncement] }>();
+/** `note` : remplace la ligne grise (ex. « Sans effet tant qu'aucun runtime n'est appairé »), texte seulement. */
+const props = withDefaults(defineProps<{ summary: PolicySummary; api: ApiPort; orgId: string; note?: string; layout?: 'row' | 'panel' }>(), { note: undefined, layout: 'panel' });
+const emit = defineEmits<{ state: [feature: PolicyFeature, dirty: boolean, announcement: PolicyAnnouncement]; mode: [feature: PolicyFeature, mode: PolicyMode] }>();
 
 const meta = computed(() => METAS[props.summary.feature]);
 const options = computed<Array<{ mode: PolicyMode; label: string; hint: string }>>(() => [
@@ -140,6 +115,16 @@ const options = computed<Array<{ mode: PolicyMode; label: string; hint: string }
 ]);
 
 const draftMode = ref<PolicyMode>(props.summary.mode);
+// Le choix en cours, pour une page qui en dépend (Runtime : « Personne » coupe aussi le mode runtime).
+watch(draftMode, (m) => emit('mode', props.summary.feature, m));
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
+/** À droite du choix (mise en page `panel`) : qui l'utilise, ou combien de personnes sont autorisées. */
+const usage = computed(() => {
+    const s = props.summary;
+    if (s.mode === 'none' || draftMode.value === 'none') return '';
+    if (meta.value.showUsage) return `${plural(s.enabledCount, "l'utilise", "l'utilisent")} sur ${s.memberCount.toLocaleString('fr-FR')}`;
+    return plural(s.memberCount, 'personne autorisée', 'personnes autorisées');
+});
 const loaded = ref<PolicyMember[]>([]);
 const listNext = ref<string | null>(null);
 const loadingList = ref(false);
@@ -289,30 +274,21 @@ defineExpose({ save, reset, dirty });
 </script>
 
 <style scoped>
-/* position: relative contient le radio sr-only (absolu) : sans cela, son focus faisait défiler la page. */
-.option {
-    position: relative;
-    display: flex; align-items: flex-start; gap: 0.8rem; padding: 0.9rem 1rem; cursor: pointer;
-    border-radius: 1rem; border: 1px solid var(--border-color); background: var(--bg);
-    transition: border-color 0.15s, background 0.15s;
-}
-.option:hover { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
-.option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
-.option-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--bg)); }
-.radio-dot {
-    flex: none; width: 1.15rem; height: 1.15rem; margin-top: 0.1rem; border-radius: 999px;
-    border: 2px solid color-mix(in srgb, var(--text) 35%, transparent); transition: all 0.15s;
-}
-.radio-dot-on { border: 5px solid var(--primary); }
+/* Pas d'overflow: hidden : le menu « Ajouter une personne » (MemberPicker, en absolu) dépasse du panneau. */
+.pol-row { padding: 0.875rem 1.25rem; }
+.pol-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; }
+.pol-row .pol-top > .min-w-0 { flex: 1 1 16rem; }
+.pol-use { display: inline-flex; align-items: center; font-size: 0.8125rem; color: var(--text2); font-variant-numeric: tabular-nums; }
+.pol-note { white-space: normal; }
 .chip {
-    display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem 0.3rem 0.35rem;
-    border-radius: 999px; font-size: 0.8rem; font-weight: 500; color: var(--text);
+    display: inline-flex; align-items: center; gap: 0.5rem; height: 2rem; padding: 0 0.625rem 0 0.25rem;
+    border-radius: 999px; font-size: 0.8125rem; font-weight: 500; color: var(--text);
     background: var(--bg); border: 1px solid var(--border-color);
 }
 .chip-removed { color: #dc2626; border-color: rgb(220 38 38 / 0.4); background: rgb(220 38 38 / 0.07); }
-.search { padding: 0.4rem 0.8rem; border-radius: 999px; font-size: 0.8rem; background: var(--bg); border: 1px solid var(--border-color); color: var(--text); outline: none; min-width: 12rem; }
+.search { height: 2rem; padding: 0 0.8rem; border-radius: 999px; font-size: 0.8rem; background: var(--bg); border: 1px solid var(--border-color); color: var(--text); outline: none; min-width: 12rem; }
 .search:focus { border-color: var(--primary); }
-.chip-more { padding-left: 0.8rem; padding-right: 0.8rem; color: var(--primary); font-weight: 700; }
+.chip-more { padding: 0 0.8rem; color: var(--primary); font-weight: 600; }
 .chip-x { color: var(--text2); font-size: 0.7rem; padding: 0.15rem; border-radius: 999px; }
 .chip-x:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
 </style>
