@@ -55,7 +55,7 @@
 
             <div class="grid gap-4 md:grid-cols-2 items-start">
                 <StatsBlock v-if="data.scope === 'org'" title="Par espace" aside="tâches actives">
-                    <BarList :rows="data.spaces.map(s => ({ key: s.spaceId ?? 'none', label: s.spaceId ? spaceName(data, s.spaceId) : 'Hors espace', value: s.total, extra: s.overdue ? `${s.overdue} en retard` : undefined }))" empty="Aucune tâche" />
+                    <BarList :rows="data.spaces.map(s => ({ key: s.spaceId ?? 'none', label: s.spaceId ? spaceName(data, s.spaceId) : 'Perso', value: s.total, extra: s.overdue ? `${s.overdue} en retard` : undefined }))" empty="Aucune tâche" />
                 </StatsBlock>
                 <StatsBlock v-else title="Par liste">
                     <BarList :rows="data.lists.map(l => ({ key: l.id, label: l.title, value: l.total, extra: `${l.done} terminées` }))" empty="Aucune liste" />
@@ -96,7 +96,7 @@ const priv = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase()
 const userOf = (d: TaskStatsResponse, id: string) => d.users.find(u => u.id === id);
 const nameOf = (d: TaskStatsResponse, id: string) => priv(userOf(d, id)?.name ?? 'Ancien membre');
 const avatarOf = (d: TaskStatsResponse, id: string) => (!privacyMode.value && userOf(d, id)?.avatarUrl) || defaultAvatar(nameOf(d, id));
-const spaceName = (d: TaskStatsResponse, id: string | null) => (id ? d.spacesMeta.find(s => s.id === id)?.name ?? 'Espace' : 'Hors espace');
+const spaceName = (d: TaskStatsResponse, id: string | null) => (id ? d.spacesMeta.find(s => s.id === id)?.name ?? 'Espace' : 'Perso');
 
 /** « 7 dans Chantiers » : l'espace qui porte le plus de retards, s'il en porte plus d'un. */
 const worstSpace = (d: TaskStatsResponse) => {

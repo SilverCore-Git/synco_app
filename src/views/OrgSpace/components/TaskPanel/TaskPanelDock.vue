@@ -579,7 +579,7 @@ const eventBarWhen = (e: EventPanelState) => {
 const orgIdOf = (task: Task) => task.organizationId || String(route.params.orgId || openedOrg.value?.id || '');
 
 const spaceName = (task: Task) => {
-    if (!task.spaceId) return 'Général';
+    if (!task.spaceId) return 'Perso';
     return task.space?.name || openedOrg.value?.spaces?.find(s => s.id === task.spaceId)?.name || 'Espace';
 };
 

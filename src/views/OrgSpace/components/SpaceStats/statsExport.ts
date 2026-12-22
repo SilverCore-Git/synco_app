@@ -34,14 +34,14 @@ const round1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 1
 
 // ── Tableaux ────────────────────────────────────────────────────────────────
 
-function nameMaps(data: { users: Array<{ id: string; name: string }>; tagsMeta: Array<{ id: string; name: string }>; spacesMeta: Array<{ id: string; name: string }> }) {
+function nameMaps(data: { users: Array<{ id: string; name: string }>; tagsMeta: Array<{ id: string; name: string }>; spacesMeta: Array<{ id: string; name: string }> }, noSpace = 'Hors space') {
     const users = new Map(data.users.map(u => [u.id, u.name]));
     const tags = new Map(data.tagsMeta.map(t => [t.id, t.name]));
     const spaces = new Map(data.spacesMeta.map(s => [s.id, s.name]));
     return {
         user: (id: string) => users.get(id) ?? id,
         tag: (id: string | null) => (id ? tags.get(id) ?? 'Tag supprimé' : 'Sans tag'),
-        space: (id: string | null) => (id ? spaces.get(id) ?? 'Space supprimé' : 'Hors space'),
+        space: (id: string | null) => (id ? spaces.get(id) ?? 'Space supprimé' : noSpace),
     };
 }
 
@@ -69,7 +69,7 @@ export function heatmapTable(name: string, grid: number[][]): StatsTable {
 }
 
 export function taskTables(data: TaskStatsResponse, ctx: ExportContext): StatsTable[] {
-    const n = nameMaps(data);
+    const n = nameMaps(data, 'Perso');
     const k = data.kpis;
     const g = data.period.granularity;
     const tables: StatsTable[] = [

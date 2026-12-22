@@ -148,7 +148,7 @@
                     <div class="max-h-48 overflow-y-auto flex flex-col gap-1">
                         <button
                             v-for="option in filteredSpaceOptions"
-                            :key="option.id ?? 'general'"
+                            :key="option.id ?? 'perso'"
                             type="button"
                             class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors disabled:cursor-default"
                             :class="option.id === (task.spaceId ?? null) ? 'bg-(--primary)/10 text-(--primary) font-bold' : 'text-(--text) hover:bg-(--text)/5'"
@@ -905,9 +905,9 @@ const filteredMembers = computed<OrgMember[]>(() => {
     return availableMembers.value.filter(m => (m.user?.name || m.userId).toLowerCase().includes(s));
 });
 
-// ── Déplacer la tâche : Général ou un espace dont on est membre ─────────
+// ── Déplacer la tâche : Perso ou un espace dont on est membre ─────────
 const currentSpaceName = computed(() => {
-    if (!props.task.spaceId) return 'Général';
+    if (!props.task.spaceId) return 'Perso';
     return props.task.space?.name
         || openedOrg.value?.spaces?.find(s => s.id === props.task.spaceId)?.name
         || 'Espace';
@@ -919,7 +919,7 @@ const spaceOptions = computed<Array<{ id: string | null; name: string; icon: str
         .filter(s => !myId || s.membersId?.includes(myId))
         .map(s => ({ id: s.id, name: s.name, icon: 'bi bi-grid' }))
         .sort((a, b) => a.name.localeCompare(b.name));
-    return [{ id: null, name: 'Général', icon: 'bi bi-house' }, ...spaces];
+    return [{ id: null, name: 'Perso', icon: 'bi bi-person' }, ...spaces];
 });
 
 const searchSpace = ref('');
@@ -931,7 +931,7 @@ const filteredSpaceOptions = computed(() => {
 const moving = ref(false);
 const pendingMove = ref<{ spaceId: string | null; name: string; removed: Array<{ id: string; name: string }> } | null>(null);
 
-/** Assignés qui ne sont pas membres de l'espace visé (Général : personne). */
+/** Assignés qui ne sont pas membres de l'espace visé (Perso : personne). */
 const assigneesOutside = (spaceId: string | null) => {
     if (!spaceId) return [];
     const space = openedOrg.value?.spaces?.find(s => s.id === spaceId);
@@ -967,7 +967,7 @@ const moveTask = async (spaceId: string | null) => {
         await nextTick();
         initializing = false;
         notifyTaskUpdated(updated);
-        toast.show(`Tâche déplacée vers « ${pendingMove.value?.name ?? 'Général'} »`, 'success');
+        toast.show(`Tâche déplacée vers « ${pendingMove.value?.name ?? 'Perso'} »`, 'success');
         pendingMove.value = null;
         activeSection.value = null;
     } catch {

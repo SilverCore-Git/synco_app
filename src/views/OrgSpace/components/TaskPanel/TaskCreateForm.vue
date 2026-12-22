@@ -110,7 +110,7 @@
                         <div class="max-h-48 overflow-y-auto flex flex-col gap-1">
                             <button
                                 v-for="option in spaceOptions"
-                                :key="option.id ?? 'general'"
+                                :key="option.id ?? 'perso'"
                                 type="button"
                                 class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors"
                                 :class="option.id === form.spaceId ? 'bg-(--primary)/10 text-(--primary) font-bold' : 'text-(--text) hover:bg-(--text)/5'"
@@ -302,10 +302,10 @@ const spaceOptions = computed(() => {
         .filter(s => !myId || s.membersId?.includes(myId))
         .map(s => ({ id: s.id as string | null, name: s.name, icon: 'bi bi-grid' }))
         .sort((a, b) => a.name.localeCompare(b.name));
-    return [{ id: null as string | null, name: 'Général', icon: 'bi bi-house' }, ...spaces];
+    return [{ id: null as string | null, name: 'Perso', icon: 'bi bi-person' }, ...spaces];
 });
 
-const spaceLabel = computed(() => spaceOptions.value.find(o => o.id === form.spaceId)?.name ?? 'Général');
+const spaceLabel = computed(() => spaceOptions.value.find(o => o.id === form.spaceId)?.name ?? 'Perso');
 
 const selectSpace = (id: string | null) => {
     form.spaceId = id;
