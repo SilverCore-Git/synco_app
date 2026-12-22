@@ -1847,15 +1847,15 @@ vue-tsc 0 erreur, gabarits compilés (`compile-check.cjs`) ; `bun test src/compo
 #### **Reste ouvert**
 `prisma db push` puis recette réelle (salon, salon après rotation de clé, MP, deux appareils) ; test d'intégration en base des sockets `poll:*`.
 
-### Sondages : création dans la zone de saisie, 2026-12-22
+### Menu « + » : liens et retour à la pop-up de sondage, 2026-12-22
 
 #### **Fait**
-- La fenêtre « Nouveau sondage » est remplacée par un mode sondage de la zone de saisie (demande de l'utilisateur : meilleure UX qu'une pop-up) : la question est le texte du champ, options et réglages dans `PollComposer.vue` au-dessus ; fin en raccourcis (1 h, 24 h, 3 jours, 1 semaine) ou personnalisée.
-- `composables/pollComposer.ts` : état, validation, brouillon chiffré par conversation (réutilise `useMessageDraft`, clé `<conversation>:poll`).
-- `PollCreateDialog.vue` supprimé ; salons (`ChatTimeline.vue`) et MP (`ChatView.vue`) passent par le même panneau.
+- Le « + » pivote de 45° tant que son menu est ouvert (sans transition si les animations sont coupées).
+- Nouvelles entrées « Lier un fichier » et « Lier une tâche » : elles insèrent `&` ou `!` au curseur (`ThreadTextarea.insertTrigger`) pour ouvrir les suggestions de références existantes ; absentes quand la conversation n'a pas de recherche de références (support).
+- Le mode sondage dans la zone de saisie a été essayé puis retiré à la demande de l'utilisateur (question dans le message jugée peu intuitive) : retour à `PollCreateDialog.vue` ; `PollComposer.vue` et `pollComposer.ts` supprimés.
 
 #### **Vérifications**
-vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/pollComposer.test.ts src/composables/polls.test.ts` 20/0 ; captures du panneau (sombre, clair, 390 px, erreur) : `~/.cache/synco-worktrees/shots/polls/inline-*`.
+vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/polls.test.ts` 12/0. Banc avec le vrai `ThreadTextarea` : « Lier un fichier » ouvre la liste des fichiers.
 
 #### **Reste ouvert**
-Recette réelle (salon, MP, brouillon retrouvé, Entrée/Échap) après `prisma db push`.
+« Lier une note » : aucune notion de note sur `recipe/main`, à préciser avec l'utilisateur.

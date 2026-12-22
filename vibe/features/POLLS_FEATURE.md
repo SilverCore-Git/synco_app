@@ -4,29 +4,21 @@ Branche `feat/polls` (synco_app et synco_api), décembre 2026.
 
 ## Parcours
 
-Le « + » de la zone de saisie ouvre un menu : **Téléverser un fichier** ou **Créer un sondage**. Une conversation
-sans sondage (ticket de support) garde l'ancien comportement : le « + » ouvre directement le sélecteur de fichiers.
+Le « + » de la zone de saisie pivote de 45° et ouvre un menu : **Téléverser un fichier**, **Lier un fichier**,
+**Lier une tâche** et **Créer un sondage**. Les deux « Lier » insèrent `&` ou `!` au curseur, ce qui ouvre les
+suggestions de références habituelles. Une conversation sans sondage ni références (ticket de support) garde l'ancien
+comportement : le « + » ouvre directement le sélecteur de fichiers.
 
-« Créer un sondage » passe la zone de saisie en **mode sondage** (pas de fenêtre) : le texte du champ devient la
-question (placeholder « Posez votre question… », le texte déjà tapé est gardé) et un panneau s'empile au-dessus,
-au même endroit que le bandeau des pièces jointes (`PollComposer.vue`, état dans `composables/pollComposer.ts`).
+« Créer un sondage » ouvre la fenêtre **Nouveau sondage** :
 
 | Réglage | Choix | Défaut |
 |---------|-------|--------|
-| Question | texte du champ, 500 caractères | — |
+| Question | texte, 500 caractères | — |
 | Options | 2 à 20, 200 caractères chacune, sans doublon | 2 champs vides |
-| Votes | Votes visibles / Votes anonymes | visibles |
-| Choix | Un seul choix / Plusieurs choix | un seul |
-| Fin | Aucune, Dans 1 heure, 24 heures, 3 jours, 1 semaine, Personnalisée… (date + heure) | aucune |
+| Qui a voté quoi | Visible / Anonyme | Visible |
+| Choix par personne | Un seul / Plusieurs | Un seul |
+| Fin du sondage | Sans fin / À une date (date + heure) | Sans fin (date proposée : demain, heure pleine suivante) |
 | Autoriser « Autre » | interrupteur | coupé |
-
-Clavier : Entrée dans la question va à la première option vide tant qu'il en manque, sinon publie ; Entrée dans une
-option passe à la suivante (ou en crée une après la dernière remplie) ; Retour arrière dans une option vide la
-retire ; Ctrl/Cmd+Entrée dans une option publie ; Échap ou la croix reviennent au message (confirmation si des
-options ou réglages seraient perdus ; la question reste dans le champ). Le bouton d'envoi publie. Pas de pièce
-jointe en mode sondage : celles déjà choisies sont masquées et reviennent avec le mode message, le « + » ne propose
-que « Revenir au message ». Le sondage en cours est un brouillon chiffré de la conversation (`<conversation>:poll`,
-comme le brouillon du texte) : on le retrouve en revenant.
 
 Le sondage part comme un message. La carte (`PollCard.vue`) montre les options sous forme de barres (part des
 votants distincts), le choix de chacun, et, si les votes sont visibles, trois avatars au plus par option, avec la
@@ -90,7 +82,7 @@ Diffusion : `poll:updated` (état public, salle du salon ou du MP), regroupée p
 
 - API : `prisma/schema.prisma`, `src/services/polls/pollLogic.ts` (+ tests), `src/services/polls/pollService.ts`,
   `src/websocket/routes/polls.ts`, `src/services/messagesService.ts`, `src/websocket/routes/dm.ts`.
-- App : `src/composables/polls.ts` (+ tests), `src/composables/pollComposer.ts` (+ tests), `src/components/polls/{ComposerPlusMenu,PollComposer,PollCard}.vue`,
+- App : `src/composables/polls.ts` (+ tests), `src/components/polls/{ComposerPlusMenu,PollCreateDialog,PollCard}.vue`,
   `src/composables/messageChannel.ts`, `ChatTimeline.vue`, `ThreadMessage.vue`, `ChatView.vue`, `ChatMessage.vue`,
   `src/assets/utils/crypto.ts` (`openDmMessageKey`).
 

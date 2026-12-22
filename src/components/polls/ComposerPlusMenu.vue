@@ -1,6 +1,6 @@
 <template>
 
-    <!-- « + » de la zone de saisie (salons, MP) : téléverser ou lier un fichier, créer un sondage. Sans sondage ni
+    <!-- « + » de la zone de saisie (salons, MP) : téléverser ou lier un fichier, lier une tâche, créer un sondage. Sans sondage ni
          référence possible (ticket de support…), le bouton ouvre directement le sélecteur de fichiers. -->
     <DropDown v-if="polls || links" align="top" class="mr-3" @toggled="(open: boolean) => (isOpen = open)">
         <template #trigger>
@@ -22,21 +22,20 @@
         </template>
         <template #content>
             <div role="menu" aria-label="Ajouter">
-                <!-- En mode sondage, pas de pièce jointe : seulement le retour au message. -->
-                <button v-if="pollActive" type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('cancel-poll')">
-                    <i class="bi bi-chat-left-text mr-2" /> Revenir au message
+                <button type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('upload')">
+                    <i class="bi bi-paperclip mr-2" /> Téléverser un fichier
                 </button>
-                <template v-else>
-                    <button type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('upload')">
-                        <i class="bi bi-paperclip mr-2" /> Téléverser un fichier
-                    </button>
-                    <button v-if="links" type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('link-file')">
+                <template v-if="links">
+                    <button type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('link', '&')">
                         <i class="bi bi-link-45deg mr-2" /> Lier un fichier
                     </button>
-                    <button v-if="polls" type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('poll')">
-                        <i class="bi bi-bar-chart mr-2" /> Créer un sondage
+                    <button type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="emit('link', '!')">
+                        <i class="bi bi-check2-square mr-2" /> Lier une tâche
                     </button>
                 </template>
+                <button v-if="polls" type="button" role="menuitem" class="dropdown-item-style dropdown-item-annimate" @click="onPoll">
+                    <i class="bi bi-bar-chart mr-2" /> Créer un sondage
+                </button>
             </div>
         </template>
     </DropDown>
@@ -63,25 +62,27 @@ import useMotion from '@/composables/useMotion';
 withDefaults(defineProps<{
     /** Propose « Créer un sondage ». */
     polls?: boolean;
-    /** Propose « Lier un fichier » (références `&` possibles dans la conversation). */
+    /** Propose « Lier un fichier » et « Lier une tâche » (références `&` et `!` possibles dans la conversation). */
     links?: boolean;
-    /** La zone de saisie est en mode sondage. */
-    pollActive?: boolean;
     disabled?: boolean;
-}>(), { polls: false, links: false, pollActive: false, disabled: false });
+}>(), { polls: false, links: false, disabled: false });
 
 const emit = defineEmits<{
     (e: 'upload'): void;
-    /** Passer la zone de saisie en mode sondage. */
-    (e: 'poll'): void;
-    (e: 'cancel-poll'): void;
-    /** Insérer une référence de fichier (`&`) dans le message. */
-    (e: 'link-file'): void;
+    /** `origin` : centre du bouton, d'où la fenêtre semble s'ouvrir. */
+    (e: 'poll', origin: { x: number; y: number } | null): void;
+    /** Insérer un déclencheur de référence dans le message : `&` (fichier) ou `!` (tâche). */
+    (e: 'link', trigger: '&' | '!'): void;
 }>();
 
 const { animationsEnabled } = useMotion();
 
 const isOpen = ref(false);
 
+const onPoll = (e: MouseEvent) => {
+    const el = e.currentTarget as HTMLElement | null;
+    const r = el?.getBoundingClientRect();
+    emit('poll', r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
+};
 
 </script>
