@@ -3,7 +3,7 @@ import { getLocalDevice } from "../deviceVault/localDevice";
 import { VaultError, type DeviceVault } from "../deviceVault/types";
 import { createDeviceEnvelope, generateAccountKeyBytes } from "../utils/e2eeV4";
 import {
-    DeviceRevokedError, IdentityMismatchError, V4ApiError, answerLink, checkDevices, linkQrPayload, parseLinkQr,
+    DeviceRevokedError, IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, answerLink, checkDevices, linkQrPayload, parseLinkQr,
     prepareV4Account, recoverWithKey, regenerateRecoveryKey, removeDevices, rotateIdentity, startLink, unlockV4,
     type InitBody,
 } from "./session";
@@ -390,6 +390,21 @@ describe("rotation d'identité", () => {
         await rotateIdentity(a.dev, [], async () => sealedOf(server.state), a.ctx);
         server.state.transitions = [];
         expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).toBe("IdentityMismatchError");
+    });
+
+    test("transitions injoignables (réseau) : erreur de connexion, pas d'alerte, et l'épingle n'est pas touchée", async () => {
+        const { server, a } = await createAccount();
+        const b = await link(server, a);
+        await rotateIdentity(a.dev, [], async () => sealedOf(server.state), a.ctx);
+        const getTransitions = server.api.getTransitions;
+        server.api.getTransitions = async () => { throw new TypeError("NetworkError when attempting to fetch resource."); };
+        expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).toBe("IdentityCheckUnavailableError");
+        server.api.getTransitions = async () => { throw new V4ApiError(502, "Bad Gateway"); };
+        const e = await unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx).catch(x => x);
+        expect(e).toBeInstanceOf(IdentityCheckUnavailableError);
+        // connexion revenue : la chaîne est vérifiée et le déverrouillage passe
+        server.api.getTransitions = getTransitions;
+        await unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx);
     });
 
     test("appareil retiré par une rotation, puis reconnecté dans le même navigateur : l'ancienne épingle est remplacée via la chaîne", async () => {
