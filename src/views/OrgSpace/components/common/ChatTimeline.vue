@@ -183,12 +183,11 @@
                     @change="(e) => handleFiles((e.target as HTMLInputElement).files)"
                 />
 
-                <button
-                    @click="triggerFileSearch"
-                    class="mr-3 text-(--text2) hover:text-(--primary) transition-colors"
-                >
-                    <i class="bi bi-plus-circle-fill text-xl" />
-                </button>
+                <ComposerPlusMenu
+                    :polls="!!channel.polls"
+                    @upload="triggerFileSearch"
+                    @poll="openPollDialog"
+                />
 
                 <ThreadTextarea
                     v-model="newMessage"
@@ -246,11 +245,21 @@
 
     </footer>
 
+    <PollCreateDialog
+        v-if="channel.polls"
+        :is-open="pollDialog.open"
+        :submitting="pollDialog.submitting"
+        :error="pollDialog.error"
+        :origin-point="pollDialog.origin"
+        @close="pollDialog.open = false"
+        @submit="sendPoll"
+    />
+
 </template>
 
 <script lang="ts" setup>
 
-import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
 import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
@@ -274,6 +283,9 @@ import TypingIndicator from '@/components/common/TypingIndicator.vue';
 import ThreadMessage from './ThreadMessage.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import ReplyBanner from './ReplyBanner.vue';
+import ComposerPlusMenu from '@/components/polls/ComposerPlusMenu.vue';
+import PollCreateDialog from '@/components/polls/PollCreateDialog.vue';
+import { POLL_CONTEXT_KEY, outgoingPoll, type PollDraft } from '@/composables/polls';
 
 const props = withDefaults(defineProps<{
     channel: MessageChannel;
@@ -323,6 +335,7 @@ const toast = useToast();
 // cette timeline et à ses messages (pas d'état partagé entre deux timelines).
 provide(MESSAGE_CHANNEL_KEY, props.channel);
 provide(MENTION_SOURCE_KEY, props.channel.mentions);
+if (props.channel.polls) provide(POLL_CONTEXT_KEY, props.channel.polls);
 const { messageWillBeResponded, setMessageWillBeResponded } = provideResponse();
 
 const PAGE_SIZE = 20;
@@ -372,7 +385,7 @@ const sameAuthor = (a: Message, b: Message): boolean => {
 };
 
 const editLastOwnMessage = () => {
-    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id);
+    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id && props.channel.canEdit(m));
     if (!last) return;
     editingMessageId.value = last.id;
     nextTick(() => {
@@ -652,6 +665,50 @@ const sendMessage = async () => {
         fileSendProgress.value = null;
     }
 
+};
+
+// ── Sondage (« + » › Créer un sondage) ──────────────────────────────────
+
+const pollDialog = reactive<{ open: boolean; submitting: boolean; error: string | null; origin: { x: number; y: number } | null }>({
+    open: false, submitting: false, error: null, origin: null,
+});
+
+const openPollDialog = (origin: { x: number; y: number } | null) => {
+    pollDialog.error = null;
+    pollDialog.origin = origin;
+    pollDialog.open = true;
+};
+
+// Message comme un autre (question chiffrée et authentifiée comme un texte), plus le champ `poll` dont les
+// libellés sont chiffrés sous la même clé du salon.
+const sendPoll = async (draft: PollDraft) => {
+    const key = props.channel.encryptionKey.value;
+    const threadId = props.channel.id.value;
+    if (!key) { pollDialog.error = 'Clé du salon indisponible : réessayez dans un instant.'; return; }
+    pollDialog.submitting = true;
+    pollDialog.error = null;
+    try {
+        const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
+            ? await encryptThreadMessageV2(draft.question, key, { threadId, senderId: user.value.id })
+            : await encryptMessageWithContentKey(draft.question, key);
+        const confirmedMessage = await props.channel.send({
+            content: ciphertext,
+            iv,
+            replyToId: messageWillBeResponded.value?.id,
+            nonce: "n_" + Date.now(),
+            references: [],
+            poll: await outgoingPoll(draft, key),
+        });
+        if (confirmedMessage?.id) emit('message-sent', { message: confirmedMessage, text: draft.question, files: [] });
+        setMessageWillBeResponded(null);
+        pollDialog.open = false;
+        scrollToBottom();
+    } catch (err) {
+        console.error("Erreur lors de l'envoi du sondage :", err);
+        pollDialog.error = typeof err === 'string' ? err : 'Le sondage n\'a pas pu être publié.';
+    } finally {
+        pollDialog.submitting = false;
+    }
 };
 
 // ── Frappe (seulement si le canal la gère) ──────────────────────────────
