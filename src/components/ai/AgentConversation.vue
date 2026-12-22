@@ -312,6 +312,7 @@ import { useWebGuard } from '@/services/aiRuntime/conversation/useWebGuard';
 import { fetchPendingToolCall } from '@/services/aiRuntime/conversation/wiring';
 import { openConversationKey } from '@/services/aiRuntime';
 import sfetch from '@/assets/utils/sfetch';
+import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches';
 import { searchLocalIndex } from '@/services/agent/localMessageSearch';
 import { generateThreadKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
@@ -585,11 +586,19 @@ const createThreadHelper = async (orgId: string, spaceId: string | undefined, na
   const categoryId = isHome ? home?.categories?.[0]?.id : space?.categories?.[0]?.id;
   if (!categoryId) throw new Error('Aucune catégorie disponible.');
 
-  const payload = { name, type: type || 'text', keys: encryptedKeysPayload, index: 0, categoryId };
+  // Au plus 500 clés avec la création, les suivantes par lots (organisation ou espace de plus de 500 membres).
+  const { first, rest } = splitKeyBatches(encryptedKeysPayload, currentUser?.id ?? '');
+  const payload = { name, type: type || 'text', keys: first, index: 0, categoryId };
   const endpoint = isHome ? `/api/threads/org/${orgId}` : `/api/threads/space/${actualSpaceId}`;
   const res = await sfetch(endpoint, { method: 'POST', body: JSON.stringify(payload) });
   const data = await res.json() as { error?: string; workspaceId?: string };
   if (data.error) throw new Error(data.error);
+  const threadId = (data as { id?: string }).id;
+  if (threadId && rest.length) {
+    const undelivered = await deliverKeyBatches(rest, async (batch) =>
+      (await sfetch(`/api/threads/${threadId}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch }) })).status);
+    if (undelivered.length) toast.show(`Salon créé, mais l'envoi de la clé a échoué pour ${undelivered.length.toLocaleString('fr-FR')} membre${undelivered.length > 1 ? 's' : ''}.`, 'warning', 10000);
+  }
 
   if (!isHome && actualSpaceId) data.workspaceId = actualSpaceId;
   if (isHome) {

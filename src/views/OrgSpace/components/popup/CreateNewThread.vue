@@ -108,7 +108,7 @@ import { resolveMemberSelection, type MemberSelection } from '@/assets/utils/mem
 import { useCreateForm } from '@/composables/useCreateForm';
 import { useHerePermissions } from '@/composables/useHerePermissions';
 import { useToast } from '@/composables/useToast';
-import { createEncryptedThread } from '@/services/threadCreation';
+import { createEncryptedThread, threadKeyWarning } from '@/services/threadCreation';
 import type { Category, Thread, ThreadType, User } from '@/types/types';
 
 const route = useRoute();
@@ -217,7 +217,7 @@ const submit = () => run(async () => {
         : threads.value.filter(t => t.categoryId === categoryId.value).length + 1;
 
     const spaceId = route.params.spaceId as string;
-    const { thread, skipped } = await createEncryptedThread({
+    const { thread, skipped, undelivered } = await createEncryptedThread({
         scope: isHome.value ? 'org' : 'space',
         scopeId: isHome.value ? (route.params.orgId as string) : spaceId,
         categoryId: categoryId.value,
@@ -243,8 +243,9 @@ const submit = () => run(async () => {
     }
 
     isOpen.value = false;
-    if (skipped.length) {
-        toast.show(`Salon créé. ${skipped.length} membre${skipped.length > 1 ? 's' : ''} sans clé de chiffrement n'${skipped.length > 1 ? 'ont' : 'a'} pas reçu l'accès.`, 'warning', 6000);
+    const warning = threadKeyWarning(skipped, undelivered);
+    if (warning) {
+        toast.show(`Salon créé. ${warning}`, 'warning', undelivered.length ? 10000 : 6000);
     } else {
         toast.show('Salon créé.', 'success');
     }
