@@ -156,6 +156,7 @@ import { Callout } from '@/services/docEditor/docNodes';
 import { seedClientId, seedUpdate, yDocToMarkdown } from '@/services/docEditor/docSeed';
 import { SlashCommands, type SlashItem } from '@/services/docEditor/slashCommands';
 import { DocSearch, MAX_MATCHES, searchKey } from '@/services/docEditor/docSearch';
+import { MarkdownPaste } from '@/services/docEditor/docPaste';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
@@ -299,6 +300,7 @@ const extensions: AnyExtension[] = [
     }),
     SlashCommands(slashBridge),
     DocSearch,
+    MarkdownPaste,
 ];
 
 /** Lien cliqué : ouvert dans un nouvel onglet en lecture seule, ou avec Ctrl/Cmd en édition. */
