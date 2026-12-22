@@ -72,6 +72,13 @@ describe('export PDF', () => {
         expect(s).toContain('<div>brut</div>');
     });
 
+    test('notes de bas de page : appel en exposant, définition en petit', () => {
+        const d = docToPdfDefinition(markdownToDocJSON('Texte[^1].\n\n[^1]: La note.\n'), 'n.md') as any;
+        expect(json(d.content[0].text)).toContain('"sup":true');
+        expect(json(d.content[1])).toContain('"text":"1. "');
+        expect(json(d.content[1])).toContain('La note.');
+    });
+
     test('pdfmake produit un vrai PDF à partir de la définition', async () => {
         const pdfmake = require('pdfmake');
         const Roboto = require('pdfmake/fonts/Roboto');

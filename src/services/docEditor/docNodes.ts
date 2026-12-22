@@ -3,7 +3,9 @@
  *
  *   frontMatter  en-tête YAML `---` … `---` (premier bloc seulement), édité comme du texte brut ;
  *   callout      alerte GitHub `> [!NOTE]` (note, astuce, important, attention, danger) ;
- *   htmlBlock    bloc HTML brut, affiché comme du code et jamais interprété (pas de HTML actif dans un document).
+ *   htmlBlock    bloc HTML brut, affiché comme du code et jamais interprété (pas de HTML actif dans un document) ;
+ *   footnoteRef  appel de note `[^1]` (dans le texte) ;
+ *   footnoteDef  définition de note `[^1]: texte` (un bloc, en général en fin de document).
  */
 import { Node, mergeAttributes, type JSONContent } from '@tiptap/core';
 
@@ -88,3 +90,77 @@ export const HtmlBlock = Node.create({
     renderHTML: ({ HTMLAttributes }) => ['pre', mergeAttributes(HTMLAttributes, { 'data-type': 'html-block', class: 'doc-html-block' }), ['code', 0]],
     renderMarkdown: (node) => plainText(node),
 });
+
+/** Étiquette de note : `[^1]`, `[^note-a]`… (sans espace ni crochet). */
+export const FOOTNOTE_LABEL = /^[^\]\s^]{1,40}$/;
+const cleanLabel = (v: unknown): string => (typeof v === 'string' && FOOTNOTE_LABEL.test(v) ? v : '1');
+
+export const FootnoteRef = Node.create({
+    name: 'footnoteRef',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+    addAttributes: () => ({
+        label: {
+            default: '1',
+            parseHTML: (el) => cleanLabel(el.getAttribute('data-label')),
+            renderHTML: (attrs) => ({ 'data-label': cleanLabel(attrs.label) }),
+        },
+    }),
+    markdownTokenizer: {
+        name: 'footnoteRef',
+        level: 'inline',
+        start: (src: string) => src.indexOf('[^'),
+        tokenize: (src: string) => {
+            const m = /^\[\^([^\]\s^]{1,40})\](?!:)/.exec(src);
+            return m ? { type: 'footnoteRef', raw: m[0], label: m[1] } : undefined;
+        },
+    },
+    parseMarkdown: (token, helpers) => helpers.createNode('footnoteRef', { label: cleanLabel(token.label) }),
+    renderMarkdown: (node) => `[^${cleanLabel(node.attrs?.label)}]`,
+    parseHTML: () => [{ tag: 'sup[data-type="footnote-ref"]' }],
+    renderHTML: ({ node, HTMLAttributes }) => ['sup', mergeAttributes(HTMLAttributes, { 'data-type': 'footnote-ref', class: 'doc-footnote-ref' }), cleanLabel(node.attrs.label)],
+    renderText: ({ node }) => `[^${cleanLabel(node.attrs.label)}]`,
+});
+
+export const FootnoteDef = Node.create({
+    name: 'footnoteDef',
+    group: 'block',
+    content: 'inline*',
+    defining: true,
+    addAttributes: () => ({
+        label: {
+            default: '1',
+            parseHTML: (el) => cleanLabel(el.getAttribute('data-label')),
+            renderHTML: (attrs) => ({ 'data-label': cleanLabel(attrs.label) }),
+        },
+    }),
+    markdownTokenizer: {
+        name: 'footnoteDef',
+        level: 'block',
+        start: (src: string) => { const m = /^\[\^[^\]\s^]{1,40}\]:/m.exec(src); return m ? m.index : -1; },
+        tokenize: (src, _tokens, h) => {
+            // Première ligne, puis les lignes de suite indentées (une note sur plusieurs lignes devient une seule ligne).
+            const m = /^\[\^([^\]\s^]{1,40})\]:[ \t]*([^\n]*(?:\n(?: {2,}|\t)[^\n]*)*)(?:\n|$)/.exec(src);
+            if (!m) return undefined;
+            const text = m[2]!.split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
+            return { type: 'footnoteDef', raw: m[0], label: m[1], tokens: h.inlineTokens(text) };
+        },
+    },
+    parseMarkdown: (token, helpers) => helpers.createNode('footnoteDef', { label: cleanLabel(token.label) }, helpers.parseInline(token.tokens ?? [])),
+    renderMarkdown: (node, h) => `[^${cleanLabel(node.attrs?.label)}]: ${h.renderChildren(node.content ?? []).replace(/\n+/g, ' ')}`,
+    parseHTML: () => [{ tag: 'div[data-type="footnote-def"]' }],
+    renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'footnote-def', class: 'doc-footnote-def' }), 0],
+});
+
+/** Prochaine étiquette numérique libre du document. */
+export function nextFootnoteLabel(doc: { descendants: (f: (n: { type: { name: string }; attrs: Record<string, unknown> }) => void) => void }): string {
+    let max = 0;
+    doc.descendants((n) => {
+        if (n.type.name !== 'footnoteRef' && n.type.name !== 'footnoteDef') return;
+        const v = Number(n.attrs.label);
+        if (Number.isInteger(v) && v > max) max = v;
+    });
+    return String(max + 1);
+}

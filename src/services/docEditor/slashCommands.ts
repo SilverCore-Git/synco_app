@@ -4,7 +4,7 @@
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
-import type { CalloutKind } from './docNodes';
+import { nextFootnoteLabel, type CalloutKind } from './docNodes';
 
 export interface SlashItem {
     id: string;
@@ -39,6 +39,17 @@ export const SLASH_ITEMS: SlashItem[] = [
     callout('caution', 'Danger', 'bi-exclamation-octagon', ['danger', 'caution', 'prudence']),
     { id: 'code', label: 'Bloc de code', hint: 'Code avec coloration', icon: 'bi-code-square', keywords: ['code', 'bloc'], run: (e, r) => chain(e, r).setCodeBlock().run() },
     { id: 'table', label: 'Tableau', hint: '3 × 3, avec en-tête', icon: 'bi-table', keywords: ['tableau', 'table', 'grille'], run: (e, r) => chain(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    {
+        id: 'footnote', label: 'Note de bas de page', hint: 'Appel ici, texte en fin de document', icon: 'bi-asterisk', keywords: ['note', 'bas', 'page', 'footnote', 'renvoi'],
+        run: (e, r) => {
+            const label = nextFootnoteLabel(e.state.doc);
+            // Le menu s'ouvre après une espace : l'appel de note, lui, se colle au mot qui précède.
+            const range = r.from > 1 && e.state.doc.textBetween(r.from - 1, r.from) === ' ' ? { from: r.from - 1, to: r.to } : r;
+            chain(e, range).insertContent({ type: 'footnoteRef', attrs: { label } }).run();
+            const end = e.state.doc.content.size;
+            e.chain().insertContentAt(end, { type: 'footnoteDef', attrs: { label } }).setTextSelection(end + 1).scrollIntoView().focus().run();
+        },
+    },
     { id: 'hr', label: 'Séparateur', hint: 'Ligne horizontale', icon: 'bi-dash-lg', keywords: ['separateur', 'ligne', 'hr', 'divider'], run: (e, r) => chain(e, r).setHorizontalRule().run() },
 ];
 

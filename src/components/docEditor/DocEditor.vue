@@ -302,7 +302,21 @@ const extensions: AnyExtension[] = [
 ];
 
 /** Lien cliqué : ouvert dans un nouvel onglet en lecture seule, ou avec Ctrl/Cmd en édition. */
+/** Clic sur un appel de note : on descend jusqu'à sa définition, brièvement mise en évidence. */
+function jumpToFootnote(ref: HTMLElement): boolean {
+    const label = ref.getAttribute('data-label');
+    const def = label ? editor.value?.view.dom.querySelector<HTMLElement>(`.doc-footnote-def[data-label="${CSS.escape(label)}"]`) : null;
+    if (!def) return false;
+    def.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Animation sans toucher aux attributs : ProseMirror redessinerait le nœud et l'effacerait.
+    const tint = 'color-mix(in srgb, var(--primary) 18%, transparent)';
+    def.animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.3 }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease' });
+    return true;
+}
+
 const handleClick = (_view: unknown, _pos: number, event: MouseEvent): boolean => {
+    const ref = (event.target as HTMLElement | null)?.closest?.('.doc-footnote-ref') as HTMLElement | null;
+    if (ref) return jumpToFootnote(ref);
     const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
     if (!a) return false;
     const href = a.getAttribute('href') ?? '';
@@ -727,6 +741,37 @@ onBeforeUnmount(() => {
 }
 .doc-editor :deep(.doc-prose pre.doc-front-matter)::before { content: 'Métadonnées (YAML)'; }
 .doc-editor :deep(.doc-prose pre.doc-html-block)::before { content: 'HTML, affiché tel quel'; }
+
+.doc-editor :deep(.doc-prose .doc-footnote-ref) {
+    font-size: 0.7em;
+    font-weight: 600;
+    color: var(--primary);
+    padding: 0 0.1em;
+    cursor: pointer;
+    border-radius: 0.25rem;
+}
+.doc-editor :deep(.doc-prose .doc-footnote-ref.ProseMirror-selectednode) { background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.doc-editor :deep(.doc-prose .doc-footnote-def) {
+    position: relative;
+    padding-left: 1.75rem;
+    font-size: 0.875rem;
+    color: var(--text2);
+    border-radius: 0.375rem;
+}
+.doc-editor :deep(.doc-prose .doc-footnote-def)::before {
+    content: attr(data-label) '.';
+    position: absolute;
+    left: 0;
+    font-weight: 600;
+    color: var(--primary);
+}
+.doc-editor :deep(.doc-prose :not(.doc-footnote-def) + .doc-footnote-def) {
+    margin-top: 1.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-color);
+}
+.doc-editor :deep(.doc-prose :not(.doc-footnote-def) + .doc-footnote-def)::before { top: 0.75rem; }
+.doc-editor :deep(.doc-prose .doc-footnote-def + .doc-footnote-def) { margin-top: 0.25rem; }
 
 .doc-editor :deep(.doc-prose blockquote) {
     border-left: 3px solid var(--border-color);

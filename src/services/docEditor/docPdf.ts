@@ -40,6 +40,7 @@ function inlines(nodes: JSONContent[] | undefined): Inline[] {
     const out: Inline[] = [];
     for (const n of nodes ?? []) {
         if (n.type === 'hardBreak') { out.push('\n'); continue; }
+        if (n.type === 'footnoteRef') { out.push({ text: String(n.attrs?.label ?? ''), sup: true, color: LINK_COLOR, fontSize: 7 }); continue; }
         if (n.type === 'image') { out.push({ text: `[Image${n.attrs?.alt ? ` : ${n.attrs.alt}` : ''}]`, color: MUTED, italics: true }); continue; }
         if (n.type !== 'text' || !n.text) continue;
         const run: Pdf = { text: n.text };
@@ -153,6 +154,8 @@ function block(n: JSONContent, tight: boolean): Pdf | null {
         }
         case 'image':
             return { text: inlines([n]), margin: [0, 0, 0, gap] };
+        case 'footnoteDef':
+            return { text: [{ text: `${String(n.attrs?.label ?? '')}. `, bold: true, color: LINK_COLOR }, ...inlines(n.content)], fontSize: 9, color: '#3f3f46', margin: [0, 0, 0, 3] };
         case 'frontMatter':
             return null; // métadonnées du fichier, pas du contenu à lire
         default:

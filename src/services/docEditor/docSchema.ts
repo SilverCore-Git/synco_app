@@ -10,7 +10,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
-import { Callout, FrontMatter, HtmlBlock } from './docNodes';
+import { Callout, FootnoteDef, FootnoteRef, FrontMatter, HtmlBlock } from './docNodes';
 
 /** Fragment Yjs qui porte le document. */
 export const DOC_FRAGMENT = 'doc';
@@ -40,6 +40,8 @@ export function docExtensions(): AnyExtension[] {
         FrontMatter,
         Callout,
         HtmlBlock,
+        FootnoteRef,
+        FootnoteDef,
         Markdown.configure({ indentation: { style: 'space', size: 2 } }),
     ];
 }

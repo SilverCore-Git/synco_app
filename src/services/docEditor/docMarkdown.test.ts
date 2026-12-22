@@ -125,3 +125,26 @@ describe("document Yjs initial", () => {
         expect(md.replace("\n\najout de Bob", "")).toBe(roundTrip(SAMPLE));
     });
 });
+
+describe("notes de bas de page", () => {
+    const FN = "Texte avec une note[^1] et une autre[^b].\n\n[^1]: Première **note**.\n\n[^b]: Seconde sur une ligne.\n";
+
+    test("appels et définitions deviennent des nœuds, et reviennent à l'identique", () => {
+        const json = markdownToDocJSON(FN);
+        const p = json.content![0]!;
+        expect(p.content!.filter((n) => n.type === "footnoteRef").map((n) => n.attrs!.label)).toEqual(["1", "b"]);
+        expect(json.content!.filter((n) => n.type === "footnoteDef")).toHaveLength(2);
+        expect(roundTrip(FN)).toBe(FN);
+    });
+
+    test("définition sur plusieurs lignes indentées : une seule ligne", () => {
+        expect(roundTrip("a[^1]\n\n[^1]: début\n  et suite.\n")).toBe("a[^1]\n\n[^1]: début et suite.\n");
+    });
+
+    test("dans du code, ce n'est pas une note", () => {
+        const md = "Voir `[^1]` ici.\n\n```\n[^1]: pas une note\n```\n";
+        const json = markdownToDocJSON(md);
+        expect(JSON.stringify(json)).not.toContain("footnote");
+        expect(roundTrip(md)).toBe(md);
+    });
+});
