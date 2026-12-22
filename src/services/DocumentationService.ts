@@ -14,6 +14,7 @@ import {
     type DocManifest,
     type DocSearchHit,
     type DocSection,
+    docBody,
     extractHeadings,
     extractSection,
     fallbackChapter,
@@ -22,7 +23,6 @@ import {
     searchDocs,
     sectionOf,
     splitDocRef,
-    stripFrontmatter,
 } from './documentation/docCore';
 
 export type { DocSearchHit, DocSection } from './documentation/docCore';
@@ -99,7 +99,7 @@ function loaderFor(id: string): (() => Promise<string>) | null {
 
 async function loadContent(id: string): Promise<string | null> {
     const loader = loaderFor(id);
-    return loader ? stripFrontmatter(await loader()) : null;
+    return loader ? docBody(await loader()) : null;
 }
 
 export interface ReadDocResult {
