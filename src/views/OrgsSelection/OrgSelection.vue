@@ -3,31 +3,57 @@
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { organizations, user } from '@/assets/var';
 import OrgBtn from './components/OrgBtn.vue';
-import { onMounted, reactive, ref, computed } from 'vue';
+import { onMounted, ref, computed, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 import sfetch from '@/assets/utils/sfetch';
-import Popup from '@/components/Popup.vue';
-import IconSelector from '@/components/common/IconSelector.vue';
-import { useToast } from '@/composables/useToast';
+import CreateOrgDialog from './components/CreateOrgDialog.vue';
 import { logoutEverywhere } from '@/assets/keycloak';
 import { disconnectSocket } from '@/composables/useWSocket';
 import DropDown from '@/components/DropDown.vue';
 import UserSettings from '@/components/windows/UserSettings.vue';
 import { useSupportRole } from '@/composables/useSupportRole';
 import { useNotification } from '@/composables/useNotification';
-import { orgNav, orgOrigin, setOrgOriginFrom } from '@/assets/orgOpen';
+import { openOrg, orgNav, orgOrigin, setOrgOriginFrom } from '@/assets/orgOpen';
 import { openedOrg } from '@/assets/var';
+import type { Org } from '@/types/types';
 
 const { isStaff: isSupportStaff } = useSupportRole();
 const { getUnreadCountForSupport, getUnreadCountForSupportStaff } = useNotification();
 
-const toast = useToast();
+const router = useRouter();
 
 const showCreateNewOrg = ref<boolean>(false);
+const createOrigin = ref<{ x: number; y: number } | null>(null);
 const canCreateOrg = ref<boolean | null>(null);
-const newOrgForm = reactive({
-  name: '',
-  logo: ''
+/** Organisations possédées et maximum autorisé (GET /api/users/me/cancreateorg). */
+const orgQuota = ref<{ owned: number; max: number } | null>(null);
+
+/** Carte « Créer » : ouverte, éteinte (quota atteint), en chargement, ou absente (création non autorisée). */
+const createCard = computed<'open' | 'locked' | 'loading' | null>(() => {
+    if (canCreateOrg.value === null) return 'loading';
+    if (canCreateOrg.value) return 'open';
+    return orgQuota.value && orgQuota.value.max > 0 ? 'locked' : null;
 });
+
+const openCreate = (origin: { x: number; y: number }) => {
+    createOrigin.value = origin;
+    showCreateNewOrg.value = true;
+};
+
+// Succès : la carte rejoint la liste, puis l'organisation s'ouvre avec le zoom habituel depuis sa carte.
+const onOrgCreated = async (org: Org) => {
+    organizations.value.push(org);
+    showCreateNewOrg.value = false;
+    if (orgQuota.value) {
+        orgQuota.value = { ...orgQuota.value, owned: orgQuota.value.owned + 1 };
+        canCreateOrg.value = orgQuota.value.owned < orgQuota.value.max;
+    }
+    searchQuery.value = '';
+    await nextTick();
+    const card = pageEl.value?.querySelector(`[data-org-id="${CSS.escape(org.id)}"]`);
+    if (card && pageEl.value) setOrgOriginFrom(card, pageEl.value);
+    openOrg(router, org.id);
+};
 
 const searchQuery = ref('');
 const isSuperAdmin = ref(false);
@@ -47,34 +73,6 @@ const filteredOrganizations = computed(() => {
     );
 });
 
-const createNewOrg = async () => {
-
-    showCreateNewOrg.value = false;
-
-    // vérifier si le user a le droit 
-
-    const res = await sfetch('/api/orgs', {
-        method: 'POST',
-        body: JSON.stringify({ name: newOrgForm.name, logo: newOrgForm.logo })  
-    })
-
-    if (res.ok)
-    {
-        const org = await res.json();
-        organizations.value.push(org);
-        toast.show('Organisation créer avec succès.', 'success');
-    }
-    else
-    {
-        const err = (await res.json()).error;
-        toast.show(err, 'error');
-    }
-
-    newOrgForm.logo = '';
-    newOrgForm.name = '';
-
-}
-
 const pageEl = ref<HTMLElement | null>(null);
 
 onMounted(async () => {
@@ -88,6 +86,9 @@ onMounted(async () => {
     const res = await sfetch('/api/users/me/cancreateorg');
     const data = await res.json();
     canCreateOrg.value = data.canCreateOrg;
+    if (typeof data.ownedOrgs === 'number' && typeof data.maxOrgs === 'number') {
+        orgQuota.value = { owned: data.ownedOrgs, max: data.maxOrgs };
+    }
     
     try {
         const adminRes = await sfetch('/api/admin/isAdmin');
@@ -191,7 +192,7 @@ onMounted(async () => {
         </header>
 
         <div class="w-full max-w-7xl">
-            <div v-if="filteredOrganizations.length > 0 || canCreateOrg !== false" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 place-items-stretch w-full max-w-6xl mx-auto">
+            <div v-if="filteredOrganizations.length > 0 || createCard !== null" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 place-items-stretch w-full max-w-6xl mx-auto">
                 
                 <div 
                     v-for="org in filteredOrganizations" 
@@ -201,15 +202,23 @@ onMounted(async () => {
                     <OrgBtn :org="org" />
                 </div>
 
-                <div v-if="canCreateOrg" class="w-full">
+                <div v-if="createCard === 'open'" class="w-full">
                     <OrgBtn
                         :org="{ id: 'create', name: 'Créer une organisation', logo: '', role: '', memberCount: '' }"
                         :isCreate="true"
-                        @click="showCreateNewOrg = true"
+                        @click="openCreate"
                     />
                 </div>
 
-                <div v-else-if="canCreateOrg === null" class="w-full h-[180px] rounded-2xl bg-(--text)/5 animate-pulse" />
+                <div v-else-if="createCard === 'locked' && orgQuota" class="w-full">
+                    <OrgBtn
+                        :org="{ id: 'create', name: `${orgQuota.owned} organisation${orgQuota.owned > 1 ? 's' : ''} sur ${orgQuota.max}`, logo: '', role: '', memberCount: '' }"
+                        :isCreate="true"
+                        locked="Le support peut relever cette limite."
+                    />
+                </div>
+
+                <div v-else-if="createCard === 'loading'" class="w-full h-[180px] rounded-2xl bg-(--text)/5 animate-pulse" />
 
             </div>
             
@@ -224,64 +233,13 @@ onMounted(async () => {
 
     </div>
 
-    <Popup :isOpen="showCreateNewOrg" @close="showCreateNewOrg = false, newOrgForm.logo = '', newOrgForm.name = ''">
-
-        <template #title>Créer un Espace de travail</template>
-
-        <form @submit.prevent="createNewOrg()" class="space-y-5">
-
-            <div class="flex gap-2 flex-col">
-
-                <label class="text-xs font-bold text-(--text2) uppercase tracking-wider">
-                    Nom de l'espace
-                </label>
-
-                <input 
-                    v-model="newOrgForm.name"
-                    type="text" 
-                    placeholder="Ex: Silvercore, silverteams..."
-                    ref="nameInput"
-                    class="
-                        w-full bg-(--bg2)/30 border border-(--text)/10 rounded-xl 
-                        px-4 py-3 text-(--text) placeholder:text-(--text2) 
-                        focus:outline-none focus:border-(--primary)/50 focus:ring-1
-                        focus:ring-(--primary)/20 transition-all
-                    "
-                />
-
-            </div>
-
-            <div class="flex gap-2 flex-col">
-
-                <label class="text-xs font-bold text-(--text2) uppercase tracking-wider">
-                    Icon de l'espace
-                </label>
-
-                <IconSelector type="square" :model-value="newOrgForm.logo" @on-base64="(logo: string) => newOrgForm.logo = logo" />
-
-            </div>
-
-        </form>
-
-        <template #footer>
-
-            <button 
-                @click="showCreateNewOrg = false, newOrgForm.logo = '', newOrgForm.name = ''" 
-                class="default"
-            >
-                Annuler
-            </button>
-
-            <button 
-                @click="createNewOrg()"
-                class="primary"
-            >
-                Créer l'espace
-            </button>
-
-        </template>
-
-    </Popup>
+    <CreateOrgDialog
+        :is-open="showCreateNewOrg"
+        :origin-point="createOrigin"
+        :quota="orgQuota"
+        @close="showCreateNewOrg = false"
+        @created="onOrgCreated"
+    />
 
     <UserSettings :is-open="showUserSettings" :initial-tab="userSettingsInitialTab" @close="showUserSettings = false" />
 
