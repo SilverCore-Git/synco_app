@@ -12,6 +12,8 @@
       <span v-if="entry.sessionId" class="regime-pill" :class="{ 'is-runtime': isRuntime }" :title="isRuntime ? 'Cette conversation tourne sur le runtime de votre organisation' : 'Cette conversation tourne avec le moteur de cet appareil'">
         <i class="bi" :class="isRuntime ? 'bi-hdd-network' : 'bi-laptop'"></i>{{ isRuntime ? 'Runtime' : 'Appareil' }}
       </span>
+      <!-- Mode développeur (Apparence) : la conversation en JSON, appels d'outils compris. -->
+      <button v-if="exportJson" type="button" class="br-btn" title="Exporter la conversation en JSON (mode développeur)" aria-label="Exporter la conversation en JSON" @click="exportJson()"><i class="bi bi-filetype-json"></i></button>
       <!-- Nouvelle conversation : la courante passe en barre réduite, un brouillon s'ouvre à sa place. -->
       <button v-if="entry.sessionId || entry.choose" type="button" class="br-btn" title="Nouvelle conversation" aria-label="Nouvelle conversation" @click="dock.openNew(entry.orgId)"><i class="bi bi-plus-lg"></i></button>
       <template v-if="variant === 'dock'">
@@ -109,6 +111,8 @@ const router = useRouter();
 const conv = ref<InstanceType<typeof AgentConversation> | null>(null);
 
 const showPicker = computed(() => !props.entry.sessionId && props.entry.choose);
+/** Export JSON de la conversation (mode développeur), exposé par AgentConversation ; `null` sinon. */
+const exportJson = computed(() => (ready.value && !fullPageOpen.value ? conv.value?.exportJson ?? null : null));
 /** État « full » du dock : le panneau agrandi sur place. */
 const large = computed(() => props.variant === 'dock' && props.entry.state === 'full');
 const session = computed(() => chatSessions.value.find((s: { id: string }) => s.id === props.entry.sessionId));
