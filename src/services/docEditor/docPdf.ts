@@ -9,7 +9,7 @@ import { isCalloutKind, type CalloutKind } from './docNodes';
 type Pdf = Record<string, unknown>;
 type Inline = string | Pdf;
 
-const CALLOUT: Record<CalloutKind, { label: string; color: string; fill: string }> = {
+export const CALLOUT: Record<CalloutKind, { label: string; color: string; fill: string }> = {
     note: { label: 'Note', color: '#0284c7', fill: '#f0f9ff' },
     tip: { label: 'Astuce', color: '#059669', fill: '#ecfdf5' },
     important: { label: 'Important', color: '#a21caf', fill: '#fdf4ff' },

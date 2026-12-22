@@ -73,16 +73,41 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
-                <button
-                  v-if="isMarkdown && docStatus?.synced"
-                  @click="exportDocPdf"
-                  :disabled="exportingPdf"
-                  class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2 disabled:opacity-50"
-                  title="Exporter en PDF"
-                  aria-label="Exporter en PDF"
-                >
-                  <i class="bi text-lg" :class="exportingPdf ? 'bi-arrow-repeat animate-spin inline-block' : 'bi-file-earmark-pdf'" />
-                </button>
+                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" class="ml-2">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
+                      :class="{ 'bg-(--text)/5 text-(--text)': docPanel }"
+                      title="Plus d'options"
+                      aria-label="Plus d'options"
+                      aria-haspopup="menu"
+                    >
+                      <i class="bi text-lg" :class="docExporting ? 'bi-arrow-repeat animate-spin inline-block' : 'bi-three-dots'" />
+                    </button>
+                  </template>
+                  <template #content>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.openSearch()">
+                      <i class="bi bi-search" />Rechercher<span class="ml-auto pl-4 text-xs text-(--text2)">Ctrl+F</span>
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'outline'">
+                      <i class="bi bi-list-nested" />Plan du document
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'stats'">
+                      <i class="bi bi-bar-chart" />Statistiques
+                    </button>
+                    <div class="h-px bg-(--border-color) my-1" />
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('pdf')">
+                      <i class="bi bi-file-earmark-pdf" />Exporter en PDF
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('html')">
+                      <i class="bi bi-filetype-html" />Exporter en HTML
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.copyMarkdown()">
+                      <i class="bi bi-markdown" />Copier le Markdown
+                    </button>
+                  </template>
+                </DropDown>
                 <button
                   @click="downloadFile(file.id)"
                   class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2"
@@ -174,6 +199,8 @@
                   :display-name="memberName"
                   :save-markdown="saveMarkdown"
                   :upload-image="uploadDocImage"
+                  v-model:panel="docPanel"
+                  :info="{ size: file.size, createdAt: file.createdAt, updatedAt: file.updatedAt }"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
                   @open-ref="openDocRef"
@@ -295,6 +322,8 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
+import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
+import DropDown from '@/components/DropDown.vue';
 import { openedOrg } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
@@ -564,7 +593,16 @@ const startCollaboration = async () => {
 
 // ── Document Markdown ──────────────────────────────────────────────────────
 const me = keycloak.userInfo?.sub ?? keycloak.subject ?? null;
-const docEditor = ref<{ leave: () => Promise<boolean>; saveNow: () => Promise<void>; exportPdf: (fileName: string) => Promise<void> } | null>(null);
+const docEditor = ref<{
+  leave: () => Promise<boolean>;
+  saveNow: () => Promise<void>;
+  exportPdf: (fileName: string) => Promise<void>;
+  exportHtml: (fileName: string) => Promise<void>;
+  copyMarkdown: () => Promise<void>;
+  openSearch: () => void;
+} | null>(null);
+/** Panneau latéral du document (plan, statistiques), fermé par défaut. */
+const docPanel = ref<DocPanelMode | null>(null);
 const docReady = ref(false);
 const docKey = ref(0);
 const docStatus = ref<DocEditorStatus | null>(null);
@@ -588,11 +626,13 @@ const uploadDocImage = computed(() => {
     return String(created.id);
   };
 });
-const exportingPdf = ref(false);
-const exportDocPdf = async () => {
-  if (!docEditor.value || exportingPdf.value) return;
-  exportingPdf.value = true;
-  try { await docEditor.value.exportPdf(props.file.originalName); } finally { exportingPdf.value = false; }
+const docExporting = ref(false);
+const exportDoc = async (format: 'pdf' | 'html') => {
+  if (!docEditor.value || docExporting.value) return;
+  docExporting.value = true;
+  try {
+    await (format === 'pdf' ? docEditor.value.exportPdf(props.file.originalName) : docEditor.value.exportHtml(props.file.originalName));
+  } finally { docExporting.value = false; }
 };
 const docError = ref('');
 const canEditDoc = ref(false);

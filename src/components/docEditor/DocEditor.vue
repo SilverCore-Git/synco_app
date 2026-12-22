@@ -1,5 +1,6 @@
 <template>
-    <div class="doc-editor relative w-full h-full overflow-y-auto" @click="focusEnd">
+  <div class="relative w-full h-full flex">
+    <div ref="scroller" class="doc-editor relative flex-1 min-w-0 h-full overflow-y-auto" @click="focusEnd" @scroll.passive="onScroll">
         <div v-if="!synced" class="absolute inset-0 flex items-center justify-center text-sm text-(--text2) gap-3">
             <span class="w-5 h-5 rounded-full border-2 border-(--primary) border-t-transparent animate-spin" />
             Ouverture du document…
@@ -195,6 +196,23 @@
             </div>
         </Teleport>
     </div>
+
+    <DocInfoPanel
+        v-if="panel && synced"
+        :mode="panel"
+        :stats="panelData.stats"
+        :outline="panelData.outline"
+        :active-heading="activeHeading"
+        :markdown-bytes="panelData.bytes"
+        :participants="(session?.peers.value.size ?? 0) + 1"
+        :live="live"
+        :can-write="canWrite"
+        :info="info"
+        @update:mode="emit('update:panel', $event)"
+        @close="emit('update:panel', null)"
+        @go="goToHeading"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -241,6 +259,8 @@ import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import CalloutView from './CalloutView.vue';
+import DocInfoPanel, { type DocFileInfo, type DocPanelMode } from './DocInfoPanel.vue';
+import { docOutline, docStats, type DocStats, type OutlineItem } from '@/services/docEditor/docStats';
 
 export interface DocEditorStatus {
     synced: boolean;
@@ -267,6 +287,10 @@ const props = defineProps<{
     saveMarkdown: (markdown: string) => Promise<void>;
     /** Envoie une image comme fichier Synco chiffré à côté du document et rend son identifiant ; absent : pas d'images. */
     uploadImage?: (file: File) => Promise<string>;
+    /** Panneau latéral ouvert (plan ou statistiques), piloté par le visionneur. */
+    panel?: DocPanelMode | null;
+    /** Taille et dates du fichier, pour les statistiques. */
+    info?: DocFileInfo;
 }>();
 
 const emit = defineEmits<{
@@ -278,6 +302,7 @@ const emit = defineEmits<{
     (e: 'error', message: string): void;
     /** Clic sur une référence : ouvrir sa cible (le parent ferme la fenêtre puis navigue). */
     (e: 'open-ref', ref: { kind: DocRefKind; id: string; spaceId?: string | null }): void;
+    (e: 'update:panel', panel: DocPanelMode | null): void;
 }>();
 
 const toast = useToast();
@@ -912,19 +937,125 @@ async function exportPdf(fileName: string): Promise<void> {
             import('@/assets/utils/downloadFile'),
         ]);
         // Les chips gardent le libellé affiché ; un libellé inaccessible ne part pas dans le PDF.
-        const labelOf = (kind: string, id: string) => { const l = docRefLabel(kind as DocRefKind, id); return l.ok && !l.pending ? l.label : undefined; };
         const json = e.getJSON();
-        saveBlob(await docToPdfBlob(json, fileName, labelOf, await pdfImages(json)), pdfFileName(fileName));
+        saveBlob(await docToPdfBlob(json, fileName, shownLabel, await pdfImages(json)), pdfFileName(fileName));
     } catch (error) {
         console.error('[Doc] export PDF', error);
         toast.show("L'export PDF a échoué.", 'error');
     }
 }
 
-defineExpose({ leave, saveNow, exportPdf });
+/** Données lisibles des images Synco du document, en data: URL, par identifiant de fichier (inaccessibles : absentes). */
+async function imageDataUrls(json: JSONContent): Promise<Record<string, string>> {
+    const ids = new Set<string>();
+    const walk = (n: JSONContent) => { const id = n.type === 'image' ? syncoFileId(n.attrs?.src) : null; if (id) ids.add(id); n.content?.forEach(walk); };
+    walk(json);
+    const out: Record<string, string> = {};
+    await Promise.all([...ids].map(async (id) => {
+        try {
+            const blob = await docImageBlob(id);
+            out[id] = await new Promise<string>((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ko(r.error); r.readAsDataURL(blob); });
+        } catch { /* inaccessible : libellé dans la page */ }
+    }));
+    return out;
+}
+
+const shownLabel = (kind: string, id: string) => { const l = docRefLabel(kind as DocRefKind, id); return l.ok && !l.pending ? l.label : undefined; };
+
+/** Page HTML autonome du document (images intégrées, aucun script), faite sur l'appareil. */
+async function exportHtml(fileName: string): Promise<void> {
+    const e = editor.value;
+    if (!e || !synced.value) return;
+    try {
+        const [{ docToHtml, htmlFileName }, { saveBlob }] = await Promise.all([
+            import('@/services/docEditor/docHtml'),
+            import('@/assets/utils/downloadFile'),
+        ]);
+        const json = e.getJSON();
+        const html = docToHtml(json, fileName, shownLabel, await imageDataUrls(json));
+        saveBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), htmlFileName(fileName));
+    } catch (error) {
+        console.error('[Doc] export HTML', error);
+        toast.show("L'export HTML a échoué.", 'error');
+    }
+}
+
+async function copyMarkdown(): Promise<void> {
+    if (!synced.value) return;
+    try {
+        await navigator.clipboard.writeText(yDocToMarkdown(doc));
+        toast.show('Markdown copié', 'success');
+    } catch {
+        toast.show("Impossible d'accéder au presse-papiers.", 'error');
+    }
+}
+
+// ── Plan et statistiques (panneau latéral) ───────────────────────────────────
+
+const EMPTY_STATS: DocStats = docStats({ type: 'doc' });
+const panelData = shallowRef<{ stats: DocStats; outline: OutlineItem[]; bytes: number }>({ stats: EMPTY_STATS, outline: [], bytes: 0 });
+const activeHeading = ref(-1);
+const scroller = ref<HTMLElement | null>(null);
+let panelTimer: ReturnType<typeof setTimeout> | null = null;
+
+const computePanel = () => {
+    panelTimer = null;
+    const e = editor.value;
+    if (!e || !props.panel || !synced.value) return;
+    const json = e.getJSON();
+    panelData.value = { stats: docStats(json), outline: docOutline(json), bytes: new TextEncoder().encode(yDocToMarkdown(doc)).length };
+    updateActiveHeading();
+};
+const schedulePanel = () => {
+    if (!props.panel || panelTimer) return;
+    panelTimer = setTimeout(computePanel, 250);
+};
+watch(editor, (e) => e?.on('update', schedulePanel), { immediate: true });
+watch(() => [props.panel, synced.value], () => { if (props.panel) computePanel(); });
+
+/** Éléments DOM des titres, dans l'ordre du plan. */
+function headingElements(): HTMLElement[] {
+    const e = editor.value;
+    if (!e) return [];
+    const out: HTMLElement[] = [];
+    e.state.doc.descendants((node, pos) => {
+        if (node.type.name !== 'heading') return true;
+        const dom = e.view.nodeDOM(pos);
+        if (dom instanceof HTMLElement) out.push(dom);
+        return false;
+    });
+    return out;
+}
+
+/** Titre en cours de lecture : le dernier passé sous le haut de la zone visible. */
+function updateActiveHeading() {
+    const box = scroller.value?.getBoundingClientRect();
+    if (!box) return;
+    const els = headingElements();
+    let idx = els.length ? 0 : -1;
+    els.forEach((el, i) => { if (el.getBoundingClientRect().top <= box.top + 96) idx = i; });
+    activeHeading.value = idx;
+}
+let scrollFrame = 0;
+const onScroll = () => {
+    if (!props.panel || props.panel !== 'outline' || scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; updateActiveHeading(); });
+};
+
+function goToHeading(index: number) {
+    const el = headingElements()[index];
+    if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    activeHeading.value = index;
+    const tint = 'color-mix(in srgb, var(--primary) 14%, transparent)';
+    el.animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.3 }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease' });
+}
+
+defineExpose({ leave, saveNow, exportPdf, exportHtml, copyMarkdown, openSearch });
 
 onBeforeUnmount(() => {
-    for (const t of [markdownTimer, saveTimer]) if (t) clearTimeout(t);
+    for (const t of [markdownTimer, saveTimer, panelTimer]) if (t) clearTimeout(t);
+    if (scrollFrame) cancelAnimationFrame(scrollFrame);
     doc.off('update', onDocChange);
     session.value?.stop();
     editor.value?.destroy();
