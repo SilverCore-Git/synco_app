@@ -28,6 +28,7 @@ import { getVoicePrefs, saveVoicePrefs } from '@/assets/utils/voicePrefs';
 import E2EEWorker from '../../node_modules/livekit-client/dist/livekit-client.e2ee.worker.mjs?worker';
 import useWSocket from './useWSocket';
 import { useToast } from './useToast';
+import { guardScreenShareFrames } from '@/assets/tauriWebrtcShim';
 import { SoundService } from '@/services/SoundService';
 import sfetch from '@/assets/utils/sfetch';
 import { speakingIds, startSpeakingDetector, stopSpeakingDetector } from './speakingDetector';
@@ -632,6 +633,15 @@ function useLiveKit()
             if (!room.value) return;
             await room.value.localParticipant.setScreenShareEnabled(en, captureOptions);
             isScreenShareEnabled.value = en;
+            if (!en) return;
+            // App Linux : une capture qui ne livre aucune image est arrêtée plutôt que d'envoyer du noir.
+            const track = room.value.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack?.mediaStreamTrack;
+            void guardScreenShareFrames(track, async () => {
+                const current = room.value?.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack?.mediaStreamTrack;
+                if (!room.value || current !== track) return;
+                await room.value.localParticipant.setScreenShareEnabled(false);
+                isScreenShareEnabled.value = false;
+            });
         },
         toggleDeafen: (en: boolean) => {
             isDeafened.value = en;

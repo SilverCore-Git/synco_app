@@ -5,6 +5,8 @@
 // participants ne reçoivent rien (vérifié sur WebKitGTK 2.54.3). Ces pistes sont purement vidéo : rendre la
 // <video> non muette ne produit aucun son et lève la suspension.
 
+import { useToast } from '@/composables/useToast';
+
 const HOST_ID = '__tauri_webrtc_media';
 
 /** Vrai quand les classes WebRTC de la page sont celles du shim (prototype marqué par le plugin). */
@@ -32,6 +34,60 @@ function watchHost(host: HTMLElement): void
     }).observe(host, { childList: true });
     // Le shim réutilise sa <video> quand la piste change (srcObject réaffecté) : loadstart revient à chaque fois.
     host.addEventListener('loadstart', (event) => event.target && unmute(event.target), true);
+}
+
+/**
+ * Vrai dès que la piste livre une image, faux après `timeoutMs` sans image. La <video> d'observation est non muette
+ * (piste purement vidéo : aucun son) pour que WebKitGTK ne suspende pas sa lecture alors qu'elle est hors champ.
+ */
+function deliversFrames(track: MediaStreamTrack, timeoutMs: number): Promise<boolean>
+{
+    return new Promise((resolve) =>
+    {
+        const video = document.createElement('video');
+        video.muted = false;
+        video.autoplay = true;
+        video.playsInline = true;
+        video.setAttribute('aria-hidden', 'true');
+        Object.assign(video.style, { position: 'fixed', left: '-4px', top: '-4px', width: '2px', height: '2px', opacity: '0.01', pointerEvents: 'none' });
+        const finish = (ok: boolean) =>
+        {
+            clearTimeout(timer);
+            video.srcObject = null;
+            video.remove();
+            resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), timeoutMs);
+        video.addEventListener('loadeddata', () => video.videoWidth > 0 && finish(true));
+        video.addEventListener('resize', () => video.videoWidth > 0 && finish(true));
+        track.addEventListener('ended', () => finish(true), { once: true });
+        document.body.appendChild(video);
+        video.srcObject = new MediaStream([track]);
+        video.play().catch(() => {});
+    });
+}
+
+/**
+ * App de bureau Linux : WebKitGTK 2.54 ne demande à PipeWire que des DMA-BUF BGRA linéaires. Sur un bureau qui n'en
+ * propose pas (GNOME sous Wayland avec une carte NVIDIA, notamment), la capture démarre mais ne livre aucune image,
+ * et les autres participants ne voient que du noir. Corrigé dans WebKit (327752@main, attendu dans WebKitGTK 2.56).
+ * Après le démarrage d'un partage d'écran, vérifie qu'une image arrive ; sinon arrête le partage et prévient.
+ * Sans effet hors du shim (web, macOS, Windows, mobile).
+ */
+export async function guardScreenShareFrames(track: MediaStreamTrack | undefined, stop: () => unknown): Promise<void>
+{
+    if (!track || !hasTauriWebrtcShim()) return;
+    if (await deliversFrames(track, 4000)) return;
+    // Déjà arrêté par l'utilisateur pendant l'attente : rien à faire.
+    if (track.readyState === 'ended') return;
+    await stop();
+    useToast().show(
+        "Votre écran n'envoyait aucune image : le partage a été arrêté. C'est une limite de l'app Linux "
+        + "avec certains bureaux (GNOME avec une carte NVIDIA, notamment), qui sera levée par une prochaine "
+        + 'version de WebKitGTK. En attendant, partagez votre écran depuis Synco dans le navigateur.',
+        'warning',
+        12000,
+    );
 }
 
 /** À appeler au démarrage : sans effet hors du shim (web, macOS, Windows, mobile). */
