@@ -81,6 +81,14 @@ function devLanCspPlugin(): Plugin {
       // valeur brute, qui pourrait injecter une directive) ; absente ou invalide, rien n'est ajouté.
       out = out.split('__CSP_KEYGUARD__').join(keyguardCspOrigin(getEnvValue('VITE_KEYGUARD_URL', '', envFile)));
 
+      // App de bureau Linux : WebKitGTK n'a pas WebRTC, tauri-plugin-webrtc le fournit par un shim qui charge son
+      // AudioWorklet et l'enveloppe des workers de RTCRtpScriptTransform (E2EE des appels) depuis des URL blob:.
+      // Sans blob: dans script-src, il retire RTCRtpScriptTransform et les appels chiffrés échouent. Le CLI Tauri
+      // pose TAURI_ENV_PLATFORM pour beforeDevCommand/beforeBuildCommand : le web et les autres OS n'en héritent
+      // pas. Une URL blob: ne peut être créée que par un script déjà exécuté de la page : l'ajout n'ouvre rien à
+      // une injection HTML, que 'unsafe-inline' (absent) continue de bloquer.
+      out = out.split('__CSP_LINUX_WEBRTC__').join(process.env.TAURI_ENV_PLATFORM === 'linux' ? ' blob:' : '');
+
       out = out
         .split('__CSP_DEV_SCRIPT__').join(devHosts)
         .split('__CSP_DEV_CONNECT__').join(devConnect)
