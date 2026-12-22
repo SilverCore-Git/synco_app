@@ -360,6 +360,11 @@
                                 </template>
                             </draggable>
 
+                            <!-- Nouvelle catégorie demandée depuis un menu : saisie ici, à sa place. -->
+                            <div v-if="isCreatingCategory" class="w-full" @contextmenu.stop>
+                                <NewCategoryRow />
+                            </div>
+
                         </ul>
 
                     </div>
@@ -396,7 +401,11 @@ import type { SettingsNavGroup } from '../../views/settings/settings';
 import { usePermissions } from '@/composables/usePermissions';
 import { useSettingsNav } from '@/composables/useSettingsAccess';
 import Category from '../CanalBar/Category.vue';
+import NewCategoryRow from '../CanalBar/NewCategoryRow.vue';
+import { useCategoryCreation } from '@/composables/useCategoryCreation';
 import isDesktopApp from '@/assets/isDesktopApp';
+
+const { isCreating: isCreatingCategory } = useCategoryCreation();
 import DropDown from '@/components/DropDown.vue';
 import AiSettings from '@/components/windows/AiSettings.vue';
 import SpaceSearchModal from '../popup/SpaceSearchModal.vue';
