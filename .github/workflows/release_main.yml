@@ -201,6 +201,9 @@ jobs:
       - name: Installation de Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # Les plugins GStreamer installés ici sont embarqués dans l'AppImage (bundleMediaFramework). Appels
+      # (tauri-plugin-webrtc, linux_webrtc.rs) : -good pour la capture micro/caméra et VP8 (vp8enc/vp8dec du
+      # WebCodecs), -libav pour décoder le H.264, -pipewire pour le partage d'écran (portail XDG).
       - name: Installation des dépendances système Tauri (Linux)
         run: |
           sudo apt-get update
@@ -208,7 +211,7 @@ jobs:
             build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev desktop-file-utils \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            gstreamer1.0-plugins-bad gstreamer1.0-libav \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire \
             xdg-utils shared-mime-info
 
       - name: Génération des fichiers .env
