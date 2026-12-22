@@ -82,6 +82,7 @@ export function useDocSession(opts: DocSessionOptions) {
     let lineage: number | null = null;
     let ctx: BoardSessionContext | null = null;
     let seq = { b: 0, d: 0, p: 0 };
+    let seqSession: string | null = null;
     const tracker = new SeqTracker();
     const assembler = new PartAssembler();
     const claims = new Map<number, string>();
@@ -233,8 +234,13 @@ export function useDocSession(opts: DocSessionOptions) {
             }
             if (sessionId.value !== sid || stopped.value) return;
             ctx = { fileId, sessionId: sid, key };
-            seq = { b: 0, d: 0, p: 0 };
-            tracker.reset();
+            // Même session après une reconnexion : les compteurs continuent, sinon les pairs (qui ont déjà vu
+            // nos numéros) prendraient nos messages suivants pour des rejeux et les jetteraient.
+            if (seqSession !== sid) {
+                seqSession = sid;
+                seq = { b: 0, d: 0, p: 0 };
+                tracker.reset();
+            }
             assembler.clear();
         } catch (error) {
             // Clé illisible : jamais de repli (ni clé de remplacement, ni clair) ; la collaboration s'arrête.
