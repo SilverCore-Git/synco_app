@@ -1,5 +1,5 @@
 {
-  "description": "Vecteurs NIST ACVP (FIPS 203 / FIPS 204) rejoués en CI sur les bibliothèques livrées. Fichiers téléchargés par scripts/fetch-acvp.mjs dans tests/vectors/acvp/ (hors git), vérifiés par SHA-256. Même fichier dans synco_ai_runtime.",
+  "description": "Vecteurs NIST ACVP (FIPS 203 / FIPS 204) rejoués en CI sur les bibliothèques livrées. Téléchargés par scripts/fetch-acvp.mjs dans le dossier acvp/ voisin de ce fichier (hors git) et vérifiés par SHA-256. Fichier identique dans synco_app et synco_ai_runtime.",
   "source": "https://raw.githubusercontent.com/usnistgov/ACVP-Server/{commit}/gen-val/json-files/{name}/internalProjection.json",
   "commit": "3adf0837732eab0f801b387692b2db2166687208",
   "files": {
