@@ -20,6 +20,14 @@ jobs:
       - name: Installation des dépendances
         run: bun install
 
+      - name: Provenance des paquets npm
+        run: npm audit signatures
+
+      - name: Tests E2EE v5 (vecteurs NIST ACVP, pq1, ML-DSA, Worker de clé)
+        run: |
+          node scripts/fetch-acvp.mjs
+          bun test pqKem pqSig pqAcvp pqCross e2eeVersion kemKey
+
       - name: Vérification du Build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
