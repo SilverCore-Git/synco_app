@@ -124,7 +124,7 @@ import sfetch from '@/assets/utils/sfetch';
 import { resolveMemberSelection, type MemberSelection } from '@/assets/utils/memberDirectory';
 import { apiErrorMessage, useCreateForm } from '@/composables/useCreateForm';
 import { useToast } from '@/composables/useToast';
-import { createEncryptedThread } from '@/services/threadCreation';
+import { createEncryptedThread, threadKeyWarning } from '@/services/threadCreation';
 import type { Category, User } from '@/types/types';
 
 const route = useRoute();
@@ -188,15 +188,22 @@ const createGeneralThreads = async (spaceId: string, categories: Category[], mem
     const recipients = (openedOrg.value?.members ?? []).filter(m => m.user && ids.has(m.userId)).map(m => m.user as User);
 
     const failures: string[] = [];
+    // Plus grand nombre de membres sans clé sur les deux salons (les mêmes destinataires pour les deux).
+    let skipped: string[] = [];
+    const undelivered = new Set<string>();
     for (const [cat, type] of [[textCat, 'text'], [vocalCat, 'vocal']] as const) {
         if (!cat) continue;
         try {
-            await createEncryptedThread({ scope: 'space', scopeId: spaceId, categoryId: cat.id, index: 1, name: 'général', type, recipients });
+            const r = await createEncryptedThread({ scope: 'space', scopeId: spaceId, categoryId: cat.id, index: 1, name: 'général', type, recipients });
+            if (r.skipped.length > skipped.length) skipped = r.skipped;
+            r.undelivered.forEach(id => undelivered.add(id));
         } catch (e) {
             failures.push(e instanceof Error ? e.message : String(e));
         }
     }
     if (failures.length) toast.show(`L'espace est créé, mais un salon « général » n'a pas pu l'être : ${failures[0]}`, 'error');
+    const warning = threadKeyWarning(skipped, [...undelivered]);
+    if (warning) toast.show(`Salons « général » : ${warning.charAt(0).toLowerCase()}${warning.slice(1)}`, 'warning', undelivered.size ? 10000 : 6000);
 };
 
 const submit = () => run(async () => {
