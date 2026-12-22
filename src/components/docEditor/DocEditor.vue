@@ -41,14 +41,15 @@
             <EditorContent v-if="editor" :editor="editor" @click.stop />
         </div>
 
-        <DragHandle v-if="editor && editable" :editor="editor" class="doc-drag-handle-wrap">
+        <!-- Poignée et barre restent montées : les démonter sur un éditeur vivant (droits retirés puis rendus) casse leur DOM. -->
+        <DragHandle v-if="editor" :editor="editor" :class="editable ? 'doc-drag-handle-wrap' : 'doc-drag-handle-wrap doc-drag-off'">
             <span class="doc-drag-handle" title="Glisser pour déplacer le bloc" aria-hidden="true">
                 <i class="bi bi-grip-vertical" />
             </span>
         </DragHandle>
 
         <BubbleMenu
-            v-if="editor && editable"
+            v-if="editor"
             :editor="editor"
             :should-show="showBubble"
             :options="{ placement: 'top', offset: 8 }"
@@ -628,6 +629,9 @@ onBeforeUnmount(() => {
 .doc-tool:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .doc-tool-on { color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); }
 
+.doc-drag-off {
+    display: none !important;
+}
 .doc-drag-handle {
     display: flex;
     align-items: center;
