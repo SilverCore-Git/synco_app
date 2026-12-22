@@ -42,3 +42,6 @@ dist-share
 
 # Documentation embarquée : générée par scripts/fetch-docs.mjs depuis synco_docs (docs.lock)
 /doc/
+
+# Vecteurs NIST ACVP téléchargés (scripts/fetch-acvp.mjs)
+/tests/vectors/acvp/
