@@ -6,8 +6,8 @@
 //
 // La config Firebase (identifiants publics, pas des secrets) est passée en query string à
 // l'enregistrement (cf. main.ts) et lue ici via self.location.
-import { initializeApp } from 'firebase/app';
-import { getMessaging, onBackgroundMessage } from 'firebase/messaging/sw';
+import { initializeApp } from '@firebase/app';
+import { getMessaging, onBackgroundMessage } from '@firebase/messaging/sw';
 
 const sw = self as unknown as {
   location: Location;

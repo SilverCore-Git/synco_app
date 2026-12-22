@@ -1,5 +1,5 @@
-import { initializeApp } from 'firebase/app';
-import { getMessaging, getToken, onMessage, type Messaging } from 'firebase/messaging';
+import { initializeApp } from '@firebase/app';
+import { getMessaging, getToken, onMessage, type Messaging } from '@firebase/messaging';
 // Configuration Firebase pour le web
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,

@@ -1,5 +1,5 @@
 import { ref, onMounted, onUnmounted } from 'vue';
-import { getToken, onMessage } from 'firebase/messaging';
+import { getToken, onMessage } from '@firebase/messaging';
 import { initializeFirebase, isFirebaseConfigured, getVapidKey, getFirebaseMessaging } from '../config/firebase';
 import { user } from '../assets/var';
 import { useNotification } from './useNotification';
