@@ -4,7 +4,8 @@
 
 import sfetch from '@/assets/utils/sfetch';
 import { replaceFileContent, uploadFiles } from '@/assets/uploadFile';
-import { fetchDecryptedFile, fetchFileMetadata, plainSizeOf } from '@/assets/utils/downloadFile';
+import { fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, plainSizeOf } from '@/assets/utils/downloadFile';
+import { isFileKeyV3, manifestNameV3, resealManifestV3 } from '@/assets/utils/fileKeyV3';
 import type { Folder, StoredFile } from '@/types/types';
 import { buildFileName, extensionOf, findTextFormat, SUPPORTED_EXTENSIONS_LABEL, WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
 import { emptyBoardJson } from './whiteboard/boardFile';
@@ -115,6 +116,48 @@ export const createWhiteboardFile = async (options: CreateWhiteboardOptions): Pr
     if (!stored?.id) throw new Error("Le tableau blanc n'a pas pu être enregistré");
 
     return stored as StoredFile;
+
+};
+
+
+// ---------------------------------------------------------------------------
+// Renommage d'un fichier
+// ---------------------------------------------------------------------------
+
+/**
+ * Fichier v3 renommé par une ancienne version de Synco : le manifeste chiffré porte un autre nom que
+ * l'enregistrement, et le téléchargement le refuse. Le renommer (même sous le même nom) le répare.
+ */
+export const fileNeedsNameRepair = async (fileId: string): Promise<boolean> => {
+    const meta = await fetchFileMetadata(fileId);
+    if (!isFileKeyV3(meta.encryptedFileKey)) return false;
+    return (await manifestNameV3(meta.encryptedFileKey, await fileKekOf(meta))) !== meta.originalName;
+};
+
+/** Renomme un fichier ; lève une Error au message affichable en cas d'échec. */
+export const renameFile = async (fileId: string, name: string): Promise<void> => {
+
+    // Fichier v3 (FC11) : le nom est aussi dans le manifeste chiffré, rescellé ici sous la même DEK ;
+    // sans cela le téléchargement refuserait le fichier (FileSubstitutedError).
+    let encryptedFileKey: string | undefined;
+    try {
+        const meta = await fetchFileMetadata(fileId);
+        encryptedFileKey = isFileKeyV3(meta.encryptedFileKey)
+            ? await resealManifestV3(meta.encryptedFileKey, await fileKekOf(meta), name)
+            : undefined;
+    } catch (err) {
+        throw new Error(fileErrorMessage(err, 'Une erreur est survenue.'));
+    }
+
+    const res = await sfetch(`/api/cdn/meta/${fileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ update: { originalName: name, ...(encryptedFileKey ? { encryptedFileKey } : {}) } }),
+    });
+
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || data.error || 'Une erreur est survenue.');
+    }
 
 };
 

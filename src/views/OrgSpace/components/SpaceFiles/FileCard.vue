@@ -1,6 +1,17 @@
 <template>
 
+    <!-- Renommer : la carte passe en saisie en place (pas de fenêtre), comme à la création. Sans `draggable`,
+         pour que la souris puisse sélectionner du texte dans le champ. -->
+    <RenameFileRow
+        v-if="renaming"
+        :id="($attrs.id as string | undefined)"
+        :file="file"
+        @done="onRenamed"
+        @cancel="renaming = false"
+    />
+
     <FileItemCard
+        v-else
         v-bind="$attrs"
         :selected="isSelected"
         :highlighted="isDropdownOpen"
@@ -83,7 +94,7 @@
                         Sélectionner
                     </button>
                     <button 
-                        @click="showEditFile = true"
+                        @click="startRename"
                         class="dropdown-item-annimate dropdown-item-style gap-2"
                     >
                         <i class="bi bi-pencil" />
@@ -149,12 +160,6 @@
 
     </FileItemCard>
 
-    <EditFile
-        :is-open="showEditFile"
-        :file="file"
-        @close="showEditFile = false"
-    />
-
     <WatermarkFile
         v-if="showWatermarkFile"
         :is-open="showWatermarkFile"
@@ -183,7 +188,7 @@ import FileItemIcon from './FileItemIcon.vue';
 import { downloadFile } from '@/assets/utils/downloadFile';
 import DropDown from '@/components/DropDown.vue';
 import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
-import EditFile from '../popup/EditFile.vue';
+import RenameFileRow from './RenameFileRow.vue';
 import WatermarkFile from '../popup/WatermarkFile.vue';
 import FileViewer from '../popup/FileViewer.vue';
 import type { StoredFile } from '@/types/types';
@@ -197,7 +202,7 @@ const toast = useToast();
 const router = useRouter();
 const route = useRoute();
 
-const showEditFile = ref<boolean>(false);
+const renaming = ref<boolean>(false);
 const showWatermarkFile = ref<boolean>(false);
 const showViewer = ref<boolean>(false);
 const isDropdownOpen = ref<boolean>(false);
@@ -366,6 +371,16 @@ const viewMessagesWithFile = async (file: StoredFile) => {
 // Delete file
 const deleteFile = (file: StoredFile) => {
     emit('request-delete', file);
+};
+
+// Le menu se referme de lui-même au clic sur une entrée.
+const startRename = () => {
+    renaming.value = true;
+};
+
+const onRenamed = (name: string) => {
+    props.file.originalName = name;
+    renaming.value = false;
 };
 
 const onFileUpdated = (updatedMetadata: any) => {
