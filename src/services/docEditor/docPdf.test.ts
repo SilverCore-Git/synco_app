@@ -1,0 +1,83 @@
+import { describe, expect, test } from 'bun:test';
+import { markdownToDocJSON } from './docMarkdown';
+import { docToPdfDefinition, documentTitle, pdfFileName, winAnsiSafe } from './docPdf';
+
+const MD = `---
+title: "Réunion produit"
+---
+
+# Titre **gras** et *italique*
+
+Un [lien](https://example.com), du \`code → ici\` et ~~barré~~.
+
+> [!WARNING]
+> Attention aux fichiers.
+
+- [x] Fait
+- [ ] À faire
+
+1. Un
+2. Deux
+
+\`\`\`ts
+const x = 1;  // → flèche
+\`\`\`
+
+| A | B |
+| --- | --- |
+| 1 | 2 |
+
+---
+
+<div>brut</div>
+`;
+
+const json = (v: unknown) => JSON.stringify(v);
+
+describe('export PDF', () => {
+    const doc = markdownToDocJSON(MD);
+    const def = docToPdfDefinition(doc, 'notes.md') as any;
+
+    test('titre : front matter, sinon nom du fichier', () => {
+        expect(documentTitle(doc, 'notes.md')).toBe('Réunion produit');
+        expect(documentTitle(markdownToDocJSON('# x\n'), 'compte-rendu.md')).toBe('compte-rendu');
+        expect(pdfFileName('notes.md')).toBe('notes.pdf');
+        expect(pdfFileName('.md')).toBe('document.pdf');
+        expect(def.info.title).toBe('Réunion produit');
+    });
+
+    test('front matter absent du contenu, titres et marques conservés', () => {
+        const s = json(def.content);
+        expect(s).not.toContain('title:');
+        expect(def.content[0].style).toBe('h1');
+        expect(json(def.content[0].text)).toContain('"bold":true');
+        expect(s).toContain('"link":"https://example.com"');
+        expect(s).toContain('"decoration":"lineThrough"');
+    });
+
+    test('code en Courier sans caractère hors WinAnsi', () => {
+        expect(winAnsiSafe('a → b é €\t')).toBe('a ? b é €    ');
+        const s = json(def.content);
+        expect(s).toContain('code ? ici');
+        expect(s).toContain('// ? fl');
+        expect(s).not.toContain('→');
+    });
+
+    test('encadré, tâches, tableau à en-tête, bloc HTML lisible', () => {
+        const s = json(def.content);
+        expect(s).toContain('"text":"Attention"');
+        expect(s).toContain('"canvas"');
+        const table = def.content.find((b: any) => b.table?.headerRows === 1);
+        expect(table.table.body).toHaveLength(2);
+        expect(s).toContain('<div>brut</div>');
+    });
+
+    test('pdfmake produit un vrai PDF à partir de la définition', async () => {
+        const pdfmake = require('pdfmake');
+        const Roboto = require('pdfmake/fonts/Roboto');
+        pdfmake.addFonts({ ...Roboto, Courier: { normal: 'Courier', bold: 'Courier-Bold', italics: 'Courier-Oblique', bolditalics: 'Courier-BoldOblique' } });
+        const buf: Buffer = await pdfmake.createPdf(def).getBuffer();
+        expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+        expect(buf.length).toBeGreaterThan(5000);
+    });
+});

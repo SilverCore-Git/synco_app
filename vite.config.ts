@@ -251,6 +251,7 @@ export default defineConfig({
       '@tiptap/extension-table', '@tiptap/extension-image', '@tiptap/extension-collaboration',
       '@tiptap/extension-collaboration-caret', '@tiptap/extension-drag-handle-vue-3', '@tiptap/suggestion',
       '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
+      'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
     ],
   },
   server: {

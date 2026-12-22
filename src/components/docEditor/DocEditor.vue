@@ -594,7 +594,23 @@ async function saveNow(): Promise<void> {
     if (await save()) toast.show('Document enregistré', 'success');
 }
 
-defineExpose({ leave, saveNow });
+/** PDF du document tel qu'il est à l'écran (modifications pas encore enregistrées comprises), fait sur l'appareil. */
+async function exportPdf(fileName: string): Promise<void> {
+    const e = editor.value;
+    if (!e || !synced.value) return;
+    try {
+        const [{ docToPdfBlob, pdfFileName }, { saveBlob }] = await Promise.all([
+            import('@/services/docEditor/docPdf'),
+            import('@/assets/utils/downloadFile'),
+        ]);
+        saveBlob(await docToPdfBlob(e.getJSON(), fileName), pdfFileName(fileName));
+    } catch (error) {
+        console.error('[Doc] export PDF', error);
+        toast.show("L'export PDF a échoué.", 'error');
+    }
+}
+
+defineExpose({ leave, saveNow, exportPdf });
 
 onBeforeUnmount(() => {
     for (const t of [markdownTimer, saveTimer]) if (t) clearTimeout(t);

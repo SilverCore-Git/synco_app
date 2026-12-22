@@ -74,6 +74,16 @@
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
                 <button
+                  v-if="isMarkdown && docStatus?.synced"
+                  @click="exportDocPdf"
+                  :disabled="exportingPdf"
+                  class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2 disabled:opacity-50"
+                  title="Exporter en PDF"
+                  aria-label="Exporter en PDF"
+                >
+                  <i class="bi text-lg" :class="exportingPdf ? 'bi-arrow-repeat animate-spin inline-block' : 'bi-file-earmark-pdf'" />
+                </button>
+                <button
                   @click="downloadFile(file.id)"
                   class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200 ml-2"
                   title="Télécharger"
@@ -552,10 +562,16 @@ const startCollaboration = async () => {
 
 // ── Document Markdown ──────────────────────────────────────────────────────
 const me = keycloak.userInfo?.sub ?? keycloak.subject ?? null;
-const docEditor = ref<{ leave: () => Promise<boolean>; saveNow: () => Promise<void> } | null>(null);
+const docEditor = ref<{ leave: () => Promise<boolean>; saveNow: () => Promise<void>; exportPdf: (fileName: string) => Promise<void> } | null>(null);
 const docReady = ref(false);
 const docKey = ref(0);
 const docStatus = ref<DocEditorStatus | null>(null);
+const exportingPdf = ref(false);
+const exportDocPdf = async () => {
+  if (!docEditor.value || exportingPdf.value) return;
+  exportingPdf.value = true;
+  try { await docEditor.value.exportPdf(props.file.originalName); } finally { exportingPdf.value = false; }
+};
 const docError = ref('');
 const canEditDoc = ref(false);
 
