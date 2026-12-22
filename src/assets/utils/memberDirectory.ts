@@ -1,6 +1,7 @@
 import { openedOrg } from '@/assets/var';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import sfetch from '@/assets/utils/sfetch';
+import { fold } from '@/assets/utils/fold';
 
 export interface DirectoryPerson {
     userId: string;
@@ -25,7 +26,6 @@ export function personOf(userId: string): DirectoryPerson {
 
 export const orgMemberCount = (): number => openedOrg.value?.members?.length ?? 0;
 
-const fold = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /**
  * Membres déjà chargés dans l'app (openedOrg.members), sans les personnes exclues, triés par nom ; filtrés par nom ou

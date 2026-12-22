@@ -1,6 +1,6 @@
 <template>
     <!-- Liste de choix de Synco, à utiliser à la place d'un <select> natif. Bâtie sur DropDown.vue. -->
-    <DropDown ref="dropdown" :align="align" :z-index="zIndex" @toggled="open = $event">
+    <DropDown ref="dropdown" :align="align" :z-index="zIndex" @toggled="onToggled">
         <template #trigger>
             <button
                 :id="id"
@@ -18,9 +18,24 @@
             </button>
         </template>
         <template #content>
-            <div role="listbox" :aria-label="ariaLabel || prefix">
+            <!-- Recherche (optionnelle) : un clic dedans ne doit pas refermer le menu (DropDown ferme au clic sur son contenu). -->
+            <div v-if="searchable" class="relative mb-1" @click.stop>
+                <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-xs text-(--text2)" aria-hidden="true" />
+                <input
+                    ref="searchInput"
+                    v-model="query"
+                    type="text"
+                    :placeholder="searchPlaceholder"
+                    :aria-label="searchPlaceholder"
+                    class="w-full h-9 bg-(--bg2)/30 border border-(--text)/10 rounded-lg pl-8 pr-3 text-sm text-(--text) placeholder:text-(--text2)/60 focus:outline-none focus:border-(--primary)/50 focus:ring-1 focus:ring-(--primary)/20"
+                    @keydown.enter.prevent="pickFirst"
+                    @keydown.esc.prevent="dropdown?.closeDropdown()"
+                />
+            </div>
+            <div role="listbox" :aria-label="ariaLabel || prefix" class="max-h-72 overflow-y-auto overscroll-contain">
+                <p v-if="!filtered.length" class="px-3 py-2 text-sm text-(--text2)">Aucun résultat</p>
                 <button
-                    v-for="o in options"
+                    v-for="o in filtered"
                     :key="String(o.value)"
                     type="button"
                     role="option"
@@ -46,8 +61,9 @@ export interface SelectMenuOption<V> { value: V; label: string; hint?: string }
 
 <script setup lang="ts" generic="T extends string | number">
 
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick } from 'vue';
 import DropDown from '@/components/DropDown.vue';
+import { fold } from '@/assets/utils/fold';
 
 const props = withDefaults(defineProps<{
     modelValue: T;
@@ -61,12 +77,39 @@ const props = withDefaults(defineProps<{
     align?: 'left' | 'right';
     /** À passer (ex. 2100) quand la liste s'ouvre depuis une Popup, cf. DropDown.vue. */
     zIndex?: number;
-}>(), { placeholder: 'Choisir', align: 'left' });
+    /** Champ de recherche en tête de liste (libellé et indice), pour les longues listes. */
+    searchable?: boolean;
+    searchPlaceholder?: string;
+}>(), { placeholder: 'Choisir', align: 'left', searchPlaceholder: 'Rechercher' });
 
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
 
+const dropdown = ref<InstanceType<typeof DropDown> | null>(null);
+const searchInput = ref<HTMLInputElement | null>(null);
 const open = ref(false);
+const query = ref('');
 const current = computed(() => props.options.find(o => o.value === props.modelValue));
+
+const filtered = computed(() => {
+    const q = fold(query.value.trim());
+    if (!props.searchable || !q) return props.options;
+    return props.options.filter(o => fold(`${o.label} ${o.hint ?? ''}`).includes(q));
+});
+
+const onToggled = (isOpen: boolean) => {
+    open.value = isOpen;
+    if (!isOpen || !props.searchable) return;
+    query.value = '';
+    nextTick(() => searchInput.value?.focus());
+};
+
+/** Entrée dans la recherche : prend le premier résultat. */
+const pickFirst = () => {
+    const first = filtered.value[0];
+    if (!first) return;
+    emit('update:modelValue', first.value);
+    dropdown.value?.closeDropdown();
+};
 </script>
 
 <style scoped>

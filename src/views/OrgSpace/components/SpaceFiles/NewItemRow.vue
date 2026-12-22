@@ -30,6 +30,8 @@
                 v-model="ext"
                 :options="FORMAT_OPTIONS"
                 aria-label="Format du fichier"
+                searchable
+                search-placeholder="Rechercher un format"
                 align="right"
                 :disabled="submitting"
                 class="shrink-0"
