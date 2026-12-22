@@ -50,6 +50,14 @@ export const SLASH_ITEMS: SlashItem[] = [
             e.chain().insertContentAt(end, { type: 'footnoteDef', attrs: { label } }).setTextSelection(end + 1).scrollIntoView().focus().run();
         },
     },
+    {
+        id: 'link-thread', label: 'Lien vers un salon', hint: 'Choisir un salon à citer', icon: 'bi-hash', keywords: ['salon', 'canal', 'channel', 'thread', 'lien', 'conversation'],
+        run: (e, r) => { chain(e, r).run(); e.storage.docMentions?.openPicker?.('thread'); },
+    },
+    {
+        id: 'link-space', label: 'Lien vers un espace', hint: 'Choisir un espace à citer', icon: 'bi-grid', keywords: ['espace', 'space', 'lien', 'equipe'],
+        run: (e, r) => { chain(e, r).run(); e.storage.docMentions?.openPicker?.('space'); },
+    },
     { id: 'hr', label: 'Séparateur', hint: 'Ligne horizontale', icon: 'bi-dash-lg', keywords: ['separateur', 'ligne', 'hr', 'divider'], run: (e, r) => chain(e, r).setHorizontalRule().run() },
 ];
 

@@ -36,10 +36,20 @@ export function winAnsiSafe(text: string): string {
 const kids = (n: JSONContent): JSONContent[] => n.content ?? [];
 const hasMark = (n: JSONContent, type: string) => n.marks?.some((m) => m.type === type) ?? false;
 
+/** Libellé d'une référence Synco (chip) au moment de l'export ; posé le temps de construire la définition. */
+export type RefLabelFn = (kind: string, id: string) => string | undefined;
+let refLabel: RefLabelFn | undefined;
+
 function inlines(nodes: JSONContent[] | undefined): Inline[] {
     const out: Inline[] = [];
     for (const n of nodes ?? []) {
         if (n.type === 'hardBreak') { out.push('\n'); continue; }
+        if (n.type === 'synRef') {
+            const kind = String(n.attrs?.kind ?? '');
+            const label = refLabel?.(kind, String(n.attrs?.id ?? '')) ?? 'référence';
+            out.push({ text: `${kind === 'user' || kind === 'role' ? '@' : kind === 'thread' ? '#' : ''}${label}`, bold: true, color: LINK_COLOR });
+            continue;
+        }
         if (n.type === 'footnoteRef') { out.push({ text: String(n.attrs?.label ?? ''), sup: true, color: LINK_COLOR, fontSize: 7 }); continue; }
         if (n.type === 'image') { out.push({ text: `[Image${n.attrs?.alt ? ` : ${n.attrs.alt}` : ''}]`, color: MUTED, italics: true }); continue; }
         if (n.type !== 'text' || !n.text) continue;
@@ -176,7 +186,16 @@ export function documentTitle(doc: JSONContent, fileName: string): string {
     return m?.[1] || fileName.replace(/\.(md|markdown)$/i, '');
 }
 
-export function docToPdfDefinition(doc: JSONContent, fileName: string): Pdf {
+export function docToPdfDefinition(doc: JSONContent, fileName: string, labels?: RefLabelFn): Pdf {
+    refLabel = labels;
+    try {
+        return buildDefinition(doc, fileName);
+    } finally {
+        refLabel = undefined;
+    }
+}
+
+function buildDefinition(doc: JSONContent, fileName: string): Pdf {
     return {
         info: { title: documentTitle(doc, fileName), creator: 'Synco' },
         pageSize: 'A4',
@@ -220,7 +239,7 @@ function loadPdfMake() {
     return loading;
 }
 
-export async function docToPdfBlob(doc: JSONContent, fileName: string): Promise<Blob> {
+export async function docToPdfBlob(doc: JSONContent, fileName: string, labels?: RefLabelFn): Promise<Blob> {
     const pdfMake = await loadPdfMake();
-    return pdfMake.createPdf(docToPdfDefinition(doc, fileName)).getBlob();
+    return pdfMake.createPdf(docToPdfDefinition(doc, fileName, labels)).getBlob();
 }

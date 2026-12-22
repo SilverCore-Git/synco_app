@@ -148,3 +148,25 @@ describe("notes de bas de page", () => {
         expect(roundTrip(md)).toBe(md);
     });
 });
+
+describe("références Synco (jetons des messages)", () => {
+    const REFS = "Avec <@:u_1> et <role:r2> dans <#:t3>, voir <task:k4>, <file:f5> et <folder:d6> de <space:s7>.\n";
+
+    test("chaque jeton devient une référence et revient à l'identique", () => {
+        const json = markdownToDocJSON(REFS);
+        const refs = json.content![0]!.content!.filter((n) => n.type === "synRef").map((n) => `${n.attrs!.kind}:${n.attrs!.id}`);
+        expect(refs).toEqual(["user:u_1", "role:r2", "thread:t3", "task:k4", "file:f5", "folder:d6", "space:s7"]);
+        expect(roundTrip(REFS)).toBe(REFS);
+    });
+
+    test("seul sur sa ligne, pas pris pour du HTML ni un lien", () => {
+        expect(roundTrip("<task:abc>\n")).toBe("<task:abc>\n");
+        expect(JSON.stringify(markdownToDocJSON("<file:abc>\n"))).not.toContain("link");
+    });
+
+    test("dans du code, le jeton reste du texte", () => {
+        const md = "`<@:u1>`\n";
+        expect(JSON.stringify(markdownToDocJSON(md))).not.toContain("synRef");
+        expect(roundTrip(md)).toBe(md);
+    });
+});

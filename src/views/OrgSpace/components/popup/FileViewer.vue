@@ -175,6 +175,7 @@
                   :save-markdown="saveMarkdown"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
+                  @open-ref="openDocRef"
                   @conflict="showBoardConflict = true"
                   @reload="reloadDoc"
                   @error="onDocError"
@@ -271,7 +272,7 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { revealFileInFiles } from '@/composables/useReferenceNavigation';
+import { navigateToReference, revealFileInFiles } from '@/composables/useReferenceNavigation';
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
@@ -566,6 +567,17 @@ const docEditor = ref<{ leave: () => Promise<boolean>; saveNow: () => Promise<vo
 const docReady = ref(false);
 const docKey = ref(0);
 const docStatus = ref<DocEditorStatus | null>(null);
+/** Référence cliquée dans un document : on ferme (dernières modifications enregistrées), puis on y va. */
+const openDocRef = async (ref: { kind: string; id: string; spaceId?: string | null }) => {
+  if (docEditor.value && !(await docEditor.value.leave())) { showUnsavedConfirm.value = true; return; }
+  emit('close');
+  const orgId = openedOrg.value?.id;
+  if (ref.kind === 'space') {
+    if (orgId) router.push({ name: 'SpaceView', params: { orgId, spaceId: ref.id } });
+  } else if (ref.kind === 'thread' || ref.kind === 'task' || ref.kind === 'file' || ref.kind === 'folder') {
+    navigateToReference(router, { kind: ref.kind, id: ref.id, spaceId: ref.spaceId ?? undefined });
+  }
+};
 const exportingPdf = ref(false);
 const exportDocPdf = async () => {
   if (!docEditor.value || exportingPdf.value) return;

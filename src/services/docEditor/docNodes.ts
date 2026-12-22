@@ -5,9 +5,12 @@
  *   callout      alerte GitHub `> [!NOTE]` (note, astuce, important, attention, danger) ;
  *   htmlBlock    bloc HTML brut, affiché comme du code et jamais interprété (pas de HTML actif dans un document) ;
  *   footnoteRef  appel de note `[^1]` (dans le texte) ;
- *   footnoteDef  définition de note `[^1]: texte` (un bloc, en général en fin de document).
+ *   footnoteDef  définition de note `[^1]: texte` (un bloc, en général en fin de document) ;
+ *   synRef       référence Synco, écrite avec les jetons des messages : `<@:id>` (personne), `<role:id>`, `<#:id>`
+ *                (salon), `<task:id>`, `<file:id>`, `<folder:id>` ; plus `<space:id>` (espace), propre aux documents.
  */
 import { Node, mergeAttributes, type JSONContent } from '@tiptap/core';
+import { buildReferenceToken, type ReferenceKind } from '@/composables/useReferences';
 
 export const CALLOUT_KINDS = ['note', 'tip', 'important', 'warning', 'caution'] as const;
 export type CalloutKind = typeof CALLOUT_KINDS[number];
@@ -164,3 +167,47 @@ export function nextFootnoteLabel(doc: { descendants: (f: (n: { type: { name: st
     });
     return String(max + 1);
 }
+
+/** Ce qu'un document peut citer : les références des messages, plus les espaces. */
+export type DocRefKind = ReferenceKind | 'space';
+const REF_PREFIX_KIND: Record<string, DocRefKind> = { '@': 'user', '#': 'thread', task: 'task', file: 'file', folder: 'folder', role: 'role', space: 'space' };
+const REF_KINDS = new Set<string>(Object.values(REF_PREFIX_KIND));
+const REF_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+export const isRefKind = (v: unknown): v is DocRefKind => typeof v === 'string' && REF_KINDS.has(v);
+export const docRefToken = (kind: DocRefKind, id: string): string => (kind === 'space' ? `<space:${id}>` : buildReferenceToken(kind, id));
+const refToken = (attrs: Record<string, unknown> | undefined): string =>
+    (isRefKind(attrs?.kind) && typeof attrs.id === 'string' && REF_ID.test(attrs.id) ? docRefToken(attrs.kind, attrs.id) : '');
+
+export const SynRef = Node.create({
+    name: 'synRef',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+    addAttributes: () => ({
+        kind: {
+            default: 'user' as DocRefKind,
+            parseHTML: (el) => (isRefKind(el.getAttribute('data-kind')) ? el.getAttribute('data-kind') : 'user'),
+            renderHTML: (attrs) => ({ 'data-kind': attrs.kind }),
+        },
+        id: {
+            default: '',
+            parseHTML: (el) => { const v = el.getAttribute('data-id') ?? ''; return REF_ID.test(v) ? v : ''; },
+            renderHTML: (attrs) => ({ 'data-id': attrs.id }),
+        },
+    }),
+    markdownTokenizer: {
+        name: 'synRef',
+        level: 'inline',
+        start: (src: string) => src.search(/<(?:@|#|task|file|folder|role|space):/),
+        tokenize: (src: string) => {
+            const m = /^<(@|#|task|file|folder|role|space):([a-zA-Z0-9_-]{1,64})>/.exec(src);
+            return m ? { type: 'synRef', raw: m[0], kind: REF_PREFIX_KIND[m[1]!], id: m[2] } : undefined;
+        },
+    },
+    parseMarkdown: (token, helpers) => helpers.createNode('synRef', { kind: token.kind, id: token.id }),
+    renderMarkdown: (node) => refToken(node.attrs),
+    parseHTML: () => [{ tag: 'span[data-type="syn-ref"]' }],
+    renderHTML: ({ node, HTMLAttributes }) => ['span', mergeAttributes(HTMLAttributes, { 'data-type': 'syn-ref', class: 'doc-ref' }), refToken(node.attrs)],
+    renderText: ({ node }) => refToken(node.attrs),
+});

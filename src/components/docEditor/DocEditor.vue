@@ -128,6 +128,71 @@
                     </span>
                 </button>
             </div>
+
+            <!-- Références @ ! & : la liste des messages, posée au-dessus du curseur. -->
+            <div v-if="mention.open" class="doc-floating-anchor fixed" :style="mentionStyle" @mousedown.prevent>
+                <MentionsList
+                    :is-open="mention.open"
+                    :search-query="mention.query"
+                    :users="mention.items"
+                    :active-index="mention.index"
+                    :kind="mention.kind"
+                    :loading="mention.loading"
+                    @select="pickMention"
+                />
+            </div>
+
+            <!-- Lien vers un salon ou un espace (menu « / ») -->
+            <div
+                v-if="picker.open"
+                ref="pickerPanel"
+                class="doc-floating fixed w-72 p-1.5"
+                :style="pickerStyle"
+                role="dialog"
+                :aria-label="picker.kind === 'space' ? 'Choisir un espace' : 'Choisir un salon'"
+            >
+                <div class="relative mb-1">
+                    <i class="bi bi-search absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-(--text2)" aria-hidden="true" />
+                    <input
+                        ref="pickerInput"
+                        v-model="picker.query"
+                        type="search"
+                        :placeholder="picker.kind === 'space' ? 'Rechercher un espace' : 'Rechercher un salon'"
+                        :aria-label="picker.kind === 'space' ? 'Rechercher un espace' : 'Rechercher un salon'"
+                        class="w-full h-8 bg-(--bg2)/30 border border-(--text)/10 rounded-md pl-7 pr-2.5 text-sm text-(--text) placeholder:text-(--text2)/60 focus:outline-none focus:border-(--primary)/50"
+                        @input="refreshPicker"
+                        @keydown="onPickerKey"
+                    />
+                </div>
+                <div class="max-h-64 overflow-y-auto overscroll-contain" role="listbox">
+                    <div v-if="picker.loading" class="flex items-center gap-2 px-3 py-3 text-xs text-(--text2)">
+                        <span class="w-3.5 h-3.5 border-2 border-(--text2)/30 border-t-(--primary) rounded-full animate-spin shrink-0" />
+                        Recherche en cours…
+                    </div>
+                    <p v-else-if="!picker.items.length" class="px-3 py-2 text-sm text-(--text2)">
+                        {{ picker.kind === 'space' ? 'Aucun espace ne correspond' : (picker.query ? 'Aucun salon ne correspond' : 'Commencez à taper pour chercher') }}
+                    </p>
+                    <button
+                        v-for="(item, i) in picker.items"
+                        v-else
+                        :key="item.id"
+                        type="button"
+                        role="option"
+                        :aria-selected="i === picker.index"
+                        class="w-full flex items-center gap-3 px-3 py-2 text-sm rounded-md text-left text-(--text) transition-colors"
+                        :class="i === picker.index ? 'bg-(--primary)/20' : 'hover:bg-(--text)/5'"
+                        @mouseenter="picker.index = i"
+                        @click="pickPicker(i)"
+                    >
+                        <SpaceLogo v-if="picker.kind === 'space'" :name="$p(item.name)" :logo="item.logo" :size="18" />
+                        <i v-else class="bi bi-hash text-base text-(--text2) w-5 text-center shrink-0" aria-hidden="true" />
+                        <span class="flex-1 min-w-0">
+                            <span class="block truncate">{{ picker.kind === 'space' ? $p(item.name) : item.name }}</span>
+                            <span v-if="item.sub" class="block text-xs text-(--text2) truncate">{{ item.sub }}</span>
+                        </span>
+                    </button>
+                </div>
+            </div>
         </Teleport>
     </div>
 </template>
@@ -157,6 +222,17 @@ import { seedClientId, seedUpdate, yDocToMarkdown } from '@/services/docEditor/d
 import { SlashCommands, type SlashItem } from '@/services/docEditor/slashCommands';
 import { DocSearch, MAX_MATCHES, searchKey } from '@/services/docEditor/docSearch';
 import { MarkdownPaste } from '@/services/docEditor/docPaste';
+import { DOC_TRIGGERS, DocMentions, insertDocRef, type DocTriggerChar } from '@/services/docEditor/docRefs';
+import { SynRef, type DocRefKind } from '@/services/docEditor/docNodes';
+import { useMentionSource } from '@/composables/mentionSource';
+import { docRefLabel, ensureDocRefLabel } from '@/composables/useDocRefLabels';
+import type { MentionEntry } from '@/composables/useMentions';
+import type { ReferenceKind } from '@/composables/useReferences';
+import type { Range } from '@tiptap/core';
+import { openedOrg } from '@/assets/var';
+import MentionsList from '@/components/common/MentionsList.vue';
+import SpaceLogo from '@/components/common/SpaceLogo.vue';
+import RefChipView from './RefChipView.vue';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
@@ -194,6 +270,8 @@ const emit = defineEmits<{
     /** À recharger : la session suit une autre version du fichier. */
     (e: 'reload'): void;
     (e: 'error', message: string): void;
+    /** Clic sur une référence : ouvrir sa cible (le parent ferme la fenêtre puis navigue). */
+    (e: 'open-ref', ref: { kind: DocRefKind; id: string; spaceId?: string | null }): void;
 }>();
 
 const toast = useToast();
@@ -283,10 +361,176 @@ const slashBridge = {
     close: () => { slash.open = false; slash.command = null; slashButtons.length = 0; },
 };
 
+// ── Références : @ personnes, ! tâches, & fichiers (comme les messages) ─────
+
+const mentionSource = useMentionSource();
+const mention = reactive({
+    open: false, kind: 'user' as ReferenceKind, query: '', items: [] as MentionEntry[], index: 0, loading: false,
+    rect: null as DOMRect | null, range: null as Range | null,
+});
+let mentionTimer: ReturnType<typeof setTimeout> | null = null;
+let mentionSeq = 0;
+
+function refreshMention() {
+    if (mention.kind === 'user') {
+        // Même filtre que MentionsList (sinon l'index clavier ne correspond plus) ; pas de @everyone dans un document.
+        const q = mention.query.toLowerCase();
+        mention.items = mentionSource.entries.value
+            .filter((e) => !e.special && (!q || e.name.toLowerCase().includes(q) || (e.pseudo?.toLowerCase().includes(q) ?? false)))
+            .slice(0, 50);
+        mention.loading = false;
+        mention.index = Math.min(mention.index, Math.max(0, mention.items.length - 1));
+        return;
+    }
+    // Noms chiffrés côté serveur : recherche distante, débouncée, la dernière réponse gagne.
+    mention.loading = true;
+    if (mentionTimer) clearTimeout(mentionTimer);
+    const seq = ++mentionSeq;
+    const { kind, query } = mention;
+    mentionTimer = setTimeout(async () => {
+        const found = await (mentionSource.search?.(kind, query) ?? Promise.resolve([])).catch(() => []);
+        if (seq !== mentionSeq) return;
+        mention.items = found.slice(0, 50);
+        mention.index = 0;
+        mention.loading = false;
+    }, 200);
+}
+
+const takeMention = (char: DocTriggerChar, p: SuggestionProps<null, null>) => {
+    const kind = DOC_TRIGGERS[char];
+    const changed = kind !== mention.kind || p.query !== mention.query;
+    mention.kind = kind;
+    mention.query = p.query;
+    mention.range = p.range;
+    mention.rect = p.clientRect?.() ?? null;
+    if (changed || !mention.open) refreshMention();
+};
+
+const pickMention = (entry: MentionEntry | undefined) => {
+    const e = editor.value;
+    if (!entry || !e || !mention.range) return;
+    const kind: DocRefKind = entry.kind === 'role' ? 'role' : entry.kind === 'folder' ? 'folder' : mention.kind;
+    ensureDocRefLabel(kind, entry.id, entry.name);
+    insertDocRef(e, mention.range, kind, entry.id);
+};
+
+const mentionStyle = computed(() => {
+    const r = mention.rect;
+    return r ? { left: `${Math.max(8, Math.min(r.left, window.innerWidth - 336))}px`, top: `${r.top - 4}px`, zIndex: 2700 } : { display: 'none' };
+});
+
+const mentionBridge = {
+    open: (char: DocTriggerChar, p: SuggestionProps<null, null>) => { mention.index = 0; mention.items = []; mention.open = true; takeMention(char, p); refreshMention(); },
+    update: takeMention,
+    keydown: ({ event }: { event: KeyboardEvent }) => {
+        if (!mention.open) return false;
+        const n = mention.items.length;
+        if (event.key === 'ArrowDown') { if (n) mention.index = (mention.index + 1) % n; return true; }
+        if (event.key === 'ArrowUp') { if (n) mention.index = (mention.index - 1 + n) % n; return true; }
+        if (event.key === 'Enter' || event.key === 'Tab') { if (!n) return false; pickMention(mention.items[mention.index]); return true; }
+        if (event.key === 'Escape') { mention.open = false; return true; }
+        return false;
+    },
+    close: () => { mention.open = false; mention.range = null; if (mentionTimer) clearTimeout(mentionTimer); mentionSeq++; },
+};
+
+// ── Sélecteur de salon ou d'espace (menu « / ») ─────────────────────────────
+
+interface PickerItem { id: string; name: string; sub?: string; logo?: string | null }
+const picker = reactive({
+    open: false, kind: 'thread' as 'thread' | 'space', query: '', items: [] as PickerItem[], index: 0, loading: false,
+    pos: 0, left: 0, top: 0, below: true,
+});
+const pickerInput = ref<HTMLInputElement | null>(null);
+const pickerPanel = ref<HTMLElement | null>(null);
+let pickerTimer: ReturnType<typeof setTimeout> | null = null;
+let pickerSeq = 0;
+
+function refreshPicker() {
+    const q = picker.query.trim().toLowerCase();
+    if (picker.kind === 'space') {
+        picker.items = (openedOrg.value?.spaces ?? [])
+            .filter((sp) => !q || sp.name.toLowerCase().includes(q))
+            .slice(0, 50)
+            .map((sp) => ({ id: sp.id, name: sp.name, logo: sp.logo }));
+        picker.index = 0;
+        return;
+    }
+    picker.loading = true;
+    if (pickerTimer) clearTimeout(pickerTimer);
+    const seq = ++pickerSeq;
+    const query = picker.query;
+    pickerTimer = setTimeout(async () => {
+        const found = await (mentionSource.search?.('thread', query) ?? Promise.resolve([])).catch(() => []);
+        if (seq !== pickerSeq) return;
+        picker.items = found.slice(0, 50).map((e) => ({ id: e.id, name: e.name, sub: e.pseudo }));
+        picker.index = 0;
+        picker.loading = false;
+    }, 200);
+}
+
+function openPicker(kind: 'thread' | 'space') {
+    const e = editor.value;
+    if (!e || !e.isEditable) return;
+    picker.kind = kind;
+    picker.pos = e.state.selection.from;
+    const c = e.view.coordsAtPos(picker.pos);
+    picker.below = window.innerHeight - c.bottom > 360;
+    picker.left = Math.max(8, Math.min(c.left, window.innerWidth - 296));
+    picker.top = picker.below ? c.bottom + 6 : c.top - 6;
+    picker.query = '';
+    picker.items = [];
+    picker.open = true;
+    refreshPicker();
+    void nextTick(() => pickerInput.value?.focus());
+}
+
+function closePicker(refocus = true) {
+    if (!picker.open) return;
+    picker.open = false;
+    pickerSeq++;
+    if (pickerTimer) clearTimeout(pickerTimer);
+    if (refocus) editor.value?.commands.focus();
+}
+
+function pickPicker(i: number) {
+    const item = picker.items[i];
+    const e = editor.value;
+    if (!item || !e) return;
+    const pos = Math.min(picker.pos, e.state.doc.content.size);
+    ensureDocRefLabel(picker.kind, item.id, item.name);
+    picker.open = false;
+    insertDocRef(e, { from: pos, to: pos }, picker.kind, item.id);
+}
+
+function onPickerKey(event: KeyboardEvent) {
+    const n = picker.items.length;
+    if (event.key === 'ArrowDown') { event.preventDefault(); if (n) picker.index = (picker.index + 1) % n; }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); if (n) picker.index = (picker.index - 1 + n) % n; }
+    else if (event.key === 'Enter') { event.preventDefault(); pickPicker(picker.index); }
+    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePicker(); }
+}
+
+const onPickerOutside = (event: MouseEvent) => {
+    if (picker.open && !pickerPanel.value?.contains(event.target as Node)) closePicker(false);
+};
+onMounted(() => { mentionSource.refresh?.(); window.addEventListener('mousedown', onPickerOutside, true); });
+onBeforeUnmount(() => window.removeEventListener('mousedown', onPickerOutside, true));
+
+const pickerStyle = computed(() => ({
+    left: `${picker.left}px`,
+    ...(picker.below ? { top: `${picker.top}px` } : { bottom: `${window.innerHeight - picker.top}px` }),
+    zIndex: 2700,
+}));
+
 // ── Construction ─────────────────────────────────────────────────────────────
 
 const extensions: AnyExtension[] = [
-    ...docExtensions().map((e) => (e.name === 'callout' ? Callout.extend({ addNodeView: () => VueNodeViewRenderer(CalloutView) }) : e)),
+    ...docExtensions().map((e) => {
+        if (e.name === 'callout') return Callout.extend({ addNodeView: () => VueNodeViewRenderer(CalloutView) });
+        if (e.name === 'synRef') return SynRef.extend({ addNodeView: () => VueNodeViewRenderer(RefChipView) });
+        return e;
+    }),
     Placeholder.configure({
         placeholder: ({ editor }) => (editor.isEditable ? 'Tapez « / » pour insérer un bloc' : ''),
         showOnlyCurrent: true,
@@ -301,6 +545,7 @@ const extensions: AnyExtension[] = [
     SlashCommands(slashBridge),
     DocSearch,
     MarkdownPaste,
+    DocMentions(mentionBridge),
 ];
 
 /** Lien cliqué : ouvert dans un nouvel onglet en lecture seule, ou avec Ctrl/Cmd en édition. */
@@ -358,6 +603,11 @@ const syncSearch = () => {
     search.index = st?.index ?? -1;
 };
 watch(editor, (e) => e?.on('transaction', syncSearch), { immediate: true });
+watch(editor, (e) => {
+    if (!e) return;
+    e.storage.docMentions.openPicker = openPicker;
+    e.storage.docMentions.openRef = (ref) => emit('open-ref', ref);
+}, { immediate: true });
 
 const scrollToCurrent = () => nextTick(() => {
     const el = editor.value?.view.dom.querySelector('.doc-search-current');
@@ -619,7 +869,9 @@ async function exportPdf(fileName: string): Promise<void> {
             import('@/services/docEditor/docPdf'),
             import('@/assets/utils/downloadFile'),
         ]);
-        saveBlob(await docToPdfBlob(e.getJSON(), fileName), pdfFileName(fileName));
+        // Les chips gardent le libellé affiché ; un libellé inaccessible ne part pas dans le PDF.
+        const labelOf = (kind: string, id: string) => { const l = docRefLabel(kind as DocRefKind, id); return l.ok && !l.pending ? l.label : undefined; };
+        saveBlob(await docToPdfBlob(e.getJSON(), fileName, labelOf), pdfFileName(fileName));
     } catch (error) {
         console.error('[Doc] export PDF', error);
         toast.show("L'export PDF a échoué.", 'error');
@@ -774,6 +1026,23 @@ onBeforeUnmount(() => {
 }
 .doc-editor :deep(.doc-prose :not(.doc-footnote-def) + .doc-footnote-def)::before { top: 0.75rem; }
 .doc-editor :deep(.doc-prose .doc-footnote-def + .doc-footnote-def) { margin-top: 0.25rem; }
+
+.doc-editor :deep(.doc-ref-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.4rem;
+    margin: 0 0.1rem;
+    border-radius: 0.375rem;
+    font-weight: 600;
+    background-color: var(--primary-dark);
+    color: var(--text);
+    vertical-align: baseline;
+}
+.doc-editor :deep(.doc-ref-chip--link) { cursor: pointer; transition: filter 0.2s; }
+.doc-editor :deep(.doc-ref-chip--link:hover) { filter: brightness(1.2); }
+.doc-editor :deep(.doc-ref-chip--restricted) { background-color: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text2); }
+.doc-editor :deep(.ProseMirror-selectednode.doc-ref-chip) { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); }
 
 .doc-editor :deep(.doc-prose blockquote) {
     border-left: 3px solid var(--border-color);

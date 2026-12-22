@@ -79,6 +79,13 @@ describe('export PDF', () => {
         expect(json(d.content[1])).toContain('La note.');
     });
 
+    test('références : libellé connu, sinon mention neutre', () => {
+        const d = docToPdfDefinition(markdownToDocJSON('Voir <@:u1> et <task:t1>.\n'), 'n.md', (k, id) => (k === 'user' && id === 'u1' ? 'Alice' : undefined)) as any;
+        const s = json(d.content[0].text);
+        expect(s).toContain('"text":"@Alice"');
+        expect(s).toContain('"text":"référence"');
+    });
+
     test('pdfmake produit un vrai PDF à partir de la définition', async () => {
         const pdfmake = require('pdfmake');
         const Roboto = require('pdfmake/fonts/Roboto');
