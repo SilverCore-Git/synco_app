@@ -554,8 +554,6 @@ onBeforeUnmount(() => {
     min-height: 40vh;
 }
 .doc-editor :deep(.doc-prose > * + *) { margin-top: 0.75rem; }
-.doc-editor :deep(.doc-prose p) { margin: 0; }
-.doc-editor :deep(.doc-prose p + p) { margin-top: 0.75rem; }
 
 .doc-editor :deep(.doc-prose h1),
 .doc-editor :deep(.doc-prose h2),
@@ -606,7 +604,7 @@ onBeforeUnmount(() => {
     position: absolute;
     top: 0.625rem;
     left: 1rem;
-    font-family: inherit;
+    font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
     font-size: 0.75rem;
     color: var(--text2);
 }
