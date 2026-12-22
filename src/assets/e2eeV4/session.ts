@@ -143,6 +143,18 @@ export class IdentityMismatchError extends Error {
     }
 }
 
+/**
+ * La vérification de l'identité n'a pas pu se faire faute de réponse du serveur (coupure, délai,
+ * erreur 5xx). Ce n'est PAS un écart d'identité : il suffit de réessayer.
+ */
+export class IdentityCheckUnavailableError extends Error {
+    constructor(cause?: unknown) {
+        super("Impossible de vérifier vos clés de chiffrement : la connexion au serveur a échoué. Réessayez.");
+        this.name = 'IdentityCheckUnavailableError';
+        if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+    }
+}
+
 /** Cet appareil n'existe plus côté serveur (retiré depuis un autre appareil). */
 export class DeviceRevokedError extends Error {
     constructor() {
@@ -250,12 +262,25 @@ async function openArchive(dev: DeviceContext, akBytes: Uint8Array): Promise<Uin
 }
 
 /**
+ * Transitions d'identité signées. Seul un 404 veut dire « aucune » : une erreur réseau ou serveur
+ * ne doit pas passer pour une chaîne vide, sinon elle se change en fausse alerte d'identité.
+ */
+async function fetchTransitions(dev: DeviceContext): Promise<IdentityTransition[]> {
+    try {
+        return await dev.api.getTransitions(dev.userId);
+    } catch (e) {
+        if (e instanceof V4ApiError && e.status === 404) return [];
+        throw new IdentityCheckUnavailableError(e);
+    }
+}
+
+/**
  * L'identité ouverte diffère de celle épinglée : acceptée seulement si une chaîne de transitions
  * signées part de l'identité épinglée et aboutit exactement à celle-ci (rotation faite depuis un
  * autre appareil). Le pin local est alors mis à jour.
  */
 async function acceptRotatedIdentity(dev: DeviceContext, pinned: IdentityPin, derived: IdentityPin): Promise<void> {
-    const end = await followIdentityChain(dev.userId, pinned.publicSignKey, await dev.api.getTransitions(dev.userId).catch(() => []));
+    const end = await followIdentityChain(dev.userId, pinned.publicSignKey, await fetchTransitions(dev));
     if (!end || end.publicKey !== derived.publicKey || end.publicSignKey !== derived.publicSignKey) throw new IdentityMismatchError('pinned');
     await setLocalIdentity(dev.store, dev.userId, derived);
     await dev.trust.pin(derived, { replace: true });
@@ -273,7 +298,7 @@ async function pinOwnIdentity(dev: DeviceContext, derived: IdentityPin): Promise
     } catch (e) {
         if (!(e instanceof IdentityMismatchError)) throw e;
         const pinned = await dev.trust.pinnedSignKey();
-        const end = pinned ? await followIdentityChain(dev.userId, pinned, await dev.api.getTransitions(dev.userId).catch(() => [])) : undefined;
+        const end = pinned ? await followIdentityChain(dev.userId, pinned, await fetchTransitions(dev)) : undefined;
         if (!end || end.publicKey !== derived.publicKey || end.publicSignKey !== derived.publicSignKey) throw e;
         await dev.trust.pin(derived, { replace: true });
     }
