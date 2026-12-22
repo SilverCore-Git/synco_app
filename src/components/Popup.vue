@@ -2,7 +2,7 @@
 
   <Teleport to="body">
 
-    <Transition name="fade">
+    <Transition name="fade" :css="animationsEnabled">
 
       <div
         v-if="isOpen"
@@ -11,7 +11,7 @@
         @click.self="emit('close')"
       >
 
-        <Transition name="popup-card" appear @before-enter="applyOrigin">
+        <Transition name="popup-card" appear :css="animationsEnabled" @before-enter="applyOrigin">
 
           <div
             v-if="isOpen"
@@ -81,6 +81,10 @@
 <script setup lang="ts">
 
 import { onMounted, onUnmounted, ref, computed, watch } from 'vue';
+import useMotion from '@/composables/useMotion';
+
+// Ouverture et fermeture sans fondu ni zoom quand les animations sont coupées (Paramètres › Apparence).
+const { animationsEnabled } = useMotion();
 
 // Ce composant est Teleporté à body au même titre que Window.vue — sans
 // z-index explicite passé par l'appelant, deux instances issues de

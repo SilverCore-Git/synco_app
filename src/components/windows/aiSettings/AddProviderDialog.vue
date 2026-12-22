@@ -2,7 +2,7 @@
     <Popup :is-open="isOpen" width="lg" @close="emit('close')">
         <template #title>
             <span class="flex items-center gap-2.5">
-                <button v-if="step === 'form' && !editing" type="button" class="icon-btn -ml-2" aria-label="Choisir un autre fournisseur" @click="step = 'pick'">
+                <button v-if="step === 'form' && !editing" type="button" class="icon-btn -ml-2" aria-label="Choisir un autre fournisseur" @click="goBack">
                     <i class="bi bi-arrow-left"></i>
                 </button>
                 <template v-if="step === 'pick'">Ajouter un fournisseur</template>
@@ -13,8 +13,10 @@
             </span>
         </template>
 
-        <!-- Premier temps : le type, rangé selon l'endroit où partent les conversations. -->
-        <div v-if="step === 'pick'" class="space-y-5">
+        <!-- Premier temps : le type, rangé selon l'endroit où partent les conversations. Second temps : la clé (ou
+             l'adresse) d'abord, puis les modèles, le nom et l'accord. Pas de commentaire dans la Transition : il la bloquerait. -->
+        <Transition :name="dir === 'fwd' ? 'ap-fwd' : 'ap-back'" :mode="outIn" :css="animationsEnabled">
+        <div v-if="step === 'pick'" key="pick" class="space-y-5">
             <div v-for="g in groups" :key="g.title">
                 <h4 class="text-[13px] font-medium text-(--text2) mb-2">{{ g.title }}</h4>
                 <div class="pick">
@@ -24,14 +26,13 @@
                             <span class="block text-sm font-semibold text-(--text)">{{ PERSONAL_KIND_META[k].name }}</span>
                             <span class="block text-[13px] text-(--text2) truncate mt-0.5">{{ kindHint(k) }}</span>
                         </span>
-                        <i class="bi bi-chevron-right text-xs text-(--text2)" aria-hidden="true"></i>
+                        <i class="bi bi-chevron-right go text-xs text-(--text2)" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>
         </div>
 
-        <!-- Second temps : la clé (ou l'adresse) d'abord, puis les modèles, le nom et l'accord. -->
-        <form v-else class="space-y-[22px]" @submit.prevent="submit">
+        <form v-else key="form" class="space-y-[22px]" @submit.prevent="submit">
 
             <div v-if="meta.urlField">
                 <div class="lbl">
@@ -62,32 +63,39 @@
                     <input :id="ids.key" :value="form.apiKey" :type="showKey ? 'text' : 'password'" autocomplete="off" spellcheck="false"
                         :placeholder="editedHasKey ? 'Collez une nouvelle clé pour remplacer l\'actuelle' : 'Collez votre clé'"
                         :aria-describedby="ids.keyHelp" @input="form.apiKey = ($event.target as HTMLInputElement).value.trim()" />
+                    <Transition name="ap-pop" :mode="outIn" :css="animationsEnabled">
                     <span v-if="keyState === 'testing'" class="st text-(--text2)" role="status"><i class="bi bi-arrow-repeat animate-spin inline-block"></i>Vérification…</span>
                     <span v-else-if="keyState === 'ok'" class="st text-(--primary)" role="status"><i class="bi bi-check-circle-fill"></i>Clé valide</span>
+                    </Transition>
                     <button type="button" class="icon-btn" :aria-label="showKey ? 'Masquer la clé' : 'Afficher la clé'" @click="showKey = !showKey">
                         <i class="bi" :class="showKey ? 'bi-eye-slash' : 'bi-eye'"></i>
                     </button>
                 </div>
+                <Transition name="ap-fade" :mode="outIn" :css="animationsEnabled">
                 <p v-if="keyState === 'ko'" :id="ids.keyHelp" class="help text-red-400" role="alert">{{ keyTestMessage(keyCode, PROVIDER_KEY_PAGES[connectable].label) }}</p>
                 <p v-else :id="ids.keyHelp" class="help"><i class="bi bi-lock mr-1.5 text-xs"></i>Chiffrée ; jamais montrée aux administrateurs.</p>
+                </Transition>
             </div>
 
             <div>
                 <div class="lbl">
                     <label :for="ids.models">Modèles</label>
-                    <em v-if="modelsHint">{{ modelsHint }}</em>
+                    <Transition name="ap-fade" :mode="outIn" :css="animationsEnabled"><em v-if="modelsHint" :key="modelsHint">{{ modelsHint }}</em></Transition>
                 </div>
                 <ModelPickList v-model:models="form.models" v-model:default-model="form.modelId" :input-id="ids.models" aria-label="Modèle par défaut"
                     :options="modelOptions" :placeholder="meta.defaultModel ? `Ex : ${meta.defaultModel}` : 'Ex : llama3.1:8b'" />
-                <p v-if="connectable && providerModels.error.value" class="help text-red-400">{{ providerModels.error.value }}</p>
+                <Transition name="ap-fade" :css="animationsEnabled">
+                    <p v-if="connectable && providerModels.error.value" class="help text-red-400">{{ providerModels.error.value }}</p>
+                </Transition>
             </div>
 
             <div v-if="form.models.length > 1">
                 <button type="button" class="fold" :aria-expanded="tiersOpen" @click="tiersOpen = !tiersOpen">
                     Selon la difficulté
                     <span class="ml-auto text-[13px] font-normal text-(--text2) truncate">{{ tiersSummary }}</span>
-                    <i class="bi text-[11px] text-(--text2)" :class="tiersOpen ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+                    <i class="bi bi-chevron-down chev text-[11px] text-(--text2)" :class="{ 'rotate-180': tiersOpen }"></i>
                 </button>
+                <Transition name="ap-fold" :css="animationsEnabled">
                 <div v-if="tiersOpen" class="pt-3 space-y-3">
                     <p class="text-[13px] text-(--text2) leading-relaxed">Synco choisit parmi ces modèles selon la difficulté de chaque sous-tâche.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -95,6 +103,7 @@
                         <SelectMenu v-model="form.strongModelId" :options="tierOptions" prefix="Puissant" aria-label="Modèle puissant" :z-index="2100" />
                     </div>
                 </div>
+                </Transition>
             </div>
 
             <div>
@@ -110,8 +119,11 @@
                 </span>
             </label>
 
-            <p v-if="formError" class="text-[13px] text-red-400" role="alert">{{ formError }}</p>
+            <Transition name="ap-fade" :css="animationsEnabled">
+                <p v-if="formError" class="text-[13px] text-red-400" role="alert">{{ formError }}</p>
+            </Transition>
         </form>
+        </Transition>
 
         <template #footer>
             <template v-if="step === 'pick'">
@@ -134,6 +146,7 @@ import Popup from '@/components/Popup.vue';
 import SelectMenu from '@/components/common/SelectMenu.vue';
 import ModelPickList from './ModelPickList.vue';
 import { useProviderModels } from './useProviderModels';
+import useMotion from '@/composables/useMotion';
 import { openedOrg } from '@/assets/var';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import {
@@ -182,6 +195,12 @@ const kindHint = (k: PersonalProviderKind): string => {
 };
 
 const step = ref<'pick' | 'form'>('pick');
+// Animations (Paramètres › Apparence) : le second temps arrive de droite, le retour de gauche.
+const { animationsEnabled } = useMotion();
+const dir = ref<'fwd' | 'back'>('fwd');
+// Sans animation, pas de mode out-in : avec :css=false, Vue termine la sortie pendant le rendu et plante (parentNode null).
+const outIn = computed(() => (animationsEnabled.value ? 'out-in' : undefined));
+const goBack = () => { dir.value = 'back'; step.value = 'pick'; };
 const saving = ref(false);
 const formError = ref('');
 const tiersOpen = ref(false);
@@ -215,6 +234,7 @@ const choose = (k: PersonalProviderKind) => {
     }
     formError.value = '';
     tiersOpen.value = false;
+    dir.value = 'fwd';
     step.value = 'form';
 };
 
@@ -397,4 +417,27 @@ const submit = async () => {
 }
 .fold:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .consent { display: flex; gap: 0.75rem; padding: 0.875rem 1rem; border-radius: 0.75rem; cursor: pointer; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.opt .go { transition: transform .2s ease, color .15s; }
+.opt:hover .go { transform: translateX(3px); color: var(--text); }
+.chev { transition: transform .2s ease; }
+
+/* Changement de temps : glissement court, dans le sens du parcours. */
+.ap-fwd-enter-active, .ap-fwd-leave-active, .ap-back-enter-active, .ap-back-leave-active { transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1); }
+.ap-fwd-enter-from, .ap-back-leave-to { opacity: 0; transform: translateX(24px); }
+.ap-fwd-leave-to, .ap-back-enter-from { opacity: 0; transform: translateX(-24px); }
+/* Statut de la clé, messages, repli des paliers. */
+.ap-pop-enter-active { transition: opacity .18s ease, transform .25s cubic-bezier(.34, 1.56, .64, 1); }
+.ap-pop-leave-active { transition: opacity .12s ease; }
+.ap-pop-enter-from { opacity: 0; transform: scale(.85); }
+.ap-pop-leave-to { opacity: 0; }
+.ap-fade-enter-active, .ap-fade-leave-active { transition: opacity .15s ease, transform .15s ease; }
+.ap-fade-enter-from, .ap-fade-leave-to { opacity: 0; transform: translateY(-3px); }
+.ap-fold-enter-active, .ap-fold-leave-active { transition: opacity .18s ease, transform .2s ease; }
+.ap-fold-enter-from, .ap-fold-leave-to { opacity: 0; transform: translateY(-6px); }
+
+/* Animations coupées (Paramètres › Apparence, ou réglage du système) : plus aucun mouvement ni fondu. */
+:global(html.motion-off) .opt, :global(html.motion-off) .opt .go, :global(html.motion-off) .chev, :global(html.motion-off) .field,
+:global(html.motion-off) .icon-btn, :global(html.motion-off) .fold { transition: none; }
+:global(html.motion-off) .opt:hover .go { transform: none; }
+:global(html.motion-off) .animate-spin { animation: none; }
 </style>
