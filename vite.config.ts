@@ -265,6 +265,11 @@ export default defineConfig({
   },
   server: {
     host: true,
+    // Sous `tauri dev` (le CLI pose TAURI_ENV_PLATFORM), la fenêtre charge toujours devUrl (localhost:5174, seule
+    // origine admise par le client Keycloak de dev). Si le port est pris par un autre Vite (copie principale, autre
+    // worktree), Vite passait en silence au port suivant et l'app affichait le code de cet autre serveur : mieux
+    // vaut échouer tout de suite. Le navigateur garde le repli automatique.
+    strictPort: !!process.env.TAURI_ENV_PLATFORM,
     ...(devTls ? { https: devTls } : {}),
     // HSTS is deliberately omitted here (unlike docker/nginx.conf): it's
     // cached per-host by the browser for a year, and dev is sometimes
