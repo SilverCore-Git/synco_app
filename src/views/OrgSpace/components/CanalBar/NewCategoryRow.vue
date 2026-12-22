@@ -1,5 +1,6 @@
 <template>
-    <!-- Nouvelle catégorie, saisie à la fin de la liste, là où elle apparaîtra (plus de fenêtre). -->
+    <!-- Nouvelle catégorie, saisie à la fin de la liste, là où elle apparaîtra (plus de fenêtre). Chevron et texte
+         reprennent l'en-tête de Category.vue. -->
     <InlineNameInput
         v-model="name"
         compact
@@ -9,11 +10,12 @@
         :submitting="submitting"
         :error="error"
         indent-class="pl-1"
+        input-class="py-1 text-[11px] font-bold uppercase tracking-wider placeholder:normal-case placeholder:font-semibold"
         @submit="submit"
         @cancel="stop"
     >
         <template #icon>
-            <i class="bi bi-chevron-right text-[10px] text-(--text2) pl-1" aria-hidden="true" />
+            <i class="bi bi-chevron-right inline-block text-[10px] text-(--text2) pl-1 rotate-90" aria-hidden="true" />
         </template>
     </InlineNameInput>
 </template>

@@ -34,9 +34,13 @@
             </div>
             <div role="listbox" :aria-label="ariaLabel || prefix" class="max-h-72 overflow-y-auto overscroll-contain">
                 <p v-if="!filtered.length" class="px-3 py-2 text-sm text-(--text2)">Aucun résultat</p>
+                <template v-for="(o, i) in filtered" :key="String(o.value)">
+                <p
+                    v-if="o.group && o.group !== filtered[i - 1]?.group"
+                    role="presentation"
+                    class="px-3 pt-2.5 pb-1 text-[10px] font-bold text-(--text2) uppercase tracking-wider"
+                >{{ o.group }}</p>
                 <button
-                    v-for="o in filtered"
-                    :key="String(o.value)"
                     type="button"
                     role="option"
                     :aria-selected="o.value === modelValue"
@@ -44,19 +48,29 @@
                     :class="{ 'text-(--primary)! font-medium': o.value === modelValue }"
                     @click="emit('update:modelValue', o.value)"
                 >
+                    <i v-if="o.icon" class="shrink-0 text-base" :class="o.icon" aria-hidden="true" />
                     <span class="flex-1 min-w-0">
                         <span class="block">{{ o.label }}</span>
                         <span v-if="o.hint" class="block text-xs text-(--text2)">{{ o.hint }}</span>
                     </span>
                     <i class="bi bi-check-lg shrink-0" :class="o.value === modelValue ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />
                 </button>
+                </template>
             </div>
         </template>
     </DropDown>
 </template>
 
 <script lang="ts">
-export interface SelectMenuOption<V> { value: V; label: string; hint?: string }
+export interface SelectMenuOption<V> {
+    value: V;
+    label: string;
+    hint?: string;
+    /** Intitulé de section : un en-tête s'affiche quand il change d'une option à la suivante. */
+    group?: string;
+    /** Classes d'une icône Bootstrap (ex. « bi-filetype-csv text-green-500 »). */
+    icon?: string;
+}
 </script>
 
 <script setup lang="ts" generic="T extends string | number">
@@ -93,7 +107,7 @@ const current = computed(() => props.options.find(o => o.value === props.modelVa
 const filtered = computed(() => {
     const q = fold(query.value.trim());
     if (!props.searchable || !q) return props.options;
-    return props.options.filter(o => fold(`${o.label} ${o.hint ?? ''}`).includes(q));
+    return props.options.filter(o => fold(`${o.label} ${o.hint ?? ''} ${o.group ?? ''}`).includes(q));
 });
 
 const onToggled = (isOpen: boolean) => {

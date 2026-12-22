@@ -3,8 +3,10 @@
          champ (dossier, fichier, catégorie ; plus tard le renommage). Entrée crée, Échap annule. L'erreur reste
          sous la ligne et le nom tapé n'est pas perdu. -->
     <form
-        class="flex flex-col gap-1.5 rounded-xl border transition-colors"
-        :class="[error ? 'border-red-500/60' : 'border-(--primary)/60 ring-2 ring-(--primary)/15', compact ? 'p-1.5' : 'p-3 bg-(--bg2)/40']"
+        class="flex flex-col"
+        :class="bare
+            ? 'flex-1 min-w-0 gap-0.5'
+            : ['gap-1.5 rounded-xl border transition-colors', error ? 'border-red-500/60' : 'border-(--primary)/60 ring-2 ring-(--primary)/15', compact ? 'p-1.5' : 'p-3 bg-(--bg2)/40']"
         @submit.prevent="submit"
         @keydown.esc.stop.prevent="emit('cancel')"
     >
@@ -19,8 +21,8 @@
                 :aria-label="label"
                 :placeholder="placeholder"
                 :disabled="submitting"
-                class="flex-1 min-w-0 bg-transparent outline-none text-(--text) placeholder:text-(--text2) font-semibold"
-                :class="compact ? 'text-[13px] py-1' : 'text-sm py-2'"
+                class="flex-1 min-w-0 bg-transparent outline-none text-(--text) placeholder:text-(--text2)"
+                :class="inputClass || (compact ? 'text-[13px] py-1 font-semibold' : bare ? 'text-sm py-0.5 font-semibold' : 'text-sm py-2 font-semibold')"
                 @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
             />
             <slot name="after" />
@@ -45,6 +47,7 @@
             </button>
         </div>
         <p v-if="error" role="alert" class="text-xs text-red-400" :class="indentClass">{{ error }}</p>
+        <slot v-else-if="$slots.meta" name="meta" />
         <p v-else-if="hint" class="text-xs text-(--text2)" :class="indentClass">{{ hint }}</p>
     </form>
 </template>
@@ -62,6 +65,10 @@ const props = withDefaults(defineProps<{
     hint?: string;
     /** Version resserrée (barre des salons). */
     compact?: boolean;
+    /** Typographie du champ, pour reprendre celle de l'élément qu'il crée (ex. en-tête de catégorie). */
+    inputClass?: string;
+    /** Sans cadre : la saisie se place dans une carte qui porte déjà bordure et états (FileItemCard). */
+    bare?: boolean;
     /** Retrait du texte d'aide pour l'aligner sur le nom quand une icône le précède (classe Tailwind). */
     indentClass?: string;
 }>(), {
@@ -70,6 +77,7 @@ const props = withDefaults(defineProps<{
     error: null,
     hint: 'Entrée pour créer · Échap pour annuler',
     compact: false,
+    bare: false,
     indentClass: '',
 });
 

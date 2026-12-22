@@ -1,22 +1,15 @@
 <template>
 
-    <div 
+    <FileItemCard
         v-bind="$attrs"
+        :selected="isSelected"
+        :drop-target="draggedIntoFolderId === folder.id"
+        :dimmed="draggedSourceFolderId === folder.id"
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
         @pointerleave="onPointerUp"
         @click="handleClick"
         @contextmenu.prevent.stop="handleContextMenu"
-        class="max-w-full group flex items-center gap-3 p-3 bg-(--bg2)/40 border rounded-xl transition-all cursor-pointer shadow-sm select-none"
-        :class="[
-            draggedIntoFolderId === folder.id 
-                ? 'ring-2 ring-(--primary) bg-(--primary)/10 border-(--primary)/50'
-                : '',
-            isSelected 
-                ? 'border-(--primary) bg-(--primary)/10'
-                : 'border-(--border-color) hover:border-(--primary)/50 hover:bg-(--primary)/5',
-            draggedSourceFolderId === folder.id ? 'opacity-40 grayscale-50' : ''
-        ]"
     >
         <!-- Selection Checkbox -->
         <button 
@@ -32,27 +25,19 @@
             <i v-if="isSelected" class="bi bi-check text-sm" />
         </button>
 
-            <div 
-                @click.stop="onIconClick"
-                class="
-                    group/icon w-10 h-10 flex items-center justify-center 
-                    rounded-lg group-hover:scale-110 transition-transform cursor-pointer
-                "
-                :class="[
-                    colorTextMap[folder.color || 'yellow'],
-                    colorBgMap[folder.color || 'yellow']
-                ]"
-            >
-            
+        <FileItemIcon
+            kind="folder"
+            :color="folder.color"
+            class="group/icon group-hover:scale-110 transition-transform cursor-pointer"
+            @click.stop="onIconClick"
+        >
             <i class="bi bi-folder-fill text-xl z-10 group-hover:opacity-10 transition-all duration-300" />
-            
             <i class="
                 bi bi-pencil-fill text-xl text-(--primary)
                 absolute opacity-0 z-20 transition-all duration-200
                 group-hover/icon:opacity-100 group-hover:opacity-50
             " />
-
-        </div>
+        </FileItemIcon>
 
         <div class="flex-1 min-w-0">
             <div class="flex items-center gap-1.5">
@@ -140,7 +125,7 @@
             </DropDown>
         </div>
 
-    </div>
+    </FileItemCard>
 
     <EditFolder
         :is-open="showEditFolder"
@@ -157,6 +142,8 @@ import { user } from '@/assets/var';
 import { ref } from 'vue';
 import { useShareLinkAction } from '@/composables/useShareLinkAction';
 import EditFolder from '../popup/EditFolder.vue';
+import FileItemCard from './FileItemCard.vue';
+import FileItemIcon from './FileItemIcon.vue';
 import DropDown from '@/components/DropDown.vue';
 import AskSyncoMenuItem from '@/components/agentDock/AskSyncoMenuItem.vue';
 
@@ -224,24 +211,6 @@ const onIconClick = (e: MouseEvent) => {
         return;
     }
     showEditFolder.value = true;
-};
-
-const colorTextMap: Record<string, string> = {
-  'yellow': 'text-yellow-500',
-  'blue':   'text-blue-500',
-  'red':    'text-red-500',
-  'green':  'text-green-500',
-  'purple': 'text-purple-500',
-  'pink':   'text-pink-500',
-};
-
-const colorBgMap: Record<string, string> = {
-  'yellow': 'bg-yellow-500/10',
-  'blue':   'bg-blue-500/10',
-  'red':    'bg-red-500/10',
-  'green':  'bg-green-500/10',
-  'purple': 'bg-purple-500/10',
-  'pink':   'bg-pink-500/10',
 };
 
 const showEditFolder = ref<boolean>(false);
