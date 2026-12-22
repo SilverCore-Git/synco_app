@@ -1846,3 +1846,16 @@ vue-tsc 0 erreur, gabarits compilés (`compile-check.cjs`) ; `bun test src/compo
 
 #### **Reste ouvert**
 `prisma db push` puis recette réelle (salon, salon après rotation de clé, MP, deux appareils) ; test d'intégration en base des sockets `poll:*`.
+
+### Sondages : création dans la zone de saisie, 2026-12-22
+
+#### **Fait**
+- La fenêtre « Nouveau sondage » est remplacée par un mode sondage de la zone de saisie (demande de l'utilisateur : meilleure UX qu'une pop-up) : la question est le texte du champ, options et réglages dans `PollComposer.vue` au-dessus ; fin en raccourcis (1 h, 24 h, 3 jours, 1 semaine) ou personnalisée.
+- `composables/pollComposer.ts` : état, validation, brouillon chiffré par conversation (réutilise `useMessageDraft`, clé `<conversation>:poll`).
+- `PollCreateDialog.vue` supprimé ; salons (`ChatTimeline.vue`) et MP (`ChatView.vue`) passent par le même panneau.
+
+#### **Vérifications**
+vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/pollComposer.test.ts src/composables/polls.test.ts` 20/0 ; captures du panneau (sombre, clair, 390 px, erreur) : `~/.cache/synco-worktrees/shots/polls/inline-*`.
+
+#### **Reste ouvert**
+Recette réelle (salon, MP, brouillon retrouvé, Entrée/Échap) après `prisma db push`.
