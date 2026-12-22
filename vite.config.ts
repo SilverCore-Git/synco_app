@@ -284,6 +284,15 @@ export default defineConfig({
         ws: true,
         changeOrigin: true,
         secure: false,
+      },
+      // Signalisation d'un LiveKit local en ws:// pour une page servie en https:// (reachableLiveKitUrl dans
+      // useLiveKit.ts) : WebKit, donc l'app de bureau en dev, bloque ce contenu mixte même vers localhost. Vise le
+      // même serveur que VITE_LIVEKIT_URL, que l'API locale annonce aussi (LIVEKIT_HOST de synco_api).
+      '/livekit-dev': {
+        target: getEnvValue('VITE_LIVEKIT_URL', 'ws://localhost:7880').replace(/^ws(s?):/i, 'http$1:'),
+        ws: true,
+        changeOrigin: true,
+        rewrite: (p: string) => p.replace(/^\/livekit-dev/, '') || '/',
       }
     }
   },

@@ -57,6 +57,25 @@ let noiseProcessor: RNNoiseProcessor | null = null;
  */
 const isCallE2EE = ref<boolean>(false);
 
+/**
+ * Dev seulement : l'API locale annonce un LiveKit local en ws:// (LIVEKIT_HOST=localhost:7880), alors que la page est
+ * servie en https:// par Vite. WebKit (app de bureau Tauri en dev) bloque ce contenu mixte même vers localhost, là
+ * où Firefox et Chromium le laissent passer. La signalisation passe alors par le proxy /livekit-dev de vite.config.ts,
+ * en https comme la page ; les médias (UDP) vont toujours directement au serveur. Absent des builds.
+ */
+function reachableLiveKitUrl(url: string): string
+{
+    if (!import.meta.env.DEV || window.location.protocol !== 'https:') return url;
+    try
+    {
+        const parsed = new URL(url);
+        const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        if (parsed.protocol === 'ws:' && local) return `wss://${window.location.host}/livekit-dev`;
+    }
+    catch { /* URL invalide : livekit-client la refusera lui-même */ }
+    return url;
+}
+
 /** Salon sans clé E2EE : rejoindre en clair exige un choix explicite. */
 export class CallNotEncryptedError extends Error {
     constructor() {
@@ -477,7 +496,7 @@ function useLiveKit()
         });
 
         try {
-            await newRoom.connect(url, token);
+            await newRoom.connect(reachableLiveKitUrl(url), token);
 
             // L'état réel doit correspondre à l'intention : sinon on coupe.
             // Aucune piste n'est encore publiée à ce stade (setMicrophoneEnabled
