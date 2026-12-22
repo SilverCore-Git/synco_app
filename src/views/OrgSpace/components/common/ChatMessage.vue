@@ -201,13 +201,16 @@
                                     <div class="h-3.5 w-3/4 max-w-md rounded-lg bg-(--text)/5 animate-pulse" />
                                 </div>
                                 <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                    <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
-                                    <MarkdownRender
-                                        :content="forwarded ? forwarded.note : msg.content"
-                                        @user-click="(u: User, e: MouseEvent) => openProfile(u, e)"
-                                        @reference-click="onReferenceClick"
-                                    />
-                                    <LinkPreview :content="forwarded ? forwarded.note : msg.content" />
+                                    <PollCard v-if="msg.type === 'poll'" :msg="msg" :question="msg.content" />
+                                    <template v-else>
+                                        <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
+                                        <MarkdownRender
+                                            :content="forwarded ? forwarded.note : msg.content"
+                                            @user-click="(u: User, e: MouseEvent) => openProfile(u, e)"
+                                            @reference-click="onReferenceClick"
+                                        />
+                                        <LinkPreview :content="forwarded ? forwarded.note : msg.content" />
+                                    </template>
                                     <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                     <MessageAuthBadge v-if="!(msg as any).securityState" :state="(msg as any).authState" />
                                     <AgentMessageMark v-if="!(msg as any).securityState" :nonce="msg.nonce" :auth-state="(msg as any).authState" :sender-name="msg.sender?.name" />
@@ -318,6 +321,7 @@ import MessageActionSheet, { type SheetAction } from '@/components/common/Messag
 import { useLongPress } from '@/composables/useLongPress';
 import type { DMMessage, DMMessageReaction, ReactionUser } from '@/types/types';
 import MessageAttachments from './MessageAttachments.vue';
+import PollCard from '@/components/polls/PollCard.vue';
 import MarkdownRender from '../../views/MarkdownRender.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -473,7 +477,7 @@ const dropdownBtns: DropdownBtn[] = [
         tooltip: "modifier",
         label: "Modifier",
         func: () => startEdit(),
-        show: (msg: DMMessage) => msg.senderId == user.value?.id && msg.type !== 'voice_invite'
+        show: (msg: DMMessage) => msg.senderId == user.value?.id && msg.type !== 'voice_invite' && msg.type !== 'poll'
     },
     {
         icon: "bi-arrow-90deg-left",
