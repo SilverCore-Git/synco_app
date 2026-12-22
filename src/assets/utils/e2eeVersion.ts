@@ -2,8 +2,8 @@
  * Version E2EE d'un compte, calculée sans aucun secret (décision D9 de la spécification v5).
  *
  * Pas de format de stockage `v5:` : la version se lit sur le préfixe de `pinSalt` et sur le type
- * des clés publiques servies. Copie identique, cas par cas, dans synco_api
- * (src/utils/e2eeVersion.ts) ; les deux fichiers partagent leur jeu de cas de test.
+ * des clés publiques servies. Fichier identique dans synco_app (src/assets/utils/e2eeVersion.ts) et
+ * synco_api (src/utils/e2eeVersion.ts), avec le même jeu de cas (e2ee-version.json).
  *
  * - `none`   : pas d'E2EE configuré (pas de pinSalt) ;
  * - `legacy` : pinSalt sans préfixe (PBKDF2 historique) ;
