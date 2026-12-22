@@ -48,3 +48,14 @@ tauri-plugin-process = "~2.3"
 # Rich Presence Discord (IPC local avec le client Discord, aucun appel réseau) : affiche « Sur Synco » /
 # « En appel vocal » sur le profil Discord quand l'utilisateur l'active (Réglages > Apparence).
 discord-rich-presence = "=1.1.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# WebKitGTK n'a pas WebRTC : les paquets des distributions (Ubuntu, Debian, Fedora, runtime Flatpak GNOME) sont
+# compilés sans ENABLE_WEB_RTC, donc RTCPeerConnection n'existe pas et les appels sont impossibles. Ce plugin
+# installe un shim JS (RTCPeerConnection, RTCDataChannel, RTCRtpScriptTransform pour l'E2EE LiveKit) adossé à un
+# moteur WebRTC en Rust (qrtc), seulement quand la WebView n'a pas WebRTC. macOS et Windows ont WebRTC nativement.
+# Pas publié sur crates.io : épinglé sur un commit ; le moteur qrtc est épinglé par Cargo.lock sur 09fb521
+# (revue de sécurité du 2026-10-10 : identifiants ICE tirés de l'OS, MESSAGE-INTEGRITY TURN obligatoire).
+tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11" }
+# Déjà présent transitivement (via wry) : promu pour activer enable-media-stream (getUserMedia) dans lib.rs.
+webkit2gtk = "3.1"
