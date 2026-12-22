@@ -83,6 +83,7 @@ export function useBoardSession(opts: BoardSessionOptions) {
 
     let ctx: BoardSessionContext | null = null;
     let seq = { b: 0, d: 0, p: 0 };
+    let seqSession: string | null = null;
     const tracker = new SeqTracker();
     /** Version de chaque élément au dernier envoi ou à la dernière réception : base du diff. */
     const sentVersions = new Map<string, number>();
@@ -161,8 +162,13 @@ export function useBoardSession(opts: BoardSessionOptions) {
             }
             if (sessionId.value !== sid || stopped.value) return;
             ctx = { fileId, sessionId: sid, key };
-            seq = { b: 0, d: 0, p: 0 };
-            tracker.reset();
+            // Même session après une reconnexion : les compteurs continuent, sinon les pairs (qui ont déjà vu
+            // nos numéros) prendraient nos messages suivants pour des rejeux et les jetteraient.
+            if (seqSession !== sid) {
+                seqSession = sid;
+                seq = { b: 0, d: 0, p: 0 };
+                tracker.reset();
+            }
             transfers.clear();
             scheduleFlush();
         } catch (error) {

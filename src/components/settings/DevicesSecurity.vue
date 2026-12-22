@@ -399,7 +399,7 @@ import { PinVault } from '@/assets/deviceVault/pinVault';
 import { isWebVaultKind, switchTargets } from '@/assets/deviceVault/selection';
 import { E2eeV4Error, parseLinkSecret } from '@/assets/utils/e2eeV4';
 import {
-    IdentityMismatchError, V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices, rotateIdentity,
+    IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices, rotateIdentity,
     type CheckedDevice, type DeviceContext, type PendingLink,
 } from '@/assets/e2eeV4/session';
 import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
@@ -605,7 +605,7 @@ function reportError(e: unknown, fallback: string) {
         lockSecurity();
         return toast.show(`Alerte de sécurité : ${e.message} Le chiffrement a été verrouillé.`, 'error', 20000);
     }
-    if (e instanceof V4ApiError) return toast.show(e.message, 'error', 8000);
+    if (e instanceof IdentityCheckUnavailableError || e instanceof V4ApiError) return toast.show(e.message, 'error', 8000);
     console.error('[E2EE v4]', e);
     toast.show(fallback, 'error');
 }
@@ -689,7 +689,7 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
             if (recPin === undefined) return;
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, dev.userId, recPin);
         }
-        const fetchSealed = async () => { await refetchUser(); return sealedFrom(user.value); };
+        const fetchSealed = async () => { await refetchUser({ required: true }); return sealedFrom(user.value); };
         const result = newIdentity
             ? await rotateIdentity(dev, removeIds, fetchSealed, ctx, keep)
             : await removeDevices(dev, removeIds, fetchSealed, ctx, keep);

@@ -143,6 +143,18 @@ export class IdentityMismatchError extends Error {
     }
 }
 
+/**
+ * La vérification de l'identité n'a pas pu se faire faute de réponse du serveur (coupure, délai,
+ * erreur 5xx). Ce n'est PAS un écart d'identité : il suffit de réessayer.
+ */
+export class IdentityCheckUnavailableError extends Error {
+    constructor(cause?: unknown) {
+        super("Impossible de vérifier vos clés de chiffrement : la connexion au serveur a échoué. Réessayez.");
+        this.name = 'IdentityCheckUnavailableError';
+        if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+    }
+}
+
 /** Cet appareil n'existe plus côté serveur (retiré depuis un autre appareil). */
 export class DeviceRevokedError extends Error {
     constructor() {
@@ -250,12 +262,25 @@ async function openArchive(dev: DeviceContext, akBytes: Uint8Array): Promise<Uin
 }
 
 /**
+ * Transitions d'identité signées. Seul un 404 veut dire « aucune » : une erreur réseau ou serveur
+ * ne doit pas passer pour une chaîne vide, sinon elle se change en fausse alerte d'identité.
+ */
+async function fetchTransitions(dev: DeviceContext): Promise<IdentityTransition[]> {
+    try {
+        return await dev.api.getTransitions(dev.userId);
+    } catch (e) {
+        if (e instanceof V4ApiError && e.status === 404) return [];
+        throw new IdentityCheckUnavailableError(e);
+    }
+}
+
+/**
  * L'identité ouverte diffère de celle épinglée : acceptée seulement si une chaîne de transitions
  * signées part de l'identité épinglée et aboutit exactement à celle-ci (rotation faite depuis un
  * autre appareil). Le pin local est alors mis à jour.
  */
 async function acceptRotatedIdentity(dev: DeviceContext, pinned: IdentityPin, derived: IdentityPin): Promise<void> {
-    const end = await followIdentityChain(dev.userId, pinned.publicSignKey, await dev.api.getTransitions(dev.userId).catch(() => []));
+    const end = await followIdentityChain(dev.userId, pinned.publicSignKey, await fetchTransitions(dev));
     if (!end || end.publicKey !== derived.publicKey || end.publicSignKey !== derived.publicSignKey) throw new IdentityMismatchError('pinned');
     await setLocalIdentity(dev.store, dev.userId, derived);
     await dev.trust.pin(derived, { replace: true });
@@ -263,17 +288,25 @@ async function acceptRotatedIdentity(dev: DeviceContext, pinned: IdentityPin, de
 
 /**
  * Épingle sa propre identité à l'inscription d'un appareil. Un navigateur dont l'épingle date d'avant
- * une rotation d'identité (appareil retiré, puis reconnecté) ne reconnaît pas la nouvelle : elle
- * n'est acceptée que si la chaîne de transitions signées part de l'ancienne clé de signature et y
- * aboutit (même règle qu'au déverrouillage), sinon IdentityMismatchError.
+ * une rotation d'identité (appareil retiré, puis reconnecté) ne reconnaît pas la nouvelle.
+ *
+ * - `akFromUserSecret` : AK est arrivée sous un secret que le serveur n'a jamais eu (QR / code de
+ *   liaison, clé de récupération). L'identité scellée sous AK (AES-GCM, AAD userId) ne peut donc
+ *   pas être forgée par le serveur : c'est la vraie, l'épingle est simplement périmée et remplacée.
+ *   C'est le seul moyen de reconnecter un appareil après une réinitialisation de dernier recours,
+ *   qui ne produit pas de transition (l'ancienne clé de signature est perdue).
+ * - sinon (récupération par PIN : AK vient du service keyguard), la nouvelle identité n'est
+ *   acceptée que si la chaîne de transitions signées part de l'ancienne clé de signature et y
+ *   aboutit (même règle qu'au déverrouillage), sinon IdentityMismatchError.
  */
-async function pinOwnIdentity(dev: DeviceContext, derived: IdentityPin): Promise<void> {
+async function pinOwnIdentity(dev: DeviceContext, derived: IdentityPin, akFromUserSecret: boolean): Promise<void> {
     try {
         await dev.trust.pin(derived);
     } catch (e) {
         if (!(e instanceof IdentityMismatchError)) throw e;
+        if (akFromUserSecret) { await dev.trust.pin(derived, { replace: true }); return; }
         const pinned = await dev.trust.pinnedSignKey();
-        const end = pinned ? await followIdentityChain(dev.userId, pinned, await dev.api.getTransitions(dev.userId).catch(() => [])) : undefined;
+        const end = pinned ? await followIdentityChain(dev.userId, pinned, await fetchTransitions(dev)) : undefined;
         if (!end || end.publicKey !== derived.publicKey || end.publicSignKey !== derived.publicSignKey) throw e;
         await dev.trust.pin(derived, { replace: true });
     }
@@ -541,8 +574,9 @@ export async function enrollWithAccountKey(
     sealed: SealedIdentity,
     served: ServedIdentity,
     opts: EnrollOptions,
-    linkRequestId?: string,
+    source: { linkRequestId?: string; akFromUserSecret?: boolean } = {},
 ): Promise<IdentityKeys> {
+    const { linkRequestId, akFromUserSecret = false } = source;
     const id = await openIdentity(akBytes, dev.userId, sealed);
     let archived: Uint8Array[] = [];
     try {
@@ -550,7 +584,7 @@ export async function enrollWithAccountKey(
         const derived = await derivePublic(id);
         assertServed(derived, served);
         // Avant d'inscrire : un refus ici ne doit pas laisser un appareil enregistré à moitié.
-        await pinOwnIdentity(dev, derived);
+        await pinOwnIdentity(dev, derived, akFromUserSecret);
         const { payload } = await enroll(dev.userId, dev.store, akBytes, id.signPkcs8, derived, opts);
         try {
             await dev.api.addDevice({ device: payload, ...(linkRequestId ? { linkRequestId } : {}) });
@@ -579,7 +613,7 @@ export async function recoverWithKey(
         const envelope = await dev.api.getRecovery();
         if (!envelope) throw new V4ApiError(404, "Aucune clé de récupération n'est enregistrée pour ce compte.");
         akBytes = await openRecoveryEnvelope(rk, envelope, dev.userId);
-        return await enrollWithAccountKey(dev, akBytes, sealed, served, opts);
+        return await enrollWithAccountKey(dev, akBytes, sealed, served, opts, { akFromUserSecret: true });
     } finally {
         rk.fill(0);
         akBytes?.fill(0);
@@ -653,7 +687,7 @@ export async function startLink(dev: DeviceContext, name: string, platform: Devi
                 async confirm(sealed, served, opts) {
                     if (done) throw new E2eeV4Error('Link already used');
                     try {
-                        const keys = await enrollWithAccountKey(dev, akBytes, sealed, served, opts, request.requestId);
+                        const keys = await enrollWithAccountKey(dev, akBytes, sealed, served, opts, { linkRequestId: request.requestId, akFromUserSecret: true });
                         done = true;
                         akBytes.fill(0);
                         return keys;

@@ -237,7 +237,22 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
-    }
+    },
+    // Une seule copie de Vue et de Yjs, même dans les morceaux chargés à la demande.
+    dedupe: ['vue', 'yjs'],
+  },
+  // L'éditeur de documents (DocEditor.vue) n'est importé qu'à l'ouverture d'un .md : sans ça, Vite découvre ses
+  // dépendances en cours de route et les ré-optimise. La page déjà chargée garde l'ancien `vue.js?v=…`,
+  // l'éditeur prend le nouveau, et deux Vue cohabitent (« Missing ref owner context », affichage cassé).
+  optimizeDeps: {
+    include: [
+      '@tiptap/core', '@tiptap/pm/state', '@tiptap/pm/model', '@tiptap/pm/view', '@tiptap/vue-3', '@tiptap/vue-3/menus',
+      '@tiptap/starter-kit', '@tiptap/markdown', '@tiptap/extensions', '@tiptap/extension-list',
+      '@tiptap/extension-table', '@tiptap/extension-image', '@tiptap/extension-collaboration',
+      '@tiptap/extension-collaboration-caret', '@tiptap/extension-drag-handle-vue-3', '@tiptap/suggestion',
+      '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
+      'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
+    ],
   },
   server: {
     host: true,
