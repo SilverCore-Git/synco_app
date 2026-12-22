@@ -202,6 +202,8 @@
                     @upload="triggerFileSearch"
                     @poll="startPoll"
                     @cancel-poll="cancelPoll"
+                    :links="!!TextareaRef?.referencesEnabled"
+                    @link-file="TextareaRef?.insertTrigger('&')"
                 />
 
                 <ThreadTextarea

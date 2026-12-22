@@ -400,8 +400,27 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 };
 
+/**
+ * Insère un caractère de référence (`&` fichiers…) au curseur et ouvre sa liste, comme si on l'avait tapé : même
+ * chemin que la frappe (évènement `input`). Un espace le précède s'il est collé à un mot.
+ */
+const insertTrigger = (char: string) => {
+    const el = textareaRef.value;
+    if (!el || el.disabled) return;
+    el.focus();
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+    const before = el.value.slice(0, start);
+    const text = (before === '' || /\s$/.test(before) ? '' : ' ') + char;
+    el.setRangeText(text, start, end, 'end');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
 defineExpose({
-  textarea: textareaRef
+  textarea: textareaRef,
+  insertTrigger,
+  /** Références #/!/& possibles dans cette conversation (sinon `&` reste du texte). */
+  referencesEnabled: computed(() => !!mentions.search),
 });
 
 const adjustHeight = () => {
