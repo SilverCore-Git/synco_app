@@ -865,11 +865,13 @@ async function confirmLink() {
         started = null;
         await finishConnected(keys);
     } catch (e) {
-        if (!handleEnrollError(e)) {
-            console.error('[E2EE v4] liaison :', e);
-            toast.show("La connexion de cet appareil a échoué.", 'error');
-            await cancelLink();
-        }
+        console.error('[E2EE v4] liaison :', e);
+        // PIN local à choisir ou invite annulée : la liaison reste ouverte pour réessayer. Toute autre
+        // erreur l'a consommée (AK effacée) : on repart d'une nouvelle demande au lieu de laisser un
+        // bouton qui ne mènerait qu'à « Link already used ».
+        const retryable = e instanceof VaultError && (e.code === 'pin-required' || e.code === 'cancelled');
+        if (!handleEnrollError(e)) toast.show("La connexion de cet appareil a échoué.", 'error');
+        if (!retryable && !identityAlert.value) await cancelLink();
     } finally {
         busy.value = false;
     }
