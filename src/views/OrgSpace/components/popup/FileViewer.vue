@@ -173,6 +173,7 @@
                   :key-version="() => loadedMeta!.keyVersion"
                   :display-name="memberName"
                   :save-markdown="saveMarkdown"
+                  :upload-image="uploadDocImage"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
                   @open-ref="openDocRef"
@@ -277,7 +278,7 @@ import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncCo
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, type FileMetadata } from '@/assets/utils/downloadFile';
-import { replaceFileContent } from '@/assets/uploadFile';
+import uploadFile, { replaceFileContent } from '@/assets/uploadFile';
 import { assertWriteUnderOpeningKey, keyScopeOf } from '@/assets/utils/fileKeys';
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
@@ -578,6 +579,15 @@ const openDocRef = async (ref: { kind: string; id: string; spaceId?: string | nu
     navigateToReference(router, { kind: ref.kind, id: ref.id, spaceId: ref.spaceId ?? undefined });
   }
 };
+/** Image ajoutée à un document d'espace : fichier chiffré rangé dans le même dossier (mêmes droits que le document). */
+const uploadDocImage = computed(() => {
+  const workspaceId = loadedMeta.value ? loadedMeta.value.workspaceId : props.file.workspaceId;
+  if (!workspaceId) return undefined;
+  return async (image: File): Promise<string> => {
+    const created = await uploadFile(image, { workspaceId, ...(props.file.folderId ? { folderId: props.file.folderId } : {}) });
+    return String(created.id);
+  };
+});
 const exportingPdf = ref(false);
 const exportDocPdf = async () => {
   if (!docEditor.value || exportingPdf.value) return;

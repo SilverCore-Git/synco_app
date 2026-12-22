@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as Y from "yjs";
 import { collapseBlankLines, docJSONToMarkdown, markdownToDocJSON } from "./docMarkdown";
 import { seedClientId, seedUpdate, yDocToMarkdown } from "./docSeed";
-import { DOC_FRAGMENT } from "./docSchema";
+import { DOC_FRAGMENT, docTools } from "./docSchema";
 
 const roundTrip = (md: string) => docJSONToMarkdown(markdownToDocJSON(md));
 
@@ -167,6 +167,23 @@ describe("références Synco (jetons des messages)", () => {
     test("dans du code, le jeton reste du texte", () => {
         const md = "`<@:u1>`\n";
         expect(JSON.stringify(markdownToDocJSON(md))).not.toContain("synRef");
+        expect(roundTrip(md)).toBe(md);
+    });
+});
+
+describe("images", () => {
+    test("image seule sur sa ligne : dans un paragraphe, fichier inchangé", () => {
+        const md = "![Maquette](synco://file/cm4abc)\n";
+        const json = markdownToDocJSON(md);
+        expect(json.content![0]!.type).toBe("paragraph");
+        expect(json.content![0]!.content![0]!.type).toBe("image");
+        expect(roundTrip(md)).toBe(md);
+    });
+
+    test("image dans une phrase, une liste, une citation : valide pour le schéma", () => {
+        const md = "Texte ![a](synco://file/x1) suite.\n\n- ![b](synco://file/x2)\n\n> ![c](synco://file/x3)\n";
+        const { schema } = docTools();
+        expect(() => schema.nodeFromJSON(markdownToDocJSON(md)).check()).not.toThrow();
         expect(roundTrip(md)).toBe(md);
     });
 });

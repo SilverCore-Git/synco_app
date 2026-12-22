@@ -39,6 +39,22 @@ const hasMark = (n: JSONContent, type: string) => n.marks?.some((m) => m.type ==
 /** Libellé d'une référence Synco (chip) au moment de l'export ; posé le temps de construire la définition. */
 export type RefLabelFn = (kind: string, id: string) => string | undefined;
 let refLabel: RefLabelFn | undefined;
+/** Image lisible par le PDF : data: URL PNG/JPEG et taille en pixels. */
+export interface PdfImage { data: string; width: number; height: number }
+/** Images lisibles par identifiant de fichier Synco, posées le temps de construire la définition. */
+let pdfImages: Record<string, PdfImage> = {};
+const PAGE_W = 483;
+const PAGE_H = 520;
+/** Taille naturelle (1 px = 0,75 pt) si elle tient dans la page, sinon réduite à la page ; jamais agrandie. */
+function imageBox(img: PdfImage): Pdf {
+    const w = img.width * 0.75;
+    const h = img.height * 0.75;
+    return w > 0 && h > 0 && w <= PAGE_W && h <= PAGE_H ? { width: w, height: h } : { fit: [PAGE_W, PAGE_H] };
+}
+const imageKey = (n: JSONContent): string | null => {
+    const m = typeof n.attrs?.src === 'string' ? /^synco:\/\/file\/([a-zA-Z0-9_-]{1,64})$/.exec(n.attrs.src) : null;
+    return m && pdfImages[m[1]!] ? m[1]! : null;
+};
 
 function inlines(nodes: JSONContent[] | undefined): Inline[] {
     const out: Inline[] = [];
@@ -111,8 +127,22 @@ function itemBody(n: JSONContent): Pdf | Inline[] {
 function block(n: JSONContent, tight: boolean): Pdf | null {
     const gap = tight ? 2 : 6;
     switch (n.type) {
-        case 'paragraph':
-            return { text: kids(n).length ? inlines(n.content) : ' ', margin: [0, 0, 0, gap] };
+        case 'paragraph': {
+            const c = kids(n);
+            if (!c.some((k) => k.type === 'image' && imageKey(k))) return { text: c.length ? inlines(n.content) : ' ', margin: [0, 0, 0, gap] };
+            // pdfmake ne place pas d'image dans une ligne de texte : le paragraphe est découpé autour d'elles.
+            const parts: Pdf[] = [];
+            let run: JSONContent[] = [];
+            const flushRun = () => { if (run.some((k) => k.type !== 'text' || k.text?.trim())) parts.push({ text: inlines(run), margin: [0, 0, 0, 4] }); run = []; };
+            for (const k of c) {
+                const key = k.type === 'image' ? imageKey(k) : null;
+                if (!key) { run.push(k); continue; }
+                flushRun();
+                parts.push({ image: key, ...imageBox(pdfImages[key]!), margin: [0, 2, 0, 6] });
+            }
+            flushRun();
+            return { stack: parts, margin: [0, 0, 0, gap] };
+        }
         case 'heading': {
             const level = Math.min(Math.max(Number(n.attrs?.level) || 1, 1), 6);
             return { text: inlines(n.content), style: `h${level}`, headlineLevel: level };
@@ -186,12 +216,16 @@ export function documentTitle(doc: JSONContent, fileName: string): string {
     return m?.[1] || fileName.replace(/\.(md|markdown)$/i, '');
 }
 
-export function docToPdfDefinition(doc: JSONContent, fileName: string, labels?: RefLabelFn): Pdf {
+export function docToPdfDefinition(doc: JSONContent, fileName: string, labels?: RefLabelFn, images: Record<string, PdfImage> = {}): Pdf {
     refLabel = labels;
+    pdfImages = images;
     try {
-        return buildDefinition(doc, fileName);
+        const def = buildDefinition(doc, fileName);
+        if (Object.keys(images).length) def.images = Object.fromEntries(Object.entries(images).map(([k, v]) => [k, v.data]));
+        return def;
     } finally {
         refLabel = undefined;
+        pdfImages = {};
     }
 }
 
@@ -239,7 +273,7 @@ function loadPdfMake() {
     return loading;
 }
 
-export async function docToPdfBlob(doc: JSONContent, fileName: string, labels?: RefLabelFn): Promise<Blob> {
+export async function docToPdfBlob(doc: JSONContent, fileName: string, labels?: RefLabelFn, images?: Record<string, PdfImage>): Promise<Blob> {
     const pdfMake = await loadPdfMake();
-    return pdfMake.createPdf(docToPdfDefinition(doc, fileName, labels)).getBlob();
+    return pdfMake.createPdf(docToPdfDefinition(doc, fileName, labels, images)).getBlob();
 }

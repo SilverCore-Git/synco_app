@@ -209,7 +209,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { EditorContent, VueNodeViewRenderer, useEditor } from '@tiptap/vue-3';
 import { BubbleMenu } from '@tiptap/vue-3/menus';
 import { DragHandle } from '@tiptap/extension-drag-handle-vue-3';
-import type { AnyExtension, Editor } from '@tiptap/core';
+import type { AnyExtension, Editor, JSONContent } from '@tiptap/core';
 import type { SuggestionProps } from '@tiptap/suggestion';
 import { Placeholder } from '@tiptap/extensions';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -233,6 +233,10 @@ import { openedOrg } from '@/assets/var';
 import MentionsList from '@/components/common/MentionsList.vue';
 import SpaceLogo from '@/components/common/SpaceLogo.vue';
 import RefChipView from './RefChipView.vue';
+import ImageView from './ImageView.vue';
+import { DocImageUpload, type ImageUploadError } from '@/services/docEditor/docImageUpload';
+import { docImageBlob, syncoFileId } from '@/composables/useDocImages';
+import type { PdfImage } from '@/services/docEditor/docPdf';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
@@ -261,6 +265,8 @@ const props = defineProps<{
     displayName: (userId: string) => string;
     /** Chiffre et remplace le fichier ; rejette avec `code: 'file_changed'` s'il a changé ailleurs. */
     saveMarkdown: (markdown: string) => Promise<void>;
+    /** Envoie une image comme fichier Synco chiffré à côté du document et rend son identifiant ; absent : pas d'images. */
+    uploadImage?: (file: File) => Promise<string>;
 }>();
 
 const emit = defineEmits<{
@@ -523,12 +529,26 @@ const pickerStyle = computed(() => ({
     zIndex: 2700,
 }));
 
+// ── Images ───────────────────────────────────────────────────────────────────
+
+function onImageError(reason: ImageUploadError, file?: File) {
+    const name = file ? `« ${file.name} »` : "L'image";
+    const message = {
+        unavailable: "Les images s'ajoutent aux documents rangés dans un espace.",
+        format: `${name} : format d'image non pris en charge (PNG, JPEG, GIF, WebP, AVIF ou SVG).`,
+        size: `${name} dépasse 20 Mo.`,
+        upload: `${name} n'a pas pu être envoyée.`,
+    }[reason];
+    toast.show(message, reason === 'upload' ? 'error' : 'warning');
+}
+
 // ── Construction ─────────────────────────────────────────────────────────────
 
 const extensions: AnyExtension[] = [
     ...docExtensions().map((e) => {
         if (e.name === 'callout') return Callout.extend({ addNodeView: () => VueNodeViewRenderer(CalloutView) });
         if (e.name === 'synRef') return SynRef.extend({ addNodeView: () => VueNodeViewRenderer(RefChipView) });
+        if (e.name === 'image') return e.extend({ addNodeView: () => VueNodeViewRenderer(ImageView) });
         return e;
     }),
     Placeholder.configure({
@@ -544,6 +564,7 @@ const extensions: AnyExtension[] = [
     }),
     SlashCommands(slashBridge),
     DocSearch,
+    DocImageUpload.configure({ upload: props.uploadImage ?? null, onError: onImageError }),
     MarkdownPaste,
     DocMentions(mentionBridge),
 ];
@@ -860,6 +881,27 @@ async function saveNow(): Promise<void> {
     if (await save()) toast.show('Document enregistré', 'success');
 }
 
+/** Images du document lisibles par le PDF (PNG, JPEG), en data: URL, par identifiant de fichier ; les autres restent en libellé. */
+async function pdfImages(json: JSONContent): Promise<Record<string, PdfImage>> {
+    const ids = new Set<string>();
+    const walk = (n: JSONContent) => { const id = n.type === 'image' ? syncoFileId(n.attrs?.src) : null; if (id) ids.add(id); n.content?.forEach(walk); };
+    walk(json);
+    const out: Record<string, PdfImage> = {};
+    await Promise.all([...ids].map(async (id) => {
+        try {
+            const blob = await docImageBlob(id);
+            if (blob.type !== 'image/png' && blob.type !== 'image/jpeg') return;
+            const [data, bitmap] = await Promise.all([
+                new Promise<string>((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ko(r.error); r.readAsDataURL(blob); }),
+                createImageBitmap(blob),
+            ]);
+            out[id] = { data, width: bitmap.width, height: bitmap.height };
+            bitmap.close();
+        } catch { /* inaccessible : libellé dans le PDF */ }
+    }));
+    return out;
+}
+
 /** PDF du document tel qu'il est à l'écran (modifications pas encore enregistrées comprises), fait sur l'appareil. */
 async function exportPdf(fileName: string): Promise<void> {
     const e = editor.value;
@@ -871,7 +913,8 @@ async function exportPdf(fileName: string): Promise<void> {
         ]);
         // Les chips gardent le libellé affiché ; un libellé inaccessible ne part pas dans le PDF.
         const labelOf = (kind: string, id: string) => { const l = docRefLabel(kind as DocRefKind, id); return l.ok && !l.pending ? l.label : undefined; };
-        saveBlob(await docToPdfBlob(e.getJSON(), fileName, labelOf), pdfFileName(fileName));
+        const json = e.getJSON();
+        saveBlob(await docToPdfBlob(json, fileName, labelOf, await pdfImages(json)), pdfFileName(fileName));
     } catch (error) {
         console.error('[Doc] export PDF', error);
         toast.show("L'export PDF a échoué.", 'error');
@@ -1026,6 +1069,31 @@ onBeforeUnmount(() => {
 }
 .doc-editor :deep(.doc-prose :not(.doc-footnote-def) + .doc-footnote-def)::before { top: 0.75rem; }
 .doc-editor :deep(.doc-prose .doc-footnote-def + .doc-footnote-def) { margin-top: 0.25rem; }
+
+.doc-editor :deep(.doc-image) { display: inline-block; max-width: 100%; vertical-align: bottom; border-radius: 0.5rem; line-height: 0; }
+.doc-editor :deep(.doc-image img) { display: block; max-width: 100%; height: auto; border-radius: 0.5rem; }
+.doc-editor :deep(.doc-image--selected) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.doc-editor :deep(.doc-image-placeholder) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    line-height: 1.4;
+    font-size: 0.875rem;
+    color: var(--text2);
+    border: 1px dashed var(--border-color);
+    border-radius: 0.5rem;
+}
+.doc-editor :deep(.doc-image-uploading) {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.625rem;
+    margin: 0 0.125rem;
+    font-size: 0.8125rem;
+    color: var(--text2);
+    border: 1px dashed color-mix(in srgb, var(--primary) 50%, transparent);
+    border-radius: 0.375rem;
+}
 
 .doc-editor :deep(.doc-ref-chip) {
     display: inline-flex;

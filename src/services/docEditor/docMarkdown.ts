@@ -40,9 +40,20 @@ export function markdownToDocJSON(markdown: string): JSONContent {
     const fm = FRONT_MATTER.exec(source);
     const body = fm ? source.slice(fm[0].length) : source.replace(/^\uFEFF/, '');
     const parsed = docTools().manager.parse(body);
-    const content = convertAlerts(parsed.content) ?? [];
+    const content = wrapLooseImages(convertAlerts(parsed.content) ?? []);
     if (fm) content.unshift({ type: 'frontMatter', content: fm[1] ? [{ type: 'text', text: fm[1] }] : [] });
     return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
+}
+
+const INLINE_PARENTS = new Set(['paragraph', 'heading', 'footnoteDef', 'codeBlock', 'frontMatter', 'htmlBlock']);
+
+/** Une image est en ligne : seule à la place d'un bloc (`![]()` sur sa ligne), elle va dans un paragraphe. */
+function wrapLooseImages(nodes: JSONContent[]): JSONContent[] {
+    return nodes.map((n) => {
+        if (n.type === 'image') return { type: 'paragraph', content: [n] };
+        if (n.content && !INLINE_PARENTS.has(n.type ?? '')) return { ...n, content: wrapLooseImages(n.content) };
+        return n;
+    });
 }
 
 /** Plus de deux sauts de ligne d'affilée ramenés à deux, sauf dans les blocs de code délimités. */

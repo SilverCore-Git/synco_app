@@ -86,6 +86,23 @@ describe('export PDF', () => {
         expect(s).toContain('"text":"référence"');
     });
 
+    test('images : intégrées quand elles sont lisibles, sinon libellé', async () => {
+        // PNG 1×1 rouge
+        const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+        const doc = markdownToDocJSON('Avant ![ok](synco://file/i1) après.\n\n![absente](synco://file/i2)\n');
+        const d = docToPdfDefinition(doc, 'n.md', undefined, { i1: { data: png, width: 1, height: 1 } }) as any;
+        expect(d.images).toEqual({ i1: png });
+        expect(json(d.content)).toContain('"width":0.75');
+        const s = json(d.content);
+        expect(s).toContain('"image":"i1"');
+        expect(s).toContain('[Image : absente]');
+        const pdfmake = require('pdfmake');
+        pdfmake.addFonts({ ...require('pdfmake/fonts/Roboto'), Courier: { normal: 'Courier', bold: 'Courier-Bold', italics: 'Courier-Oblique', bolditalics: 'Courier-BoldOblique' } });
+        pdfmake.setUrlAccessPolicy(() => false);
+        const buf: Buffer = await pdfmake.createPdf(d).getBuffer();
+        expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
+    });
+
     test('pdfmake produit un vrai PDF à partir de la définition', async () => {
         const pdfmake = require('pdfmake');
         const Roboto = require('pdfmake/fonts/Roboto');

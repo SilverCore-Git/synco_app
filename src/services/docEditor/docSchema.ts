@@ -36,7 +36,7 @@ export function docExtensions(): AnyExtension[] {
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: false } }),
-        Image.configure({ inline: false, allowBase64: false }),
+        Image.configure({ inline: true, allowBase64: false }),
         FrontMatter,
         Callout,
         HtmlBlock,

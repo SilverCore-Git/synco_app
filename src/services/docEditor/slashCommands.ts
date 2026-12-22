@@ -50,6 +50,7 @@ export const SLASH_ITEMS: SlashItem[] = [
             e.chain().insertContentAt(end, { type: 'footnoteDef', attrs: { label } }).setTextSelection(end + 1).scrollIntoView().focus().run();
         },
     },
+    { id: 'image', label: 'Image', hint: 'Depuis vos fichiers, chiffrée comme le document', icon: 'bi-image', keywords: ['image', 'photo', 'illustration', 'capture'], run: (e, r) => { chain(e, r).run(); e.storage.docImageUpload?.pick(); } },
     {
         id: 'link-thread', label: 'Lien vers un salon', hint: 'Choisir un salon à citer', icon: 'bi-hash', keywords: ['salon', 'canal', 'channel', 'thread', 'lien', 'conversation'],
         run: (e, r) => { chain(e, r).run(); e.storage.docMentions?.openPicker?.('thread'); },
