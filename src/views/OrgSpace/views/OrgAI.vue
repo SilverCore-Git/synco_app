@@ -1,7 +1,7 @@
 <template>
   <div class="h-full flex flex-col w-full relative">
     <AgentConversation :org-id="orgId" variant="page" :initial-prompt="pendingPrompt">
-      <template #header="{ isRuntime, busy, statusText, statusFailed, statusError, totalTokens }">
+      <template #header="{ isRuntime, busy, statusText, statusFailed, statusError, totalTokens, exportJson }">
         <div class="min-h-14 pl-5 px-3 flex items-center justify-between border-b border-(--border-color) bg-(--bg2) z-10 shrink-0">
           <div class="flex items-center gap-3">
             <MobileBackBtn />
@@ -24,6 +24,16 @@
             >
               {{ formatTokenCount(totalTokens) }} tokens
             </span>
+            <!-- Mode développeur (Apparence) : la conversation en JSON, appels d'outils compris. -->
+            <button
+              v-if="exportJson"
+              type="button"
+              class="text-[11px] font-semibold text-(--text2) hover:text-(--text) bg-(--text)/5 hover:bg-(--text)/10 px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-colors"
+              title="Exporter la conversation en JSON (mode développeur)"
+              @click="exportJson()"
+            >
+              <i class="bi bi-filetype-json"></i> Exporter en JSON
+            </button>
             <button
               v-if="activeSessionId && !isLittleScreen"
               type="button"

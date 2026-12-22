@@ -9,6 +9,7 @@
       :statusError="runtime.error.value"
       :totalTokens="cumulativeUsage.totalTokens"
       :active="active"
+      :exportJson="devExport"
     />
 
     <!-- Surface inactive : la même conversation est déjà ouverte ailleurs (une seule surface décide, L23). -->
@@ -283,8 +284,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { localLLM } from '@/services/LocalLLMService';
 import {
   aiService, aiIsLocal, aiIsClientDriven, aiSessionNotEncrypted, aiPrefsReady, aiSessionMessages, syncConversation, activeSyncTarget, fetchSessions,
-  activeSessionId, clientAgentTurn, resumeClientAgent, activeSessionIsRuntime, loadSession, convertStoredMessagesToChatMessages,
+  activeSessionId, clientAgentTurn, resumeClientAgent, activeSessionIsRuntime, loadSession, convertStoredMessagesToChatMessages, chatSessions,
 } from '@/services/AIService';
+import useSettingsItem from '@/composables/useSettingsItem';
+import { downloadConversationExport } from '@/services/agentConversation/exportConversation';
 import ThreadTextarea from '@/views/OrgSpace/components/common/ThreadTextarea.vue';
 import ThreadMessage from '@/views/OrgSpace/components/common/ThreadMessage.vue';
 import AgentTurn from '@/views/OrgSpace/components/ai/AgentTurn.vue';
@@ -1073,9 +1076,31 @@ onMounted(async () => {
   if (active.value) autoFocus(chatInputRef.value?.textarea);
 });
 
+// Mode développeur (Apparence) : export JSON de la conversation ouverte, appels d'outils compris (débogage).
+const { Item: devMode } = useSettingsItem('devMode', false);
+const exportConversation = async () => {
+  const sessionId = activeSessionId.value;
+  try {
+    await downloadConversationExport({
+      orgId: props.orgId,
+      sessionId,
+      title: (chatSessions.value.find((s: { id: string }) => s.id === sessionId)?.title as string | undefined) ?? null,
+      regime: isRuntime.value ? 'runtime' : 'device',
+      runtime: isRuntime.value ? { status: runtime.status.value, error: runtime.error.value } : null,
+      messages: messages.value,
+    });
+  } catch (e) {
+    console.error("Export de la conversation impossible", e);
+    toast.show("Impossible d'exporter la conversation.", 'error', 6000);
+  }
+};
+const devExport = computed(() => (devMode.value && activeSessionId.value && messages.value.length > 0 ? exportConversation : null));
+
 defineExpose({
   /** Texte en cours d'écriture (« Ouvrir la page complète » le transmet). */
   draftText: () => inputMsg.value.trim(),
+  /** Export JSON (mode développeur) ; `null` hors mode développeur ou sans conversation ouverte. */
+  exportJson: devExport,
 });
 </script>
 
