@@ -34,13 +34,14 @@
             <span class="shrink-0 text-sm tabular-nums text-(--text)" aria-live="off">
                 {{ formatVoiceDuration(elapsed) }}<span class="text-(--text2)"> / {{ maxLabel }}</span>
             </span>
-            <div class="flex-1 min-w-0 flex items-center justify-end gap-[2px] h-7 overflow-hidden" aria-hidden="true">
+            <!-- Piste sur toute la largeur : les niveaux les plus récents à droite, des points en attente à gauche. -->
+            <div ref="trackEl" class="flex-1 min-w-0 flex items-center justify-end gap-[2px] h-7 overflow-hidden" aria-hidden="true">
                 <span
-                    v-for="(level, i) in liveLevels"
+                    v-for="(level, i) in visibleLevels"
                     :key="i"
                     class="w-[3px] shrink-0 rounded-full"
-                    :class="phase === 'recording' ? 'bg-(--primary)' : 'bg-(--text)/25'"
-                    :style="{ height: `${Math.max(12, level * 100)}%` }"
+                    :class="level === null ? 'bg-(--text)/15' : phase === 'recording' ? 'bg-(--primary)' : 'bg-(--text)/25'"
+                    :style="{ height: `${level === null ? 12 : Math.max(12, level * 100)}%` }"
                 />
             </div>
             <button
@@ -110,7 +111,7 @@
 // micro dès son affichage ; Entrée arrête puis envoie, Échap arrête puis supprime. Le parent reçoit un `File` prêt à
 // partir comme pièce jointe (createVoiceFile), ou `cancel`.
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useToast } from '@/composables/useToast';
 import { getVoicePrefs } from '@/assets/utils/voicePrefs';
 import { VOICE_MAX_DURATION_MS, formatVoiceDuration } from '@/services/voice/voiceFormat';
@@ -127,12 +128,17 @@ const emit = defineEmits<{
 
 type Phase = 'starting' | 'recording' | 'paused' | 'review' | 'sending';
 
-const LIVE_BARS = 48;
+/** Pas d'une barre de la piste : 3 px de barre et 2 px d'espace. */
+const BAR_PITCH = 5;
+/** Niveaux gardés pour la piste (au-delà de ce qu'un écran large affiche). */
+const LIVE_HISTORY = 600;
 const toast = useToast();
 const maxLabel = formatVoiceDuration(VOICE_MAX_DURATION_MS);
 
 const rootEl = ref<HTMLElement | null>(null);
 const audioEl = ref<HTMLAudioElement | null>(null);
+const trackEl = ref<HTMLElement | null>(null);
+const barCount = ref(48);
 const phase = ref<Phase>('starting');
 const elapsed = ref(0);
 const liveLevels = ref<number[]>([]);
@@ -146,6 +152,23 @@ let clock: ReturnType<typeof setInterval> | null = null;
 let frame = 0;
 let disposed = false;
 
+// Autant de barres que la piste en contient ; tant que l'enregistrement est court, des points (null) complètent à gauche.
+const visibleLevels = computed<(number | null)[]>(() => {
+    const shown = liveLevels.value.slice(-barCount.value);
+    return [...new Array<null>(Math.max(0, barCount.value - shown.length)).fill(null), ...shown];
+});
+
+let trackObserver: ResizeObserver | null = null;
+watch(trackEl, (el) => {
+    trackObserver?.disconnect();
+    trackObserver = null;
+    if (!el) return;
+    const measure = () => { barCount.value = Math.max(8, Math.floor((el.clientWidth + 2) / BAR_PITCH)); };
+    measure();
+    trackObserver = new ResizeObserver(measure);
+    trackObserver.observe(el);
+});
+
 const playProgress = computed(() => {
     const total = (recorded.value?.durationMs ?? 0) / 1000;
     return total > 0 ? Math.min(1, playPosition.value / total) : 0;
@@ -154,7 +177,7 @@ const playProgress = computed(() => {
 const start = async () => {
     recorder = new VoiceRecorder(props.engine, {
         onLevel: (level) => {
-            const next = liveLevels.value.length >= LIVE_BARS ? liveLevels.value.slice(1) : liveLevels.value.slice();
+            const next = liveLevels.value.length >= LIVE_HISTORY ? liveLevels.value.slice(1) : liveLevels.value.slice();
             next.push(level);
             liveLevels.value = next;
         },
@@ -285,6 +308,7 @@ onMounted(start);
 
 onBeforeUnmount(() => {
     disposed = true;
+    trackObserver?.disconnect();
     stopClock();
     cancelAnimationFrame(frame);
     if (recorder && recorder.state !== 'finished') recorder.cancel();
