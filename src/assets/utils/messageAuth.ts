@@ -5,6 +5,8 @@ import {
     dmAadV3, dmSignedV3, formatD3Nonce, formatM3Iv, isD3Nonce, isM3Iv, isRt1Author, parseD3Nonce, parseM3Iv, rt1DelegationOf, threadAadV3,
     threadSignedV3, verifyTextDeclaration, type DeclarationSignerTrust, type ParsedM3, type TextUnverifiedReason,
 } from './agentMessage';
+import { d4Aad, d4Signed, isD4Nonce, isM4Iv, m4Aad, m4Signed, parseD4, parseM4 } from './msgV5';
+import { verifyV5Message } from './msgV5Reader';
 
 /**
  * Messages de salon authentifiés, format v2 (audit FC7 §1-2).
@@ -45,8 +47,8 @@ function parseRev(raw: string | undefined): number {
 
 const revSuffix = (rev: number) => (rev > 0 ? `|rev:${rev}` : '');
 
-/** Format authentifié : `m2` (humain) ou `m3` (écrit par l'agent, 12 §4.3). */
-export const isAuthenticatedIv = (ivField: string | null | undefined): boolean => !!ivField && (ivField.startsWith(V2_PREFIX) || isM3Iv(ivField));
+/** Format authentifié : `m2` (humain), `m3` (écrit par l'agent, 12 §4.3) ou `m4` (E2EE v5, D27). */
+export const isAuthenticatedIv = (ivField: string | null | undefined): boolean => !!ivField && (ivField.startsWith(V2_PREFIX) || isM3Iv(ivField) || isM4Iv(ivField));
 
 export function parseAuthenticatedIv(ivField: string): ParsedIv {
     const parts = ivField.slice(V2_PREFIX.length).split('.');
@@ -74,6 +76,8 @@ export interface MessageContext {
     senderId: string;
     /** Lecture d'un `m3` `rt1:` (12 §10.7) : org du salon et identité du message, pour la déclaration du texte. */
     reader?: ThreadReaderContext;
+    /** Date du message (serveur) : un `m4` signé par une clé révoquée n'est valide qu'avant sa révocation (D28). */
+    createdAt?: string | number | Date;
 }
 
 /**
@@ -112,10 +116,15 @@ const safeM3 = (ivField: string): ParsedM3 | null => {
     try { return parseM3Iv(ivField); } catch { return null; }
 };
 
+const safeM4 = (ivField: string) => {
+    try { return parseM4(ivField); } catch { return null; }
+};
+
 /** Identifiant de message à reprendre pour une édition ; undefined si le message est ancien. */
 export const clientMsgIdOf = (ivField: string | null | undefined): string | undefined => {
     if (!ivField) return undefined;
     if (isM3Iv(ivField)) return safeM3(ivField)?.clientMsgId;
+    if (isM4Iv(ivField)) return safeM4(ivField)?.clientMsgId;
     return ivField.startsWith(V2_PREFIX) ? parseAuthenticatedIv(ivField).clientMsgId : undefined;
 };
 
@@ -123,6 +132,7 @@ export const clientMsgIdOf = (ivField: string | null | undefined): string | unde
 export const revisionOf = (ivField: string | null | undefined): number => {
     if (!ivField) return 0;
     if (isM3Iv(ivField)) return safeM3(ivField)?.rev ?? 0;
+    if (isM4Iv(ivField)) return safeM4(ivField)?.rev ?? 0;
     return ivField.startsWith(V2_PREFIX) ? parseAuthenticatedIv(ivField).rev : 0;
 };
 
@@ -175,6 +185,7 @@ export async function decryptThreadMessageV2(
     replayed = false
 ): Promise<{ text: string; auth: MessageAuthState; agent?: AgentMark }> {
     if (isM3Iv(ivField)) return decryptThreadMessageV3(ciphertextB64, ivField, threadKey, ctx, replayed);
+    if (isM4Iv(ivField)) return decryptThreadMessageV4(ciphertextB64, ivField, threadKey, ctx, replayed);
     const parsed = parseAuthenticatedIv(ivField);
     const plain = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: fromB64(parsed.iv), additionalData: aad(ctx.threadId, ctx.senderId, parsed.clientMsgId, parsed.rev) },
@@ -184,6 +195,30 @@ export async function decryptThreadMessageV2(
     let auth = replayed ? 'invalid' : await verifySignature(parsed, ctx, ciphertextB64);
     // Version plus ancienne que la dernière éditée déjà vue : retour en arrière imposé par le serveur.
     if (auth !== 'invalid' && !await noteMessageRevision(`thread|${ctx.threadId}|${ctx.senderId}|${parsed.clientMsgId}`, parsed.rev)) auth = 'invalid';
+    return { text: new TextDecoder().decode(plain), auth };
+}
+
+/**
+ * `m4` (E2EE v5, D27) : chiffré avec la clé du salon, AAD liée au `mkid`, signé par la clé de messages
+ * ML-DSA-44 de l'appareil, certifiée par l'identité ML-DSA-87 de l'expéditeur (msgV5Reader).
+ */
+async function decryptThreadMessageV4(
+    ciphertextB64: string,
+    ivField: string,
+    threadKey: CryptoKey,
+    ctx: MessageContext,
+    replayed: boolean
+): Promise<{ text: string; auth: MessageAuthState }> {
+    const p = parseM4(ivField);
+    const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: fromB64(p.iv), additionalData: m4Aad(ctx.threadId, ctx.senderId, p.clientMsgId, p.mkid, p.rev) as BufferSource },
+        threadKey,
+        fromB64(ciphertextB64)
+    );
+    let auth: MessageAuthState = replayed
+        ? 'invalid'
+        : await verifyV5Message(ctx.senderId, p.mkid, p.signature, m4Signed(ctx.threadId, ctx.senderId, p.clientMsgId, p.mkid, p.iv, ciphertextB64, p.rev), ctx.createdAt);
+    if (auth !== 'invalid' && !await noteMessageRevision(`thread|${ctx.threadId}|${ctx.senderId}|${p.clientMsgId}`, p.rev)) auth = 'invalid';
     return { text: new TextDecoder().decode(plain), auth };
 }
 
@@ -220,12 +255,23 @@ export function findReplayedMessages(msgs: Array<{ id: string; threadId: string;
 
 const DM_V2_PREFIX = 'd2.';
 
-export interface DmContext { senderId: string; recipientId: string }
+export interface DmContext {
+    senderId: string;
+    recipientId: string;
+    /** Date du MP (serveur), pour la règle de révocation d'un `d4` (D28). */
+    createdAt?: string | number | Date;
+}
+
+/** Clé de conversation de version k d'un MP `d4` (dmCrypto.getDMConversationKeyAt, injectable pour les tests). */
+export type DmKeyAt = (version: number) => Promise<CryptoKey>;
 
 /** Contexte du scellé de la clé par message d'un MP `d2`/`d3` (D30) : même valeur pour les deux copies. */
 export const dmMessageSeal = (ctx: DmContext): SealParams => ({ ctx: `msg:${ctx.senderId}:${ctx.recipientId}`, version: 0 });
 
-export const isAuthenticatedDmNonce = (nonce: string | null | undefined): boolean => !!nonce && (nonce.startsWith(DM_V2_PREFIX) || isD3Nonce(nonce));
+export const isAuthenticatedDmNonce = (nonce: string | null | undefined): boolean => !!nonce && (nonce.startsWith(DM_V2_PREFIX) || isD3Nonce(nonce) || isD4Nonce(nonce));
+
+/** MP v5 (`d4`) : chiffré avec la clé de conversation, sans clé AES par message (encryptedAesKey absent). */
+export const isConversationKeyDm = (nonce: string | null | undefined): boolean => isD4Nonce(nonce);
 
 function parseDmNonce(nonce: string): ParsedIv {
     const parts = nonce.slice(DM_V2_PREFIX.length).split('.');
@@ -237,15 +283,21 @@ const safeD3 = (nonce: string) => {
     try { return parseD3Nonce(nonce); } catch { return null; }
 };
 
+const safeD4 = (nonce: string) => {
+    try { return parseD4(nonce); } catch { return null; }
+};
+
 export const dmClientMsgIdOf = (nonce: string | null | undefined): string | undefined => {
     if (!nonce) return undefined;
     if (isD3Nonce(nonce)) return safeD3(nonce)?.clientMsgId;
+    if (isD4Nonce(nonce)) return safeD4(nonce)?.clientMsgId;
     return nonce.startsWith(DM_V2_PREFIX) ? parseDmNonce(nonce).clientMsgId : undefined;
 };
 
 export const dmRevisionOf = (nonce: string | null | undefined): number => {
     if (!nonce) return 0;
     if (isD3Nonce(nonce)) return safeD3(nonce)?.rev ?? 0;
+    if (isD4Nonce(nonce)) return safeD4(nonce)?.rev ?? 0;
     return nonce.startsWith(DM_V2_PREFIX) ? parseDmNonce(nonce).rev : 0;
 };
 
@@ -290,15 +342,22 @@ async function verifyDmSignature(
 /**
  * Déchiffre un DM v2 avec `aesKeyForMe` (la clé AES emballée pour moi : `encryptedAesKey` si je suis
  * le destinataire, `selfEncryptedAesKey` si j'en suis l'expéditeur). Lève si le chiffré a été
- * réattribué ou déplacé. `replayed` : cf. findReplayedDms.
+ * réattribué ou déplacé. `replayed` : cf. findReplayedDms. Un `d4` (v5) se déchiffre avec la clé de
+ * conversation de sa version, obtenue par `dmKeyAt` (`aesKeyForMe` est alors ignoré).
  */
 export async function decryptDmV2(
     msg: { content: string; nonce: string; encryptedAesKey: string | null | undefined; selfEncryptedAesKey: string | null | undefined },
-    aesKeyForMe: string,
+    aesKeyForMe: string | null | undefined,
     myPrivateKey: CryptoKey | null,
     ctx: DmContext,
-    replayed = false
+    replayed = false,
+    dmKeyAt?: DmKeyAt
 ): Promise<{ text: string; auth: MessageAuthState; agent?: AgentMark }> {
+    if (isD4Nonce(msg.nonce)) {
+        if (!dmKeyAt) throw new MessageAuthError('DM conversation key unavailable');
+        return decryptDmV4(msg, ctx, dmKeyAt, replayed);
+    }
+    if (!aesKeyForMe) throw new MessageAuthError('DM message key missing');
     if (isD3Nonce(msg.nonce)) return decryptDmV3(msg, aesKeyForMe, myPrivateKey, ctx, replayed);
     const parsed = parseDmNonce(msg.nonce);
     const text = await decryptFromPeer(msg.content, aesKeyForMe, parsed.iv, myPrivateKey, dmMessageSeal(ctx), dmAad(ctx, parsed.clientMsgId, parsed.rev));
@@ -307,6 +366,30 @@ export async function decryptDmV2(
         : await verifyDmSignature(parsed, ctx, msg.content, msg.encryptedAesKey ?? '', msg.selfEncryptedAesKey ?? '');
     if (auth !== 'invalid' && !await noteMessageRevision(`dm|${ctx.senderId}|${ctx.recipientId}|${parsed.clientMsgId}`, parsed.rev)) auth = 'invalid';
     return { text, auth };
+}
+
+/**
+ * `d4` (E2EE v5, D27) : chiffré avec la clé de conversation de version k, AAD liée à (expéditeur,
+ * destinataire, identifiant, k, mkid), signé par la clé de messages certifiée de l'expéditeur.
+ */
+async function decryptDmV4(
+    msg: { content: string; nonce: string },
+    ctx: DmContext,
+    dmKeyAt: DmKeyAt,
+    replayed: boolean
+): Promise<{ text: string; auth: MessageAuthState }> {
+    const p = parseD4(msg.nonce);
+    const key = await dmKeyAt(p.k);
+    const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: fromB64(p.iv), additionalData: d4Aad(ctx.senderId, ctx.recipientId, p.clientMsgId, p.k, p.mkid, p.rev) as BufferSource },
+        key,
+        fromB64(msg.content)
+    );
+    let auth: MessageAuthState = replayed
+        ? 'invalid'
+        : await verifyV5Message(ctx.senderId, p.mkid, p.signature, d4Signed(ctx.senderId, ctx.recipientId, p.clientMsgId, p.k, p.mkid, p.iv, msg.content, p.rev), ctx.createdAt);
+    if (auth !== 'invalid' && !await noteMessageRevision(`dm|${ctx.senderId}|${ctx.recipientId}|${p.clientMsgId}`, p.rev)) auth = 'invalid';
+    return { text: new TextDecoder().decode(plain), auth };
 }
 
 /** Ids des DM qui rejouent l'identifiant d'un DM plus ancien de la liste (le plus ancien reste valide). */

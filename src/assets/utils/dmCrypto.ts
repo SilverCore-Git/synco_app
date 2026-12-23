@@ -12,6 +12,9 @@ const dmKeyCache = new Map<string, CryptoKey>();
 const dmKeyVersionCache = new Map<string, number>();
 // Appels en cours, cf. workspaceKeyInflight dans workspaceCrypto.ts.
 const dmKeyInflight = new Map<string, Promise<{ key: CryptoKey, version: number }>>();
+// Clés par version (`peerId|version`), pour les MP `d4` chiffrés avec une version antérieure.
+const dmKeyByVersion = new Map<string, CryptoKey>();
+const dmKeyAtInflight = new Map<string, Promise<CryptoKey>>();
 
 // Cf. workspaceCrypto.ts : restait utilisable après un verrouillage manuel
 // de l'E2EE avant ce registre (audit FC10).
@@ -19,6 +22,8 @@ registerKeyCache(() => {
     dmKeyCache.clear();
     dmKeyVersionCache.clear();
     dmKeyInflight.clear();
+    dmKeyByVersion.clear();
+    dmKeyAtInflight.clear();
 });
 
 /**
@@ -38,17 +43,44 @@ export function getDMConversationKey(peerId: string): Promise<{ key: CryptoKey, 
     return promise;
 }
 
-async function fetchDMConversationKey(peerId: string, response?: Response): Promise<{ key: CryptoKey, version: number } | null> {
-    const res = response ?? await sfetch(`/api/dm/${peerId}/key`, { method: 'GET' });
+async function fetchDMConversationKey(peerId: string, response?: Response, wanted?: number): Promise<{ key: CryptoKey, version: number } | null> {
+    const res = response ?? await sfetch(`/api/dm/${peerId}/key${wanted === undefined ? '' : `?version=${wanted}`}`, { method: 'GET' });
     if (!res.ok) return null;
     const data = await res.json();
+    if (wanted !== undefined && data.version !== wanted) throw new Error('DM key version mismatch');
     const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: dmSealContext(user.value?.id ?? '', peerId), version: data.version });
     // audit FC4 §2 : contexte signé par le créateur (`dm:<son pair>`), qui est `dm:<moi>` quand le pair l'a créée.
     await verifyKeyEnvelopeIfPresent(decryptedKey, dmEnvelopeContext(data.creatorId, peerId, user.value?.id ?? ""), data.version, data);
     await pinOrCheckKey(decryptedKey, `dm:${peerId}`, data.version); // audit FC4 §1
-    dmKeyCache.set(peerId, decryptedKey);
-    dmKeyVersionCache.set(peerId, data.version);
+    dmKeyByVersion.set(`${peerId}|${data.version}`, decryptedKey);
+    if (wanted === undefined) {
+        dmKeyCache.set(peerId, decryptedKey);
+        dmKeyVersionCache.set(peerId, data.version);
+    }
     return { key: decryptedKey, version: data.version };
+}
+
+/**
+ * Clé de conversation de version `version` (E2EE v5, D27 : un MP `d4` cite la version k avec
+ * laquelle il est chiffré, qui n'est plus forcément la dernière après une rotation). Mêmes
+ * contrôles que la clé courante : scellé lié à (contexte, version), enveloppe FC4, épinglage.
+ */
+export function getDMConversationKeyAt(peerId: string, version: number): Promise<CryptoKey> {
+    if (!Number.isSafeInteger(version) || version < 1) return Promise.reject(new Error('Invalid DM key version'));
+    const cached = dmKeyByVersion.get(`${peerId}|${version}`);
+    if (cached) return Promise.resolve(cached);
+    if (dmKeyVersionCache.get(peerId) === version) return Promise.resolve(dmKeyCache.get(peerId)!);
+    const id = `${peerId}|${version}`;
+    const inflight = dmKeyAtInflight.get(id);
+    if (inflight) return inflight;
+    const promise = (async () => {
+        if (!privateKey.value) throw new Error('Private key not loaded');
+        const r = await fetchDMConversationKey(peerId, undefined, version);
+        if (!r) throw new Error(`DM key version ${version} not found`);
+        return r.key;
+    })().finally(() => dmKeyAtInflight.delete(id));
+    dmKeyAtInflight.set(id, promise);
+    return promise;
 }
 
 async function resolveDMConversationKey(peerId: string): Promise<{ key: CryptoKey, version: number }> {
@@ -123,3 +155,7 @@ async function resolveDMConversationKey(peerId: string): Promise<{ key: CryptoKe
         throw e;
     }
 }
+
+/** Résolveur de clé par version pour un MP `d4` entre `senderId` et `recipientId` : la conversation avec l'autre participant. */
+export const dmKeyAtFor = (senderId: string, recipientId: string) =>
+    (version: number): Promise<CryptoKey> => getDMConversationKeyAt(senderId === user.value?.id ? recipientId : senderId, version);

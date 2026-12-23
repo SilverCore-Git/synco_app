@@ -14,7 +14,8 @@ import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
 import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { clientMsgIdOf, decryptDmV2, dmMessageSeal, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
+import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
+import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
@@ -335,8 +336,8 @@ export async function readDm(args: { orgId: string; peerId: string; before?: str
         let content = '[message illisible]';
         let agentMark: AgentMark | undefined;
         try {
-            if (aesKey && isAuthenticatedDmNonce(m.nonce)) {
-                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId });
+            if ((aesKey || isConversationKeyDm(m.nonce)) && isAuthenticatedDmNonce(m.nonce)) {
+                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId, createdAt: m.createdAt }, false, dmKeyAtFor(m.senderId, m.recipientId));
                 content = r.auth === 'invalid' ? '[expéditeur non vérifié]' : r.text;
                 agentMark = r.auth === 'invalid' ? undefined : r.agent;
             } else if (aesKey) {

@@ -393,7 +393,8 @@ import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
-import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } from '@/assets/utils/messageAuth';
+import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDmV2 } from '@/assets/utils/messageAuth';
+import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import Popup from '@/components/Popup.vue';
@@ -708,7 +709,8 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
             : msg.encryptedAesKey;
 
         // Only attempt decryption if message is marked as E2EE and has the required keys
-        if (!msg.isE2EE || !keyToUse || !msg.nonce) {
+        // (un MP v5 `d4` n'a pas de clé par message : il se lit avec la clé de conversation).
+        if (!msg.isE2EE || !msg.nonce || (!keyToUse && !isConversationKeyDm(msg.nonce))) {
             // Contenu en clair (ou drapeau isE2EE posé à faux par le serveur) :
             // affiché avec un marqueur explicite, jamais comme un message
             // chiffré authentique (audit FC7).
@@ -725,7 +727,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
                 // Les citations (replyMessage) n'embarquent pas recipientId : c'est l'autre participant.
                 const recipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
                 if (!recipientId) throw new Error('DM recipient unknown');
-                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId }, replayed);
+                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId, createdAt: msg.createdAt }, replayed, dmKeyAtFor(msg.senderId, recipientId));
                 if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
                 setCachedPlaintext(msg.id, msg.nonce, text, auth === 'legacy' ? undefined : auth);
                 return { ...msg, content: text, authState: auth };
@@ -734,6 +736,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
             // DM sans préfixe : contexte de scellé par expéditeur et destinataire (D30), comme d2/d3.
             const legacyRecipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
             if (!legacyRecipientId) throw new Error('DM recipient unknown');
+            if (!keyToUse) throw new Error('DM message key missing');
             const clearText = await decryptFromPeer(msg.content, keyToUse, msg.nonce, privateKey.value, dmMessageSeal({ senderId: msg.senderId, recipientId: legacyRecipientId }));
             setCachedPlaintext(msg.id, msg.nonce, clearText);
             return { ...msg, content: clearText, authState: 'legacy' };

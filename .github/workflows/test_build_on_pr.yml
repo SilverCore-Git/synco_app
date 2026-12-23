@@ -26,7 +26,7 @@ jobs:
       - name: Tests E2EE v5 (vecteurs NIST ACVP, pq1, ML-DSA, Worker de clé)
         run: |
           node scripts/fetch-acvp.mjs
-          bun test pqKem pqSig pqAcvp pqCross e2eeVersion kemKey msgV5 msgCross crypto.seal threadKeySealing
+          bun test pqKem pqSig pqAcvp pqCross e2eeVersion kemKey msgV5 msgCross crypto.seal threadKeySealing identitySig messageAuth.v5
 
       - name: Vérification du Build
         env:

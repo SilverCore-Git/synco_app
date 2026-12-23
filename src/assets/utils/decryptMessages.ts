@@ -65,7 +65,7 @@ const decryptContent = async (
         // Message de l'agent (m3, 12 §4.3) : la déclaration du texte se contrôle contre l'org du salon ouvert.
         const orgId = openedOrg.value?.id;
         const reader = orgId ? { orgId, messageId: msg.id, replyToId: msg.replyToId ?? null } : undefined;
-        const { text, auth, agent } = await decryptThreadMessageV2(msg.content, vectorInit, key, { threadId: msg.threadId, senderId: msg.senderId, reader }, replayed);
+        const { text, auth, agent } = await decryptThreadMessageV2(msg.content, vectorInit, key, { threadId: msg.threadId, senderId: msg.senderId, reader, createdAt: msg.createdAt }, replayed);
         if (auth === 'invalid') return { text: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
         return agent ? { text, authState: auth, agentMark: agent } : { text, authState: auth };
     }
@@ -73,13 +73,14 @@ const decryptContent = async (
 };
 
 /**
- * Vecteur du message : `iv`, ou à défaut `nonce` (ancien format). Le format `m3` ne se lit QUE dans `iv` : un `m3.` dans
- * `nonce` (champ libre de l'expéditeur) n'est jamais interprété (il lèverait au déchiffrement, comme tout nonce invalide).
+ * Vecteur du message : `iv`, ou à défaut `nonce` (ancien format). Les formats `m3` et `m4` ne se lisent QUE dans `iv` : un
+ * `m3.` / `m4.` dans `nonce` (champ libre de l'expéditeur) n'est jamais interprété (il lèverait au déchiffrement, comme
+ * tout nonce invalide).
  */
 const vectorInitOf = (msg: Message): string => {
     if (msg.iv && msg.iv.trim() !== "") return msg.iv;
     const nonce = msg.nonce ?? "";
-    return nonce.startsWith("m3.") ? "" : nonce;
+    return nonce.startsWith("m3.") || nonce.startsWith("m4.") ? "" : nonce;
 };
 
 const decryptSingleMessage = async (msg: Message | null | undefined, key: CryptoKey, replayed = false): Promise<Message | null> => {

@@ -138,7 +138,7 @@ export function verifyMessageSignature(messageKey: string | object, signatureB64
 
 export interface ParsedM4 { iv: string; clientMsgId: string; mkid: string; signature: string; rev: number }
 
-export const isM4Iv = (v: string | null | undefined): v is string => typeof v === 'string' && v.startsWith(M4_PREFIX);
+export const isM4Iv = (v: string | null | undefined): boolean => typeof v === 'string' && v.startsWith(M4_PREFIX);
 
 export function formatM4(p: ParsedM4): string {
     return M4_PREFIX + [ivField(p.iv), clientMsgId(p.clientMsgId), mkidField(p.mkid), sigField(p.signature), String(uint('rev', p.rev))].join('.');
@@ -162,7 +162,7 @@ export const m4Signed = (threadId: string, senderId: string, cid: string, mkid: 
 
 export interface ParsedD4 extends ParsedM4 { k: number }
 
-export const isD4Nonce = (v: string | null | undefined): v is string => typeof v === 'string' && v.startsWith(D4_PREFIX);
+export const isD4Nonce = (v: string | null | undefined): boolean => typeof v === 'string' && v.startsWith(D4_PREFIX);
 
 export function formatD4(p: ParsedD4): string {
     return D4_PREFIX + [ivField(p.iv), clientMsgId(p.clientMsgId), String(uint('k', p.k)), mkidField(p.mkid), sigField(p.signature), String(uint('rev', p.rev))].join('.');
