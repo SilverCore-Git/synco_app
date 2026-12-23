@@ -2,7 +2,7 @@
 
     <div
         ref="rootEl"
-        class="flex items-center gap-[2px] h-7 min-w-0 select-none"
+        class="flex items-center justify-between gap-px h-7 min-w-0 overflow-hidden select-none"
         :class="seekable ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary) rounded-sm' : ''"
         :role="seekable ? 'slider' : undefined"
         :tabindex="seekable ? 0 : undefined"
@@ -17,7 +17,7 @@
         <span
             v-for="(peak, i) in peaks"
             :key="i"
-            class="flex-1 max-w-[3px] min-w-[2px] rounded-full transition-colors duration-100"
+            class="flex-1 max-w-[3px] min-w-px rounded-full transition-colors duration-100"
             :class="(i + 0.5) / peaks.length <= progress ? 'bg-(--primary)' : 'bg-(--text)/25'"
             :style="{ height: `${Math.max(12, (peak / 255) * 100)}%` }"
         />

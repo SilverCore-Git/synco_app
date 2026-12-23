@@ -130,6 +130,10 @@ export class VoiceRecorder {
 
     async start(deviceId?: string): Promise<void> {
         if (this.state !== 'idle') throw new Error('Enregistrement déjà démarré');
+        // Contexte audio créé AVANT la demande d'accès au micro, tant que le clic de l'utilisateur compte encore : un
+        // navigateur ne démarre un AudioContext qu'à la suite d'un geste, et la fenêtre d'autorisation peut durer.
+        this.ctx = new AudioContext();
+        void this.ctx.resume().catch(() => {});
         try {
             this.stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
@@ -141,12 +145,14 @@ export class VoiceRecorder {
                 },
             });
         } catch (e) {
+            this.release();
             throw mapMediaError(e);
         }
 
         try {
-            this.ctx = new AudioContext();
-            if (this.ctx.state === 'suspended') await this.ctx.resume();
+            if (!(await ensureRunning(this.ctx))) {
+                throw new VoiceRecorderError('failed', "Le navigateur n'a pas démarré l'audio. Cliquez de nouveau sur le micro.");
+            }
             const source = this.ctx.createMediaStreamSource(this.stream);
             this.analyser = this.ctx.createAnalyser();
             this.analyser.fftSize = 1024;
@@ -225,6 +231,13 @@ export class VoiceRecorder {
         this.analyser = null;
         this.session = null;
     }
+}
+
+/** Attend que le contexte audio tourne, une seconde au plus (jamais d'attente sans fin d'un geste qui ne viendra pas). */
+async function ensureRunning(ctx: AudioContext): Promise<boolean> {
+    if (ctx.state === 'running') return true;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+    return (ctx.state as AudioContextState) === 'running';
 }
 
 function startMediaRecorder(stream: MediaStream, mimeType: string): EngineSession {
