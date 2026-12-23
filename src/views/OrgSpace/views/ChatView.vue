@@ -209,7 +209,7 @@
 
                         </div>
 
-                        <span class="text-xs truncate max-w-50">{{ file.name }}</span>
+                        <span class="text-xs truncate max-w-50">{{ selectedFileLabel(file) }}</span>
                         <span v-if="fileSendProgress !== null" class="text-[10px] tabular-nums text-(--text2) shrink-0 w-8 text-right">
                             <i v-if="(fileProgress[index] ?? 0) >= 100" class="bi bi-check-lg text-(--primary)" />
                             <template v-else>{{ fileProgress[index] ?? 0 }}%</template>
@@ -260,6 +260,7 @@
                     />
 
                     <ComposerPlusMenu
+                        v-if="!voiceActive"
                         polls
                         @upload="triggerFileSearch"
                         @poll="openPollDialog"
@@ -275,9 +276,12 @@
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
                         :placeholder="'Message @' + $p(recipient.name)"
+                        :voice="fileSendProgress === null"
+                        v-model:voice-active="voiceActive"
+                        @send-voice="sendVoice"
                     />
 
-                    <div class="flex gap-3 ml-3">
+                    <div v-if="!voiceActive" class="flex gap-3 ml-3">
                         <button
                             @click="showEmojiPicker = !showEmojiPicker"
                             class="text-(--text2) hover:text-(--primary) transition-colors"
@@ -401,6 +405,8 @@ import TypingIndicator from '@/components/common/TypingIndicator.vue';
 import useFooterInset from '@/composables/useFooterInset';
 import useWindowFileDrop from '@/composables/useWindowFileDrop';
 import { uploadFiles } from '@/assets/uploadFile';
+import { VOICE_MESSAGE_TEXT } from '@/services/voice/voiceFormat';
+import { VOICE_TRANSFER_LABEL, voiceUploadOptions } from '@/services/voice/voiceNotes';
 import useResponse from '@/composables/useResponse';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
@@ -674,6 +680,8 @@ const removeFile = (index: number) => {
 // chips render raw File objects (name/type) before upload, so adapt here
 // rather than changing the shared util every other caller relies on.
 const getSelectedFileInfo = (file: File) => getFileInfo({ originalName: file.name, mimeType: file.type });
+// Un vocal porte un nom aléatoire (spéc synco_messages_vocaux §4) : on montre « Message vocal » pendant son envoi.
+const selectedFileLabel = (file: File) => voiceUploadOptions(file) ? VOICE_TRANSFER_LABEL : file.name;
 
 // Les deux seuls utilisateurs d'un DM sont moi et le destinataire, tous deux
 // déjà chargés côté client : l'historique allégé du serveur (dmHistorySelect,
@@ -1251,6 +1259,25 @@ const sendMessage = async () => {
 
     await emitDM(tempId, payload, uploadedFiles);
 
+};
+
+// ── Message vocal ───────────────────────────────────────────────────────
+
+const voiceActive = ref(false);
+
+// Le vocal part comme un MP ordinaire : le texte réservé (chiffré comme tout texte) et le fichier comme seule pièce
+// jointe. Le micro n'est proposé que si le champ est vide et sans pièce jointe : rien d'autre n'est envoyé avec.
+const sendVoice = async (file: File) => {
+    if (fileSendProgress.value !== null) return;
+    selectedFiles.value = [file];
+    newMessage.value = VOICE_MESSAGE_TEXT;
+    await sendMessage();
+    // Envoi refusé avant le départ (clé changée, chiffrement verrouillé) : on ne laisse ni le texte réservé dans le
+    // champ, ni le fichier en attente.
+    if (newMessage.value === VOICE_MESSAGE_TEXT) {
+        newMessage.value = '';
+        selectedFiles.value = [];
+    }
 };
 
 // ── Sondage (« + » › Créer un sondage) ──────────────────────────────────

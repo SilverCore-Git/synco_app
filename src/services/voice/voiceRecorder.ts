@@ -36,8 +36,11 @@ export interface RecordedVoice {
 export type VoiceRecorderErrorCode = 'unsupported' | 'permission' | 'no-device' | 'failed';
 
 export class VoiceRecorderError extends Error {
-    constructor(public readonly code: VoiceRecorderErrorCode, message: string) {
+    readonly code: VoiceRecorderErrorCode;
+
+    constructor(code: VoiceRecorderErrorCode, message: string) {
         super(message);
+        this.code = code;
         this.name = 'VoiceRecorderError';
     }
 }
@@ -112,7 +115,13 @@ export class VoiceRecorder {
     private elapsedBefore = 0;
     private resumedAt = 0;
 
-    constructor(private readonly engine: VoiceEngine, private readonly hooks: VoiceRecorderHooks = {}) {}
+    private readonly engine: VoiceEngine;
+    private readonly hooks: VoiceRecorderHooks;
+
+    constructor(engine: VoiceEngine, hooks: VoiceRecorderHooks = {}) {
+        this.engine = engine;
+        this.hooks = hooks;
+    }
 
     /** Durée enregistrée, pauses exclues. */
     get elapsedMs(): number {
@@ -264,7 +273,7 @@ async function startWebCodecs(ctx: AudioContext, source: MediaStreamAudioSourceN
     const node = new AudioWorkletNode(ctx, 'synco-pcm-capture', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
     let paused = false;
     let frames = 0;
-    node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+    node.port.onmessage = (e: MessageEvent<Float32Array<ArrayBuffer>>) => {
         if (paused || encoder.state !== 'configured') return;
         const pcm = e.data;
         const audio = new AudioData({

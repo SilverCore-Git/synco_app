@@ -52,8 +52,10 @@ export class OggOpusWriter {
     private pendingSegments = 0;
     private pendingSamples = 0;
     private finished = false;
+    private readonly options: OggOpusOptions;
 
-    constructor(private readonly options: OggOpusOptions) {
+    constructor(options: OggOpusOptions) {
+        this.options = options;
         this.serial = options.serial ?? (crypto.getRandomValues(new Uint32Array(1))[0]! >>> 0);
         this.preSkip = options.preSkip ?? 312;
         this.granule = this.preSkip;
