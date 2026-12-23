@@ -4,7 +4,7 @@ import * as kemKey from "./kemKey";
 import { importAccountKey, generateAccountKeyBytes } from "./e2eeV4";
 import {
     decryptBufferFromPeer, decryptFromPeer, decryptThreadKeyWithRsa, encryptBufferForPeer, encryptForPeer,
-    encryptThreadKeyForMember, generateThreadKey, openForMe, sealForRecipient,
+    encryptThreadKeyForMember, generateThreadKey, openForMe, privateKey, sealForRecipient,
 } from "./crypto";
 import { dmSealContext } from "./pqKem";
 
@@ -93,6 +93,8 @@ describe("scellés v5 dans crypto.ts", () => {
     test("ancien scellé RSA sans clé privée chargée : refus clair", async () => {
         const rsa = await rsaPair();
         const sealed = await sealForRecipient(rsa.publicKey, new Uint8Array(32).buffer, { ctx: "thread:t1", version: 1 });
+        // État global partagé entre fichiers d'un même passage (crypto.archive.test laisse une clé chargée).
+        privateKey.value = null;
         await expect(openForMe(sealed, { ctx: "thread:t1", version: 1 }, null)).rejects.toThrow("verrouillé");
     });
 });
