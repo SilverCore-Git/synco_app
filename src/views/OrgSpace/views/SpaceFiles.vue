@@ -1318,7 +1318,7 @@ const goBack = () => {
  */
 const createItem = async (item: { name: string; ext?: string }) => {
     if (creatingKind.value === 'folder') await createFolder(item.name);
-    else await createFile({ name: item.name, ext: item.ext ?? 'txt' });
+    else await createFile({ name: item.name, ext: item.ext ?? 'md' });
 };
 
 const createFolder = async (name: string) => {

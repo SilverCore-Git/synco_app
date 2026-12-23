@@ -224,6 +224,9 @@ export interface Message {
     webhookAvatar?: string | null;
     embeds?: any[];
 
+    /** Message porteur d'un sondage : `content` en est la question (cf. composables/polls.ts). */
+    isPoll?: boolean;
+
     /** Épinglé dans le salon (cf. usePinnedMessages.ts). */
     pinnedAt?: string | Date | null;
     pinnedById?: string | null;
@@ -272,7 +275,8 @@ export interface DMMessage {
     transferId?: string | null;
     transferOriginMessageId?: string | null;
 
-    type?: 'text' | 'voice_invite';
+    /** 'poll' : `content` est la question d'un sondage (cf. composables/polls.ts). */
+    type?: 'text' | 'voice_invite' | 'poll';
     voiceInviteThreadId?: string | null;
     voiceInviteOrgId?: string | null;
     voiceInviteSpaceId?: string | null;

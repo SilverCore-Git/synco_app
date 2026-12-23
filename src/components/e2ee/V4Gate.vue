@@ -313,7 +313,7 @@ import useTheme from '@/composables/useTheme';
 import { ExtensionVault, forgetThisDevice, getLocalDevice, idbStore, switchVault, VaultError, type DevicePlatform, type DeviceVault, type VaultContext, type VaultKind } from '@/assets/deviceVault';
 import { EXTENSION_CANCELLED_HINT, unlockFailure } from '@/assets/e2eeV4/unlockFailure';
 import {
-    DeviceRevokedError, IdentityMismatchError, V4ApiError, prepareV4Account, recoverWithKey, startLink, unlockV4,
+    DeviceRevokedError, IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, prepareV4Account, recoverWithKey, startLink, unlockV4,
     type DeviceContext, type EnrollOptions, type OpenedLink, type PreparedAccount, type StartedLink,
 } from '@/assets/e2eeV4/session';
 import { E2eeV4Error } from '@/assets/utils/e2eeV4';
@@ -580,6 +580,7 @@ function handleEnrollError(e: unknown): boolean {
         return true;
     }
     if (e instanceof IdentityMismatchError) { showIdentityAlert(e); return true; }
+    if (e instanceof IdentityCheckUnavailableError) { toast.show(e.message, 'error', 8000); return true; }
     if (e instanceof V4ApiError) { toast.show(e.message, 'error', 8000); return true; }
     return false;
 }
@@ -644,6 +645,8 @@ async function tryUnlock() {
             await goConnect(true);
         } else if (e instanceof IdentityMismatchError) {
             showIdentityAlert(e);
+        } else if (e instanceof IdentityCheckUnavailableError) {
+            toast.show(e.message, 'error', 8000);
         } else {
             console.error('[E2EE v4] déverrouillage :', e);
             toast.show('Erreur de déchiffrement', 'error');
@@ -862,11 +865,13 @@ async function confirmLink() {
         started = null;
         await finishConnected(keys);
     } catch (e) {
-        if (!handleEnrollError(e)) {
-            console.error('[E2EE v4] liaison :', e);
-            toast.show("La connexion de cet appareil a échoué.", 'error');
-            await cancelLink();
-        }
+        console.error('[E2EE v4] liaison :', e);
+        // PIN local à choisir ou invite annulée : la liaison reste ouverte pour réessayer. Toute autre
+        // erreur l'a consommée (AK effacée) : on repart d'une nouvelle demande au lieu de laisser un
+        // bouton qui ne mènerait qu'à « Link already used ».
+        const retryable = e instanceof VaultError && (e.code === 'pin-required' || e.code === 'cancelled');
+        if (!handleEnrollError(e)) toast.show("La connexion de cet appareil a échoué.", 'error');
+        if (!retryable && !identityAlert.value) await cancelLink();
     } finally {
         busy.value = false;
     }

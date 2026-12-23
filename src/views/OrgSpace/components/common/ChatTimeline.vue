@@ -128,7 +128,7 @@
 
                     </div>
 
-                    <span class="text-xs truncate max-w-50">{{ file.name }}</span>
+                    <span class="text-xs truncate max-w-50">{{ selectedFileLabel(file) }}</span>
                     <span v-if="fileSendProgress !== null" class="text-[10px] tabular-nums text-(--text2) shrink-0 w-8 text-right">
                         <i v-if="(fileProgress[index] ?? 0) >= 100" class="bi bi-check-lg text-(--primary)" />
                         <template v-else>{{ fileProgress[index] ?? 0 }}%</template>
@@ -183,12 +183,14 @@
                     @change="(e) => handleFiles((e.target as HTMLInputElement).files)"
                 />
 
-                <button
-                    @click="triggerFileSearch"
-                    class="mr-3 text-(--text2) hover:text-(--primary) transition-colors"
-                >
-                    <i class="bi bi-plus-circle-fill text-xl" />
-                </button>
+                <ComposerPlusMenu
+                    v-if="!voiceActive"
+                    :polls="!!channel.polls"
+                    @upload="triggerFileSearch"
+                    @poll="openPollDialog"
+                    :links="!!TextareaRef?.referencesEnabled"
+                    @link="(trigger: '&' | '!') => TextareaRef?.insertTrigger(trigger)"
+                />
 
                 <ThreadTextarea
                     v-model="newMessage"
@@ -198,10 +200,13 @@
                     @input="handleTyping"
                     :placeholder="placeholder"
                     :disabled="!channel.encryptionKey.value"
+                    :voice="voice && fileSendProgress === null"
+                    v-model:voice-active="voiceActive"
+                    @send-voice="sendVoice"
                     ref="TextareaRef"
                 />
 
-                <div class="flex gap-3 ml-3">
+                <div v-if="!voiceActive" class="flex gap-3 ml-3">
                     <button
                         ref="emojiButtonRef"
                         @click="showEmojiPicker = !showEmojiPicker"
@@ -246,11 +251,21 @@
 
     </footer>
 
+    <PollCreateDialog
+        v-if="channel.polls"
+        :is-open="pollDialog.open"
+        :submitting="pollDialog.submitting"
+        :error="pollDialog.error"
+        :origin-point="pollDialog.origin"
+        @close="pollDialog.open = false"
+        @submit="sendPoll"
+    />
+
 </template>
 
 <script lang="ts" setup>
 
-import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
 import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
@@ -260,6 +275,8 @@ import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft
 import { decryptMessages, decryptEditedMessage, markReplayedDeclarations } from '@/assets/utils/decryptMessages';
 import { revealByPaging } from '@/composables/usePinnedMessages';
 import { uploadFiles } from '@/assets/uploadFile';
+import { VOICE_MESSAGE_TEXT } from '@/services/voice/voiceFormat';
+import { VOICE_TRANSFER_LABEL, voiceUploadOptions } from '@/services/voice/voiceNotes';
 import { findStaleKeyMessages } from '@/assets/utils/staleKeyMessages';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { extractReferenceTokens } from '@/composables/useReferences';
@@ -274,6 +291,9 @@ import TypingIndicator from '@/components/common/TypingIndicator.vue';
 import ThreadMessage from './ThreadMessage.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import ReplyBanner from './ReplyBanner.vue';
+import ComposerPlusMenu from '@/components/polls/ComposerPlusMenu.vue';
+import PollCreateDialog from '@/components/polls/PollCreateDialog.vue';
+import { POLL_CONTEXT_KEY, outgoingPoll, type PollDraft } from '@/composables/polls';
 
 const props = withDefaults(defineProps<{
     channel: MessageChannel;
@@ -295,6 +315,8 @@ const props = withDefaults(defineProps<{
     pasteScope?: 'window' | 'local';
     maxFiles?: number;
     maxFileSizeBytes?: number;
+    /** Messages vocaux dans le composer (salons ; pas le SAV). */
+    voice?: boolean;
 }>(), {
     unavailable: false,
     loading: false,
@@ -323,6 +345,7 @@ const toast = useToast();
 // cette timeline et à ses messages (pas d'état partagé entre deux timelines).
 provide(MESSAGE_CHANNEL_KEY, props.channel);
 provide(MENTION_SOURCE_KEY, props.channel.mentions);
+if (props.channel.polls) provide(POLL_CONTEXT_KEY, props.channel.polls);
 const { messageWillBeResponded, setMessageWillBeResponded } = provideResponse();
 
 const PAGE_SIZE = 20;
@@ -372,7 +395,7 @@ const sameAuthor = (a: Message, b: Message): boolean => {
 };
 
 const editLastOwnMessage = () => {
-    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id);
+    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id && props.channel.canEdit(m));
     if (!last) return;
     editingMessageId.value = last.id;
     nextTick(() => {
@@ -470,6 +493,8 @@ const removeFile = (index: number) => {
 // chips render raw File objects (name/type) before upload, so adapt here
 // rather than changing the shared util every other caller relies on.
 const getSelectedFileInfo = (file: File) => getFileInfo({ originalName: file.name, mimeType: file.type });
+// Un vocal porte un nom aléatoire (spéc synco_messages_vocaux §4) : on montre « Message vocal » pendant son envoi.
+const selectedFileLabel = (file: File) => voiceUploadOptions(file) ? VOICE_TRANSFER_LABEL : file.name;
 
 // ── Scroll ──────────────────────────────────────────────────────────────
 
@@ -652,6 +677,68 @@ const sendMessage = async () => {
         fileSendProgress.value = null;
     }
 
+};
+
+// ── Message vocal ───────────────────────────────────────────────────────
+
+const voiceActive = ref(false);
+
+// Le vocal part comme un message ordinaire : le texte réservé (chiffré comme tout texte) et le fichier comme seule pièce
+// jointe. Le micro n'est proposé que si le champ est vide et sans pièce jointe : rien d'autre n'est envoyé avec.
+const sendVoice = async (file: File) => {
+    if (fileSendProgress.value !== null) return;
+    selectedFiles.value = [file];
+    newMessage.value = VOICE_MESSAGE_TEXT;
+    await sendMessage();
+    // Échec (déjà signalé par sendMessage) : on ne laisse ni le texte réservé dans le champ, ni le fichier en attente.
+    if (newMessage.value === VOICE_MESSAGE_TEXT) {
+        newMessage.value = '';
+        selectedFiles.value = [];
+    }
+};
+
+// ── Sondage (« + » › Créer un sondage) ──────────────────────────────────
+
+const pollDialog = reactive<{ open: boolean; submitting: boolean; error: string | null; origin: { x: number; y: number } | null }>({
+    open: false, submitting: false, error: null, origin: null,
+});
+
+const openPollDialog = (origin: { x: number; y: number } | null) => {
+    pollDialog.error = null;
+    pollDialog.origin = origin;
+    pollDialog.open = true;
+};
+
+// Message comme un autre (question chiffrée et authentifiée comme un texte), plus le champ `poll` dont les
+// libellés sont chiffrés sous la même clé du salon.
+const sendPoll = async (draft: PollDraft) => {
+    const key = props.channel.encryptionKey.value;
+    const threadId = props.channel.id.value;
+    if (!key) { pollDialog.error = 'Clé du salon indisponible : réessayez dans un instant.'; return; }
+    pollDialog.submitting = true;
+    pollDialog.error = null;
+    try {
+        const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
+            ? await encryptThreadMessageV2(draft.question, key, { threadId, senderId: user.value.id })
+            : await encryptMessageWithContentKey(draft.question, key);
+        const confirmedMessage = await props.channel.send({
+            content: ciphertext,
+            iv,
+            replyToId: messageWillBeResponded.value?.id,
+            nonce: "n_" + Date.now(),
+            references: [],
+            poll: await outgoingPoll(draft, key),
+        });
+        if (confirmedMessage?.id) emit('message-sent', { message: confirmedMessage, text: draft.question, files: [] });
+        setMessageWillBeResponded(null);
+        pollDialog.open = false;
+        scrollToBottom();
+    } catch (err) {
+        console.error("Erreur lors de l'envoi du sondage :", err);
+        pollDialog.error = typeof err === 'string' ? err : 'Le sondage n\'a pas pu être publié.';
+    } finally {
+        pollDialog.submitting = false;
+    }
 };
 
 // ── Frappe (seulement si le canal la gère) ──────────────────────────────

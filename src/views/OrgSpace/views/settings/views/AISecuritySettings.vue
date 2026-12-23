@@ -102,12 +102,12 @@ const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null]; load
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 /** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
 const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;
-const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels' };
+const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels', voice_note_transcription: 'Transcription des vocaux' };
 
 /** Les règles de la page Sécurité, en deux groupes ; une règle inconnue d'eux va dans le dernier. */
 const GROUP_DEFS: Array<{ title: string; desc: string; features: readonly PolicyFeature[] }> = [
     { title: "Ce que l'agent fait seul", desc: "Pratique, mais un message piégé peut l'y pousser.", features: ['autonomous_mode', 'tool_auto_accept', 'subagents'] },
-    { title: "Ce que l'agent garde", desc: "Ce qui reste d'une conversation ou d'un appel à l'autre.", features: ['agent_memory', 'call_transcription'] },
+    { title: "Ce que l'agent garde", desc: "Ce qui reste d'une conversation ou d'un appel à l'autre.", features: ['agent_memory', 'call_transcription', 'voice_note_transcription'] },
 ];
 const groups = computed(() => {
     const placed = new Set(GROUP_DEFS.flatMap(g => g.features));

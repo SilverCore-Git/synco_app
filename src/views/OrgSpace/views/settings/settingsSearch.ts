@@ -45,6 +45,7 @@ const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]
     ['agent_memory', "Mémoire de l'agent", ['souvenirs', 'mémoire']],
     ['personal_ai_providers', 'Fournisseurs IA privés', ['clé personnelle', 'clé api', 'membres']],
     ['call_transcription', 'Transcription des appels', ['appel vocal', 'salon vocal', 'voix', 'retranscription', 'compte rendu']],
+    ['voice_note_transcription', 'Transcription des messages vocaux', ['vocal', 'message vocal', 'voix', 'retranscription', 'transcrire']],
 ];
 
 /** Règles réglées sur la page de leur sujet plutôt que dans Sécurité (voir AISettingsSection.vue). */

@@ -2,6 +2,8 @@ use tauri::{Emitter, Manager};
 use url::Url;
 
 mod discord_presence;
+#[cfg(target_os = "linux")]
+mod linux_webrtc;
 
 // Seule destination légitime : la page d'autorisation Keycloak (keycloak.ts,
 // tauriLogin). Cette commande est appelable par tout script de la WebView
@@ -159,7 +161,18 @@ mod secure_store {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[cfg(target_os = "linux")]
+    linux_webrtc::prepare_environment();
+
+    let builder = tauri::Builder::default();
+    // Appels sur Linux : WebRTC par tauri-plugin-webrtc, capture et permissions par WebKitGTK (linux_webrtc.rs).
+    // Sur macOS et Windows, WebRTC est natif et les demandes de permission gardent le comportement par défaut.
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .plugin(tauri_plugin_webrtc::init())
+        .on_permission_request(linux_webrtc::on_permission_request);
+
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let _ = app.emit("single-instance", args);
             if let Some(window) = app.get_webview_window("main") {
@@ -204,6 +217,9 @@ pub fn run() {
                     log::warn!("Échec de l'enregistrement du schéma de deep-link (les liens fr.silvercore.synco:// ne fonctionneront pas) : {e}");
                 }
             }
+
+            #[cfg(target_os = "linux")]
+            linux_webrtc::enable_media_capture(app)?;
 
             Ok(())
         })

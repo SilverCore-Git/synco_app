@@ -4,6 +4,7 @@ import { ref, type Ref } from "vue";
 import { debugLog, debugWarn } from "@/assets/utils/debugLog";
 import { banned, setBanned } from "./useBanStatus";
 import { setOrgBanned, setOrgUnbanned } from "./useOrgBanStatus";
+import { isAttentive } from "./attentionState";
 
 const socket = ref<Socket | null>(null);
 const isConnecting = ref<boolean>(false);
@@ -171,6 +172,8 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
         socket.value.on("connect", () => {
             debugWarn("[WS] ✅ Connected with ID:", socket.value?.id);
             isConnected.value = true;
+            // Le serveur part de « non regardé » pour chaque nouvelle connexion (cf. attentionState.ts).
+            socket.value?.emit('presence:attention', isAttentive());
         });
 
         // Émis par le serveur au moment exact où un administrateur bannit le

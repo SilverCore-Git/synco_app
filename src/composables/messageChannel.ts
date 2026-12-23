@@ -12,6 +12,7 @@ import {
     createOrgMentionSource, orgMentionRenderSource,
     type MentionSource,
 } from '@/composables/mentionSource';
+import { threadPollContext, type OutgoingPoll, type PollContext } from '@/composables/polls';
 
 /**
  * MessageChannel — tout ce qui distingue une conversation d'une autre pour
@@ -36,6 +37,8 @@ export interface OutgoingMessage {
     nonce: string;
     replyToId?: string;
     references: ExtractedReference[];
+    /** Sondage : `content` en est la question, les libellés sont chiffrés avec `encryptionKey` (composables/polls.ts). */
+    poll?: OutgoingPoll;
 }
 
 /** Événements temps réel du canal, déjà filtrés sur la conversation courante. */
@@ -103,6 +106,9 @@ export interface MessageChannel {
     openProfile?: (user: User, event: MouseEvent) => void;
     /** Statut de présence à jour d'un expéditeur (pastille sur l'avatar). */
     senderStatus(sender?: User | null): string | undefined;
+
+    /** Sondages (« + » › Créer un sondage, cartes PollCard) ; absent : pas de sondage (ticket de support…). */
+    readonly polls?: PollContext;
 
     /** Indicateur de frappe ; absent : ni émission ni affichage (cas des threads). */
     readonly typing?: {
@@ -192,6 +198,7 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
                 context: spaceId() ? 'workspace' : 'home',
                 references: msg.references,
                 keyVersion: options.keyVersion?.value,
+                ...(msg.poll ? { poll: msg.poll } : {}),
             };
             socket.value.emit("send-message", payload, (response: any) => {
                 if (response?.error === 'key_rotation_required' || response?.error === 'key_rotated') {
@@ -282,7 +289,8 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
             return thread.value ? { threadId: thread.value.id } : null;
         }),
 
-        canEdit: (msg) => msg.senderId == user.value?.id,
+        // La question d'un sondage ne se modifie pas : les votes portent sur ce qui a été posé.
+        canEdit: (msg) => msg.senderId == user.value?.id && !msg.isPoll,
         canDelete: isThreadMessageOwner,
 
         mentions: createOrgMentionSource(),
@@ -290,6 +298,8 @@ export const createThreadMessageChannel = (options: ThreadMessageChannelOptions)
         openReference: (target) => navigateToReference(router, target),
         openProfile: (u, e) => openProfile(u, e),
         senderStatus: orgSenderStatus,
+
+        polls: threadPollContext({ socket: () => socket.value, encryptionKey, decryptionKey, keyVersion: options.keyVersion }),
     };
 
 };

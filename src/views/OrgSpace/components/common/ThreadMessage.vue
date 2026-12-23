@@ -232,16 +232,20 @@
                                 </p>
                             </div>
                             <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
-                                <MarkdownRender
-                                    :content="forwarded ? forwarded.note : msg.content"
-                                    :mention-source="channel.mentions"
-                                    :show-reference-cards="channel.referencesEnabled"
-                                    @user-click="(u: User, e: MouseEvent) => channel.openProfile?.(u, e)"
-                                    @reference-click="onReferenceClick"
-                                />
-                                <WebhookEmbed v-if="msg.isWebhook && msg.embeds && msg.embeds.length > 0" :embeds="msg.embeds" />
-                                <LinkPreview v-else :content="forwarded ? forwarded.note : msg.content" />
+                                <PollCard v-if="msg.isPoll" :msg="msg" :question="msg.content" />
+                                <!-- Message vocal : son texte réservé (« 🎤 Message vocal ») laisse place au lecteur. -->
+                                <template v-else-if="!isVoiceNote">
+                                    <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
+                                    <MarkdownRender
+                                        :content="forwarded ? forwarded.note : msg.content"
+                                        :mention-source="channel.mentions"
+                                        :show-reference-cards="channel.referencesEnabled"
+                                        @user-click="(u: User, e: MouseEvent) => channel.openProfile?.(u, e)"
+                                        @reference-click="onReferenceClick"
+                                    />
+                                    <WebhookEmbed v-if="msg.isWebhook && msg.embeds && msg.embeds.length > 0" :embeds="msg.embeds" />
+                                    <LinkPreview v-else :content="forwarded ? forwarded.note : msg.content" />
+                                </template>
                                 <span v-if="msg.edited" class="text-[10px] text-(--text2)"> (modifié)</span>
                                 <MessageAuthBadge v-if="!msg.isWebhook && channel.authenticatedMessages" :state="msg.authState" />
                                 <AgentMessageMark v-if="!msg.isWebhook" :mark="msg.agentMark" :auth-state="msg.authState" :sender-name="msg.sender?.name" />
@@ -270,7 +274,7 @@
                                 :isReadOnly="locked"
                             />
 
-                            <MessageAttachments v-if="msg.files && msg.files.length > 0" :files="msg.files" />
+                            <MessageAttachments v-if="msg.files && msg.files.length > 0" :files="msg.files" :voice="isVoiceNote" />
 
                         </div>
 
@@ -312,6 +316,10 @@
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import getColorByStatus from '@/assets/utils/getColorByStatus';
 import { computed, nextTick, ref, watch } from 'vue';
+import { looksLikeVoiceMessage } from '@/services/voice/voiceFormat';
+
+/** Message vocal (texte réservé et une seule pièce jointe) : ni modification, ni copie, ni transfert. */
+const isVoiceMessage = (m: { content?: string | null; files?: unknown[] | null }) => looksLikeVoiceMessage(m.content, m.files?.length ?? 0);
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import useResponse from '@/composables/useResponse';
 import { askSynco, canAskSynco } from '@/composables/useAskSynco';
@@ -320,6 +328,7 @@ import MessageActionSheet, { type SheetAction } from '@/components/common/Messag
 import { useLongPress } from '@/composables/useLongPress';
 import type { Message } from '@/types/types';
 import MessageAttachments from './MessageAttachments.vue';
+import PollCard from '@/components/polls/PollCard.vue';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
@@ -428,14 +437,14 @@ const dropdownBtns: DropdownBtn[] = [
         tooltip: "copier",
         label: "Copier le texte",
         func: (msg: Message) => copyMessage(msg),
-        show: () => true
+        show: (msg: Message) => !isVoiceMessage(msg)
     },
     {
         icon: "bi-pencil-fill",
         tooltip: "modifier",
         label: "Modifier",
         func: () => startEdit(),
-        show: (msg: Message) => channel.canEdit(msg)
+        show: (msg: Message) => channel.canEdit(msg) && !isVoiceMessage(msg)
     },
     {
         icon: "bi-arrow-90deg-left",
@@ -449,14 +458,15 @@ const dropdownBtns: DropdownBtn[] = [
         tooltip: "demander à Synco AI",
         label: "Demander à Synco AI",
         func: (msg: Message) => { askSynco({ kind: 'message', id: String(msg.id), name: 'Message de ' + (msg.sender?.name ?? 'un membre'), detail: 'Salon', content: msg.content }); },
-        show: (msg: Message) => canAskSynco() && !msg.isWebhook && !!msg.content
+        show: (msg: Message) => canAskSynco() && !msg.isWebhook && !!msg.content && !isVoiceMessage(msg)
     },
     {
         icon: "bi-send-fill",
         tooltip: "transférer",
         label: "Transférer",
         func: () => { showForwardModal.value = true; },
-        show: (msg: Message) => !msg.isWebhook
+        // Le transfert recopie le texte, pas les pièces jointes : un vocal transféré n'arriverait qu'en texte.
+        show: (msg: Message) => !msg.isWebhook && !isVoiceMessage(msg)
     },
     {
         icon: "bi-emoji-grin-fill",
@@ -561,6 +571,7 @@ const transferOrigin = computed<TransferOrigin | null>(() => {
 // Ce message EST-il un transfert reçu ? Rendu en carte (ForwardedMessageCard),
 // voir ChatMessage.vue::forwarded (même logique côté salon).
 const forwarded = computed(() => extractForwardedPayload(props.msg.content));
+const isVoiceNote = computed(() => isVoiceMessage(props.msg));
 
 // Le message transféré est rechiffré pour la destination, donc son contenu
 // doit déjà porter tout ce qu'il faut pour afficher la carte. Transférer un

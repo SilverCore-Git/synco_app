@@ -22,7 +22,16 @@
             @select="insertEmojiSuggestion"
         />
 
+        <!-- Message vocal (prop `voice`) : la barre d'enregistrement remplace le champ le temps de l'enregistrement. -->
+        <VoiceRecorderBar
+            v-if="voiceActive && voiceEngine"
+            :engine="voiceEngine"
+            @send="onVoiceSend"
+            @cancel="setVoiceActive(false)"
+        />
+
         <textarea
+            v-else
             ref="textareaRef"
             :value="displayValue"
             @input="onInput"
@@ -40,6 +49,17 @@
             @keydown="handleKeydown"
             @blur="showEmojis = false"
         />
+
+        <button
+            v-if="canRecordVoice"
+            type="button"
+            class="absolute right-0 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-md text-(--text2) hover:text-(--primary) transition-colors"
+            title="Enregistrer un message vocal"
+            aria-label="Enregistrer un message vocal"
+            @click="setVoiceActive(true)"
+        >
+            <i class="bi bi-mic-fill text-lg" />
+        </button>
 
     </div>
 
@@ -61,6 +81,8 @@ import { useMentionSource } from '@/composables/mentionSource';
 import { ref, computed, watch, nextTick, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { autoFocus } from '@/assets/utils/autoFocus';
+import VoiceRecorderBar from '@/components/voiceNote/VoiceRecorderBar.vue';
+import { detectVoiceEngine, type VoiceEngine } from '@/services/voice/voiceRecorder';
 
 const props = withDefaults(defineProps<{
     modelValue: string;
@@ -77,6 +99,11 @@ const props = withDefaults(defineProps<{
     // true quand des pièces jointes attendent d'être envoyées : Entrée envoie
     // alors même sans texte (un fichier seul est un message valide).
     hasAttachments?: boolean;
+    // true (composer d'envoi d'un salon ou d'un MP) : bouton micro quand le champ est vide, barre d'enregistrement à la
+    // place du champ pendant un vocal. Jamais en édition de message, ni dans les tâches ou l'IA.
+    voice?: boolean;
+    // Vocal en cours (v-model:voice-active) : le parent masque ses propres boutons (« + », emoji, envoi).
+    voiceActive?: boolean;
 }>(), {
     submitOnEnter: true,
     autoFocus: true
@@ -87,7 +114,33 @@ const emit = defineEmits<{
     (e: 'send', value: string): void;
     (e: 'input'): void;
     (e: 'edit-last'): void;
+    (e: 'update:voiceActive', value: boolean): void;
+    /** Vocal prêt à partir : un fichier ordinaire (createVoiceFile), à envoyer comme seule pièce jointe. */
+    (e: 'send-voice', file: File): void;
 }>();
+
+// --- Message vocal --------------------------------------------------------
+const voiceEngine = ref<VoiceEngine | null>(null);
+if (props.voice) {
+    detectVoiceEngine()
+        .then((engine) => { voiceEngine.value = engine; })
+        .catch(() => { voiceEngine.value = null; });
+}
+
+const canRecordVoice = computed(() =>
+    !!props.voice && !!voiceEngine.value && !props.voiceActive && !props.disabled
+    && props.modelValue.trim() === '' && !props.hasAttachments
+);
+
+const setVoiceActive = (value: boolean) => {
+    emit('update:voiceActive', value);
+    if (!value) nextTick(() => autoFocus(textareaRef.value));
+};
+
+const onVoiceSend = (file: File) => {
+    emit('send-voice', file);
+    setVoiceActive(false);
+};
 
 const route = useRoute();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -400,8 +453,27 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 };
 
+/**
+ * Insère un caractère de référence (`&` fichiers…) au curseur et ouvre sa liste, comme si on l'avait tapé : même
+ * chemin que la frappe (évènement `input`). Un espace le précède s'il est collé à un mot.
+ */
+const insertTrigger = (char: string) => {
+    const el = textareaRef.value;
+    if (!el || el.disabled) return;
+    el.focus();
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+    const before = el.value.slice(0, start);
+    const text = (before === '' || /\s$/.test(before) ? '' : ' ') + char;
+    el.setRangeText(text, start, end, 'end');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
 defineExpose({
-  textarea: textareaRef
+  textarea: textareaRef,
+  insertTrigger,
+  /** Références #/!/& possibles dans cette conversation (sinon `&` reste du texte). */
+  referencesEnabled: computed(() => !!mentions.search),
 });
 
 const adjustHeight = () => {
@@ -467,6 +539,8 @@ watch(() => props.modelValue, (newVal) => {
 watch(displayValue, () => nextTick(adjustHeight));
 
 watch(() => route.params.threadId, async () => {
+    // Un vocal commencé dans une autre conversation est abandonné (la barre arrête le micro en se démontant).
+    if (props.voiceActive) emit('update:voiceActive', false);
     showMentions.value = false;
     showEmojis.value = false;
     await nextTick();

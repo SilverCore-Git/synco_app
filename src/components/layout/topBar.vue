@@ -36,6 +36,10 @@ const minimize = () => appWindow?.minimize();
 const toggleMaximize = () => appWindow?.toggleMaximize();
 const close = () => appWindow?.close();
 
+// Hauteur de la barre (h-9) : les fenêtres et popups (Window.vue, Popup.vue), téléportées dans <body>,
+// commencent dessous pour qu'elle reste visible et utilisable quand elles sont ouvertes.
+if (desktop) document.documentElement.style.setProperty('--titlebar-h', '2.25rem');
+
 onMounted(async () => {
     if (!appWindow) return;
     maximized.value = (await appWindow.isMaximized()) || (await appWindow.isFullscreen());
@@ -48,7 +52,10 @@ onMounted(async () => {
     }));
 });
 
-onBeforeUnmount(() => unlisteners.forEach((u) => u()));
+onBeforeUnmount(() => {
+    unlisteners.forEach((u) => u());
+    document.documentElement.style.removeProperty('--titlebar-h');
+});
 </script>
 
 <template>

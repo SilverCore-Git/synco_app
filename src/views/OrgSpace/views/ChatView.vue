@@ -209,7 +209,7 @@
 
                         </div>
 
-                        <span class="text-xs truncate max-w-50">{{ file.name }}</span>
+                        <span class="text-xs truncate max-w-50">{{ selectedFileLabel(file) }}</span>
                         <span v-if="fileSendProgress !== null" class="text-[10px] tabular-nums text-(--text2) shrink-0 w-8 text-right">
                             <i v-if="(fileProgress[index] ?? 0) >= 100" class="bi bi-check-lg text-(--primary)" />
                             <template v-else>{{ fileProgress[index] ?? 0 }}%</template>
@@ -259,12 +259,14 @@
                         @change="(e) => handleFiles((e.target as HTMLInputElement).files)"
                     />
 
-                    <button
-                        @click="triggerFileSearch"
-                        class="mr-3 text-(--text2) hover:text-(--primary) transition-colors"
-                    >
-                        <i class="bi bi-plus-circle-fill text-xl" />
-                    </button>
+                    <ComposerPlusMenu
+                        v-if="!voiceActive"
+                        polls
+                        @upload="triggerFileSearch"
+                        @poll="openPollDialog"
+                        :links="!!TextareaRef?.referencesEnabled"
+                        @link="(trigger: '&' | '!') => TextareaRef?.insertTrigger(trigger)"
+                    />
 
                     <ThreadTextarea
                         v-model="newMessage"
@@ -274,9 +276,12 @@
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
                         :placeholder="'Message @' + $p(recipient.name)"
+                        :voice="fileSendProgress === null"
+                        v-model:voice-active="voiceActive"
+                        @send-voice="sendVoice"
                     />
 
-                    <div class="flex gap-3 ml-3">
+                    <div v-if="!voiceActive" class="flex gap-3 ml-3">
                         <button
                             @click="showEmojiPicker = !showEmojiPicker"
                             class="text-(--text2) hover:text-(--primary) transition-colors"
@@ -353,6 +358,15 @@
             </template>
         </Popup>
 
+        <PollCreateDialog
+            :is-open="pollDialog.open"
+            :submitting="pollDialog.submitting"
+            :error="pollDialog.error"
+            :origin-point="pollDialog.origin"
+            @close="pollDialog.open = false"
+            @submit="sendPoll"
+        />
+
     </div>
 
 </template>
@@ -362,7 +376,7 @@
 import { undecryptableMessageText } from '@/assets/utils/undecryptable';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { autoFocus } from '@/assets/utils/autoFocus';
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { computed, ref, reactive, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { DMMessage, OrgMember, User } from '@/types/types';
 import { openedOrg, user, isLittleScreen } from '@/assets/var';
@@ -378,7 +392,10 @@ import EmojiPickerPopover from '@/components/common/EmojiPickerPopover.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import useSecurePeer from '@/composables/useSecurePeer';
 
-import { E2EEUnloked, privateKey, encryptForPeer, decryptFromPeer } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey, encryptForPeer, decryptFromPeer, openDmMessageKey } from '@/assets/utils/crypto';
+import ComposerPlusMenu from '@/components/polls/ComposerPlusMenu.vue';
+import PollCreateDialog from '@/components/polls/PollCreateDialog.vue';
+import { POLL_CONTEXT_KEY, dmPollContext, outgoingPoll, type PollDraft } from '@/composables/polls';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import PrivateMeetView from './PrivateMeetView.vue';
 import usePrivateMeet from '@/composables/usePrivatMeet';
@@ -388,6 +405,8 @@ import TypingIndicator from '@/components/common/TypingIndicator.vue';
 import useFooterInset from '@/composables/useFooterInset';
 import useWindowFileDrop from '@/composables/useWindowFileDrop';
 import { uploadFiles } from '@/assets/uploadFile';
+import { VOICE_MESSAGE_TEXT } from '@/services/voice/voiceFormat';
+import { VOICE_TRANSFER_LABEL, voiceUploadOptions } from '@/services/voice/voiceNotes';
 import useResponse from '@/composables/useResponse';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
@@ -410,6 +429,8 @@ const { markDMAsRead, getUnreadCountByDMUserId } = useNotification();
 const { fetchRecentDMs, getMostRecentDMUserId } = useRecentDMs();
 
 const socket = ref<Socket | null>(null);
+// Cartes de sondage des messages de cette conversation (PollCard.vue).
+provide(POLL_CONTEXT_KEY, dmPollContext(() => socket.value as Socket | null));
 
 const TextareaRef = ref<InstanceType<typeof ThreadTextarea> | null>(null);
 const isPrivateMeet = computed(() => route.name == 'OrgThreadChatPrivateMeet');
@@ -474,7 +495,7 @@ let loadMoreFor: string | null = null;
 const editingMessageId = ref<string | null>(null);
 
 const editLastOwnMessage = () => {
-    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id && m.type !== 'voice_invite');
+    const last = [...messages.value].reverse().find(m => m.senderId === user.value?.id && m.type !== 'voice_invite' && m.type !== 'poll');
     if (!last) return;
     editingMessageId.value = last.id;
     nextTick(() => {
@@ -659,6 +680,8 @@ const removeFile = (index: number) => {
 // chips render raw File objects (name/type) before upload, so adapt here
 // rather than changing the shared util every other caller relies on.
 const getSelectedFileInfo = (file: File) => getFileInfo({ originalName: file.name, mimeType: file.type });
+// Un vocal porte un nom aléatoire (spéc synco_messages_vocaux §4) : on montre « Message vocal » pendant son envoi.
+const selectedFileLabel = (file: File) => voiceUploadOptions(file) ? VOICE_TRANSFER_LABEL : file.name;
 
 // Les deux seuls utilisateurs d'un DM sont moi et le destinataire, tous deux
 // déjà chargés côté client : l'historique allégé du serveur (dmHistorySelect,
@@ -966,7 +989,8 @@ const initListener = () => {
         const decryptedMsg = (await procesMessages([msg]))[0] ?? msg;
         if (!isFromCurrentDM(msg)) return;
 
-        if (msg.senderId === user.value?.id) {
+        // Un sondage part sans message temporaire : il ne doit pas en retirer un autre en cours d'envoi.
+        if (msg.senderId === user.value?.id && msg.type !== 'poll') {
             const tempIndex = messages.value.findIndex(m => String(m.id).startsWith('temp-') && m.content === decryptedMsg?.content);
             if (tempIndex !== -1) {
                 messages.value.splice(tempIndex, 1);
@@ -1235,6 +1259,92 @@ const sendMessage = async () => {
 
     await emitDM(tempId, payload, uploadedFiles);
 
+};
+
+// ── Message vocal ───────────────────────────────────────────────────────
+
+const voiceActive = ref(false);
+
+// Le vocal part comme un MP ordinaire : le texte réservé (chiffré comme tout texte) et le fichier comme seule pièce
+// jointe. Le micro n'est proposé que si le champ est vide et sans pièce jointe : rien d'autre n'est envoyé avec.
+const sendVoice = async (file: File) => {
+    if (fileSendProgress.value !== null) return;
+    selectedFiles.value = [file];
+    newMessage.value = VOICE_MESSAGE_TEXT;
+    await sendMessage();
+    // Envoi refusé avant le départ (clé changée, chiffrement verrouillé) : on ne laisse ni le texte réservé dans le
+    // champ, ni le fichier en attente.
+    if (newMessage.value === VOICE_MESSAGE_TEXT) {
+        newMessage.value = '';
+        selectedFiles.value = [];
+    }
+};
+
+// ── Sondage (« + » › Créer un sondage) ──────────────────────────────────
+
+const pollDialog = reactive<{ open: boolean; submitting: boolean; error: string | null; origin: { x: number; y: number } | null }>({
+    open: false, submitting: false, error: null, origin: null,
+});
+
+const openPollDialog = (origin: { x: number; y: number } | null) => {
+    pollDialog.error = null;
+    pollDialog.origin = origin;
+    pollDialog.open = true;
+};
+
+// La question est chiffrée comme un MP (v2, signé) ; les libellés des options le sont avec la même clé AES,
+// rouverte depuis la copie emballée pour moi (selfEncryptedAesKey). Toujours chiffré : pas de sondage en clair.
+// Pas de message temporaire : la carte a besoin de l'id du serveur, le message arrive par dm:new-message.
+const sendPoll = async (draft: PollDraft) => {
+    if (!socket.value || !recipient.value || !user.value?.id) return;
+    if (!E2EEUnloked.value || !privateKey.value) {
+        pollDialog.error = 'Déverrouillez le chiffrement (code PIN) pour publier un sondage.';
+        return;
+    }
+    const recipientPubKey = recipient.value.publicKey;
+    if (!recipientPubKey) { pollDialog.error = 'Clé du destinataire introuvable.'; return; }
+    try { await requireTrustedKey(recipient.value.id, recipientPubKey); }
+    catch {
+        dismissKeyTrustAlert(recipient.value.id);
+        pollDialog.error = `La clé de sécurité de ${recipient.value.name} a changé : vérifiez le code de sécurité avant de continuer.`;
+        keyFingerprint.value = await computeKeyFingerprint(recipientPubKey);
+        keyTrustState.value = 'changed';
+        return;
+    }
+
+    pollDialog.submitting = true;
+    pollDialog.error = null;
+    try {
+        const encrypted = await encryptDmV2(draft.question, recipientPubKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
+        if (!encrypted.selfEncryptedAesKey) throw new Error('Votre clé publique est introuvable.');
+        const key = await openDmMessageKey(encrypted.selfEncryptedAesKey, privateKey.value);
+        const payload = {
+            recipientId: recipient.value.id,
+            content: encrypted.ciphertext,
+            encryptedAesKey: encrypted.encryptedAesKey,
+            selfEncryptedAesKey: encrypted.selfEncryptedAesKey,
+            nonce: encrypted.iv,
+            isE2EE: true,
+            replyToId: messageWillBeResponded.value?.id,
+            references: [],
+            poll: await outgoingPoll(draft, key),
+        };
+        const response: { error?: string } | undefined = await new Promise((resolve) => {
+            if (!socket.value) return resolve({ error: "Non connecté au serveur." });
+            socket.value.timeout(SEND_TIMEOUT_MS).emit("dm:send-message", payload, (err: Error | null, res: { error?: string }) => {
+                resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
+            });
+        });
+        if (response?.error) { pollDialog.error = response.error; return; }
+        setMessageWillBeResponded(null);
+        stickToBottom = true;
+        pollDialog.open = false;
+    } catch (e) {
+        console.error('Erreur lors de l\'envoi du sondage :', e);
+        pollDialog.error = e instanceof Error ? e.message : 'Le sondage n\'a pas pu être publié.';
+    } finally {
+        pollDialog.submitting = false;
+    }
 };
 
 // Délai au-delà duquel un envoi sans réponse du serveur est considéré comme

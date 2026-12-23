@@ -1831,3 +1831,31 @@ Recette 14 bis de `doc/recette-syncoai-refonte.md` sur un vrai runtime ; la Spac
 
 #### **Corrections après revue**
 Attente redécidable seulement si le runtime la repose avec un nouvel aléa (jamais au rechargement, jamais pour `answer`, jamais hors runtime) ; tour local/serveur attaché à sa conversation (`turn.ts`), abandonné si une autre est chargée ; seul le tour d'un brouillon le lie ; un brouillon du dock ne s'affiche que sur sa propre conversation (`panelSync.ts`, liaison synchrone) ; drapeau de tour partagé, le tour se termine sur la surface qui l'a lancé ; `newConversation.ts` et `newConversationIo.ts` supprimés.
+
+### Sondages dans les salons et les MP, 2026-12-22
+
+#### **Fait**
+- Le « + » de la saisie (salons, MP) ouvre un menu : téléverser un fichier ou créer un sondage (`ComposerPlusMenu.vue`) ; le support garde l'ancien « + ».
+- `PollCreateDialog.vue` : question, 2 à 20 options, votes visibles ou anonymes, un ou plusieurs choix, date et heure de fin, « Autre ».
+- `PollCard.vue` : barres, votes, trois avatars au plus par option et liste complète à la demande, « Autre… », clôture par l'auteur, fin à l'heure dite.
+- `composables/polls.ts` : API socket `poll:*`, libellés chiffrés sous la clé du salon (par version) ou la clé AES du MP (`openDmMessageKey`).
+- API (branche `feat/polls` de synco_api) : modèles `Poll`, `PollOption`, `PollVote`, sockets `poll:*`, création avec le message. Spéc : `vibe/features/POLLS_FEATURE.md`.
+
+#### **Vérifications**
+vue-tsc 0 erreur, gabarits compilés (`compile-check.cjs`) ; `bun test src/composables/polls.test.ts` 12/0 ; API : `bun test src/services/polls` 11/0, `tsc` sans erreur nouvelle. Captures des vrais composants sur un banc (sombre, clair, 390 px) : `~/.cache/synco-worktrees/shots/polls`.
+
+#### **Reste ouvert**
+`prisma db push` puis recette réelle (salon, salon après rotation de clé, MP, deux appareils) ; test d'intégration en base des sockets `poll:*`.
+
+### Menu « + » : liens et retour à la pop-up de sondage, 2026-12-22
+
+#### **Fait**
+- Le « + » pivote de 45° tant que son menu est ouvert (sans transition si les animations sont coupées).
+- Nouvelles entrées « Lier un fichier » et « Lier une tâche » : elles insèrent `&` ou `!` au curseur (`ThreadTextarea.insertTrigger`) pour ouvrir les suggestions de références existantes ; absentes quand la conversation n'a pas de recherche de références (support).
+- Le mode sondage dans la zone de saisie a été essayé puis retiré à la demande de l'utilisateur (question dans le message jugée peu intuitive) : retour à `PollCreateDialog.vue` ; `PollComposer.vue` et `pollComposer.ts` supprimés.
+
+#### **Vérifications**
+vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/polls.test.ts` 12/0. Banc avec le vrai `ThreadTextarea` : « Lier un fichier » ouvre la liste des fichiers.
+
+#### **Reste ouvert**
+« Lier une note » : aucune notion de note sur `recipe/main`, à préciser avec l'utilisateur.

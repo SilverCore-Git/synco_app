@@ -97,7 +97,7 @@ const FORMAT_OPTIONS: SelectMenuOption<string>[] = [
 ];
 
 const name = ref(props.kind === 'folder' ? 'Nouveau dossier' : '');
-const ext = ref('txt');
+const ext = ref('md');
 
 const { submitting, error, run } = useCreateForm();
 
