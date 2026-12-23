@@ -73,6 +73,12 @@ describe("présence", () => {
         expect(decodeAwareness(bad.update!)[0]!.state).toEqual({ user: alice.user, cursor: null });
     });
 
+    test("identifiant de membre imposé par l'expéditeur réel (profil ouvert au clic sur le curseur)", () => {
+        const sender = { socketId: "sa", user: { id: "user-alice", name: "Alice", color: "#123456" } };
+        const r = sanitizeAwareness(awarenessOf(8, { user: { id: "user-patron", name: "Le patron", color: "#000000" }, cursor: null }), sender, new Map(), 1);
+        expect(decodeAwareness(r.update!)[0]!.state).toEqual({ user: sender.user, cursor: null });
+    });
+
     test("un pair ne peut pas usurper l'identifiant d'un autre ni le nôtre", () => {
         const claims = new Map<number, string>([[7, "sb"]]);
         expect(sanitizeAwareness(awarenessOf(7, { cursor: null }), alice, claims, 1).update).toBeNull();

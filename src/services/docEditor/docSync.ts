@@ -147,7 +147,7 @@ function isRelativePosition(v: unknown): boolean {
  */
 export function sanitizeAwareness(
     update: Uint8Array,
-    sender: { socketId: string; user: { name: string; color: string } },
+    sender: { socketId: string; user: { name: string; color: string; id?: string } },
     claims: Map<number, string>,
     ownClientId: number,
     maxPerSocket = 4,

@@ -206,11 +206,15 @@
         :markdown-bytes="panelData.bytes"
         :participants="(session?.peers.value.size ?? 0) + 1"
         :live="live"
+        :collaborative="collaborative"
+        :people="people"
         :can-write="canWrite"
         :info="info"
         @update:mode="emit('update:panel', $event)"
         @close="emit('update:panel', null)"
         @go="goToHeading"
+        @profile="openPeerProfile"
+        @locate="locatePeer"
     />
   </div>
 </template>
@@ -260,7 +264,9 @@ import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import CalloutView from './CalloutView.vue';
-import DocInfoPanel, { type DocFileInfo, type DocPanelMode } from './DocInfoPanel.vue';
+import DocInfoPanel, { type DocFileInfo, type DocPanelMode, type DocPerson } from './DocInfoPanel.vue';
+import { openProfile } from '@/composables/useProfile';
+import type { User } from '@/types/types';
 import { docOutline, docStats, type DocStats, type OutlineItem } from '@/services/docEditor/docStats';
 
 export interface DocEditorStatus {
@@ -335,7 +341,10 @@ const fingerprint = (md: string): string => {
 
 const myName = props.displayName(props.userId);
 
-/** Curseur d'un autre participant : nom posé en texte (jamais en HTML). */
+/**
+ * Curseur d'un autre participant : nom posé en texte (jamais en HTML). Nom, couleur et identifiant sont imposés
+ * à la réception d'après l'expéditeur réel (useDocSession → sanitizeAwareness) : un clic ouvre le bon profil.
+ */
 const renderCaret = (user: Record<string, any>): HTMLElement => {
     const caret = document.createElement('span');
     caret.className = 'collaboration-carets__caret';
@@ -344,9 +353,68 @@ const renderCaret = (user: Record<string, any>): HTMLElement => {
     label.className = 'collaboration-carets__label';
     label.style.backgroundColor = String(user.color ?? '#888');
     label.textContent = String(user.name ?? 'Membre');
+    const userId = typeof user.id === 'string' ? user.id : null;
+    if (userId) {
+        caret.dataset.userId = userId;
+        label.classList.add('collaboration-carets__label--link');
+        label.title = `Voir le profil de ${label.textContent}`;
+        // Sans ça, ProseMirror déplacerait notre propre curseur sous l'étiquette.
+        label.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+        label.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPeerProfile(userId, e); });
+    }
     caret.append(label);
     return caret;
 };
+
+// ── Présents ─────────────────────────────────────────────────────────────────
+
+const memberOf = (userId: string) => openedOrg.value?.members?.find((m) => m.userId === userId);
+
+/** Membres dont le curseur est posé dans le texte (état de présence reçu, déjà assaini). */
+const cursorOwners = shallowRef<ReadonlySet<string>>(new Set());
+const refreshCursorOwners = () => {
+    const next = new Set<string>();
+    awareness.getStates().forEach((state, clientId) => {
+        const id = (state?.user as { id?: unknown } | undefined)?.id;
+        if (clientId !== doc.clientID && state?.cursor && typeof id === 'string') next.add(id);
+    });
+    const prev = cursorOwners.value;
+    if (next.size !== prev.size || [...next].some((id) => !prev.has(id))) cursorOwners.value = next;
+};
+awareness.on('change', refreshCursorOwners);
+
+const people = computed<DocPerson[]>(() => {
+    const byUser = new Map<string, DocPerson>();
+    const add = (userId: string, write: boolean) => {
+        const known = byUser.get(userId);
+        if (known) { known.tabs += 1; known.canWrite ||= write; return; }
+        const name = props.displayName(userId);
+        byUser.set(userId, {
+            userId, name, avatarUrl: memberOf(userId)?.user?.avatarUrl, color: avatarColor(name),
+            canWrite: write, me: userId === props.userId, tabs: 1, hasCursor: cursorOwners.value.has(userId),
+        });
+    };
+    add(props.userId, canWrite.value);
+    for (const p of session.value?.peers.value.values() ?? []) add(p.userId, p.canWrite);
+    return [...byUser.values()].sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name, 'fr'));
+});
+
+function openPeerProfile(userId: string, event?: MouseEvent) {
+    const user = memberOf(userId)?.user as User | undefined;
+    if (!user) return void toast.show("Ce profil n'est pas disponible.", 'warning');
+    openProfile(user, event);
+}
+
+/** Descend jusqu'au curseur d'un participant et fait ressortir son étiquette. */
+function locatePeer(userId: string) {
+    const caret = editor.value?.view.dom.querySelector<HTMLElement>(`.collaboration-carets__caret[data-user-id="${CSS.escape(userId)}"]`);
+    if (!caret) return void toast.show("Son curseur n'est plus dans le texte.", 'info');
+    caret.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    caret.querySelector('.collaboration-carets__label')?.animate(
+        [{ transform: 'scale(1)' }, { transform: 'scale(1.2)', offset: 0.3 }, { transform: 'scale(1)' }],
+        { duration: 700, easing: 'ease' },
+    );
+}
 
 // ── Menu « / » ───────────────────────────────────────────────────────────────
 
@@ -585,7 +653,7 @@ const extensions: AnyExtension[] = [
     Collaboration.configure({ document: doc, field: DOC_FRAGMENT }),
     CollaborationCaret.configure({
         provider: { awareness },
-        user: { name: myName, color: avatarColor(myName) },
+        user: { id: props.userId, name: myName, color: avatarColor(myName) },
         render: renderCaret,
     }),
     SlashCommands(slashBridge),
@@ -1052,6 +1120,7 @@ onBeforeUnmount(() => {
     for (const t of [markdownTimer, saveTimer, panelTimer]) if (t) clearTimeout(t);
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
     doc.off('update', onDocChange);
+    awareness.off('change', refreshCursorOwners);
     session.value?.stop();
     editor.value?.destroy();
     awareness.destroy();
@@ -1348,6 +1417,13 @@ onBeforeUnmount(() => {
     white-space: nowrap;
     user-select: none;
 }
+/* Étiquette cliquable : ouvre le profil (le trait du curseur, lui, laisse passer les clics). */
+.doc-editor :deep(.collaboration-carets__label--link) {
+    pointer-events: auto;
+    cursor: pointer;
+    transition: filter 0.15s;
+}
+.doc-editor :deep(.collaboration-carets__label--link:hover) { filter: brightness(1.12); text-decoration: underline; text-underline-offset: 2px; }
 .doc-editor :deep(.ProseMirror-yjs-selection) { opacity: 0.35; }
 
 .doc-editor :deep(.ProseMirror-gapcursor)::after { border-top-color: var(--text); }

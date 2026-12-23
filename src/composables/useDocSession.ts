@@ -437,7 +437,7 @@ export function useDocSession(opts: DocSessionOptions) {
             try { raw = fromBase64(payload.a); } catch { return; }
             const { update } = sanitizeAwareness(raw, {
                 socketId: peer.socketId,
-                user: { name: opts.displayName(peer.userId), color: opts.colorOf(peer.userId) },
+                user: { id: peer.userId, name: opts.displayName(peer.userId), color: opts.colorOf(peer.userId) },
             }, claims, doc.clientID);
             if (update) applyAwarenessUpdate(awareness, update, REMOTE_ORIGIN);
         },

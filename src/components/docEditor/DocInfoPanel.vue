@@ -1,18 +1,23 @@
 <template>
-    <aside class="doc-info-panel w-72 shrink-0 h-full flex flex-col border-l border-(--text)/5 bg-(--bg) text-sm" aria-label="Informations du document" @keydown.esc.stop="emit('close')">
-        <div class="flex items-center gap-1 px-3 py-2.5 shrink-0">
+    <aside class="doc-info-panel w-80 shrink-0 h-full flex flex-col border-l border-(--text)/5 bg-(--bg) text-sm" aria-label="Informations du document" @keydown.esc.stop="emit('close')">
+        <div class="flex items-center gap-0.5 px-2 py-2.5 shrink-0">
             <button
                 v-for="t in TABS"
                 :key="t.id"
                 type="button"
-                class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+                class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors"
                 :class="mode === t.id ? 'bg-(--primary)/10 text-(--primary)' : 'text-(--text2) hover:bg-(--text)/5 hover:text-(--text)'"
                 :aria-pressed="mode === t.id"
                 @click="emit('update:mode', t.id)"
             >
                 <i class="bi" :class="t.icon" aria-hidden="true" />{{ t.label }}
+                <span
+                    v-if="t.id === 'people' && people.length > 1"
+                    class="min-w-4 px-1 rounded-full text-[0.625rem] leading-4 tabular-nums text-center"
+                    :class="mode === t.id ? 'bg-(--primary)/20' : 'bg-(--text)/10'"
+                >{{ people.length }}</span>
             </button>
-            <button type="button" class="ml-auto p-1.5 rounded-lg text-(--text2) hover:bg-(--text)/5 hover:text-(--text)" title="Fermer" aria-label="Fermer le panneau" @click="emit('close')">
+            <button type="button" class="ml-auto shrink-0 p-1.5 rounded-lg text-(--text2) hover:bg-(--text)/5 hover:text-(--text)" title="Fermer" aria-label="Fermer le panneau" @click="emit('close')">
                 <i class="bi bi-x-lg" aria-hidden="true" />
             </button>
         </div>
@@ -38,6 +43,57 @@
                 <p v-else class="px-2 py-6 text-(--text2) leading-relaxed">
                     Aucun titre pour l'instant. Commencez une ligne par <code class="px-1 rounded bg-(--bg2)/50">#</code> ou tapez <code class="px-1 rounded bg-(--bg2)/50">/titre</code> pour en ajouter.
                 </p>
+            </template>
+
+            <!-- Présents : les personnes qui ont le document ouvert en ce moment. -->
+            <template v-else-if="mode === 'people'">
+                <p class="px-2 pt-1 pb-3 text-xs text-(--text2) leading-relaxed">
+                    {{ people.length > 1
+                        ? `${people.length} personnes ont ce document ouvert en ce moment.`
+                        : !collaborative
+                            ? "La modification à plusieurs n'est pas disponible pour ce document."
+                            : "Personne d'autre n'a ce document ouvert pour l'instant." }}
+                </p>
+                <ul aria-label="Personnes sur le document">
+                    <li v-for="p in people" :key="p.userId" class="group flex items-center gap-1 rounded-lg hover:bg-(--text)/3 transition-colors">
+                        <button
+                            type="button"
+                            class="flex-1 min-w-0 flex items-center gap-3 px-2 py-2 text-left"
+                            :title="`Voir le profil de ${p.name}`"
+                            @click="emit('profile', p.userId, $event)"
+                        >
+                            <span class="relative shrink-0">
+                                <img
+                                    :src="p.avatarUrl || defaultAvatar(p.name)"
+                                    :alt="''"
+                                    class="w-8 h-8 rounded-full"
+                                    @error="(e: Event) => ((e.target as HTMLImageElement).src = defaultAvatar(p.name))"
+                                />
+                                <span
+                                    class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-(--bg)"
+                                    :style="{ backgroundColor: p.color }"
+                                    aria-hidden="true"
+                                />
+                            </span>
+                            <span class="flex flex-col flex-1 min-w-0">
+                                <span class="text-sm font-medium text-(--text) truncate">{{ $p(p.name) }}<span v-if="p.me" class="font-normal text-(--text2)"> (vous)</span></span>
+                                <span class="text-xs text-(--text2) truncate">
+                                    {{ p.canWrite ? 'Peut modifier' : 'Lecture seule' }}<template v-if="p.tabs > 1"> · {{ p.tabs }} fenêtres</template>
+                                </span>
+                            </span>
+                        </button>
+                        <button
+                            v-if="!p.me && p.hasCursor"
+                            type="button"
+                            class="mr-1 p-1.5 rounded-lg text-(--text2) hover:bg-(--primary)/10 hover:text-(--primary) opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all"
+                            :title="`Aller au curseur de ${p.name}`"
+                            :aria-label="`Aller au curseur de ${p.name}`"
+                            @click="emit('locate', p.userId)"
+                        >
+                            <i class="bi bi-cursor-text" aria-hidden="true" />
+                        </button>
+                    </li>
+                </ul>
             </template>
 
             <!-- Statistiques : calculées sur l'appareil, à jour pendant la frappe. -->
@@ -77,8 +133,23 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { DocStats, OutlineItem } from '@/services/docEditor/docStats';
+import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 
-export type DocPanelMode = 'outline' | 'stats';
+export type DocPanelMode = 'outline' | 'stats' | 'people';
+
+/** Une personne qui a le document ouvert (plusieurs fenêtres d'un même membre : une seule ligne). */
+export interface DocPerson {
+    userId: string;
+    name: string;
+    avatarUrl?: string;
+    /** Couleur de son curseur dans le texte. */
+    color: string;
+    canWrite: boolean;
+    me: boolean;
+    tabs: number;
+    /** Son curseur est posé dans le texte : on peut s'y rendre. */
+    hasCursor: boolean;
+}
 
 /** Ce que le visionneur sait du fichier (le document lui-même n'en sait rien). */
 export interface DocFileInfo {
@@ -96,6 +167,9 @@ const props = defineProps<{
     markdownBytes: number;
     participants: number;
     live: boolean;
+    /** Session en direct possible pour ce fichier. */
+    collaborative: boolean;
+    people: DocPerson[];
     canWrite: boolean;
     info?: DocFileInfo;
 }>();
@@ -104,11 +178,14 @@ const emit = defineEmits<{
     (e: 'update:mode', mode: DocPanelMode): void;
     (e: 'close'): void;
     (e: 'go', index: number): void;
+    (e: 'profile', userId: string, event: MouseEvent): void;
+    (e: 'locate', userId: string): void;
 }>();
 
 const TABS: { id: DocPanelMode; label: string; icon: string }[] = [
     { id: 'outline', label: 'Plan', icon: 'bi-list-nested' },
     { id: 'stats', label: 'Statistiques', icon: 'bi-bar-chart' },
+    { id: 'people', label: 'Présents', icon: 'bi-people' },
 ];
 
 const REF_LABELS: Record<string, string> = {

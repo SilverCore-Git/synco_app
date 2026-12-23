@@ -28,14 +28,18 @@
                   Lecture seule
                 </span>
                 <template v-if="isMarkdown && docStatus?.synced">
-                  <span
+                  <button
                     v-if="docStatus.live"
-                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
-                    :title="docStatus.isSaver ? 'Modification à plusieurs : ce poste enregistre le document automatiquement' : 'Modification à plusieurs : le document est enregistré automatiquement'"
+                    type="button"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
+                    :class="docPanel === 'people' ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                    :title="`Voir qui est sur le document. ${docStatus.isSaver ? 'Ce poste enregistre le document automatiquement.' : 'Le document est enregistré automatiquement.'}`"
+                    :aria-pressed="docPanel === 'people'"
+                    @click="docPanel = docPanel === 'people' ? null : 'people'"
                   >
                     <i class="bi bi-broadcast" />
                     En direct · {{ docStatus.peerCount + 1 }}
-                  </span>
+                  </button>
                   <span
                     v-if="!docStatus.canWrite"
                     class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
@@ -95,6 +99,9 @@
                     </button>
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'stats'">
                       <i class="bi bi-bar-chart" />Statistiques
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'people'">
+                      <i class="bi bi-people" />Présents
                     </button>
                     <div class="h-px bg-(--border-color) my-1" />
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('pdf')">
@@ -545,7 +552,8 @@ const onBoardReady = (api: ExcalidrawImperativeAPI) => {
 const memberName = (userId: string): string => {
   const member = openedOrg.value?.members?.find((m) => m.userId === userId);
   const user = member?.user as { pseudo?: string; name?: string } | undefined;
-  return user?.pseudo || user?.name || 'Membre';
+  // Prénom et nom d'abord (curseurs, Présents) : le pseudo seulement à défaut.
+  return user?.name || user?.pseudo || 'Membre';
 };
 
 /** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
