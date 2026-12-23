@@ -8,7 +8,8 @@ import {
     encryptThreadKeyForMember, decryptThreadKeyWithRsa, generateThreadKey,
     type SealParams,
 } from './crypto';
-import { canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
+import { canonicalEncryptionJwk, canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
+import { verifyIdentitySignature } from './identitySig';
 import { signKeyEnvelope, verifyKeyEnvelopeFrom } from './keyEnvelope';
 import { pinOrCheckKey, type KeyContext } from './keyPinning';
 import { registerKeyCache } from './keyCaches';
@@ -91,9 +92,9 @@ export const staffKeyAlert = shallowRef<{ reason: StaffKeyErrorReason; signerId:
 // Clé d'équipe : génération, signature, vérification
 // ---------------------------------------------------------------------------
 
-/** Octets signés par le super-admin (§2.1). */
+/** Octets signés par le super-admin (§2.1) ; clé d'équipe RSA ou ML-KEM-1024 (forme canonique §3.3). */
 export function staffKeySignedBytes(version: number, publicKeyJwk: string | object): Uint8Array {
-    return new TextEncoder().encode(`synco-support-staff-key-v1|${version}|${canonicalRsaJwk(publicKeyJwk)}`);
+    return new TextEncoder().encode(`synco-support-staff-key-v1|${version}|${canonicalEncryptionJwk(publicKeyJwk)}`);
 }
 
 export interface GeneratedStaffKey {
@@ -132,16 +133,10 @@ export async function verifyStaffKeySignature(
     signature: string,
     signerPublicSignKeyJwk: string | object
 ): Promise<void> {
-    const jwk = typeof signerPublicSignKeyJwk === 'string' ? JSON.parse(signerPublicSignKeyJwk) : signerPublicSignKeyJwk;
+    // ECDSA (identité v4) ou ML-DSA-87, domaine `synco-e5-support-staff-key` (identité v5, D29).
     let ok = false;
     try {
-        const pub = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        ok = await crypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' },
-            pub,
-            new Uint8Array(fromB64(signature)) as BufferSource,
-            staffKeySignedBytes(version, publicKeyJwk) as BufferSource
-        );
+        ok = await verifyIdentitySignature(signerPublicSignKeyJwk, signature, staffKeySignedBytes(version, publicKeyJwk), 'supportStaffKey');
     } catch {
         ok = false;
     }

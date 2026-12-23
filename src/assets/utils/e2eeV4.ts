@@ -17,6 +17,8 @@
  * enveloppe) ; la clé utilisée au quotidien est un CryptoKey non extractable (importAccountKey).
  */
 
+import { canonicalDeviceKey, canonicalIdentityEncryptionKey, canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
+
 const enc = new TextEncoder();
 
 export const E2EE_V4_VERSION = 'v4';
@@ -439,26 +441,24 @@ export async function signDeviceCertificate(
     return toB64(new Uint8Array(sig));
 }
 
-/** `identitySignPublicKey` : clé de signature d'identité épinglée (keyTrust), pas une valeur du serveur. */
+/**
+ * `identitySignPublicKey` : clé de signature d'identité épinglée (keyTrust), pas une valeur du serveur.
+ * E2EE v5 (D15, D29) : une identité ML-DSA-87 certifie une clé d'appareil ML-KEM-1024 (domaine
+ * `synco-e5-device-cert`), une identité EC une clé EC ; les générations ne se mélangent pas.
+ */
 export async function verifyDeviceCertificate(
-    identitySignPublicKey: JsonWebKey,
+    identitySignPublicKey: string | object,
     certificate: string,
     userId: string,
     deviceId: string,
     platform: string,
-    devicePublicKey: JsonWebKey
+    devicePublicKey: string | object
 ): Promise<boolean> {
-    try {
-        const key = await crypto.subtle.importKey('jwk', identitySignPublicKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        return await crypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' },
-            key,
-            fromB64(certificate) as BufferSource,
-            deviceCertBytes(userId, deviceId, platform, devicePublicKey) as BufferSource
-        );
-    } catch {
-        return false;
-    }
+    const identity = canonicalIdentitySignKey(identitySignPublicKey);
+    const device = canonicalDeviceKey(devicePublicKey);
+    if (!identity || !device || identity.generation !== device.generation) return false;
+    const bytes = enc.encode(`synco-e4-device-cert|${userId}|${deviceId}|${platform}|${device.canonical}`);
+    return verifyIdentitySignature(identity.canonical, certificate, bytes, 'deviceCert');
 }
 
 // ---------------------------------------------------------------------------
@@ -508,24 +508,30 @@ export async function signIdentityTransition(
     return { seq, oldPublicSignKey: oldSign, newPublicKey: newPub, newPublicSignKey: newSign, signature: toB64(new Uint8Array(sig)) };
 }
 
-/** Un maillon est valide s'il est signé par la clé de signature qu'il remplace. */
+/**
+ * Un maillon est valide s'il est signé par la clé de signature qu'il remplace. E2EE v5 (D22, D29) :
+ * la nouvelle paire est d'une seule génération (RSA+EC ou ML-KEM+ML-DSA-87), une identité v5 ne
+ * redescend jamais en v4, et une ancienne clé ML-DSA-87 signe avec le domaine
+ * `synco-e5-identity-transition` (mêmes règles que identity.rs du runtime).
+ */
 async function transitionSignedByOld(userId: string, t: IdentityTransition): Promise<{ oldSign: string; newPub: string; newSign: string } | null> {
-    let oldSign: string, newPub: string, newSign: string;
-    try {
-        oldSign = ecCanonical(parseJwk(t.oldPublicSignKey));
-        newPub = rsaCanonical(parseJwk(t.newPublicKey));
-        newSign = ecCanonical(parseJwk(t.newPublicSignKey));
-    } catch {
-        return null;
-    }
-    try {
-        const key = await crypto.subtle.importKey('jwk', JSON.parse(oldSign), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64(t.signature) as BufferSource, identityTransitionBytes(userId, t.seq, oldSign, newPub, newSign) as BufferSource);
-        return ok ? { oldSign, newPub, newSign } : null;
-    } catch {
-        return null;
-    }
+    const old = canonicalIdentitySignKey(t.oldPublicSignKey);
+    const pub = canonicalIdentityEncryptionKey(t.newPublicKey);
+    const sign = canonicalIdentitySignKey(t.newPublicSignKey);
+    if (!old || !pub || !sign || !Number.isSafeInteger(t.seq)) return null;
+    if (pub.generation !== sign.generation || (old.generation === 'v5' && sign.generation !== 'v5')) return null;
+    const bytes = identityTransitionBytes(userId, t.seq, old.canonical, pub.canonical, sign.canonical);
+    return (await verifyIdentitySignature(old.canonical, t.signature, bytes, 'identityTransition'))
+        ? { oldSign: old.canonical, newPub: pub.canonical, newSign: sign.canonical }
+        : null;
 }
+
+/** Clé de signature d'identité canonique (EC ou ML-DSA-87), ou erreur. */
+const identitySignCanonical = (k: string | JsonWebKey): string => {
+    const c = canonicalIdentitySignKey(k);
+    if (!c) throw new E2eeV4Error('Invalid identity sign key');
+    return c.canonical;
+};
 
 /**
  * Suit la chaîne de transitions depuis une clé de signature épinglée (jamais depuis une valeur du
@@ -537,7 +543,7 @@ export async function identityChainPath(
     pinnedPublicSignKey: string | JsonWebKey,
     chain: IdentityTransition[],
 ): Promise<Array<{ publicKey: string; publicSignKey: string }>> {
-    let current = ecCanonical(parseJwk(pinnedPublicSignKey));
+    let current = identitySignCanonical(pinnedPublicSignKey);
     const path: Array<{ publicKey: string; publicSignKey: string }> = [];
     for (const t of [...chain].sort((a, b) => a.seq - b.seq)) {
         const link = await transitionSignedByOld(userId, t);
@@ -569,7 +575,7 @@ export async function predecessorSignKeys(
     currentPublicSignKey: string | JsonWebKey,
     chain: IdentityTransition[],
 ): Promise<string[]> {
-    let current = ecCanonical(parseJwk(currentPublicSignKey));
+    let current = identitySignCanonical(currentPublicSignKey);
     let below = Infinity; // rangs strictement décroissants : une seule chaîne linéaire, pas de boucle
     const out: string[] = [];
     const links = (await Promise.all(chain.map(async t => ({ seq: t.seq, link: await transitionSignedByOld(userId, t) }))))

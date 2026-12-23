@@ -75,3 +75,30 @@ describe("clé de signature d'identité — TOFU séparé (audit FC4 §2)", () =
         expect(lookupCreatorSignKey("ghost")).toBeNull();
     });
 });
+
+describe("clés v5 (ML-KEM-1024, ML-DSA-87)", async () => {
+    const { generateKemSeed, kemPublicKeyFromSeed, kemPublicKeyBytes } = await import("./pqKem");
+    const { pqSignPublicKeyFromSeed } = await import("./pqSig");
+    const kem = kemPublicKeyFromSeed(generateKemSeed());
+    const kemB = kemPublicKeyFromSeed(generateKemSeed());
+    const dsa = pqSignPublicKeyFromSeed("ML-DSA-87", crypto.getRandomValues(new Uint8Array(32)));
+
+    test("empreinte ML-KEM : SHA-256 de la forme canonique AKP, comme le runtime", async () => {
+        const { canonicalEncryptionKey } = await import("./pqKem");
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalEncryptionKey(kem))));
+        const hex = Array.from(hash).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+        expect((await computeKeyFingerprint(kem)).replace(/ /g, "")).toBe(hex);
+        expect(kemPublicKeyBytes(kem)).toHaveLength(1568);
+    });
+
+    test("épinglage ML-KEM et ML-DSA-87 ; clé ML-DSA-44 refusée comme identité", async () => {
+        (user as any).value = { id: "v5-account" };
+        const reordered = JSON.stringify({ pub: JSON.parse(kem).pub, kty: "AKP", alg: "ML-KEM-1024" });
+        await requireTrustedKey("erin", kem);
+        expect(await checkKeyTrust("erin", reordered)).toBe("match");
+        await expect(requireTrustedKey("erin", kemB)).rejects.toBeInstanceOf(UntrustedKeyError);
+        expect(await requireTrustedSignKey("erin", dsa)).toBe(dsa);
+        const dsa44 = pqSignPublicKeyFromSeed("ML-DSA-44", crypto.getRandomValues(new Uint8Array(32)));
+        await expect(requireTrustedSignKey("frank", dsa44)).rejects.toThrow();
+    });
+});

@@ -2,7 +2,7 @@ import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import type { User } from '@/types/types';
 import { archivedPrivateKeys, privateKey, privateSignKey } from '../utils/crypto';
-import { canonicalEcJwk, checkKeyTrust, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
+import { canonicalSignJwk, checkKeyTrust, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
 import { detectPlatform, getLocalDevice, idbStore, preferredVaults, vaultOfKind } from '../deviceVault';
 import type { DevicePlatform } from '../deviceVault/localDevice';
 import type { DeviceVault, VaultKind } from '../deviceVault/types';
@@ -29,7 +29,7 @@ const keyTrustAdapter = (userId: string): OwnIdentityTrust => ({
         if (!opts?.replace) {
             if (await checkKeyTrust(userId, identity.publicKey) === 'changed') throw new IdentityMismatchError('pinned');
             const sign = await readPinnedSignKey(userId);
-            if (sign && sign !== canonicalEcJwk(identity.publicSignKey)) throw new IdentityMismatchError('pinned');
+            if (sign && sign !== canonicalSignJwk(identity.publicSignKey)) throw new IdentityMismatchError('pinned');
         }
         await trustKey(userId, identity.publicKey);
         await trustSignKey(userId, identity.publicSignKey);

@@ -3,6 +3,7 @@ import { shallowRef } from 'vue';
 import { user, openedOrg } from '@/assets/var';
 import sfetch from './sfetch';
 import { identityChainPath, predecessorSignKeys, type IdentityTransition } from './e2eeV4';
+import { canonicalIdentityEncryptionKey, canonicalIdentitySignKey } from './identitySig';
 
 /**
  * Épinglage des clés publiques E2EE des autres utilisateurs (TOFU).
@@ -34,12 +35,23 @@ export function canonicalRsaJwk(jwk: string | object): string {
 }
 
 /**
+ * Clé publique de chiffrement d'identité canonique : RSA (mêmes octets que canonicalRsaJwk, les
+ * épingles existantes restent valables) ou ML-KEM-1024 AKP (E2EE v5, §3.3). Lève sinon.
+ */
+export function canonicalEncryptionJwk(jwk: string | object): string {
+    const k = canonicalIdentityEncryptionKey(jwk);
+    if (!k) throw new Error('Clé publique de chiffrement invalide');
+    return k.canonical;
+}
+
+/**
  * Empreinte RFC 7638 complète (SHA-256 du JWK canonique), en groupes de 4
  * caractères pour la comparaison hors bande. Elle était tronquée à 64 bits
- * et calculée sur la chaîne JSON brute (non canonique).
+ * et calculée sur la chaîne JSON brute (non canonique). Clé ML-KEM : SHA-256 de sa forme
+ * canonique AKP, comme l'empreinte des membres du runtime (member_pins.rs).
  */
 export async function computeKeyFingerprint(publicKeyJWK: string | object): Promise<string> {
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalRsaJwk(publicKeyJWK)));
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalEncryptionJwk(publicKeyJWK)));
     const hex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     return hex.match(/.{4}/g)!.join(' ');
 }
@@ -55,7 +67,7 @@ async function readPinned(userId: string): Promise<string | undefined> {
     if (!legacy) return undefined;
     await del(LEGACY_PREFIX + userId);
     try {
-        const canon = canonicalRsaJwk(legacy);
+        const canon = canonicalEncryptionJwk(legacy);
         await set(ns() + userId, canon);
         return canon;
     } catch {
@@ -65,7 +77,7 @@ async function readPinned(userId: string): Promise<string | undefined> {
 
 /** État de la clé courante d'un utilisateur, sans rien mémoriser. */
 export async function checkKeyTrust(userId: string, currentPublicKeyJWK: string | object): Promise<KeyTrustResult> {
-    const canon = canonicalRsaJwk(currentPublicKeyJWK);
+    const canon = canonicalEncryptionJwk(currentPublicKeyJWK);
     const pinned = await readPinned(userId);
     if (!pinned) return 'new';
     return pinned === canon ? 'match' : 'changed';
@@ -73,7 +85,7 @@ export async function checkKeyTrust(userId: string, currentPublicKeyJWK: string 
 
 /** Épingle explicitement une clé (première rencontre, ou changement vérifié hors bande). */
 export async function trustKey(userId: string, publicKeyJWK: string | object): Promise<void> {
-    await set(ns() + userId, canonicalRsaJwk(publicKeyJWK));
+    await set(ns() + userId, canonicalEncryptionJwk(publicKeyJWK));
 }
 
 export class UntrustedKeyError extends Error {
@@ -157,6 +169,16 @@ export function canonicalEcJwk(jwk: string | object): string {
     return JSON.stringify({ crv: k.crv, kty: k.kty, x: k.x, y: k.y });
 }
 
+/**
+ * Clé de signature d'identité canonique : EC P-256 (mêmes octets que canonicalEcJwk) ou ML-DSA-87
+ * AKP (E2EE v5). Lève sinon : une clé de messages ML-DSA-44 n'est jamais une clé d'identité.
+ */
+export function canonicalSignJwk(jwk: string | object): string {
+    const k = canonicalIdentitySignKey(jwk);
+    if (!k) throw new Error('Clé de signature invalide');
+    return k.canonical;
+}
+
 const signNs = () => `trusted-signkey:${user.value?.id ?? 'anon'}:`;
 
 /** Clé de signature déjà épinglée (TOFU) pour `userId`, si elle existe. */
@@ -170,7 +192,7 @@ export async function readPinnedSignKey(userId: string): Promise<string | undefi
  * ouverte : jamais une valeur servie par le serveur.
  */
 export async function trustSignKey(userId: string, publicSignKeyJWK: string | object): Promise<void> {
-    const jwk = canonicalEcJwk(publicSignKeyJWK);
+    const jwk = canonicalSignJwk(publicSignKeyJWK);
     const previous = await readPinnedSignKey(userId);
     // Sa propre clé précédente (renouvellement des clés) : ce qu'elle a signé reste vérifiable.
     if (previous && previous !== jwk) await addSignKeyHistory(userId, [previous]);
@@ -228,7 +250,7 @@ async function fetchTransitions(userId: string, fresh = false): Promise<Identity
  */
 export async function requireTrustedSignKey(userId: string, publicSignKeyJWK: string | object | null | undefined): Promise<string> {
     if (!publicSignKeyJWK) throw new Error('Clé de signature absente');
-    const jwk = canonicalEcJwk(publicSignKeyJWK);
+    const jwk = canonicalSignJwk(publicSignKeyJWK);
     const pinned = await readPinnedSignKey(userId);
     if (!pinned) {
         await set(signNs() + userId, jwk);
@@ -255,8 +277,8 @@ async function acceptedByTransitionChain(userId: string, presented: { rsa?: stri
             const path = await identityChainPath(userId, pinnedSign, await fetchTransitions(userId, fresh));
             const end = path[path.length - 1];
             if (!end) continue;
-            if (presented.rsa && canonicalRsaJwk(presented.rsa) !== end.publicKey) continue;
-            if (presented.sign && canonicalEcJwk(presented.sign) !== end.publicSignKey) continue;
+            if (presented.rsa && canonicalEncryptionJwk(presented.rsa) !== end.publicKey) continue;
+            if (presented.sign && canonicalSignJwk(presented.sign) !== end.publicSignKey) continue;
             // Toutes les clés de signature traversées restent valables pour ce qu'elles ont signé avant.
             await addSignKeyHistory(userId, [pinnedSign, ...path.slice(0, -1).map(p => p.publicSignKey)]);
             await trustKey(userId, end.publicKey);

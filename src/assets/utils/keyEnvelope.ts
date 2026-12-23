@@ -1,6 +1,7 @@
 import { privateSignKey } from './crypto';
 import { keyCommitment, type KeyContext } from './keyPinning';
 import { lookupCreatorSignKey, verifyWithSignKeys } from './keyTrust';
+import { canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
 
 /**
  * Enveloppe signée d'une clé symétrique distribuée (ThreadKey/WorkspaceKey/
@@ -63,20 +64,16 @@ async function assertCommitment(rawKey: CryptoKey | ArrayBuffer, envelope: { ctx
     if (commitment !== envelope.commitment) throw new KeyEnvelopeError('commitment-mismatch');
 }
 
+/**
+ * Signature de l'enveloppe par la clé d'identité `publicSignKeyJWK` : ECDSA P-256 (v4) ou ML-DSA-87
+ * avec le domaine `synco-e5-key-envelope` (v5, D29). Clé inexploitable : 'bad-signature'.
+ */
 export async function envelopeSignedBy(
     envelope: { ctx: KeyContext; version: number; commitment: string; signature: string },
     publicSignKeyJWK: string | object
 ): Promise<boolean> {
-    const jwk = typeof publicSignKeyJWK === 'string' ? JSON.parse(publicSignKeyJWK) : publicSignKeyJWK;
-    const pub = await crypto.subtle.importKey(
-        'jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']
-    ).catch(() => { throw new KeyEnvelopeError('bad-signature'); });
-    const sig = Uint8Array.from(atob(envelope.signature), c => c.charCodeAt(0));
-    return crypto.subtle.verify(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        pub, sig as BufferSource,
-        envelopeBytes(envelope.ctx, envelope.version, envelope.commitment) as BufferSource
-    );
+    if (!canonicalIdentitySignKey(publicSignKeyJWK)) throw new KeyEnvelopeError('bad-signature');
+    return verifyIdentitySignature(publicSignKeyJWK, envelope.signature, envelopeBytes(envelope.ctx, envelope.version, envelope.commitment), 'keyEnvelope');
 }
 
 /**
