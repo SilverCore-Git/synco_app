@@ -5,7 +5,7 @@
             v-for="c in here"
             :key="c.socketId"
             class="pdf-cursor"
-            :style="{ left: `${c.x * 100}%`, top: `${c.y * 100}%`, '--cursor-color': c.color }"
+            :style="{ '--x': c.x, '--y': c.y, '--cursor-color': c.color }"
         >
             <svg width="16" height="20" viewBox="0 0 16 20" class="block">
                 <path d="M1 1 L1 16 L5 12 L8 19 L11 18 L8 11 L14 11 Z" fill="var(--cursor-color)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
@@ -61,14 +61,19 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.pdf-cursors { z-index: 30; overflow: visible; }
+.pdf-cursors { z-index: 30; overflow: visible; container-type: size; }
+/* Déplacé par transform (calque composité) et sans filter : sous WebKitGTK (appli desktop Linux),
+   un élément filtré déplacé par left/top laisse des traînées, l'ancienne position n'étant pas repeinte. */
 .pdf-cursor {
     position: absolute;
+    left: 0;
+    top: 0;
     display: flex;
     align-items: flex-start;
     gap: 2px;
-    transition: left 0.08s linear, top 0.08s linear;
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
+    transform: translate3d(calc(var(--x) * 100cqw), calc(var(--y) * 100cqh), 0);
+    will-change: transform;
+    transition: transform 0.08s linear;
 }
 .pdf-cursor-name {
     margin-top: 14px;
