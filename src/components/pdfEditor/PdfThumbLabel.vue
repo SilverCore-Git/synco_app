@@ -19,5 +19,7 @@ const props = defineProps<{ pageIndex: number; current: boolean }>();
 
 // Nombre d'annotations de la page, sous sa miniature : on voit d'un coup d'œil où le PDF a été annoté.
 const annotations = useAnnotationList(() => ({ pages: [props.pageIndex] }));
-const count = computed(() => annotations.value.length);
+// Ni les réponses aux commentaires, ni ce que l'utilisateur n'a pas posé (liens, champs, bulles).
+const NOT_COUNTED = new Set(['link', 'widget', 'popup']);
+const count = computed(() => annotations.value.filter((a) => !NOT_COUNTED.has(a.subtype) && !a.reply).length);
 </script>

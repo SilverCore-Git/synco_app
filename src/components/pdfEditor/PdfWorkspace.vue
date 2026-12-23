@@ -172,24 +172,47 @@
                                 </template>
                             </div>
                         </SelectionMenu>
-                        <AnnotationMenu v-if="canWrite" placement="bottom">
-                            <div class="pdf-floating flex items-center gap-1 p-1">
-                                <template v-if="selectionColorField">
+                        <AnnotationMenu placement="bottom">
+                            <div v-if="canWrite || threadTarget" class="pdf-floating flex flex-col">
+                                <div v-if="canWrite" class="flex items-center gap-1 p-1">
+                                    <template v-if="selectionColorField">
+                                        <button
+                                            v-for="c in PDF_COLORS"
+                                            :key="c.value"
+                                            type="button"
+                                            class="pdf-swatch"
+                                            :style="{ background: c.value }"
+                                            :title="c.label"
+                                            :aria-label="c.label"
+                                            @click="recolorSelection(c.value)"
+                                        />
+                                        <div class="pdf-sep" />
+                                    </template>
                                     <button
-                                        v-for="c in PDF_COLORS"
-                                        :key="c.value"
+                                        v-if="selected.length === 1 && !isNoteSelected"
                                         type="button"
-                                        class="pdf-swatch"
-                                        :style="{ background: c.value }"
-                                        :title="c.label"
-                                        :aria-label="c.label"
-                                        @click="recolorSelection(c.value)"
-                                    />
-                                    <div class="pdf-sep" />
-                                </template>
-                                <button type="button" class="pdf-tool pdf-tool-danger" title="Supprimer (Suppr)" aria-label="Supprimer l'annotation" @click="annotation.selection.delete()">
-                                    <i class="bi bi-trash3" aria-hidden="true" />
-                                </button>
+                                        class="pdf-tool"
+                                        :class="{ 'pdf-tool-on': threadTarget }"
+                                        title="Commenter"
+                                        aria-label="Commenter l'annotation"
+                                        :aria-expanded="!!threadTarget"
+                                        @click="commentOpen = !commentOpen"
+                                    >
+                                        <i class="bi bi-chat-left-text" aria-hidden="true" />
+                                    </button>
+                                    <button type="button" class="pdf-tool pdf-tool-danger" title="Supprimer (Suppr)" aria-label="Supprimer l'annotation" @click="annotation.selection.delete()">
+                                        <i class="bi bi-trash3" aria-hidden="true" />
+                                    </button>
+                                </div>
+                                <PdfCommentThread
+                                    v-if="threadTarget"
+                                    ref="threadPanel"
+                                    :key="threadKey"
+                                    :class="{ 'pdf-thread-split': canWrite }"
+                                    :target="threadTarget"
+                                    :can-write="canWrite"
+                                    :autofocus="isNoteSelected && !threadTarget.contents"
+                                />
                             </div>
                         </AnnotationMenu>
                     </template>
@@ -207,10 +230,11 @@ import { Stage, useStage, useStageState } from '@embedpdf/vue/stage';
 import { RenderLayer } from '@embedpdf/vue/render';
 import { SearchLayer, useSearch, useSearchState } from '@embedpdf/vue/search';
 import { SelectionClipboard, SelectionLayer, SelectionMenu, copySelection, useSelection } from '@embedpdf/vue/selection';
-import { AnnotationLayer, AnnotationMenu, useAnnotation, useAnnotationDefaults, useAnnotationEvent, useAnnotationState, useFilePickerProvider } from '@embedpdf/vue/annotation';
+import { AnnotationLayer, AnnotationMenu, useAnnotation, useCommentThread, useAnnotationDefaults, useAnnotationEvent, useAnnotationState, useFilePickerProvider } from '@embedpdf/vue/annotation';
 import { useInteraction, useInteractionState } from '@embedpdf/vue/interaction';
 import { useHistory, useHistoryState } from '@embedpdf/vue/history';
 import { useToast } from '@/composables/useToast';
+import PdfCommentThread from './PdfCommentThread.vue';
 import PdfThumbLabel from './PdfThumbLabel.vue';
 import { ThumbsToken } from './pdfThumbsToken';
 import { PDF_COLORS, PDF_TOOLS, formatZoom, parsePageInput, toolById, type PdfToolId } from './pdfTools';
@@ -271,6 +295,24 @@ const recolorSelection = (color: string) => {
     const field = selectionColorField.value;
     if (field) void annotation.selection.update({ [field]: color });
 };
+
+// ── Commentaires ────────────────────────────────────────────────────────────
+// Une note s'ouvre sur son texte ; les autres annotations sur demande, ou d'office si elles en ont un.
+const commentOpen = ref(false);
+const single = computed(() => (selected.value.length === 1 ? selected.value[0] : null));
+const isNoteSelected = computed(() => single.value?.subtype === 'text');
+const threadKey = computed(() => (single.value ? JSON.stringify(single.value.ref) : ''));
+watch(threadKey, () => { commentOpen.value = false; });
+const singleThread = useCommentThread(() => single.value?.ref ?? null);
+const threadPanel = ref<InstanceType<typeof PdfCommentThread> | null>(null);
+const threadTarget = computed(() => {
+    const a = single.value;
+    if (!a) return null;
+    const thread = singleThread.value;
+    const hasContent = !!thread && (!!thread.root.contents || thread.replies.length > 0);
+    if (isNoteSelected.value || commentOpen.value || hasContent) return a;
+    return null;
+});
 
 // ── Saisie dans une zone de texte ───────────────────────────────────────────
 // Une zone de texte nouvellement créée reçoit le focus sans curseur (Firefox) : la frappe serait
@@ -383,6 +425,8 @@ const flushPending = async (): Promise<boolean> => {
     // Sans condition : `draft.get()` ne voit pas un trait de stylo en attente, `finish()` le termine.
     await annotation.draft.finish();
     if (annotation.text.getEditing()) await annotation.text.end();
+    // Le texte d'un commentaire en cours de saisie (Ctrl+S sans quitter le champ).
+    await threadPanel.value?.flush();
     // Une annotation visible mais pas encore écrite par le moteur : son évènement « créée » viendra après.
     return annotation.list().some((a) => annotation.isPending(a.ref));
 };
@@ -462,6 +506,8 @@ defineExpose({ download, flushPending, openSearch, consumeEscape });
 }
 .pdf-menu-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .pdf-menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.pdf-thread-split { border-top: 1px solid var(--border-color); }
 
 .pdf-thumb {
     display: block;
