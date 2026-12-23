@@ -171,6 +171,18 @@
 
             <!-- Content -->
             <div class="flex-1 overflow-hidden flex items-center justify-center bg-(--bg2)/20 relative">
+              <!-- Export d'un document en cours : mis en page sur l'appareil, ça peut prendre quelques secondes. -->
+              <Transition name="fade-slide-in-up" :css="animationsEnabled">
+                <div
+                  v-if="docExporting"
+                  class="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 py-2.5 rounded-xl border border-(--border-color) bg-(--bg) shadow-xl text-sm text-(--text)"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <span class="w-4 h-4 rounded-full border-2 border-(--primary) border-t-transparent animate-spin shrink-0" aria-hidden="true" />
+                  {{ docExportFormat === 'pdf' ? 'Création du PDF…' : 'Création du fichier HTML…' }}
+                </div>
+              </Transition>
               
               <div v-if="isLoading" class="absolute inset-0 flex items-center justify-center bg-(--bg)/50 z-10">
                 <div class="w-8 h-8 rounded-full border-2 border-(--primary) border-t-transparent animate-spin"></div>
@@ -412,6 +424,7 @@ const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocE
 import * as monaco from 'monaco-editor';
 import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
+import useMotion from '@/composables/useMotion';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
 import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
@@ -749,8 +762,11 @@ const uploadDocImage = computed(() => {
   };
 });
 const docExporting = ref(false);
+const docExportFormat = ref<'pdf' | 'html'>('pdf');
+const { animationsEnabled } = useMotion();
 const exportDoc = async (format: 'pdf' | 'html') => {
   if (!docEditor.value || docExporting.value) return;
+  docExportFormat.value = format;
   docExporting.value = true;
   try {
     await (format === 'pdf' ? docEditor.value.exportPdf(props.file.originalName) : docEditor.value.exportHtml(props.file.originalName));
