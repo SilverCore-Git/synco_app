@@ -5,13 +5,15 @@ import { plainSizeForEncrypted, parseFileIv } from '@/assets/utils/chunkedCrypto
 import {
     LINK_PASSWORD_ITERATIONS, authHashOf, buildLinkUrl, deriveLinkKeys, derivePasswordKey, fileRefOf, newLinkId,
     newLinkSecret, newPasswordSalt, publicKeyFingerprint, sealItemMeta, unwrapSecretForRecipient, unwrapSecretFromSpace,
-    wrapDekForLink, wrapSecretForRecipient, wrapSecretForSpace,
+    wrapDekForLink, wrapSecretForRecipient, wrapSecretForSpace, linkSealContext, LINK_SECRET_LENGTH,
 } from '@/assets/utils/linkCrypto';
 import { keycloak } from '@/assets/keycloak';
 import {
     ShareLinkApiError, shareLinksApi, type LinkCandidate, type RecipientCandidate, type ShareLinkMode, type ShareLinkSummary,
 } from './api';
 import { openLinkItems } from './linkDownload';
+import { canonicalEncryptionKey, encryptionKeyKind, isPqSealed, sealTo } from '@/assets/utils/pqKem';
+import { open as kemOpen } from '@/assets/utils/kemKey';
 
 /**
  * Création et entretien des liens de téléchargement dans l'app
@@ -79,7 +81,7 @@ async function buildItems(files: LinkCandidate[], spaceKey: CryptoKey, kek: Cryp
 async function wrapForRecipients(secret: Uint8Array, recipients: RecipientCandidate[], linkId: string) {
     return Promise.all(recipients.map(async (r) => {
         if (await publicKeyFingerprint(r.publicKey) !== r.fingerprint) throw new Error(`La clé de ${r.name} ne correspond pas à son empreinte.`);
-        return { userId: r.userId, wrappedSecret: await wrapSecretForRecipient(secret, r.publicKey, linkId, r.userId), keyFingerprint: r.fingerprint };
+        return { userId: r.userId, wrappedSecret: await wrapForRecipient(secret, r.publicKey, linkId, r.userId), keyFingerprint: r.fingerprint };
     }));
 }
 
@@ -213,8 +215,21 @@ export async function addRecipients(orgId: string, link: ShareLinkSummary, recip
     }
 }
 
-/** RSA-OAEP avec la clé d'identité, puis les clés archivées (rotation d'identité). */
+/** S pour un destinataire : scellé pq1 lié au lien et au compte (clé ML-KEM, D30), sinon RSA-OAEP avec label. */
+async function wrapForRecipient(secret: Uint8Array, publicKey: string, linkId: string, userId: string): Promise<string> {
+    if (encryptionKeyKind(publicKey) === 'ml-kem-1024') {
+        return sealTo(canonicalEncryptionKey(publicKey), secret, linkSealContext(linkId, userId), 0);
+    }
+    return wrapSecretForRecipient(secret, publicKey, linkId, userId);
+}
+
+/** Scellé pq1 : Worker de clé (graines courante et archivées) ; RSA-OAEP : clé d'identité, puis clés archivées. */
 async function unwrapWithIdentity(wrapped: string, linkId: string, userId: string): Promise<Uint8Array> {
+    if (isPqSealed(wrapped)) {
+        const secret = await kemOpen(wrapped, linkSealContext(linkId, userId), 0);
+        if (secret.length !== LINK_SECRET_LENGTH) throw new Error('Secret de lien invalide.');
+        return secret;
+    }
     const keys = [privateKey.value, ...archivedPrivateKeys.value].filter((k): k is CryptoKey => !!k);
     if (keys.length === 0) throw new Error('Chiffrement de bout en bout verrouillé.');
     for (const key of keys) {
