@@ -63,6 +63,11 @@ function keyguardCspOrigin(raw) {
 const keyguardUrl = process.env.VITE_KEYGUARD_URL ?? readEnvValue(envFile, 'VITE_KEYGUARD_URL');
 patchedCsp = patchedCsp.split('__CSP_KEYGUARD__').join(keyguardCspOrigin(keyguardUrl));
 
+// Linux : blob: dans script-src pour le shim de tauri-plugin-webrtc (AudioWorklet, RTCRtpScriptTransform de l'E2EE
+// des appels), comme la balise <meta> d'index.html (devLanCspPlugin, vite.config.ts). Ce script ne lance que des
+// builds desktop pour la machine courante : process.platform est la cible.
+patchedCsp = patchedCsp.split('__CSP_LINUX_WEBRTC__').join(process.platform === 'linux' ? ' blob:' : '');
+
 patchedCsp = patchedCsp
   .split('__CSP_DEV_SCRIPT__').join(devHosts)
   .split('__CSP_DEV_CONNECT__').join(devConnect)
