@@ -101,3 +101,16 @@ export function formatVoiceDuration(ms: number): string {
 export function looksLikeVoiceMessage(content: string | null | undefined, fileCount: number): boolean {
     return content === VOICE_MESSAGE_TEXT && fileCount === 1;
 }
+
+const OPUS_CANDIDATES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus'];
+
+/** Premier type Opus que MediaRecorder sait écrire, sinon MP4 si `allowMp4`, sinon null. */
+export function pickRecorderMime(isTypeSupported: (type: string) => boolean, allowMp4 = false): string | null {
+    for (const type of OPUS_CANDIDATES) if (safe(isTypeSupported, type)) return type;
+    if (allowMp4 && safe(isTypeSupported, 'audio/mp4')) return 'audio/mp4';
+    return null;
+}
+
+function safe(fn: (t: string) => boolean, type: string): boolean {
+    try { return fn(type); } catch { return false; }
+}
