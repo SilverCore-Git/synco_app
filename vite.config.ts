@@ -261,6 +261,9 @@ export default defineConfig({
       '@tiptap/extension-code', '@tiptap/extension-code-block-lowlight', 'lowlight',
       '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
       'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
+      // Éditeur PDF (PdfEditor.vue), chargé à la demande : pré-optimisé pour éviter un rechargement en cours de session.
+      '@embedpdf/engine', '@embedpdf/vue/runtime', '@embedpdf/vue/stage', '@embedpdf/vue/render', '@embedpdf/vue/interaction',
+      '@embedpdf/vue/selection', '@embedpdf/vue/search', '@embedpdf/vue/annotation', '@embedpdf/vue/history',
     ],
   },
   server: {
@@ -318,6 +321,9 @@ export default defineConfig({
             if (isWhiteboardModule(id, getModuleInfo)) return undefined;
 
             // Séparation des grosses bibliothèques dans leurs propres chunks
+            // Éditeur PDF (EmbedPDF, PDFium) : à part, chargé à l'ouverture d'un PDF seulement. Avant la règle
+            // « vue », que @embedpdf/vue remplirait sinon (chargée au démarrage).
+            if (id.includes('/@embedpdf/')) return 'vendor-pdf';
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';
             if (id.includes('peerjs')) return 'vendor-rtc';

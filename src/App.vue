@@ -868,7 +868,9 @@ onMounted(async () => {
          la hauteur EN PLUS des 36 px de la barre de titre Tauri. Tout dépassait vers le bas (UserCard
          « dans le sol »), et un focus ou un scrollIntoView (ouverture d'un salon…) faisait défiler ce conteneur
          overflow-hidden, cachant puis réaffichant la barre de titre. -->
-    <div class="w-full shrink-0">
+    <!-- Au-dessus de tout ce qui est téléporté dans <body> (fenêtres, popups, calques plein écran, z ≤ ~3000) :
+         la barre de titre reste visible et cliquable (déplacer, réduire, fermer) quoi qui soit ouvert. -->
+    <div class="w-full shrink-0 relative z-[100000]">
       <TopBar />
     </div>
 
