@@ -15,7 +15,7 @@ import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
 import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
-import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
+import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptAgentDm, encryptAgentThreadMessage, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
@@ -115,7 +115,7 @@ export async function sendAgentThreadMessage(args: AgentSendArgs, planHeader?: s
     const text = args.forwardOf ? await forwardContent(args.forwardOf, args.text, args.orgId) : agentMessageText({ text: args.text, mentionUserIds: args.mentionUserIds });
     if (Array.from(text).length > 10000) throw new AgentMessageError('message_too_long');
     const { key, version: keyVersion } = await resolveThreadKeyAccess(args.threadId);
-    const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: args.threadId, senderId });
+    const { ciphertext, iv } = await encryptAgentThreadMessage(text, key, { threadId: args.threadId, senderId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'send-message', {
         threadId: args.threadId,
@@ -171,7 +171,7 @@ export async function editAgentThreadMessage(args: { orgId: string; messageId: s
     const text = agentMessageText({ text: args.text });
     const { key, version: keyVersion } = await resolveThreadKeyAccess(original.threadId);
     const cid = clientMsgIdOf(original.iv) ?? crypto.randomUUID();
-    const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: original.threadId, senderId }, cid, revisionOf(original.iv) + 1);
+    const { ciphertext, iv } = await encryptAgentThreadMessage(text, key, { threadId: original.threadId, senderId }, cid, revisionOf(original.iv) + 1);
     const socket = await socketOrFail();
     socket.emit('edit-message', { id: args.messageId, content: ciphertext, iv, references: extractReferenceTokens(text), keyVersion, ...plan(planHeader) });
     return { id: args.messageId, threadId: original.threadId };
@@ -196,7 +196,7 @@ export async function sendAgentDm(args: { orgId: string; peerId: string; text: s
     if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(args.peerId);
-    const e = await encryptDmV3(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
+    const e = await encryptAgentDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'dm:send-message', {
         recipientId: args.peerId,
@@ -227,7 +227,7 @@ export async function editAgentDm(args: { orgId: string; dmMessageId: string; te
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(original.recipientId);
     const cid = dmClientMsgIdOf(original.nonce) ?? crypto.randomUUID();
-    const e = await encryptDmV3(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
+    const e = await encryptAgentDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
     socket.emit('dm:edit-message', {
         id: args.dmMessageId,
         newContent: e.ciphertext,

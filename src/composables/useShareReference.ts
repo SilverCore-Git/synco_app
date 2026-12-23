@@ -7,7 +7,7 @@ import {
 import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { loadThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { encryptDmV2, encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
+import { encryptDm, encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { buildReferenceToken, extractReferenceTokens, type ReferenceKind } from '@/composables/useReferences';
 
 /**
@@ -73,7 +73,7 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     }
 
     const { ciphertext, iv } = user.value?.id
-        ? await encryptThreadMessageV2(content, key, { threadId, senderId: user.value.id })
+        ? await encryptThreadMessage(content, key, { threadId, senderId: user.value.id })
         : await encryptMessageWithContentKey(content, key);
     const references = extractReferenceTokens(content);
 
@@ -109,7 +109,7 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
     let encrypted;
     try {
         if (!user.value?.id) throw new Error('Session introuvable.');
-        encrypted = await encryptDmV2(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId });
+        encrypted = await encryptDm(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId });
     } catch (e) {
         console.error('[useShareReference] DM encryption failed:', e);
         return { ok: false, error: 'Erreur lors du chiffrement.' };

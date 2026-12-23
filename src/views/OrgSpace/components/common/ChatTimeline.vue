@@ -255,7 +255,7 @@ import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
-import { encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
+import { encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft';
 import { decryptMessages, decryptEditedMessage, markReplayedDeclarations } from '@/assets/utils/decryptMessages';
 import { revealByPaging } from '@/composables/usePinnedMessages';
@@ -617,7 +617,7 @@ const sendMessage = async () => {
 
         const threadId = props.channel.id.value;
         const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
-            ? await encryptThreadMessageV2(newMessage.value, key, { threadId, senderId: user.value.id })
+            ? await encryptThreadMessage(newMessage.value, key, { threadId, senderId: user.value.id })
             : await encryptMessageWithContentKey(newMessage.value, key);
 
         const confirmedMessage = await props.channel.send({

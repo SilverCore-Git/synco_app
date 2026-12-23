@@ -393,7 +393,7 @@ import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
-import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDmV2 } from '@/assets/utils/messageAuth';
+import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
 import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
@@ -1194,10 +1194,11 @@ const sendMessage = async () => {
         try {
             
             if (!user.value?.id) throw new Error('Session introuvable.');
-            const encryptedData = await encryptDmV2(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
+            // Compte v5 : d4 (clé de conversation, D18) ; sinon d2 (clé par message).
+            const encryptedData = await encryptDm(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
 
             finalContent = encryptedData.ciphertext;
-            finalEncryptedAesKey = encryptedData.encryptedAesKey;
+            finalEncryptedAesKey = encryptedData.encryptedAesKey ?? null;
             finalIv = encryptedData.iv;
             selfEncryptedAesKey = encryptedData.selfEncryptedAesKey || null;
 
