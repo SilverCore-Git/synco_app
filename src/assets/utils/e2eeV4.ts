@@ -631,13 +631,14 @@ export const archivedRsaKeys = (keys: ArchivedKey[]): Uint8Array[] => keys.flatM
 
 /**
  * Archive scellée par AK. Format v2 `{"v":2,"keys":[{"kind":"rsa","pkcs8":…},{"kind":"ml-kem-1024","seed":…}]}`
- * dès qu'elle contient une clé v5. Tant qu'elle ne contient que du RSA, l'ancien tableau de PKCS#8 est
- * conservé : un client antérieur à la P1, sur un autre appareil du même compte, doit encore l'ouvrir
- * jusqu'à la version minimale imposée (le v2 devient systématique en P2, spéc §9.3).
+ * dès qu'elle contient une clé v5, ou avec `v2` (P2 : systématique une fois la v5 ouverte sur le serveur,
+ * la version minimale de l'app étant alors imposée, spéc §9.3). Sinon, tant qu'elle ne contient que du RSA,
+ * l'ancien tableau de PKCS#8 est conservé : un client antérieur à la P1, sur un autre appareil du même
+ * compte, doit encore l'ouvrir.
  */
-export async function sealIdentityArchive(ak: CryptoKey, userId: string, keys: Array<Uint8Array | ArchivedKey>): Promise<string> {
+export async function sealIdentityArchive(ak: CryptoKey, userId: string, keys: Array<Uint8Array | ArchivedKey>, opts: { v2?: boolean } = {}): Promise<string> {
     const entries: ArchivedKey[] = keys.map(k => (k instanceof Uint8Array ? { kind: 'rsa', pkcs8: k } : k));
-    const body = entries.every(k => k.kind === 'rsa')
+    const body = !opts.v2 && entries.every(k => k.kind === 'rsa')
         ? entries.map(k => toB64(archivedKeyBytes(k)))
         : { v: 2, keys: entries.map(k => (k.kind === 'rsa' ? { kind: 'rsa', pkcs8: toB64(k.pkcs8) } : { kind: k.kind, seed: toB64(k.seed) })) };
     const json = enc.encode(JSON.stringify(body));

@@ -7,7 +7,8 @@ import type { SealContext } from './pqKem';
  * La page ne voit jamais une graine : elle transmet la clé de compte AK (CryptoKey non extractable,
  * qui le reste une fois clonée) et les graines scellées, puis ne peut que demander `open`, `sign`
  * et `wipe`. Le scellé vers un destinataire (sealTo, pqKem.ts) se fait dans la page, sans secret.
- * Branché sur crypto.ts (openForMe) et sur les liens de partage en P1.
+ * Branché sur crypto.ts (openForMe) et sur les liens de partage en P1 ; sur la session v4/v5
+ * (e2eeV4/session.ts) en P2.
  */
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
@@ -67,8 +68,15 @@ function call<T>(req: KemKeyRequest, transfer: Transferable[] = []): Promise<T> 
 export const unlock = (
     ak: CryptoKey,
     userId: string,
-    sealed: { kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string } }
+    sealed: { kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string }; archive?: string }
 ): Promise<UnlockResult> => call({ op: 'unlock', ak, userId, ...sealed });
+
+/** Rescelle la graine chargée de `slot` sous une autre AK (rotation d'AK, D35). */
+export const reseal = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId?: string): Promise<SealedSeed> =>
+    call({ op: 'reseal', ak, userId, slot, deviceId });
+
+/** Rescelle l'archive d'identité ouverte au déverrouillage sous une autre AK (D35). */
+export const sealArchive = (ak: CryptoKey, userId: string): Promise<string> => call({ op: 'sealArchive', ak, userId });
 
 /** Tire une graine dans le Worker, la scelle sous l'AK et rend `{ publicKey, ciphertext, iv }`. */
 export const generate = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId?: string): Promise<GenerateResult> =>

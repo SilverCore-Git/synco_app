@@ -118,3 +118,61 @@ describe("KemKeyHolder : open, sign, wipe", () => {
         expect(JSON.stringify(g).includes(hex)).toBe(false);
     });
 });
+
+describe("KemKeyHolder : rotation d'AK et archive (D35)", () => {
+    test("reseal : la même graine se rouvre sous la nouvelle AK ; msg-pq lié à son appareil", async () => {
+        const [ak1, ak2] = [await newAk(), await newAk()];
+        const a = new KemKeyHolder();
+        const kem = await a.generate({ op: "generate", ak: ak1, userId: "u1", slot: "kem" });
+        const m = await a.generate({ op: "generate", ak: ak1, userId: "u1", slot: "msg-pq", deviceId: "d1" });
+        const kem2 = await a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "kem" });
+        const m2 = await a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "msg-pq", deviceId: "d1" });
+        await expect(a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "msg-pq", deviceId: "d2" })).rejects.toThrow();
+        await expect(a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "sign-pq" })).rejects.toThrow("verrouillée");
+        const b = new KemKeyHolder();
+        const pubs = await b.unlock({ op: "unlock", ak: ak2, userId: "u1", kem: kem2, msgPq: { sealed: m2, deviceId: "d1" } });
+        expect(pubs).toEqual({ kemPublicKey: kem.publicKey, msgPublicKey: m.publicKey });
+        await expect(new KemKeyHolder().unlock({ op: "unlock", ak: ak1, userId: "u1", kem: kem2 })).rejects.toThrow();
+    });
+
+    test("archive : graines ML-KEM gardées dans le Worker, PKCS#8 RSA rendus, rescellée en v2 sous la nouvelle AK", async () => {
+        const { sealIdentityArchive, openIdentityArchiveEntries } = await import("./e2eeV4");
+        const [ak1, ak2] = [await newAk(), await newAk()];
+        const oldSeed = generateKemSeed();
+        const rsa = new Uint8Array([1, 2, 3, 4]);
+        const archive = await sealIdentityArchive(ak1, "u1", [{ kind: "rsa", pkcs8: rsa.slice() }, { kind: "ml-kem-1024", seed: oldSeed.slice() }]);
+        const h = new KemKeyHolder();
+        const kem = await h.generate({ op: "generate", ak: ak1, userId: "u1", slot: "kem" });
+        const out = await h.unlock({ op: "unlock", ak: ak1, userId: "u1", kem, archive });
+        expect(out.archivedRsa).toEqual([rsa]);
+        // Un scellé pour l'ancienne clé ML-KEM s'ouvre (graine archivée), un pour la courante aussi.
+        const k = raw();
+        expect(await h.open({ op: "open", sealed: await sealTo(kemPublicKeyFromSeed(oldSeed), k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
+        expect(await h.open({ op: "open", sealed: await sealTo(kem.publicKey, k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
+
+        const resealed = await h.sealArchive({ op: "sealArchive", ak: ak2, userId: "u1" });
+        const entries = await openIdentityArchiveEntries(ak2, "u1", resealed);
+        expect(entries.map(e => e.kind)).toEqual(["rsa", "ml-kem-1024"]);
+        await expect(openIdentityArchiveEntries(ak1, "u1", resealed)).rejects.toThrow();
+    });
+
+    test("archive illisible : tout ou rien, aucune graine chargée", async () => {
+        const ak = await newAk();
+        const h = new KemKeyHolder();
+        const kem = await new KemKeyHolder().generate({ op: "generate", ak, userId: "u1", slot: "kem" });
+        await expect(h.unlock({ op: "unlock", ak, userId: "u1", kem, archive: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" })).rejects.toThrow();
+        expect(h.loaded()).toEqual([]);
+        await expect(h.sealArchive({ op: "sealArchive", ak, userId: "u1" })).rejects.toThrow("Archive non chargée");
+    });
+
+    test("recharger la même graine ne l'archive pas une seconde fois ; wipe efface tout", async () => {
+        const ak = await newAk();
+        const h = new KemKeyHolder();
+        const kem = await h.generate({ op: "generate", ak, userId: "u1", slot: "kem" });
+        await h.unlock({ op: "unlock", ak, userId: "u1", kem });
+        await h.unlock({ op: "unlock", ak, userId: "u1", kem });
+        expect((h as unknown as { archivedKem: Uint8Array[] }).archivedKem.length).toBe(0);
+        h.wipe();
+        expect(h.loaded()).toEqual([]);
+    });
+});

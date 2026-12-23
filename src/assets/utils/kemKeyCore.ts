@@ -1,4 +1,4 @@
-import { openIdentityKey, sealIdentityKey, type IdentityPurpose } from './e2eeV4';
+import { archivedKeyBytes, openIdentityArchiveEntries, openIdentityKey, sealIdentityArchive, sealIdentityKey, type ArchivedKey, type IdentityPurpose } from './e2eeV4';
 import { generateKemSeed, kemPublicKeyFromSeed, openSealedBytesWithSeed, openSealedWithSeed, type SealContext } from './pqKem';
 import { generatePqSignSeed, pqSignPublicKeyFromSeed, pqSignWithSeed, type PqSignAlg } from './pqSig';
 
@@ -12,6 +12,10 @@ import { generatePqSignSeed, pqSignPublicKeyFromSeed, pqSignWithSeed, type PqSig
  *   extractable, clonée depuis la page) et rendent seulement les clés publiques (et le scellé) ;
  * - `open` / `openBytes` rendent une clé symétrique ouverte depuis un scellé pq1 lié à (ctx, version) ;
  * - `sign` rend une signature ML-DSA pour un domaine `synco-e5-…` ;
+ * - `reseal` rescelle une graine chargée sous une autre AK (rotation d'AK, D35) ;
+ * - `unlock` avec `archive` ouvre l'archive d'identité (spéc §9.3) dans le Worker : les graines ML-KEM
+ *   archivées y restent, seuls les PKCS#8 RSA archivés repartent vers la page (qui les importe en
+ *   CryptoKey non extractables) ; `sealArchive` la rescelle sous une nouvelle AK (D35) ;
  * - `wipe` remet les graines à zéro (la page termine ensuite le Worker).
  */
 
@@ -20,14 +24,22 @@ export type SeedSlot = 'kem' | 'sign-pq' | 'msg-pq';
 export type SignKey = 'identity' | 'message';
 
 export type KemKeyRequest =
-    | { op: 'unlock'; ak: CryptoKey; userId: string; kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string } }
+    | { op: 'unlock'; ak: CryptoKey; userId: string; kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string }; archive?: string }
+    | { op: 'reseal'; ak: CryptoKey; userId: string; slot: SeedSlot; deviceId?: string }
+    | { op: 'sealArchive'; ak: CryptoKey; userId: string }
     | { op: 'generate'; ak: CryptoKey; userId: string; slot: SeedSlot; deviceId?: string }
     | { op: 'open'; sealed: string; ctx: SealContext; version: number }
     | { op: 'openBytes'; bytes: Uint8Array; ctx: SealContext; version: number }
     | { op: 'sign'; key: SignKey; message: Uint8Array; domain: string }
     | { op: 'wipe' };
 
-export type UnlockResult = { kemPublicKey?: string; signPublicKey?: string; msgPublicKey?: string };
+export type UnlockResult = {
+    kemPublicKey?: string;
+    signPublicKey?: string;
+    msgPublicKey?: string;
+    /** PKCS#8 des clés RSA de l'archive (copies, à effacer par la page après import). */
+    archivedRsa?: Uint8Array[];
+};
 export type GenerateResult = { publicKey: string } & SealedSeed;
 
 const SIGN_ALG: Record<Exclude<SeedSlot, 'kem'>, PqSignAlg> = { 'sign-pq': 'ML-DSA-87', 'msg-pq': 'ML-DSA-44' };
@@ -44,16 +56,35 @@ function subject(slot: SeedSlot, userId: string, deviceId?: string): string {
 const publicKeyOf = (slot: SeedSlot, seed: Uint8Array): string =>
     slot === 'kem' ? kemPublicKeyFromSeed(seed) : pqSignPublicKeyFromSeed(SIGN_ALG[slot], seed);
 
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 export class KemKeyHolder {
     private seeds: Partial<Record<SeedSlot, Uint8Array>> = {};
+    /** Appareil de la graine `msg-pq` chargée (sujet de son AAD). */
+    private msgDeviceId: string | undefined;
     /** Anciennes graines ML-KEM (rotation, archive §9.3) : essayées après la graine courante. */
     private archivedKem: Uint8Array[] = [];
+    /** Archive d'identité ouverte (entrées RSA et ML-KEM), pour la resceller sous une nouvelle AK. */
+    private archive: ArchivedKey[] | null = null;
 
     private setSeed(slot: SeedSlot, seed: Uint8Array) {
         const old = this.seeds[slot];
+        // Même graine rechargée (nouveau déverrouillage, preuve d'action) : rien à archiver.
+        if (old && sameBytes(old, seed)) { seed.fill(0); return; }
         if (old && slot === 'kem') this.archivedKem.push(old);
         else old?.fill(0);
         this.seeds[slot] = seed;
+    }
+
+    private setArchive(entries: ArchivedKey[]) {
+        this.archive?.forEach(k => archivedKeyBytes(k).fill(0));
+        this.archive = entries;
+        for (const e of entries) {
+            if (e.kind !== 'ml-kem-1024') continue;
+            if (!this.archivedKem.some(s => sameBytes(s, e.seed)) && !(this.seeds.kem && sameBytes(this.seeds.kem, e.seed))) {
+                this.archivedKem.push(e.seed.slice());
+            }
+        }
     }
 
     private async openSeed(ak: CryptoKey, slot: SeedSlot, subj: string, sealed: SealedSeed): Promise<{ seed: Uint8Array; publicKey: string }> {
@@ -72,19 +103,34 @@ export class KemKeyHolder {
         if (req.kem) jobs.push(['kem', subject('kem', req.userId), req.kem]);
         if (req.signPq) jobs.push(['sign-pq', subject('sign-pq', req.userId), req.signPq]);
         if (req.msgPq) jobs.push(['msg-pq', subject('msg-pq', req.userId, req.msgPq.deviceId), req.msgPq.sealed]);
-        if (!jobs.length) throw new Error('Rien à déverrouiller');
-        // Tout ou rien : une graine illisible n'en laisse aucune chargée.
+        if (!jobs.length && req.archive === undefined) throw new Error('Rien à déverrouiller');
+        // Tout ou rien : une graine illisible (ou une archive illisible) n'en laisse aucune chargée.
         const opened = await Promise.allSettled(jobs.map(([slot, subj, sealed]) => this.openSeed(req.ak, slot, subj, sealed)));
+        let archive: ArchivedKey[] | undefined;
+        let archiveFailed = false;
+        if (req.archive !== undefined) {
+            try {
+                archive = await openIdentityArchiveEntries(req.ak, subject('kem', req.userId), req.archive);
+            } catch {
+                archiveFailed = true;
+            }
+        }
         const failed = opened.find(r => r.status === 'rejected');
-        if (failed) {
+        if (failed || archiveFailed) {
             for (const r of opened) if (r.status === 'fulfilled') r.value.seed.fill(0);
+            archive?.forEach(k => archivedKeyBytes(k).fill(0));
             throw new Error('Déverrouillage impossible');
         }
         const out: UnlockResult = {};
+        if (archive) {
+            this.setArchive(archive);
+            out.archivedRsa = archive.flatMap(k => (k.kind === 'rsa' ? [k.pkcs8.slice()] : []));
+        }
         opened.forEach((r, i) => {
             const { seed, publicKey } = (r as PromiseFulfilledResult<{ seed: Uint8Array; publicKey: string }>).value;
             const slot = jobs[i]![0];
             this.setSeed(slot, seed);
+            if (slot === 'msg-pq') this.msgDeviceId = req.msgPq!.deviceId;
             if (slot === 'kem') out.kemPublicKey = publicKey;
             else if (slot === 'sign-pq') out.signPublicKey = publicKey;
             else out.msgPublicKey = publicKey;
@@ -101,11 +147,28 @@ export class KemKeyHolder {
             const publicKey = publicKeyOf(req.slot, seed);
             const sealed = await sealIdentityKey(req.ak, req.slot, subj, seed as BufferSource);
             this.setSeed(req.slot, seed);
+            if (req.slot === 'msg-pq') this.msgDeviceId = req.deviceId;
             return { publicKey, ...sealed };
         } catch (e) {
             seed.fill(0);
             throw e;
         }
+    }
+
+    /** Rescelle la graine chargée de `slot` sous `ak` (rotation d'AK) ; la graine ne change pas. */
+    async reseal(req: Extract<KemKeyRequest, { op: 'reseal' }>): Promise<SealedSeed> {
+        if (!isCryptoKey(req.ak)) throw new Error('Clé de compte invalide');
+        const seed = this.seeds[req.slot];
+        if (!seed) throw new Error('Graine verrouillée');
+        if (req.slot === 'msg-pq' && req.deviceId !== this.msgDeviceId) throw new Error('Appareil invalide');
+        return sealIdentityKey(req.ak, req.slot, subject(req.slot, req.userId, req.deviceId), seed as BufferSource);
+    }
+
+    /** Rescelle l'archive ouverte au déverrouillage sous `ak` (format v2, spéc §9.3). */
+    async sealArchive(req: Extract<KemKeyRequest, { op: 'sealArchive' }>): Promise<string> {
+        if (!isCryptoKey(req.ak)) throw new Error('Clé de compte invalide');
+        if (!this.archive) throw new Error('Archive non chargée');
+        return sealIdentityArchive(req.ak, subject('kem', req.userId), this.archive, { v2: true });
     }
 
     async open(req: Extract<KemKeyRequest, { op: 'open' }>): Promise<Uint8Array> {
@@ -144,8 +207,11 @@ export class KemKeyHolder {
     wipe(): void {
         for (const s of Object.values(this.seeds)) s?.fill(0);
         for (const s of this.archivedKem) s.fill(0);
+        this.archive?.forEach(k => archivedKeyBytes(k).fill(0));
         this.seeds = {};
         this.archivedKem = [];
+        this.archive = null;
+        this.msgDeviceId = undefined;
     }
 
     loaded(): SeedSlot[] {
@@ -156,6 +222,8 @@ export class KemKeyHolder {
         switch (req?.op) {
             case 'unlock': return this.unlock(req);
             case 'generate': return this.generate(req);
+            case 'reseal': return this.reseal(req);
+            case 'sealArchive': return this.sealArchive(req);
             case 'open': return this.open(req);
             case 'openBytes': return this.openBytes(req);
             case 'sign': return this.sign(req);
