@@ -1,9 +1,9 @@
 import {
     E2eeV4Error, answerLinkRequest, completeLink, createDeviceEnvelope, createLinkRequest, createRecoveryEnvelope,
     followIdentityChain, formatLinkSecret, formatRecoveryKey, generateAccountKeyBytes, generateRecoveryKeyBytes, importAccountKey,
-    openIdentityArchive, openIdentityKey, openRecoveryEnvelope, parseLinkSecret, parseRecoveryKey, sealIdentityArchive,
+    openIdentityArchiveEntries, openIdentityKey, openRecoveryEnvelope, parseLinkSecret, parseRecoveryKey, sealIdentityArchive,
     sealIdentityKey, signActionProof, signDeviceCertificate, signIdentityTransition, verifyDeviceCertificate,
-    type IdentityTransition, type LinkRequest, type ProofAction,
+    archivedKeyBytes, archivedRsaKeys, type ArchivedKey, type IdentityTransition, type LinkRequest, type ProofAction,
 } from '../utils/e2eeV4';
 import {
     enrollThisDevice, forgetThisDevice, getLocalDevice, setLocalIdentity, unlockAccountKey,
@@ -233,7 +233,9 @@ export interface IdentityKeys {
     archivedKeys: CryptoKey[];
 }
 
-async function importIdentity(id: IdentityBytes, archived: Uint8Array[] = []): Promise<IdentityKeys> {
+async function importIdentity(id: IdentityBytes, archive: ArchivedKey[] = []): Promise<IdentityKeys> {
+    // Seules les clés RSA servent ici ; les graines ML-KEM archivées (v5) sont conservées pour la rotation.
+    const archived = archivedRsaKeys(archive);
     return {
         privateKey: await crypto.subtle.importKey('pkcs8', id.rsaPkcs8 as BufferSource, RSA_PARAMS, false, ['decrypt']),
         privateSignKey: await crypto.subtle.importKey('pkcs8', id.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']),
@@ -241,12 +243,12 @@ async function importIdentity(id: IdentityBytes, archived: Uint8Array[] = []): P
     };
 }
 
-const wipeAll = (list: Uint8Array[]) => list.forEach(b => b.fill(0));
+const wipeAll = (list: ArchivedKey[]) => list.forEach(k => archivedKeyBytes(k).fill(0));
 
-/** PKCS#8 de l'archive d'identité (vide s'il n'y en a pas). */
-async function openArchive(dev: DeviceContext, akBytes: Uint8Array): Promise<Uint8Array[]> {
+/** Entrées de l'archive d'identité, v1 ou v2 (vide s'il n'y en a pas). */
+async function openArchive(dev: DeviceContext, akBytes: Uint8Array): Promise<ArchivedKey[]> {
     const archive = await dev.api.getIdentityArchive();
-    return archive ? openIdentityArchive(await importAccountKey(akBytes), dev.userId, archive) : [];
+    return archive ? openIdentityArchiveEntries(await importAccountKey(akBytes), dev.userId, archive) : [];
 }
 
 /**
@@ -386,7 +388,7 @@ export interface UnlockResult extends IdentityKeys {
  */
 export async function unlockV4(dev: DeviceContext, sealed: SealedIdentity, served: ServedIdentity, ctx?: VaultContext): Promise<UnlockResult> {
     let id: IdentityBytes | undefined;
-    let archived: Uint8Array[] = [];
+    let archived: ArchivedKey[] = [];
     try {
         const record = await withAccountKey(dev, ctx, async (akBytes, rec) => {
             id = await openIdentity(akBytes, dev.userId, sealed);
@@ -544,7 +546,7 @@ export async function enrollWithAccountKey(
     linkRequestId?: string,
 ): Promise<IdentityKeys> {
     const id = await openIdentity(akBytes, dev.userId, sealed);
-    let archived: Uint8Array[] = [];
+    let archived: ArchivedKey[] = [];
     try {
         archived = await openArchive(dev, akBytes);
         const derived = await derivePublic(id);
@@ -763,7 +765,7 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
     let sealPinRecovery: ((newAk: Uint8Array) => Promise<string>) | undefined;
     let id: IdentityBytes | undefined;
     let next: (IdentityBytes & IdentityPin) | undefined;
-    let archived: Uint8Array[] = [];
+    let archived: ArchivedKey[] = [];
     let hadArchive = false;
     let oldPin: IdentityPin | undefined;
     let thisDeviceId = '';
@@ -791,7 +793,7 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
         if (o.newIdentity) {
             next = await generateIdentity();
             // L'ancienne clé RSA rejoint l'archive : l'historique scellé pour elle reste lisible.
-            archived = [...archived, id!.rsaPkcs8.slice()];
+            archived = [...archived, { kind: 'rsa', pkcs8: id!.rsaPkcs8.slice() }];
             const oldSigner = await crypto.subtle.importKey('pkcs8', id!.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
             const seq = (await dev.api.getTransitions(dev.userId)).length;
             const t = await signIdentityTransition(oldSigner, dev.userId, seq, oldPin!.publicSignKey, next.publicKey, next.publicSignKey);

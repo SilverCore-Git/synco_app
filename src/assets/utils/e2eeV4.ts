@@ -18,6 +18,7 @@
  */
 
 import { canonicalDeviceKey, canonicalIdentityEncryptionKey, canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
+import { canonicalEncryptionKey, isPqSealed, openSealedWithSeed, sealTo, type SealContext } from './pqKem';
 
 const enc = new TextEncoder();
 
@@ -166,11 +167,35 @@ async function deviceEnvelopeKey(privateKey: CryptoKey, peerPublic: JsonWebKey, 
 /** Enveloppe AK vers la clé publique d'un appareil : "<clé publique éphémère JSON>.<blob b64>". */
 export async function createDeviceEnvelope(devicePublicKey: JsonWebKey, akBytes: Uint8Array, userId: string, deviceId: string): Promise<string> {
     if (akBytes.length !== KEY_LENGTH) throw new E2eeV4Error('Invalid account key length');
+    // Appareil v5 (clé ML-KEM-1024, D15) : enveloppe `pq1` ; appareil v4 : ECDH comme avant.
+    if (devicePublicKey.kty === 'AKP') return createDeviceEnvelopePq(devicePublicKey, akBytes, userId, deviceId);
     const eph = await ecdhKeyPair();
     const ephPublic = canonicalJwk(await crypto.subtle.exportKey('jwk', eph.publicKey));
     const key = await deviceEnvelopeKey(eph.privateKey, devicePublicKey, ephPublic, userId, deviceId, devicePublicKey);
     const blob = await seal(key, deviceEnvelopeAad(userId, deviceId), akBytes as BufferSource);
     return `${toB64(enc.encode(JSON.stringify(ephPublic)))}.${toB64(blob)}`;
+}
+
+/** Contexte du scellé `pq1` de l'enveloppe d'AK d'un appareil v5 (D15, D30), en version 0. */
+export const deviceEnvelopeContext = (userId: string, deviceId: string): SealContext => `device:${userId}:${deviceId}`;
+
+/** Enveloppe d'AK `pq1` vers la clé ML-KEM-1024 d'un appareil v5 (D15). Même format que device.rs du runtime. */
+export async function createDeviceEnvelopePq(devicePublicKey: string | object, akBytes: Uint8Array, userId: string, deviceId: string): Promise<string> {
+    if (akBytes.length !== KEY_LENGTH) throw new E2eeV4Error('Invalid account key length');
+    return sealTo(canonicalEncryptionKey(devicePublicKey), akBytes, deviceEnvelopeContext(userId, deviceId), 0);
+}
+
+/** Ouvre l'enveloppe `pq1` d'un appareil v5 avec sa graine ML-KEM (64 octets). Octets d'AK à effacer après usage. */
+export async function openDeviceEnvelopePq(seed: Uint8Array, envelope: string, userId: string, deviceId: string): Promise<Uint8Array> {
+    if (!isPqSealed(envelope)) throw new E2eeV4Error('Invalid device envelope');
+    let ak: Uint8Array;
+    try {
+        ak = await openSealedWithSeed(envelope, seed, deviceEnvelopeContext(userId, deviceId), 0);
+    } catch {
+        throw new E2eeV4Error('Invalid device envelope');
+    }
+    if (ak.length !== KEY_LENGTH) { ak.fill(0); throw new E2eeV4Error('Invalid account key length'); }
+    return ak;
 }
 
 /** Ouvre l'enveloppe d'un appareil avec sa clé privée. Renvoie les octets d'AK (à effacer après usage). */
@@ -593,9 +618,29 @@ export async function predecessorSignKeys(
 
 const archiveAad = (userId: string) => `synco-e4-identity-archive|${userId}`;
 
-/** Archive des anciennes clés privées RSA (PKCS#8), scellée par AK. */
-export async function sealIdentityArchive(ak: CryptoKey, userId: string, rsaPkcs8List: Uint8Array[]): Promise<string> {
-    const json = enc.encode(JSON.stringify(rsaPkcs8List.map(toB64)));
+/**
+ * Entrée de l'archive des anciennes clés privées d'identité (spéc §9.3) : PKCS#8 RSA (v4) ou graine
+ * ML-KEM-1024 `d ‖ z` (64 octets, v5).
+ */
+export type ArchivedKey = { kind: 'rsa'; pkcs8: Uint8Array } | { kind: 'ml-kem-1024'; seed: Uint8Array };
+
+const KEM_SEED_LENGTH = 64;
+
+export const archivedKeyBytes = (k: ArchivedKey): Uint8Array => (k.kind === 'rsa' ? k.pkcs8 : k.seed);
+export const archivedRsaKeys = (keys: ArchivedKey[]): Uint8Array[] => keys.flatMap(k => (k.kind === 'rsa' ? [k.pkcs8] : []));
+
+/**
+ * Archive scellée par AK. Format v2 `{"v":2,"keys":[{"kind":"rsa","pkcs8":…},{"kind":"ml-kem-1024","seed":…}]}`
+ * dès qu'elle contient une clé v5. Tant qu'elle ne contient que du RSA, l'ancien tableau de PKCS#8 est
+ * conservé : un client antérieur à la P1, sur un autre appareil du même compte, doit encore l'ouvrir
+ * jusqu'à la version minimale imposée (le v2 devient systématique en P2, spéc §9.3).
+ */
+export async function sealIdentityArchive(ak: CryptoKey, userId: string, keys: Array<Uint8Array | ArchivedKey>): Promise<string> {
+    const entries: ArchivedKey[] = keys.map(k => (k instanceof Uint8Array ? { kind: 'rsa', pkcs8: k } : k));
+    const body = entries.every(k => k.kind === 'rsa')
+        ? entries.map(k => toB64(archivedKeyBytes(k)))
+        : { v: 2, keys: entries.map(k => (k.kind === 'rsa' ? { kind: 'rsa', pkcs8: toB64(k.pkcs8) } : { kind: k.kind, seed: toB64(k.seed) })) };
+    const json = enc.encode(JSON.stringify(body));
     try {
         return toB64(await seal(ak, archiveAad(userId), json as BufferSource));
     } finally {
@@ -603,16 +648,43 @@ export async function sealIdentityArchive(ak: CryptoKey, userId: string, rsaPkcs
     }
 }
 
-/** Renvoie les PKCS#8 de l'archive (à effacer après import). */
-export async function openIdentityArchive(ak: CryptoKey, userId: string, archive: string): Promise<Uint8Array[]> {
+function parseArchive(list: unknown): ArchivedKey[] {
+    // v1 : tableau de PKCS#8 RSA en base64.
+    if (Array.isArray(list)) {
+        if (list.some(x => typeof x !== 'string')) throw new E2eeV4Error('Invalid identity archive');
+        return (list as string[]).map(b => ({ kind: 'rsa', pkcs8: fromB64(b) }));
+    }
+    const o = list as { v?: unknown; keys?: unknown } | null;
+    if (!o || typeof o !== 'object' || o.v !== 2 || !Array.isArray(o.keys) || Object.keys(o).length !== 2) throw new E2eeV4Error('Invalid identity archive');
+    return o.keys.map((raw): ArchivedKey => {
+        const e = raw as { kind?: unknown; pkcs8?: unknown; seed?: unknown } | null;
+        if (e && e.kind === 'rsa' && typeof e.pkcs8 === 'string' && Object.keys(e).length === 2) return { kind: 'rsa', pkcs8: fromB64(e.pkcs8) };
+        if (e && e.kind === 'ml-kem-1024' && typeof e.seed === 'string' && Object.keys(e).length === 2) {
+            const seed = fromB64(e.seed);
+            if (seed.length !== KEM_SEED_LENGTH) throw new E2eeV4Error('Invalid identity archive');
+            return { kind: 'ml-kem-1024', seed };
+        }
+        throw new E2eeV4Error('Invalid identity archive');
+    });
+}
+
+/** Toutes les entrées de l'archive, v1 ou v2 (octets à effacer après usage, cf. archivedKeyBytes). */
+export async function openIdentityArchiveEntries(ak: CryptoKey, userId: string, archive: string): Promise<ArchivedKey[]> {
     const plain = new Uint8Array(await open(ak, archiveAad(userId), fromB64(archive)));
     try {
-        const list = JSON.parse(new TextDecoder().decode(plain)) as unknown;
-        if (!Array.isArray(list) || list.some(x => typeof x !== 'string')) throw new E2eeV4Error('Invalid identity archive');
-        return (list as string[]).map(fromB64);
+        let list: unknown;
+        try { list = JSON.parse(new TextDecoder().decode(plain)); } catch { throw new E2eeV4Error('Invalid identity archive'); }
+        return parseArchive(list);
     } finally {
         plain.fill(0);
     }
+}
+
+/** Renvoie les PKCS#8 RSA de l'archive (à effacer après import). */
+export async function openIdentityArchive(ak: CryptoKey, userId: string, archive: string): Promise<Uint8Array[]> {
+    const entries = await openIdentityArchiveEntries(ak, userId, archive);
+    entries.forEach(k => { if (k.kind !== 'rsa') k.seed.fill(0); });
+    return archivedRsaKeys(entries);
 }
 
 // ---------------------------------------------------------------------------
