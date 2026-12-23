@@ -3,6 +3,7 @@
     <ChatTimeline
         ref="timelineRef"
         :channel="channel"
+        voice
         :unavailable="!thread"
         :loading="loading"
         :placeholder="currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"

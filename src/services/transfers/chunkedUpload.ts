@@ -3,6 +3,7 @@ import { createChunkedFileKey } from '@/assets/utils/chunkedCrypto';
 import { E2EE_V2_CHUNK_SIZE, GCM_TAG_LENGTH, chunkCountForPlain, encryptedSizeForPlain, plainChunkRange } from '@/assets/utils/chunkedCryptoCore';
 import { encryptChunkInPool } from '@/assets/utils/cryptoPool';
 import { resolveFileKek, type FileKeyContext } from '@/assets/utils/fileKeys';
+import type { FileManifest } from '@/assets/utils/fileKeyV3';
 import { CdnUpload, type UploadRequest } from './cdn';
 import type { SupportChannel } from '@/types/support';
 import { TransferCancelledError, linkedAbortController, partSlots, runPool, withRetry, type TransferHandle } from './transferManager';
@@ -96,12 +97,20 @@ function createDestination(context: UploadContext, fileName: string): NonNullabl
     };
 }
 
-export async function runChunkedUpload(source: Blob, name: string, target: UploadTarget, handle: TransferHandle): Promise<any> {
+/** Réglages d'un envoi particulier (message vocal, spéc synco_messages_vocaux §4). */
+export interface UploadOptions {
+    /** Type annoncé au serveur à la place du vrai, qui reste dans le manifeste chiffré. */
+    declaredMime?: string;
+    /** Champs ajoutés au manifeste chiffré. */
+    manifestExtra?: Pick<FileManifest, 'voice'>;
+}
+
+export async function runChunkedUpload(source: Blob, name: string, target: UploadTarget, handle: TransferHandle, options: UploadOptions = {}): Promise<any> {
 
     const { signal } = handle;
     const keyContext = target.kind === 'create' ? target.context : target.keyContext;
     const { key: kek, version: keyVersion } = await resolveFileKek(keyContext);
-    const fileKey = await createChunkedFileKey(kek, { name, mime: uploadMimeType(name, source.type), size: source.size });
+    const fileKey = await createChunkedFileKey(kek, { name, mime: uploadMimeType(name, source.type), size: source.size, ...options.manifestExtra });
 
     const chunkSize = E2EE_V2_CHUNK_SIZE;
     const partCount = chunkCountForPlain(source.size, chunkSize);
@@ -113,7 +122,7 @@ export async function runChunkedUpload(source: Blob, name: string, target: Uploa
         planHeader: target.kind === 'create' ? target.context.planHeader : target.planHeader,
         size: encryptedSizeForPlain(source.size, chunkSize),
         partSize: chunkSize + GCM_TAG_LENGTH,
-        mimeType: uploadMimeType(name, source.type),
+        mimeType: options.declaredMime ?? uploadMimeType(name, source.type),
         encryptedFileKey: fileKey.encryptedFileKey,
         keyVersion,
         iv: fileKey.iv,

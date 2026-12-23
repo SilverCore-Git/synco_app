@@ -2,6 +2,13 @@
 
     <div v-if="files.length > 0" class="mt-3 flex flex-col items-start gap-2 min-w-0 max-w-full">
 
+        <VoiceMessage
+            v-for="file in voiceFiles"
+            :key="file.id"
+            :file="file"
+            @not-voice="notVoice.add(file.id)"
+        />
+
         <div v-if="mediaFiles.length > 0" class="flex flex-wrap items-start gap-2 w-full">
             <MessageMedia
                 v-for="file in mediaFiles"
@@ -90,7 +97,7 @@
 // MessageMedia, les autres fichiers gardent la carte « nom + taille +
 // télécharger ».
 
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { downloadFile } from '@/assets/utils/downloadFile';
@@ -100,6 +107,8 @@ import { getMediaKind } from '@/assets/utils/mediaTypes';
 import { formatBytes } from '@/views/OrgSpace/components/SpaceStats/statsFormat';
 import MessageMedia from './MessageMedia.vue';
 import MediaLightbox from './MediaLightbox.vue';
+import VoiceMessage from '@/components/voiceNote/VoiceMessage.vue';
+import { mayBeVoiceNote } from '@/services/voice/voiceNotes';
 
 const props = defineProps<{
     files: StoredFile[];
@@ -109,6 +118,8 @@ const props = defineProps<{
     saveToSpace?: (file: StoredFile) => void;
     /** Clic sur la carte (ex. ouvrir la visionneuse). */
     open?: (file: StoredFile) => void;
+    /** Le message s'annonce comme un vocal (looksLikeVoiceMessage) : sa pièce jointe passe par le lecteur vocal. */
+    voice?: boolean;
 }>();
 
 const lightbox = ref<{ url: string; fileName: string } | null>(null);
@@ -121,7 +132,11 @@ const reveal = (file: StoredFile) => {
     if (file.workspaceId) revealFileInFiles(router, { id: file.id, spaceId: file.workspaceId });
 };
 
-const mediaFiles = computed(() => props.files.filter(f => getMediaKind(f.mimeType) !== null));
-const otherFiles = computed(() => props.files.filter(f => getMediaKind(f.mimeType) === null));
+// Vocal annoncé par le message : lecteur vocal tant que son manifeste chiffré le confirme, fichier ordinaire sinon.
+const notVoice = reactive(new Set<string>());
+const isVoice = (f: StoredFile) => !!props.voice && mayBeVoiceNote(f) && !notVoice.has(f.id);
+const voiceFiles = computed(() => props.files.filter(isVoice));
+const mediaFiles = computed(() => props.files.filter(f => !isVoice(f) && getMediaKind(f.mimeType) !== null));
+const otherFiles = computed(() => props.files.filter(f => !isVoice(f) && getMediaKind(f.mimeType) === null));
 
 </script>
