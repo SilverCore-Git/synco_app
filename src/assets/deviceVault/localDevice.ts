@@ -1,7 +1,10 @@
 import {
-    E2eeV4Error, createDeviceEnvelope, generateDeviceId, generateDeviceKeyPair, openDeviceEnvelope,
-    openDevicePrivateKey, openDevicePrivateKeyBytes, sealDevicePrivateKey, signDeviceCertificate,
+    E2eeV4Error, createDeviceEnvelope, generateDeviceId, generateDeviceKeyPair, generateDeviceKeyPairPq, isPqDeviceKey, openDeviceEnvelope,
+    openDeviceEnvelopePq, openDevicePrivateKey, openDevicePrivateKeyBytes, sealDevicePrivateKey, signDeviceCertificate,
 } from '../utils/e2eeV4';
+import { asIdentitySigner, type IdentitySigner } from '../utils/identitySigner';
+import { canonicalDeviceKey } from '../utils/identitySig';
+import type { SealedSeed } from '../utils/kemKeyCore';
 import { VaultError, type DeviceVault, type KeyValueStore, type VaultContext, type VaultKind } from './types';
 
 /**
@@ -17,8 +20,9 @@ export interface LocalDeviceRecord {
     userId: string;
     deviceId: string;
     vaultKind: VaultKind;
-    /** Clé privée ECDH de l'appareil, scellée par DK. */
+    /** Clé privée de l'appareil scellée par DK : PKCS#8 ECDH (v4) ou graine ML-KEM-1024 (v5, D15). */
     sealedPrivateKey: string;
+    /** JWK EC P-256 (v4) ou AKP ML-KEM-1024 (v5). */
     publicKey: JsonWebKey;
     createdAt: number;
     /**
@@ -28,6 +32,22 @@ export interface LocalDeviceRecord {
      * (spec §7) est détecté. Absent des enregistrements antérieurs à P4.
      */
     identity?: IdentityPin;
+    /** Compte v5 : clé de messages ML-DSA-44 de cet appareil (D17, D33). */
+    messageKey?: LocalMessageKey;
+}
+
+/**
+ * Clé de messages de l'appareil (D33) : graine ML-DSA-44 scellée sous l'AK (but `msg-pq`, sujet
+ * `<userId>|<deviceId>`, ouverte seulement dans le Worker de clé) et son certificat `mkc1`.
+ * `published` : le certificat a été accepté par le serveur (sinon, nouvel essai au déverrouillage).
+ */
+export interface LocalMessageKey {
+    mkid: string;
+    sealed: SealedSeed;
+    publicKey: string;
+    issuedAt: number;
+    certificate: string;
+    published: boolean;
 }
 
 export interface IdentityPin {
@@ -56,8 +76,16 @@ export interface EnrollArgs {
     platform: DevicePlatform;
     /** AK en clair, le temps de l'inscription (à effacer par l'appelant). */
     akBytes: Uint8Array;
-    /** Clé de signature d'identité déverrouillée : elle certifie la clé publique de l'appareil. */
-    identitySignKey: CryptoKey;
+    /**
+     * Identité déverrouillée : elle certifie la clé publique de l'appareil. ECDSA (`CryptoKey`) pour une
+     * identité v4 → appareil ECDH ; ML-DSA-87 du Worker pour une identité v5 → appareil ML-KEM (D15).
+     */
+    identitySignKey: CryptoKey | IdentitySigner;
+    /**
+     * Compte v5 : produit la clé de messages de l'appareil (D33) une fois son identifiant tiré, avant
+     * l'écriture de l'enregistrement local.
+     */
+    messageKey?: (deviceId: string) => Promise<LocalMessageKey>;
     /** Coffres par ordre de préférence ; on passe au suivant quand un coffre est « unavailable ». */
     vaults: DeviceVault[];
     store: KeyValueStore;
@@ -73,7 +101,11 @@ export interface EnrollArgs {
  */
 export async function enrollThisDevice(args: EnrollArgs): Promise<{ payload: DevicePayload; record: LocalDeviceRecord }> {
     const deviceId = generateDeviceId();
-    const pair = await generateDeviceKeyPair();
+    const signer = asIdentitySigner(args.identitySignKey);
+    // Clé privée de l'appareil : PKCS#8 ECDH (v4) ou graine ML-KEM-1024 (v5), effacée après scellé.
+    const pair: { publicKey: JsonWebKey; secret: Uint8Array } = signer.generation === 'v5'
+        ? (({ publicKey, seed }) => ({ publicKey, secret: seed }))(generateDeviceKeyPairPq())
+        : await generateDeviceKeyPair().then(p => ({ publicKey: p.publicKey, secret: new Uint8Array(p.privateKeyPkcs8) }));
 
     let vault: DeviceVault | undefined;
     let dk: Uint8Array | undefined;
@@ -89,17 +121,19 @@ export async function enrollThisDevice(args: EnrollArgs): Promise<{ payload: Dev
             if (!(e instanceof VaultError) || e.code !== 'unavailable') throw e;
         }
     }
-    if (!vault || !dk) throw lastError instanceof Error ? lastError : new VaultError('unavailable');
+    if (!vault || !dk) { pair.secret.fill(0); throw lastError instanceof Error ? lastError : new VaultError('unavailable'); }
 
     try {
-        const sealedPrivateKey = await sealDevicePrivateKey(dk, deviceId, pair.privateKeyPkcs8);
-        new Uint8Array(pair.privateKeyPkcs8).fill(0);
-        const certificate = await signDeviceCertificate(args.identitySignKey, args.userId, deviceId, args.platform, pair.publicKey);
+        const sealedPrivateKey = await sealDevicePrivateKey(dk, deviceId, pair.secret as BufferSource);
+        pair.secret.fill(0);
+        const certificate = await signDeviceCertificate(signer, args.userId, deviceId, args.platform, pair.publicKey);
         const envelope = await createDeviceEnvelope(pair.publicKey, args.akBytes, args.userId, deviceId);
+        const messageKey = args.messageKey ? await args.messageKey(deviceId) : undefined;
 
         const record: LocalDeviceRecord = {
             v: 1, userId: args.userId, deviceId, vaultKind: vault.capabilities.kind, sealedPrivateKey, publicKey: pair.publicKey, createdAt: Date.now(),
             ...(args.identity ? { identity: args.identity } : {}),
+            ...(messageKey ? { messageKey } : {}),
         };
         await args.store.set(recordKey(args.userId), record);
         return {
@@ -110,6 +144,7 @@ export async function enrollThisDevice(args: EnrollArgs): Promise<{ payload: Dev
         await vault.remove(deviceId).catch(() => {});
         throw e;
     } finally {
+        pair.secret.fill(0);
         dk.fill(0);
     }
 }
@@ -123,7 +158,12 @@ export interface UnlockArgs {
     ctx?: VaultContext;
 }
 
-const canonical = (jwk: JsonWebKey) => JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y });
+/** Forme canonique d'une clé d'appareil (EC ou ML-KEM), pour comparer celle du serveur à la locale. */
+const canonical = (jwk: JsonWebKey) => {
+    const c = canonicalDeviceKey(jwk);
+    if (!c) throw new E2eeV4Error('Invalid device public key');
+    return c.canonical;
+};
 
 /**
  * Déverrouille AK sur cet appareil : coffre → DK → clé privée de l'appareil → enveloppe servie par le
@@ -137,20 +177,30 @@ export async function unlockAccountKey(args: UnlockArgs): Promise<{ akBytes: Uin
     if (!vault) throw new VaultError('unavailable', 'Le coffre de cet appareil n\'est plus disponible.');
 
     const dk = await vault.load(record.deviceId, args.ctx);
-    let privateKey: CryptoKey;
+    const pq = isPqDeviceKey(record.publicKey);
+    // v4 : CryptoKey ECDH non extractable. v5 : graine ML-KEM ouverte le temps de l'enveloppe (D35).
+    let privateKey: CryptoKey | undefined;
+    let seed: Uint8Array | undefined;
     try {
-        privateKey = await openDevicePrivateKey(dk, record.deviceId, record.sealedPrivateKey);
+        if (pq) seed = await openDevicePrivateKeyBytes(dk, record.deviceId, record.sealedPrivateKey);
+        else privateKey = await openDevicePrivateKey(dk, record.deviceId, record.sealedPrivateKey);
     } finally {
         dk.fill(0);
     }
 
-    const remote = await args.fetchEnvelope(record.deviceId);
-    const remotePublic = typeof remote.publicKey === 'string' ? JSON.parse(remote.publicKey) as JsonWebKey : remote.publicKey;
-    if (canonical(remotePublic) !== canonical(record.publicKey)) {
-        throw new E2eeV4Error('Server device key does not match this device');
+    try {
+        const remote = await args.fetchEnvelope(record.deviceId);
+        const remotePublic = typeof remote.publicKey === 'string' ? JSON.parse(remote.publicKey) as JsonWebKey : remote.publicKey;
+        if (canonical(remotePublic) !== canonical(record.publicKey)) {
+            throw new E2eeV4Error('Server device key does not match this device');
+        }
+        const akBytes = seed
+            ? await openDeviceEnvelopePq(seed, remote.envelope, args.userId, record.deviceId)
+            : await openDeviceEnvelope(privateKey!, record.publicKey, remote.envelope, args.userId, record.deviceId);
+        return { akBytes, deviceId: record.deviceId, record };
+    } finally {
+        seed?.fill(0);
     }
-    const akBytes = await openDeviceEnvelope(privateKey, record.publicKey, remote.envelope, args.userId, record.deviceId);
-    return { akBytes, deviceId: record.deviceId, record };
 }
 
 export interface SwitchVaultArgs {
@@ -208,6 +258,13 @@ export async function setLocalIdentity(store: KeyValueStore, userId: string, ide
     const record = await getLocalDevice(store, userId);
     if (!record) return;
     await store.set(recordKey(userId), { ...record, identity });
+}
+
+/** Remplace la clé de messages de cet appareil (nouvelle clé, rescellée sous une nouvelle AK, ou publiée). */
+export async function setLocalMessageKey(store: KeyValueStore, userId: string, messageKey: LocalMessageKey): Promise<void> {
+    const record = await getLocalDevice(store, userId);
+    if (!record) return;
+    await store.set(recordKey(userId), { ...record, messageKey });
 }
 
 /** Oublie cet appareil localement (déconnexion, appareil retiré à distance). */
