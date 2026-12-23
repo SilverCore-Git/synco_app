@@ -77,11 +77,23 @@
                             </span>
                             <span class="flex flex-col flex-1 min-w-0">
                                 <span class="text-sm font-medium text-(--text) truncate">{{ $p(p.name) }}<span v-if="p.me" class="font-normal text-(--text2)"> (vous)</span></span>
-                                <span class="text-xs text-(--text2) truncate">
+                                <span v-if="!p.access" class="text-xs text-(--text2) truncate">
                                     {{ p.canWrite ? 'Peut modifier' : 'Lecture seule' }}<template v-if="p.tabs > 1"> · {{ p.tabs }} fenêtres</template>
                                 </span>
+                                <span v-else-if="p.tabs > 1" class="text-xs text-(--text2) truncate">{{ p.tabs }} fenêtres</span>
                             </span>
                         </button>
+                        <!-- Propriétaire : droits de la personne sur ce fichier, appliqués tout de suite. -->
+                        <SelectMenu
+                            v-if="p.access"
+                            :model-value="p.access"
+                            :options="ACCESS_OPTIONS"
+                            :aria-label="`Droits de ${p.name}`"
+                            align="right"
+                            :z-index="2600"
+                            class="doc-access-select shrink-0"
+                            @update:model-value="(level) => emit('set-access', p.userId, level)"
+                        />
                         <button
                             v-if="!p.me && p.hasCursor"
                             type="button"
@@ -134,6 +146,8 @@
 import { computed } from 'vue';
 import type { DocStats, OutlineItem } from '@/services/docEditor/docStats';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
+import SelectMenu, { type SelectMenuOption } from '@/components/common/SelectMenu.vue';
+import type { AccessLevel } from '@/composables/useItemAccess';
 
 export type DocPanelMode = 'outline' | 'stats' | 'people';
 
@@ -149,6 +163,8 @@ export interface DocPerson {
     tabs: number;
     /** Son curseur est posé dans le texte : on peut s'y rendre. */
     hasCursor: boolean;
+    /** Ses droits sur le fichier, quand le lecteur peut les régler (propriétaire). */
+    access?: AccessLevel;
 }
 
 /** Ce que le visionneur sait du fichier (le document lui-même n'en sait rien). */
@@ -180,12 +196,19 @@ const emit = defineEmits<{
     (e: 'go', index: number): void;
     (e: 'profile', userId: string, event: MouseEvent): void;
     (e: 'locate', userId: string): void;
+    (e: 'set-access', userId: string, level: AccessLevel): void;
 }>();
 
 const TABS: { id: DocPanelMode; label: string; icon: string }[] = [
     { id: 'outline', label: 'Plan', icon: 'bi-list-nested' },
     { id: 'stats', label: 'Statistiques', icon: 'bi-bar-chart' },
     { id: 'people', label: 'Présents', icon: 'bi-people' },
+];
+
+const ACCESS_OPTIONS: SelectMenuOption<AccessLevel>[] = [
+    { value: 'write', label: 'Peut modifier', icon: 'bi-pencil' },
+    { value: 'read', label: 'Lecture seule', icon: 'bi-eye' },
+    { value: 'none', label: 'Aucun accès', hint: 'Retiré du document', icon: 'bi-eye-slash' },
 ];
 
 const REF_LABELS: Record<string, string> = {
@@ -251,3 +274,8 @@ const groups = computed(() => {
     return out.filter((g) => g.rows.length);
 });
 </script>
+
+<style scoped>
+/* Sélecteur de droits compact, à la hauteur d'une ligne de la liste. */
+.doc-access-select :deep(.select-menu-trigger) { height: 1.75rem; padding: 0 0.5rem; gap: 0.375rem; font-size: 0.75rem; border-radius: 0.5rem; }
+</style>

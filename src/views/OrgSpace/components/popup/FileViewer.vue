@@ -77,7 +77,7 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
-                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" class="ml-2">
+                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" class="ml-2" @toggled="(open: boolean) => open && checkShareLink()">
                   <template #trigger>
                     <button
                       type="button"
@@ -102,6 +102,19 @@
                     </button>
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'people'">
                       <i class="bi bi-people" />Présents
+                    </button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" role="menuitemcheckbox" :aria-checked="!!docPageView" @click="docPageView = !docPageView">
+                      <i class="bi bi-file-earmark-break" />Pages A4<i v-if="docPageView" class="bi bi-check-lg ml-auto pl-4 text-(--primary)" />
+                    </button>
+                    <div class="h-px bg-(--border-color) my-1" />
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocShare = true">
+                      <i class="bi bi-send" />Transférer dans un salon ou un MP
+                    </button>
+                    <button v-if="canShareLink" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocLink = true">
+                      <i class="bi bi-link-45deg" />Lien de téléchargement
+                    </button>
+                    <button v-if="canManageDocAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
+                      <i class="bi bi-shield-lock" />Gérer les accès
                     </button>
                     <div class="h-px bg-(--border-color) my-1" />
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('pdf')">
@@ -207,6 +220,8 @@
                   :save-markdown="saveMarkdown"
                   :upload-image="uploadDocImage"
                   v-model:panel="docPanel"
+                  :page-view="!!docPageView"
+                  :can-manage-access="canManageDocAccess"
                   :info="{ size: file.size, createdAt: file.createdAt, updatedAt: file.updatedAt }"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
@@ -300,6 +315,37 @@
     @close="refFileOpen = false"
   />
 
+  <!-- Partage du document (menu ⋯) : les mêmes fenêtres que le gestionnaire de fichiers, au-dessus de la visionneuse. -->
+  <ShareToTargetModal
+    :show="showDocShare"
+    :preview="{ icon: getFileInfo(file).icon + ' ' + getFileInfo(file).color, title: file.originalName }"
+    :send="(target, note) => shareReference(target, { kind: 'file', id: file.id }, note)"
+    @close="showDocShare = false"
+  />
+  <Teleport to="body">
+    <ShareLinkModal
+      v-if="openedOrg?.id"
+      :show="showDocLink"
+      :org-id="openedOrg.id"
+      item-type="file"
+      :item-id="file.id"
+      :item-name="file.originalName"
+      :z-index="2600"
+      @close="showDocLink = false"
+    />
+    <ManageAccessModal
+      v-if="file.workspaceId"
+      :show="showDocAccess"
+      item-type="file"
+      :item-id="file.id"
+      :item-name="file.originalName"
+      :space-id="file.workspaceId"
+      :z-index="2600"
+      @close="showDocAccess = false"
+      @saved="docEditor?.refreshAccess()"
+    />
+  </Teleport>
+
   <Popup :isOpen="showUnsavedConfirm" :z-index="2600" @close="showUnsavedConfirm = false">
     <template #title>Modifications non enregistrées</template>
     <p class="text-(--text) text-sm">
@@ -348,6 +394,12 @@ const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocE
 
 import * as monaco from 'monaco-editor';
 import { ensureRefCard } from '@/composables/useReferenceCards';
+import useSettingsItem from '@/composables/useSettingsItem';
+import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
+import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
+import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
+import { shareReference } from '@/composables/useShareReference';
+import { useShareLinkAction } from '@/composables/useShareLinkAction';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
@@ -617,7 +669,22 @@ const docEditor = ref<{
   exportHtml: (fileName: string) => Promise<void>;
   copyMarkdown: () => Promise<void>;
   openSearch: () => void;
+  refreshAccess: () => void;
 } | null>(null);
+/** Partage depuis le menu ⋯ d'un document. */
+const showDocShare = ref(false);
+const showDocLink = ref(false);
+const showDocAccess = ref(false);
+const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
+  kind: 'file',
+  id: props.file.id,
+  ownerId: props.file.ownerId,
+  attachment: !!(props.file.messageId || props.file.dmMessageId || (props.file as { taskId?: string }).taskId),
+}));
+/** Gérer les accès : réservé au propriétaire, sur un fichier d'espace (comme dans le gestionnaire de fichiers). */
+const canManageDocAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
+/** Affichage des documents en pages A4 (aperçu de l'export PDF), retenu d'une ouverture à l'autre. */
+const { Item: docPageView } = useSettingsItem('docPageView', false);
 /** Panneau latéral du document (plan, statistiques), fermé par défaut. */
 const docPanel = ref<DocPanelMode | null>(null);
 const docReady = ref(false);

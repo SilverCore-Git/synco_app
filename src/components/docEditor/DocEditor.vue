@@ -1,6 +1,6 @@
 <template>
   <div class="relative w-full h-full flex">
-    <div ref="scroller" class="doc-editor relative flex-1 min-w-0 h-full overflow-y-auto" @click="focusEnd" @scroll.passive="onScroll">
+    <div ref="scroller" class="doc-editor relative flex-1 min-w-0 h-full overflow-y-auto" :class="{ 'doc-a4': pageView }" @click="focusEnd" @scroll.passive="onScroll">
         <div v-if="!synced" class="absolute inset-0 flex items-center justify-center text-sm text-(--text2) gap-3">
             <span class="w-5 h-5 rounded-full border-2 border-(--primary) border-t-transparent animate-spin" />
             Ouverture du document…
@@ -38,8 +38,16 @@
             </div>
         </div>
 
-        <div class="doc-page mx-auto w-full max-w-[46rem] px-6 sm:px-10 pt-10 pb-[40vh]" :class="{ invisible: !synced }">
+        <div
+            class="doc-page"
+            :class="[{ invisible: !synced }, pageView ? 'doc-a4-sheet' : 'mx-auto w-full max-w-[46rem] px-6 sm:px-10 pt-10 pb-[40vh]']"
+            :style="pageView ? sheetStyle : undefined"
+        >
             <EditorContent v-if="editor" :editor="editor" @click.stop />
+            <!-- Numéro de la dernière page (les autres sont portés par les sauts de page, docPages.ts). -->
+            <span v-if="pageView && pageLayout && pageLayout.pages > 1" class="doc-page-number doc-page-number--last" aria-hidden="true">
+                {{ pageLayout.pages }} / {{ pageLayout.pages }}
+            </span>
         </div>
 
         <!-- Poignée et barre restent montées : les démonter sur un éditeur vivant (droits retirés puis rendus) casse leur DOM. -->
@@ -215,6 +223,7 @@
         @go="goToHeading"
         @profile="openPeerProfile"
         @locate="locatePeer"
+        @set-access="setPeerAccess"
     />
   </div>
 </template>
@@ -247,6 +256,8 @@ import { MarkdownPaste } from '@/services/docEditor/docPaste';
 import { DOC_TRIGGERS, DocMentions, insertDocRef, type DocTriggerChar } from '@/services/docEditor/docRefs';
 import { SynRef, type DocRefKind } from '@/services/docEditor/docNodes';
 import { RefCards } from '@/services/docEditor/docRefCards';
+import { A4, DocPages, setPageView } from '@/services/docEditor/docPages';
+import { Extension } from '@tiptap/core';
 import { useMentionSource } from '@/composables/mentionSource';
 import { docRefLabel, ensureDocRefLabel } from '@/composables/useDocRefLabels';
 import type { MentionEntry } from '@/composables/useMentions';
@@ -267,6 +278,7 @@ import { useToast } from '@/composables/useToast';
 import CalloutView from './CalloutView.vue';
 import DocInfoPanel, { type DocFileInfo, type DocPanelMode, type DocPerson } from './DocInfoPanel.vue';
 import { openProfile } from '@/composables/useProfile';
+import { AccessError, accessChangeFor, effectiveLevel, fetchItemAccess, saveItemAccess, type AccessLevel, type ItemAccess } from '@/composables/useItemAccess';
 import type { User } from '@/types/types';
 import { docOutline, docStats, type DocStats, type OutlineItem } from '@/services/docEditor/docStats';
 
@@ -299,6 +311,10 @@ const props = defineProps<{
     panel?: DocPanelMode | null;
     /** Taille et dates du fichier, pour les statistiques. */
     info?: DocFileInfo;
+    /** Affichage en pages A4, aux dimensions de l'export PDF. */
+    pageView?: boolean;
+    /** Le lecteur peut régler les droits du fichier (propriétaire) : réglage par personne dans Présents. */
+    canManageAccess?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -367,6 +383,17 @@ const renderCaret = (user: Record<string, any>): HTMLElement => {
     return caret;
 };
 
+// ── Pages A4 ─────────────────────────────────────────────────────────────────
+
+const pageLayout = shallowRef<{ pages: number; lastFill: number } | null>(null);
+/** Feuille A4 : marges de l'export ; en bas, le reste de la dernière page plus sa marge. */
+const sheetStyle = computed(() => ({
+    width: `${A4.width}px`,
+    padding: `${A4.marginTop}px ${A4.marginX}px ${(pageLayout.value?.lastFill ?? 0) + A4.marginBottom}px`,
+    '--a4-margin-bottom': `${A4.marginBottom}px`,
+    '--a4-gap': `${A4.gap}px`,
+}));
+
 // ── Présents ─────────────────────────────────────────────────────────────────
 
 const memberOf = (userId: string) => openedOrg.value?.members?.find((m) => m.userId === userId);
@@ -390,15 +417,51 @@ const people = computed<DocPerson[]>(() => {
         const known = byUser.get(userId);
         if (known) { known.tabs += 1; known.canWrite ||= write; return; }
         const name = props.displayName(userId);
+        const row = access.value?.canManage ? access.value.members.find((r) => r.userId === userId) : undefined;
         byUser.set(userId, {
             userId, name, avatarUrl: memberOf(userId)?.user?.avatarUrl, color: avatarColor(name),
             canWrite: write, me: userId === props.userId, tabs: 1, hasCursor: cursorOwners.value.has(userId),
+            access: row && !row.locked && userId !== props.userId ? effectiveLevel(row) : undefined,
         });
     };
     add(props.userId, canWrite.value);
     for (const p of session.value?.peers.value.values() ?? []) add(p.userId, p.canWrite);
     return [...byUser.values()].sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name, 'fr'));
 });
+
+/** Droits du fichier, chargés à l'ouverture de Présents quand le lecteur peut les régler. */
+const access = shallowRef<ItemAccess | null>(null);
+let accessSeq = 0;
+async function refreshAccess(): Promise<void> {
+    if (!props.canManageAccess) { access.value = null; return; }
+    const seq = ++accessSeq;
+    try {
+        const a = await fetchItemAccess('file', props.fileId);
+        if (seq === accessSeq) access.value = a;
+    } catch {
+        if (seq === accessSeq) access.value = null;
+    }
+}
+watch(() => props.panel === 'people' && !!props.canManageAccess, (on) => { if (on) void refreshAccess(); }, { immediate: true });
+
+const ACCESS_LABEL: Record<AccessLevel, string> = { none: 'aucun accès', read: 'lecture seule', write: 'peut modifier' };
+
+/** Réglage depuis Présents : appliqué tout de suite ; le serveur met à jour (ou exclut) la personne dans la session. */
+async function setPeerAccess(userId: string, level: AccessLevel) {
+    const current = access.value;
+    const row = current?.members.find((r) => r.userId === userId);
+    if (!current || !row || row.locked || effectiveLevel(row) === level) return;
+    const change = accessChangeFor(row, level);
+    access.value = { ...current, members: current.members.map((r) => (r.userId === userId ? { ...r, override: change.level === 'inherit' ? null : change.level } : r)) };
+    try {
+        await saveItemAccess('file', props.fileId, [change]);
+        toast.show(`${props.displayName(userId)} : ${ACCESS_LABEL[level]}.`, 'success');
+    } catch (e) {
+        toast.show(e instanceof AccessError ? e.message : 'Erreur de sauvegarde', 'error');
+    } finally {
+        void refreshAccess();
+    }
+}
 
 function openPeerProfile(userId: string, event?: MouseEvent) {
     const user = memberOf(userId)?.user as User | undefined;
@@ -662,6 +725,7 @@ const extensions: AnyExtension[] = [
     DocImageUpload.configure({ upload: props.uploadImage ?? null, onError: onImageError }),
     MarkdownPaste,
     DocMentions(mentionBridge),
+    Extension.create({ name: 'docPages', addProseMirrorPlugins: () => [DocPages((layout) => { pageLayout.value = layout; })] }),
 ];
 
 /** Lien cliqué : ouvert dans un nouvel onglet en lecture seule, ou avec Ctrl/Cmd en édition. */
@@ -707,6 +771,7 @@ const editor = useEditor({
 });
 
 watch(editable, (v) => editor.value?.setEditable(v, false), { immediate: true });
+watch([() => !!props.pageView, editor], ([on, e]) => { if (e && !e.isDestroyed) setPageView(e.view, on); }, { immediate: true });
 
 // ── Recherche (Ctrl+F) ───────────────────────────────────────────────────────
 
@@ -1008,7 +1073,9 @@ async function exportPdf(fileName: string): Promise<void> {
         saveBlob(await docToPdfBlob(json, fileName, shownLabel, await pdfImages(json)), pdfFileName(fileName));
     } catch (error) {
         console.error('[Doc] export PDF', error);
-        toast.show("L'export PDF a échoué.", 'error');
+        // Module de l'export introuvable : l'onglet tourne sur une ancienne version (mise à jour, serveur de dev reconstruit).
+        const stale = error instanceof TypeError && /dynamically imported module|Importing a module script failed/i.test(error.message);
+        toast.show(stale ? "Synco a été mis à jour : rechargez la page, puis relancez l'export." : "L'export PDF a échoué.", 'error', stale ? 8000 : 3000);
     }
 }
 
@@ -1115,7 +1182,7 @@ function goToHeading(index: number) {
     el.animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.3 }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease' });
 }
 
-defineExpose({ leave, saveNow, exportPdf, exportHtml, copyMarkdown, openSearch });
+defineExpose({ leave, saveNow, exportPdf, exportHtml, copyMarkdown, openSearch, refreshAccess });
 
 onBeforeUnmount(() => {
     for (const t of [markdownTimer, saveTimer, panelTimer]) if (t) clearTimeout(t);
@@ -1433,5 +1500,70 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.ProseMirror-yjs-selection) { opacity: 0.35; }
 
 .doc-editor :deep(.ProseMirror-gapcursor)::after { border-top-color: var(--text); }
+
+/* ── Pages A4 : feuilles blanches aux dimensions et tailles de l'export PDF (docPdf.ts, 1 pt = 4/3 px). ── */
+.doc-editor.doc-a4 {
+    --a4-desk: color-mix(in srgb, var(--text) 5%, var(--bg));
+    background: var(--a4-desk);
+    overflow-x: auto;
+}
+.doc-a4-sheet {
+    position: relative;
+    box-sizing: border-box;
+    margin: 24px auto 40vh;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25), 0 8px 24px rgb(0 0 0 / 0.12);
+    overflow-x: clip; /* coupe la bande entre deux feuilles à la largeur de la page */
+    /* Couleurs du papier, comme le PDF, quel que soit le thème. */
+    --text: #18181b;
+    --text2: #71717a;
+    --bg: #ffffff;
+    --bg2: #e4e4e7;
+    --border-color: #e4e4e7;
+    --primary-dark: color-mix(in srgb, var(--primary) 22%, #fff);
+    color: var(--text);
+}
+.doc-editor :deep(.doc-a4-sheet .doc-prose) { font-size: 14px; line-height: 1.3; min-height: 0; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose > * + *) { margin-top: 8px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose h1) { font-size: 26.67px; margin-top: 8px; margin-bottom: 10.67px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose h2) { font-size: 20.67px; margin-top: 13.33px; margin-bottom: 8px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose h3) { font-size: 17.33px; margin-top: 10.67px; margin-bottom: 5.33px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose h4) { font-size: 15.33px; margin-top: 8px; margin-bottom: 4px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose h5),
+.doc-editor :deep(.doc-a4-sheet .doc-prose h6) { font-size: 14px; margin-top: 8px; margin-bottom: 4px; }
+.doc-editor :deep(.doc-a4-sheet .doc-prose pre) { font-size: 11.33px; line-height: 1.25; }
+
+/* Saut de page : fin de la feuille (reste blanc et marge du bas), bande du bureau, haut de la suivante. */
+.doc-editor :deep(.doc-page-break) {
+    position: relative;
+    display: block;
+    margin: 0 !important;
+    pointer-events: none;
+    user-select: none;
+    list-style: none;
+}
+.doc-editor :deep(.doc-page-break)::before {
+    content: '';
+    position: absolute;
+    left: -100vw;
+    right: -100vw;
+    top: calc(var(--fill) + var(--a4-margin-bottom));
+    height: var(--a4-gap);
+    background: var(--a4-desk);
+    box-shadow: inset 0 6px 6px -6px rgb(0 0 0 / 0.25), inset 0 -6px 6px -6px rgb(0 0 0 / 0.25);
+}
+.doc-editor :deep(.doc-page-number) {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10.67px;
+    line-height: 1;
+    color: #71717a;
+    white-space: nowrap;
+}
+.doc-editor :deep(.doc-page-break .doc-page-number) { top: calc(var(--fill) + 32px); }
+/* En haut d'une nouvelle feuille, pas de marge avant le premier bloc (comme l'export). */
+.doc-editor :deep(.doc-page-break + *) { margin-top: 0 !important; }
+.doc-editor .doc-page-number--last { bottom: calc(var(--a4-margin-bottom) - 32px - 10.67px); }
 .doc-editor :deep(.ProseMirror-dropcursor) { color: var(--primary); }
 </style>
