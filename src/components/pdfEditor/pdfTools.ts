@@ -83,6 +83,18 @@ export const READ_ONLY_SCOPE: readonly string[] = [
   'doc.print.high',
 ];
 
+/**
+ * Lecteur dans une session en direct : il reçoit les modifications des autres (`sync.apply` exige de pouvoir
+ * modifier et importer), mais ses propres écritures restent refusées : toutes les actions sur les
+ * annotations sont limitées à un groupe auquel personne n'appartient.
+ */
+export const READ_ONLY_SYNC_SCOPE: readonly string[] = [
+  ...READ_ONLY_SCOPE,
+  'doc.annotate.modify',
+  'doc.annotate.import',
+  'annotations:*:group=synco-none',
+];
+
 /** Paliers du zoom affiché : « 125 % ». */
 export const formatZoom = (level: number): string => `${Math.round(level * 100)} %`;
 

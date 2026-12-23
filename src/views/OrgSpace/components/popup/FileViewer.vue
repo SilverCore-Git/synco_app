@@ -27,14 +27,33 @@
                   <i class="bi bi-eye" />
                   Lecture seule
                 </span>
-                <span
-                  v-if="isPdf && pdfBytes && !canEditPdf"
-                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
-                  title="Vous n'avez pas le droit de modifier ce PDF"
-                >
-                  <i class="bi bi-eye" />
-                  Lecture seule
-                </span>
+                <template v-if="isPdf && pdfStatus?.synced">
+                  <span
+                    v-if="pdfStatus.live"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                    :title="pdfStatus.isSaver ? 'Modification à plusieurs : ce poste enregistre le PDF automatiquement' : 'Modification à plusieurs : le PDF est enregistré automatiquement'"
+                  >
+                    <i class="bi bi-broadcast" />
+                    En direct · {{ pdfStatus.peerCount + 1 }}
+                  </span>
+                  <span
+                    v-if="!pdfStatus.canWrite"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                    title="Vous n'avez pas le droit de modifier ce PDF"
+                  >
+                    <i class="bi bi-eye" />
+                    Lecture seule
+                  </span>
+                  <span
+                    v-else-if="pdfStatus.isSaver || !pdfStatus.live"
+                    class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                    role="status"
+                  >
+                    <template v-if="pdfStatus.saving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                    <template v-else-if="pdfStatus.dirty"><i class="bi bi-pencil" />Modifié</template>
+                    <template v-else><i class="bi bi-check2" />Enregistré</template>
+                  </span>
+                </template>
                 <template v-if="isMarkdown && docStatus?.synced">
                   <span
                     v-if="docStatus.live"
@@ -165,12 +184,17 @@
                   v-if="pdfBytes && me"
                   ref="pdfEditor"
                   :key="pdfKey"
+                  :file-id="file.id"
                   :bytes="pdfBytes"
                   :file-name="file.originalName"
                   :can-write="canEditPdf"
                   :user-id="me"
-                  :display-name="memberName(me)"
+                  :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
+                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :key-version="() => loadedMeta!.keyVersion"
+                  :display-name="memberName"
                   :save-pdf="savePdf"
+                  :on-peer-saved="onPdfPeerSaved"
                   class="w-full h-full text-left"
                   @status="pdfStatus = $event"
                   @conflict="showBoardConflict = true"
@@ -517,7 +541,7 @@ const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && 
 // À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
 const isDirty = computed(() => {
   if (isWhiteboard.value) return isBoardDirty.value && (!boardLive.value || boardIsSaver.value);
-  if (isPdf.value) return canEditPdf.value && !!pdfStatus.value?.dirty;
+  if (isPdf.value) return false; // enregistrement automatique (PdfEditor)
   return isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value;
 });
 
@@ -814,6 +838,7 @@ const pdfStatus = ref<PdfEditorStatus | null>(null);
 const canEditPdf = ref(false);
 const pdfEditor = ref<{
   saveNow: () => Promise<void>;
+  leave: () => Promise<boolean>;
   isDirty: () => boolean;
   openSearch: () => void;
   consumeEscape: () => boolean;
@@ -839,7 +864,7 @@ const loadPdf = async () => {
 };
 
 /** Rechiffre et remplace le PDF ; refusé (`file_changed`) si quelqu'un l'a enregistré depuis notre lecture. */
-const savePdf = async (bytes: Uint8Array): Promise<void> => {
+const savePdf = async (bytes: Uint8Array): Promise<string | null> => {
   const meta = loadedMeta.value;
   if (!meta) throw new Error('PDF non chargé.');
   const updatedMetadata = await replaceFileContent(
@@ -850,8 +875,14 @@ const savePdf = async (bytes: Uint8Array): Promise<void> => {
     { expectedBlobId: meta.blobId },
   );
   loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
-  pdfBytes.value = bytes;
   emit('updated', updatedMetadata);
+  return loadedMeta.value?.blobId ?? null;
+};
+
+/** Un autre participant a enregistré : la version attendue au prochain enregistrement est la sienne. */
+const onPdfPeerSaved = (blobId: string) => {
+  const meta = loadedMeta.value;
+  if (meta && blobId) loadedMeta.value = { ...meta, blobId };
 };
 
 const reloadPdf = () => {
@@ -916,18 +947,8 @@ const saveContent = async () => {
   if (isMarkdown.value) return docEditor.value?.saveNow();
   if (isPdf.value) {
     // Pas de test de isDirty ici : l'éditeur valide d'abord un trait ou une saisie en cours.
-    if (!pdfEditor.value || isSaving.value || !canEditPdf.value) return;
-    isSaving.value = true;
-    try {
-      await pdfEditor.value.saveNow();
-      if (!pdfEditor.value?.isDirty()) toast.show('PDF enregistré', 'success');
-    } catch (err) {
-      console.error('[FileViewer] sauvegarde du PDF', err);
-      toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
-    } finally {
-      isSaving.value = false;
-    }
-    return;
+    // Ctrl+S : l'éditeur enregistre tout de suite (ou indique qui s'en charge dans la session).
+    return pdfEditor.value?.saveNow();
   }
   if (fileContent.value === originalFileContent.value || isSaving.value) return;
   const meta = loadedMeta.value;
@@ -1008,6 +1029,12 @@ onMounted(() => {
 });
 
 const closeViewer = async () => {
+  if (isPdf.value && pdfEditor.value) {
+    // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
+    if (await pdfEditor.value.leave()) return emit('close');
+    showUnsavedConfirm.value = true;
+    return;
+  }
   if (isMarkdown.value && docEditor.value) {
     // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
     if (await docEditor.value.leave()) return emit('close');

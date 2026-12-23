@@ -58,6 +58,8 @@
             </template>
 
             <div class="flex-1 min-w-2" />
+            <!-- Les autres personnes sur ce PDF : un clic emmène à leur page. -->
+            <PdfPeerAvatars class="mr-2" @go="(i) => stage.goToPage(i)" />
 
             <button type="button" class="pdf-tool" title="Rechercher (Ctrl+F)" aria-label="Rechercher" :class="{ 'pdf-tool-on': searchOpen }" @click="openSearch">
                 <i class="bi bi-search" aria-hidden="true" />
@@ -147,11 +149,12 @@
                 </div>
 
                 <Stage class="w-full h-full">
-                    <template #page>
+                    <template #page="{ page }">
                         <RenderLayer />
                         <SearchLayer />
                         <SelectionLayer />
                         <AnnotationLayer />
+                        <PdfCursors :page-index="page.pageIndex" />
                     </template>
                     <template #overlay>
                         <SelectionMenu placement="top">
@@ -232,15 +235,24 @@ import { SearchLayer, useSearch, useSearchState } from '@embedpdf/vue/search';
 import { SelectionClipboard, SelectionLayer, SelectionMenu, copySelection, useSelection } from '@embedpdf/vue/selection';
 import { AnnotationLayer, AnnotationMenu, useAnnotation, useCommentThread, useAnnotationDefaults, useAnnotationEvent, useAnnotationState, useFilePickerProvider } from '@embedpdf/vue/annotation';
 import { useInteraction, useInteractionState } from '@embedpdf/vue/interaction';
-import { useHistory, useHistoryState } from '@embedpdf/vue/history';
+import { useHistory, useHistoryEvent, useHistoryState } from '@embedpdf/vue/history';
+import { useCapability } from '@embedpdf/vue/runtime';
+import type { ClientDocumentSync } from '@embedpdf/engine';
 import { useToast } from '@/composables/useToast';
 import PdfCommentThread from './PdfCommentThread.vue';
+import PdfCursors from './PdfCursors.vue';
+import PdfPeerAvatars from './PdfPeerAvatars.vue';
+import { PdfSyncToken } from './pdfSyncPlugin';
 import PdfThumbLabel from './PdfThumbLabel.vue';
 import { ThumbsToken } from './pdfThumbsToken';
 import { PDF_COLORS, PDF_TOOLS, formatZoom, parsePageInput, toolById, type PdfToolId } from './pdfTools';
 
 const props = defineProps<{ canWrite: boolean }>();
-const emit = defineEmits<{ change: [] }>();
+const emit = defineEmits<{
+    change: [];
+    /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
+    ready: [sync: ClientDocumentSync | null];
+}>();
 
 const toast = useToast();
 const documents = useDocuments();
@@ -265,6 +277,18 @@ useDocumentsEvent((d) => d.onUnsavedChangesChanged, ({ hasUnsavedChanges }) => {
 useAnnotationEvent((a) => a.onCreated, () => emit('change'));
 useAnnotationEvent((a) => a.onUpdated, () => emit('change'));
 useAnnotationEvent((a) => a.onDeleted, () => emit('change'));
+
+// ── Session en direct ───────────────────────────────────────────────────────
+const pdfSync = useCapability(PdfSyncToken);
+onMounted(() => emit('ready', pdfSync.sync()));
+
+// Annuler ne touche que nos modifications ; ce qu'un autre a changé depuis reste tel quel.
+useHistoryEvent((h) => h.onUndone, ({ skipped }) => {
+    if (skipped > 0) toast.show("Certaines modifications n'ont pas été annulées : quelqu'un d'autre les a changées depuis.", 'info');
+});
+useHistoryEvent((h) => h.onUndoFailed, ({ reason }) => {
+    toast.show(reason === 'unavailable' ? 'Cette modification ne peut plus être annulée.' : "L'annulation n'a pas pu se faire.", 'warning');
+});
 
 // ── Outils et couleurs ──────────────────────────────────────────────────────
 const activeTool = computed(() => toolById(activeToolId.value));
