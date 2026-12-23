@@ -86,8 +86,8 @@ export async function createSupportTicket(input: CreateSupportTicketInput): Prom
     const id = crypto.randomUUID();
     const key = await generateTicketKey();
     const envelope = await signTicketKey(key, id, 'PUBLIC');
-    const creatorKey = await sealTicketKey(key, me.publicKey);
-    const staffKey = await sealTicketKey(key, staff.publicKey);
+    const creatorKey = await sealTicketKey(key, me.publicKey, id, 'PUBLIC');
+    const staffKey = await sealTicketKey(key, staff.publicKey, id, 'PUBLIC');
 
     const title = input.title?.trim() || null;
     const encTitle = title ? await encryptMessageWithContentKey(title, key) : null;

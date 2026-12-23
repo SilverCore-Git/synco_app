@@ -126,8 +126,8 @@ export async function createAgentSupportTicket(args: { subject: string; text: st
     const id = crypto.randomUUID();
     const key = await generateTicketKey();
     const envelope = await signTicketKey(key, id, 'PUBLIC');
-    const creatorKey = await sealTicketKey(key, me_.publicKey);
-    const staffKey = await sealTicketKey(key, staff.publicKey);
+    const creatorKey = await sealTicketKey(key, me_.publicKey, id, 'PUBLIC');
+    const staffKey = await sealTicketKey(key, staff.publicKey, id, 'PUBLIC');
     const title = await encryptMessageWithContentKey(args.subject, key);
     const body = await encryptMessageWithContentKey(args.text, key);
 

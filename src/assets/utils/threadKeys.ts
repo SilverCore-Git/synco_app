@@ -50,7 +50,7 @@ export async function openServedThreadKey(threadId: string, access: ServedThread
     const cached = getCachedThreadKey(threadId);
     if (cached && cached.encryptedKey === access.encryptedKey && cached.version === version) return { key: cached.key, version };
     if (!privateKey.value) throw new Error('Chiffrement de bout en bout verrouillé.');
-    const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
+    const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value, { ctx: `thread:${threadId}`, version });
     await verifyServedKeyEnvelope(key, `thread:${threadId}`, version, access, threadMemberIds(threadId)); // FC4 §2, 14 §3.4
     await pinOrCheckKey(key, `thread:${threadId}`, version); // FC4 §1
     setCachedThreadKey(threadId, access.encryptedKey, key, version);

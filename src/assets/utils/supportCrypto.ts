@@ -6,6 +6,7 @@ import {
     privateSignKey,
     encryptBufferForPeer, decryptBufferFromPeer,
     encryptThreadKeyForMember, decryptThreadKeyWithRsa, generateThreadKey,
+    type SealParams,
 } from './crypto';
 import { canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeFrom } from './keyEnvelope';
@@ -186,18 +187,25 @@ export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const SHARE_PREFIX = 'v1';
+/** Copie pour une clé ML-KEM : même découpage, clé AES scellée en pq1 (octets bruts). */
+const SHARE_PREFIX_PQ = 'v2';
+
+/** Contexte du scellé d'une copie de la clé d'équipe (D30) : destinataire et version de la clé d'équipe. */
+export const staffShareSeal = (recipientUserId: string, staffKeyVersion: number): SealParams =>
+    ({ ctx: `supportstaff:${recipientUserId}`, version: staffKeyVersion });
 
 /**
  * Scelle la clé privée d'équipe (pkcs8) pour un membre : hybride AES/RSA
  * d'encryptBufferForPeer. Chaîne opaque `v1.<clé AES scellée>.<iv>.<chiffré>`
- * (~4 Ko pour une clé 4096, sous la borne de 16 384 caractères de l'API).
+ * (~4 Ko pour une clé 4096, sous la borne de 16 384 caractères de l'API) ;
+ * `v2.…` quand le destinataire a une clé ML-KEM (scellé pq1 lié à `seal`).
  * `recipientPublicKey` doit déjà être la clé épinglée (resolveRecipientKey).
  */
-export async function encryptStaffKeyShare(privateKey: CryptoKey, recipientPublicKey: string): Promise<string> {
+export async function encryptStaffKeyShare(privateKey: CryptoKey, recipientPublicKey: string, seal: SealParams): Promise<string> {
     const pkcs8 = await crypto.subtle.exportKey('pkcs8', privateKey);
     try {
-        const { ciphertext, encryptedAesKey, iv } = await encryptBufferForPeer(pkcs8, recipientPublicKey);
-        return [SHARE_PREFIX, toB64(encryptedAesKey), toB64(iv), toB64(ciphertext)].join('.');
+        const { ciphertext, encryptedAesKey, iv, alg } = await encryptBufferForPeer(pkcs8, recipientPublicKey, seal);
+        return [alg === 'pq1' ? SHARE_PREFIX_PQ : SHARE_PREFIX, toB64(encryptedAesKey), toB64(iv), toB64(ciphertext)].join('.');
     } finally {
         new Uint8Array(pkcs8).fill(0);
     }
@@ -211,15 +219,16 @@ export async function encryptStaffKeyShare(privateKey: CryptoKey, recipientPubli
  */
 export async function decryptStaffKeyShare(
     share: string,
-    myPrivateKey: CryptoKey,
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams,
     expectedPublicKey?: string
 ): Promise<CryptoKey> {
     const parts = share.split('.');
-    if (parts.length !== 4 || parts[0] !== SHARE_PREFIX) throw new StaffKeyError('bad-share');
+    if (parts.length !== 4 || (parts[0] !== SHARE_PREFIX && parts[0] !== SHARE_PREFIX_PQ)) throw new StaffKeyError('bad-share');
 
     let pkcs8: ArrayBuffer;
     try {
-        pkcs8 = await decryptBufferFromPeer(fromB64(parts[3]!), fromB64(parts[1]!), fromB64(parts[2]!), myPrivateKey);
+        pkcs8 = await decryptBufferFromPeer(fromB64(parts[3]!), fromB64(parts[1]!), fromB64(parts[2]!), myPrivateKey, seal, parts[0] === SHARE_PREFIX_PQ ? 'pq1' : 'rsa');
     } catch {
         throw new StaffKeyError('bad-share');
     }
@@ -251,9 +260,9 @@ export const SUPPORT_KEY_VERSION = 1;
 /** Nouvelle clé de canal (AES-GCM 256, comme une clé de salon). */
 export const generateTicketKey = (): Promise<CryptoKey> => generateThreadKey();
 
-/** Scelle une clé de canal pour une clé publique RSA (créateur ou clé d'équipe). */
-export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object): Promise<string> =>
-    encryptThreadKeyForMember(key, publicKeyJwk);
+/** Scelle une clé de canal pour une clé publique (créateur ou clé d'équipe), liée au ticket et au canal (D30). */
+export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object, ticketId: string, channel: SupportChannel): Promise<string> =>
+    encryptThreadKeyForMember(key, publicKeyJwk, { ctx: supportKeyContext(ticketId, channel), version: SUPPORT_KEY_VERSION });
 
 /**
  * Enveloppe FC4 du créateur de la clé. `null` si la clé d'identité n'est pas
@@ -311,13 +320,13 @@ export async function verifyTicketKeyEnvelope(
  */
 export async function openTicketKey(
     encryptedKey: string,
-    rsaPrivateKey: CryptoKey,
+    rsaPrivateKey: CryptoKey | null,
     ticketId: string,
     channel: SupportChannel,
     envelope: TicketKeyEnvelopeData,
     signKeyOf: (userId: string) => string | null | undefined
 ): Promise<CryptoKey> {
-    const key = await decryptThreadKeyWithRsa(encryptedKey, rsaPrivateKey);
+    const key = await decryptThreadKeyWithRsa(encryptedKey, rsaPrivateKey, { ctx: supportKeyContext(ticketId, channel), version: SUPPORT_KEY_VERSION });
     await verifyTicketKeyEnvelope(key, ticketId, channel, envelope, signKeyOf);
     await pinOrCheckKey(key, supportKeyContext(ticketId, channel), SUPPORT_KEY_VERSION);
     return key;

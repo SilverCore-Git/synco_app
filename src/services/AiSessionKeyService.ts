@@ -6,10 +6,14 @@ import {
     wrapAiSessionKeyForMember,
     unwrapAiSessionKey,
 } from '@/assets/utils/crypto';
+import type { SealParams } from '@/assets/utils/crypto';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { pinOrCheckKey } from '@/assets/utils/keyPinning';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
+
+/** Scellé de la clé de session IA : contexte `ai:<orgId>`, version figée à 1 côté serveur (QW6, D30). */
+const aiSeal = (orgId: string): SealParams => ({ ctx: `ai:${orgId}`, version: 1 });
 
 /**
  * Erreur typée levée par `ensureAiSessionKey`/`getAiSessionKeyRawBase64` — l'appelant (UI) doit la
@@ -58,7 +62,7 @@ async function bootstrapAiSessionKey(orgId: string): Promise<CachedAiSessionKey>
 
     const sessionKey = await generateAiSessionKey();
     const rawKeyBytes = await crypto.subtle.exportKey('raw', sessionKey);
-    const encryptedKey = await wrapAiSessionKeyForMember(rawKeyBytes, user.value.publicKey);
+    const encryptedKey = await wrapAiSessionKeyForMember(rawKeyBytes, user.value.publicKey, aiSeal(orgId));
     const envelope = await signKeyEnvelope(rawKeyBytes, `ai:${orgId}`, 1).catch(() => null);
 
     const res = await sfetch(`/api/orgs/${orgId}/ai/key`, {
@@ -101,7 +105,7 @@ export async function ensureAiSessionKey(orgId: string): Promise<CryptoKey> {
             } else if (res.ok) {
                 const data = await res.json();
                 const { encryptedKey } = data;
-                const rawKeyBytes = await unwrapAiSessionKey(encryptedKey, myPrivateKey);
+                const rawKeyBytes = await unwrapAiSessionKey(encryptedKey, myPrivateKey, aiSeal(orgId));
                 // Version figée à 1 côté serveur (QW6).
                 await verifyKeyEnvelopeIfPresent(rawKeyBytes, `ai:${orgId}`, 1, data); // audit FC4 §2
                 await pinOrCheckKey(rawKeyBytes, `ai:${orgId}`, 1); // audit FC4 §1
@@ -137,7 +141,7 @@ export async function getAiSessionKeyRawBase64(orgId: string): Promise<string> {
     if (!privateKey.value) {
         throw new AiSessionKeyUnavailableError('🔒 Déverrouillez votre sécurité (code PIN) pour accéder à l\'IA.');
     }
-    const rawKeyBytes = await unwrapAiSessionKey(cached.sealedForMe, privateKey.value);
+    const rawKeyBytes = await unwrapAiSessionKey(cached.sealedForMe, privateKey.value, aiSeal(orgId));
     const b64 = bytesToBase64(rawKeyBytes);
     new Uint8Array(rawKeyBytes).fill(0);
     return b64;
@@ -179,8 +183,8 @@ export async function shareAiSessionKeyWithMember(
     // Clé épinglée du destinataire (audit FC1), résolue avant de toucher aux
     // octets bruts de la clé de session.
     const trustedKey = await requireTrustedKey(targetUserId, targetPublicKeyJWK);
-    const rawKeyBytes = await unwrapAiSessionKey(cached.sealedForMe, privateKey.value);
-    const encryptedKey = await wrapAiSessionKeyForMember(rawKeyBytes, trustedKey);
+    const rawKeyBytes = await unwrapAiSessionKey(cached.sealedForMe, privateKey.value, aiSeal(orgId));
+    const encryptedKey = await wrapAiSessionKeyForMember(rawKeyBytes, trustedKey, aiSeal(orgId));
     const envelope = await signKeyEnvelope(rawKeyBytes, `ai:${orgId}`, 1).catch(() => null);
     new Uint8Array(rawKeyBytes).fill(0);
 

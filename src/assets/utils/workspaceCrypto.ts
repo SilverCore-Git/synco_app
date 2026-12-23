@@ -78,7 +78,7 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
                 // Clé épinglée uniquement : une clé substituée par le serveur
                 // pour un membre connu ne reçoit rien (audit FC1).
                 const pk = await resolveRecipientKey(member.id, member.publicKey);
-                keys.push({ userId: member.id, encryptedKey: await encryptSpaceKeyForMember(key, pk) });
+                keys.push({ userId: member.id, encryptedKey: await encryptSpaceKeyForMember(key, pk, { ctx: `space:${workspaceId}`, version }) });
             } catch {
                 console.warn(`[E2EE] Clé publique inutilisable ou non vérifiée pour ${member.id} : clé d'espace non transmise.`);
             }
@@ -104,7 +104,7 @@ async function fetchWorkspaceKey(workspaceId: string, response?: Response): Prom
     const res = response ?? await sfetch(`/api/spaces/${workspaceId}/key`, { method: 'GET' });
     if (!res.ok) return null;
     const data = await res.json();
-    const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value!);
+    const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: `space:${workspaceId}`, version: data.version });
     // FC4 §2 : vérifie l'origine signée avant de faire confiance à la clé,
     // si une enveloppe accompagne cette copie.
     // Version ≥ 2 (rotation, 14 §3.4) : enveloppe obligatoire, signée par un membre ; version 1 : TOFU de FC4.
@@ -171,7 +171,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
                     // CryptoKey object instead of a JsonWebKey, which throws and
                     // was silently swallowed below, so no member ever actually
                     // got a wrapped copy and key generation always failed.
-                    const encryptedKeyBase64 = await encryptSpaceKeyForMember(newSpaceKey, await resolveRecipientKey(member.id, member.publicKey));
+                    const encryptedKeyBase64 = await encryptSpaceKeyForMember(newSpaceKey, await resolveRecipientKey(member.id, member.publicKey), { ctx: `space:${workspaceId}`, version });
                     keysToDistribute.push({
                         userId: member.id,
                         encryptedKey: encryptedKeyBase64
@@ -241,7 +241,7 @@ export async function getWorkspaceKeyAtVersion(workspaceId: string, version: num
     if (!res.ok) throw new Error('Ancienne clé de l\'espace indisponible.');
     const data = await res.json();
     if (data.version !== version || !privateKey.value) throw new Error('Ancienne clé de l\'espace illisible.');
-    const key = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value);
+    const key = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: `space:${workspaceId}`, version });
     await verifyKeyEnvelopeIfPresent(key, `space:${workspaceId}`, version, data);
     await pinOrCheckKey(key, `space:${workspaceId}`, version);
     return key;

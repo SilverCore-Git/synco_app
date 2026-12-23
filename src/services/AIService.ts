@@ -10,7 +10,7 @@ import {
 } from './aiProviders';
 import { chatCompletionsUrl, personalProviderErrorMessage, usablePersonalProviders, type PersonalProvider } from './aiPersonalProviders';
 import sfetch from '@/assets/utils/sfetch';
-import { encryptForPeer, decryptFromPeer, privateKey, decryptAiField, encryptAiField } from '@/assets/utils/crypto';
+import { encryptForPeer, decryptFromPeer, privateKey, decryptAiField, encryptAiField, selfSeal } from '@/assets/utils/crypto';
 import { artifactPartsFromHistory, planPartsFromHistory } from './aiRuntime/conversation/transcript';
 import { subtaskPartsFromHistory } from './aiRuntime/conversation/subagentFrames';
 import { ensureAiSessionKey, AiSessionKeyUnavailableError } from './AiSessionKeyService';
@@ -940,7 +940,8 @@ export const loadSession = async (id: string) => {
                             loadedMessages.ciphertext,
                             loadedMessages.encryptedAesKey,
                             loadedMessages.iv,
-                            privateKey.value
+                            privateKey.value,
+                            selfSeal(user.value?.id ?? '')
                         );
                         loadedMessages = JSON.parse(decryptedStr);
                     } catch (e) {
@@ -1198,8 +1199,9 @@ export const syncConversation = async (target: SyncTarget, lastPrompt: string) =
         } else if (user.value?.publicKey && privateKey.value) {
             try {
                 const encrypted = await encryptForPeer(
-                    JSON.stringify(target.messages), 
+                    JSON.stringify(target.messages),
                     user.value.publicKey,
+                    selfSeal(user.value.id),
                     user.value.publicKey
                 );
                 

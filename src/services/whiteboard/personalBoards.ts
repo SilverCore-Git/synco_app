@@ -131,7 +131,7 @@ async function loadKey(orgId: string, userId: string): Promise<LoadedKey> {
         if (got.status === 200) {
             let raw: ArrayBuffer;
             try {
-                raw = await unwrapAiSessionKey(String(got.body.encryptedKey), priv);
+                raw = await unwrapAiSessionKey(String(got.body.encryptedKey), priv, { ctx, version: Number(got.body.wkVersion) });
             } catch {
                 throw new PersonalBoardError('decrypt');
             }
@@ -153,7 +153,7 @@ async function loadKey(orgId: string, userId: string): Promise<LoadedKey> {
         }
         const raw = newWhiteboardKeyBytes();
         try {
-            const encryptedKey = await wrapAiSessionKeyForMember(raw.slice().buffer, pub!);
+            const encryptedKey = await wrapAiSessionKeyForMember(raw.slice().buffer, pub!, { ctx, version: 1 });
             const posted = await request('POST', `${base(orgId)}/key`, { wkVersion: 1, encryptedKey });
             if (posted.status === 201) return await open(1, raw);
             // Un autre appareil vient de la créer : on relit la sienne.

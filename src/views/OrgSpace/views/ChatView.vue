@@ -378,7 +378,7 @@ import EmojiPickerPopover from '@/components/common/EmojiPickerPopover.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import useSecurePeer from '@/composables/useSecurePeer';
 
-import { E2EEUnloked, privateKey, encryptForPeer, decryptFromPeer } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey, decryptFromPeer } from '@/assets/utils/crypto';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import PrivateMeetView from './PrivateMeetView.vue';
 import usePrivateMeet from '@/composables/usePrivatMeet';
@@ -393,7 +393,7 @@ import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
-import { decryptDmV2, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } from '@/assets/utils/messageAuth';
+import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } from '@/assets/utils/messageAuth';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import Popup from '@/components/Popup.vue';
@@ -439,7 +439,8 @@ useMessageDraft(
     () => (isPrivateMeet.value ? null : (route.params.userId as string) || null),
     () => {
         const pub = user.value?.publicKey;
-        return pub && privateKey.value ? selfCipher(pub, privateKey.value) : null;
+        const me = user.value?.id;
+        return pub && me && E2EEUnloked.value ? selfCipher(me, pub, privateKey.value) : null;
     },
 );
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -730,7 +731,10 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
                 return { ...msg, content: text, authState: auth };
             }
 
-            const clearText = await decryptFromPeer(msg.content, keyToUse, msg.nonce, privateKey.value);
+            // DM sans préfixe : contexte de scellé par expéditeur et destinataire (D30), comme d2/d3.
+            const legacyRecipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
+            if (!legacyRecipientId) throw new Error('DM recipient unknown');
+            const clearText = await decryptFromPeer(msg.content, keyToUse, msg.nonce, privateKey.value, dmMessageSeal({ senderId: msg.senderId, recipientId: legacyRecipientId }));
             setCachedPlaintext(msg.id, msg.nonce, clearText);
             return { ...msg, content: clearText, authState: 'legacy' };
 
@@ -1186,9 +1190,8 @@ const sendMessage = async () => {
 
         try {
             
-            const encryptedData = user.value?.id
-                ? await encryptDmV2(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id })
-                : await encryptForPeer(clearContent, recipientPubKey, myPubKey || undefined);
+            if (!user.value?.id) throw new Error('Session introuvable.');
+            const encryptedData = await encryptDmV2(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
 
             finalContent = encryptedData.ciphertext;
             finalEncryptedAesKey = encryptedData.encryptedAesKey;

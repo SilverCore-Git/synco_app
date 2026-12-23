@@ -1,4 +1,4 @@
-import { decryptFromPeer, encryptForPeer, privateSignKey } from './crypto';
+import { decryptFromPeer, encryptForPeer, privateSignKey, type SealParams } from './crypto';
 import { noteMessageRevision } from './messageRevisions';
 import { lookupCreatorSignKey, readPinnedSignKey, verifyWithSignKeys, type SignatureTrust } from './keyTrust';
 import {
@@ -222,6 +222,9 @@ const DM_V2_PREFIX = 'd2.';
 
 export interface DmContext { senderId: string; recipientId: string }
 
+/** Contexte du scellé de la clé par message d'un MP `d2`/`d3` (D30) : même valeur pour les deux copies. */
+export const dmMessageSeal = (ctx: DmContext): SealParams => ({ ctx: `msg:${ctx.senderId}:${ctx.recipientId}`, version: 0 });
+
 export const isAuthenticatedDmNonce = (nonce: string | null | undefined): boolean => !!nonce && (nonce.startsWith(DM_V2_PREFIX) || isD3Nonce(nonce));
 
 function parseDmNonce(nonce: string): ParsedIv {
@@ -261,7 +264,7 @@ export async function encryptDmV2(
     clientMsgId: string = crypto.randomUUID(),
     rev = 0
 ) {
-    const r = await encryptForPeer(text, peerPublicKeyJWK, myPublicKeyJWK, dmAad(ctx, clientMsgId, rev));
+    const r = await encryptForPeer(text, peerPublicKeyJWK, dmMessageSeal(ctx), myPublicKeyJWK, dmAad(ctx, clientMsgId, rev));
     let signature = '';
     if (privateSignKey.value) {
         const sig = await crypto.subtle.sign(
@@ -292,13 +295,13 @@ async function verifyDmSignature(
 export async function decryptDmV2(
     msg: { content: string; nonce: string; encryptedAesKey: string | null | undefined; selfEncryptedAesKey: string | null | undefined },
     aesKeyForMe: string,
-    myPrivateKey: CryptoKey,
+    myPrivateKey: CryptoKey | null,
     ctx: DmContext,
     replayed = false
 ): Promise<{ text: string; auth: MessageAuthState; agent?: AgentMark }> {
     if (isD3Nonce(msg.nonce)) return decryptDmV3(msg, aesKeyForMe, myPrivateKey, ctx, replayed);
     const parsed = parseDmNonce(msg.nonce);
-    const text = await decryptFromPeer(msg.content, aesKeyForMe, parsed.iv, myPrivateKey, dmAad(ctx, parsed.clientMsgId, parsed.rev));
+    const text = await decryptFromPeer(msg.content, aesKeyForMe, parsed.iv, myPrivateKey, dmMessageSeal(ctx), dmAad(ctx, parsed.clientMsgId, parsed.rev));
     let auth: MessageAuthState = replayed
         ? 'invalid'
         : await verifyDmSignature(parsed, ctx, msg.content, msg.encryptedAesKey ?? '', msg.selfEncryptedAesKey ?? '');
@@ -485,7 +488,7 @@ export async function encryptDmV3(
     clientMsgId: string = crypto.randomUUID(),
     rev = 0
 ) {
-    const r = await encryptForPeer(text, peerPublicKeyJWK, myPublicKeyJWK, enc.encode(dmAadV3(ctx.senderId, ctx.recipientId, clientMsgId, rev)));
+    const r = await encryptForPeer(text, peerPublicKeyJWK, dmMessageSeal(ctx), myPublicKeyJWK, enc.encode(dmAadV3(ctx.senderId, ctx.recipientId, clientMsgId, rev)));
     const signature = await signOrThrow(dmSignedV3(ctx.senderId, ctx.recipientId, clientMsgId, r.iv, r.ciphertext, r.encryptedAesKey, r.selfEncryptedAesKey ?? '', rev));
     return { ...r, iv: formatD3Nonce({ iv: r.iv, clientMsgId, signature, rev }) };
 }
@@ -493,12 +496,12 @@ export async function encryptDmV3(
 async function decryptDmV3(
     msg: { content: string; nonce: string; encryptedAesKey: string | null | undefined; selfEncryptedAesKey: string | null | undefined },
     aesKeyForMe: string,
-    myPrivateKey: CryptoKey,
+    myPrivateKey: CryptoKey | null,
     ctx: DmContext,
     replayed: boolean
 ): Promise<{ text: string; auth: MessageAuthState; agent: AgentMark }> {
     const p = parseD3Nonce(msg.nonce);
-    const text = await decryptFromPeer(msg.content, aesKeyForMe, p.iv, myPrivateKey, enc.encode(dmAadV3(ctx.senderId, ctx.recipientId, p.clientMsgId, p.rev)));
+    const text = await decryptFromPeer(msg.content, aesKeyForMe, p.iv, myPrivateKey, dmMessageSeal(ctx), enc.encode(dmAadV3(ctx.senderId, ctx.recipientId, p.clientMsgId, p.rev)));
     let auth: MessageAuthState = replayed || !p.signature
         ? 'invalid'
         : await verifySenderSignature(ctx.senderId, p.signature,

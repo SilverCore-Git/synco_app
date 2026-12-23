@@ -358,7 +358,7 @@ const initSocketListener = async () => {
                         // épingle) avant d'être re-scellée et re-signée — jamais un blanchiment d'une clé injectée par l'API.
                         // Version SERVIE (docs/plan/14 §4.4, PC109), annoncée à l'API qui la compare à la courante.
                         const { key, version } = await openServedThreadKey(threadId, res);
-                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey);
+                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey, { ctx: `thread:${threadId}`, version });
                         const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
                         socket.value?.emit("distribute-thread-keys", {

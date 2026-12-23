@@ -14,7 +14,7 @@ import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
 import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { clientMsgIdOf, decryptDmV2, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
+import { clientMsgIdOf, decryptDmV2, dmMessageSeal, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
@@ -340,7 +340,7 @@ export async function readDm(args: { orgId: string; peerId: string; before?: str
                 content = r.auth === 'invalid' ? '[expéditeur non vérifié]' : r.text;
                 agentMark = r.auth === 'invalid' ? undefined : r.agent;
             } else if (aesKey) {
-                content = await decryptFromPeer(m.content, aesKey, m.nonce, privateKey.value);
+                content = await decryptFromPeer(m.content, aesKey, m.nonce, privateKey.value, dmMessageSeal({ senderId: m.senderId, recipientId: m.recipientId }));
             }
         } catch { /* message illisible */ }
         views.push(toReadView({ ...m, content, agentMark }, memberName));

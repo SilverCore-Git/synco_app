@@ -309,7 +309,7 @@ const addMember = async (member: OrgMember) => {
             if (member.user?.publicKey && typeof member.user.publicKey === 'string' && member.user.publicKey.trim().startsWith('{')) 
             {
                 // Clé épinglée du nouveau membre (audit FC1).
-                const encryptedKeyForNew = await encryptThreadKeyForMember(rawThreadKey, await resolveRecipientKey(member.userId, member.user.publicKey));
+                const encryptedKeyForNew = await encryptThreadKeyForMember(rawThreadKey, await resolveRecipientKey(member.userId, member.user.publicKey), { ctx: `thread:${myKey.threadId}`, version });
                 // FC4 §2 : le salon existe déjà, son id est connu — signable.
                 const envelope = await signKeyEnvelope(rawThreadKey, `thread:${myKey.threadId}`, version).catch(() => null);
                 threadKeysPayload.push({

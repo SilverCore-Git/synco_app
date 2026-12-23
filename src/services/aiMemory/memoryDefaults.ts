@@ -42,9 +42,8 @@ export function defaultMemoryDeps(): MemoryDeps {
         signKey: () => privateSignKey.value,
         publicSignKey: () => user.value?.publicSignKey ?? null,
         signTrust: { verify: (userId, served, verify) => verifyWithSignKeys(userId, served, verify) },
-        unwrap(sealed) {
-            if (!privateKey.value) return Promise.reject(new Error('verrouillé'));
-            return unwrapAiSessionKey(sealed, privateKey.value);
+        unwrap(sealed, seal) {
+            return unwrapAiSessionKey(sealed, privateKey.value, seal);
         },
         pin: (raw, ctx, version) => pinOrCheckKey(raw, ctx, version),
         forgetPins: ctx => forgetKeyPins(ctx),

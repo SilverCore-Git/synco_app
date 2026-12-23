@@ -181,10 +181,11 @@ describe("anciens DM (compatibilité FC7)", () => {
         const rsa = await crypto.subtle.generateKey(
             { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["encrypt", "decrypt"]);
         const pub = JSON.stringify(await crypto.subtle.exportKey("jwk", rsa.publicKey));
-        const old = await encryptForPeer("ancien DM", pub, pub);
+        const seal = { ctx: "msg:alice:bob", version: 0 } as const;
+        const old = await encryptForPeer("ancien DM", pub, seal, pub);
         expect(isAuthenticatedDmNonce(old.iv)).toBe(false);
-        expect(await decryptFromPeer(old.ciphertext, old.encryptedAesKey, old.iv, rsa.privateKey)).toBe("ancien DM");
-        expect(await decryptFromPeer(old.ciphertext, old.selfEncryptedAesKey!, old.iv, rsa.privateKey)).toBe("ancien DM");
+        expect(await decryptFromPeer(old.ciphertext, old.encryptedAesKey, old.iv, rsa.privateKey, seal)).toBe("ancien DM");
+        expect(await decryptFromPeer(old.ciphertext, old.selfEncryptedAesKey!, old.iv, rsa.privateKey, seal)).toBe("ancien DM");
     });
 });
 

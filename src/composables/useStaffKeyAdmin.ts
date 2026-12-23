@@ -87,7 +87,7 @@ export function useStaffKeyAdmin() {
             const data: { publicKey?: string } = await res.json();
             if (!data.publicKey) return undefined;
             const pk = await resolveRecipientKey(userId, data.publicKey);
-            const shares = await buildStaffKeySharesFor(pk);
+            const shares = await buildStaffKeySharesFor(userId, pk);
             return shares.length ? shares : undefined;
         } catch (e) {
             console.warn('[Support] Copies de nomination non préparées :', describe(e));

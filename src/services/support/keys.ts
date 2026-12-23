@@ -7,6 +7,7 @@ import {
     cachedStaffKeyVersions,
     decryptStaffKeyShare,
     encryptStaffKeyShare,
+    staffShareSeal,
     generateStaffKeyPair,
     generateTicketKey,
     getCachedStaffPrivateKey,
@@ -164,7 +165,7 @@ export function unlockStaffKeys(force = false): Promise<number[]> {
                 continue;
             }
             try {
-                setCachedStaffPrivateKey(share.version, await decryptStaffKeyShare(share.encryptedPrivateKey, mine, info.publicKey));
+                setCachedStaffPrivateKey(share.version, await decryptStaffKeyShare(share.encryptedPrivateKey, mine, staffShareSeal(user.value?.id ?? '', share.version), info.publicKey));
             } catch (e) {
                 console.warn(`[Support] Copie de la version ${share.version} inutilisable :`, (e as Error).message);
             }
@@ -189,12 +190,12 @@ export async function getStaffPrivateKey(version: number): Promise<CryptoKey> {
  * Copies de toutes les versions détenues, scellées pour `recipientPublicKey`
  * (déjà épinglée) — corps `staffKeyShares` d'une nomination.
  */
-export async function buildStaffKeySharesFor(recipientPublicKey: string): Promise<{ version: number; encryptedPrivateKey: string }[]> {
+export async function buildStaffKeySharesFor(recipientUserId: string, recipientPublicKey: string): Promise<{ version: number; encryptedPrivateKey: string }[]> {
     await unlockStaffKeys();
     const out: { version: number; encryptedPrivateKey: string }[] = [];
     for (const version of cachedStaffKeyVersions()) {
         const key = getCachedStaffPrivateKey(version)!;
-        out.push({ version, encryptedPrivateKey: await encryptStaffKeyShare(key, recipientPublicKey) });
+        out.push({ version, encryptedPrivateKey: await encryptStaffKeyShare(key, recipientPublicKey, staffShareSeal(recipientUserId, version)) });
     }
     return out;
 }
@@ -240,7 +241,7 @@ export async function fillMissingStaffKeyShares(force = false): Promise<number> 
             continue;
         }
         for (const version of held) {
-            shares.push({ version, userId: m.userId, encryptedPrivateKey: await encryptStaffKeyShare(getCachedStaffPrivateKey(version)!, pk) });
+            shares.push({ version, userId: m.userId, encryptedPrivateKey: await encryptStaffKeyShare(getCachedStaffPrivateKey(version)!, pk, staffShareSeal(m.userId, version)) });
         }
     }
     if (shares.length === 0) return 0;
@@ -296,7 +297,7 @@ export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
         if (!raw) continue;
         try {
             const pk = await resolveRecipientKey(id, raw);
-            shares.push({ userId: id, encryptedPrivateKey: await encryptStaffKeyShare(pair.privateKey, pk) });
+            shares.push({ userId: id, encryptedPrivateKey: await encryptStaffKeyShare(pair.privateKey, pk, staffShareSeal(id, version)) });
         } catch {
             unverified.push(id);
         }
@@ -406,7 +407,7 @@ async function newStaffSealedKey(ticketId: string, channel: SupportChannel): Pro
     const key = await generateTicketKey();
     const envelope = await signTicketKey(key, ticketId, channel);
     const keyIn: SupportStaffKeyIn = {
-        encryptedKey: await sealTicketKey(key, staff.publicKey),
+        encryptedKey: await sealTicketKey(key, staff.publicKey, ticketId, channel),
         staffKeyVersion: staff.version,
         ...(envelope ?? {}),
     };

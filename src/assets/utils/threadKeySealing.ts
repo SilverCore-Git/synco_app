@@ -24,13 +24,15 @@ export function ownE2eeProblem(me: KeyRecipient | null | undefined): string | nu
 
 /**
  * Génère la clé d'un nouveau salon et la scelle pour chaque destinataire (création de salon, salon vocal
- * ancien à chiffrer après coup).
+ * ancien à chiffrer après coup). Le scellé est lié à `thread:<threadId>` en version 1 (D5, D19) : l'id du
+ * salon est tiré par le client avant la création.
  *
  * Un destinataire sans clé utilisable, ou dont la clé a changé depuis qu'elle a été épinglée (audit FC1),
  * ne reçoit rien : il est rendu dans `skipped` pour que l'interface le signale au lieu de l'ignorer.
  */
-export async function sealNewThreadKey(recipients: KeyRecipient[]): Promise<{ keys: Array<{ userId: string; encryptedKey: string }>; skipped: string[] }> {
+export async function sealNewThreadKey(threadId: string, recipients: KeyRecipient[]): Promise<{ threadKey: CryptoKey; keys: Array<{ userId: string; encryptedKey: string }>; skipped: string[] }> {
     const threadKey = await generateThreadKey();
+    const seal = { ctx: `thread:${threadId}`, version: 1 } as const;
     const keys: Array<{ userId: string; encryptedKey: string }> = [];
     const skipped: string[] = [];
     const seen = new Set<string>();
@@ -41,7 +43,10 @@ export async function sealNewThreadKey(recipients: KeyRecipient[]): Promise<{ ke
         let trusted: string;
         try { trusted = await resolveRecipientKey(r.id, r.publicKey!); }
         catch { skipped.push(r.id); continue; }
-        keys.push({ userId: r.id, encryptedKey: await encryptThreadKeyForMember(threadKey, trusted) });
+        keys.push({ userId: r.id, encryptedKey: await encryptThreadKeyForMember(threadKey, trusted, seal) });
     }
-    return { keys, skipped };
+    return { threadKey, keys, skipped };
 }
+
+/** Identifiant d'un nouveau salon, tiré par le client (D19) : UUID v4 en minuscules, vérifié par l'API. */
+export const newThreadId = (): string => crypto.randomUUID().toLowerCase();

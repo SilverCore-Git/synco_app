@@ -1,5 +1,5 @@
 import { openIdentityKey, sealIdentityKey, type IdentityPurpose } from './e2eeV4';
-import { generateKemSeed, kemPublicKeyFromSeed, openSealedWithSeed, type SealContext } from './pqKem';
+import { generateKemSeed, kemPublicKeyFromSeed, openSealedBytesWithSeed, openSealedWithSeed, type SealContext } from './pqKem';
 import { generatePqSignSeed, pqSignPublicKeyFromSeed, pqSignWithSeed, type PqSignAlg } from './pqSig';
 
 /**
@@ -10,7 +10,7 @@ import { generatePqSignSeed, pqSignPublicKeyFromSeed, pqSignWithSeed, type PqSig
  * ML-DSA-44 (clé de messages de l'appareil). Aucune réponse ne contient de graine ni de clé privée :
  * - `unlock` / `generate` ouvrent ou tirent les graines sous la clé de compte AK (CryptoKey non
  *   extractable, clonée depuis la page) et rendent seulement les clés publiques (et le scellé) ;
- * - `open` rend une clé symétrique ouverte depuis un scellé pq1 lié à (ctx, version) ;
+ * - `open` / `openBytes` rendent une clé symétrique ouverte depuis un scellé pq1 lié à (ctx, version) ;
  * - `sign` rend une signature ML-DSA pour un domaine `synco-e5-…` ;
  * - `wipe` remet les graines à zéro (la page termine ensuite le Worker).
  */
@@ -23,6 +23,7 @@ export type KemKeyRequest =
     | { op: 'unlock'; ak: CryptoKey; userId: string; kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string } }
     | { op: 'generate'; ak: CryptoKey; userId: string; slot: SeedSlot; deviceId?: string }
     | { op: 'open'; sealed: string; ctx: SealContext; version: number }
+    | { op: 'openBytes'; bytes: Uint8Array; ctx: SealContext; version: number }
     | { op: 'sign'; key: SignKey; message: Uint8Array; domain: string }
     | { op: 'wipe' };
 
@@ -118,6 +119,19 @@ export class KemKeyHolder {
         throw new Error('Scellé illisible');
     }
 
+    /** Comme `open`, pour un scellé binaire (PeerJS, parts d'équipe SAV). */
+    async openBytes(req: Extract<KemKeyRequest, { op: 'openBytes' }>): Promise<Uint8Array> {
+        if (!(req.bytes instanceof Uint8Array)) throw new Error('Scellé invalide');
+        const current = this.seeds.kem;
+        if (!current) throw new Error('Clé ML-KEM verrouillée');
+        for (const seed of [current, ...this.archivedKem.slice().reverse()]) {
+            try {
+                return await openSealedBytesWithSeed(req.bytes, seed, req.ctx, req.version);
+            } catch { /* graine suivante */ }
+        }
+        throw new Error('Scellé illisible');
+    }
+
     sign(req: Extract<KemKeyRequest, { op: 'sign' }>): Uint8Array {
         if (!(req.message instanceof Uint8Array)) throw new Error('Message invalide');
         const slot = req.key === 'identity' ? 'sign-pq' : req.key === 'message' ? 'msg-pq' : null;
@@ -143,6 +157,7 @@ export class KemKeyHolder {
             case 'unlock': return this.unlock(req);
             case 'generate': return this.generate(req);
             case 'open': return this.open(req);
+            case 'openBytes': return this.openBytes(req);
             case 'sign': return this.sign(req);
             case 'wipe': return this.wipe();
             default: throw new Error('Opération inconnue');

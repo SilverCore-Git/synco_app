@@ -492,7 +492,7 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
             // (audit FC4 — n'importe quel membre pouvait la remplacer).
             invalidateThreadKey(id);
             const version = typeof response.version === 'number' && response.version >= 1 ? response.version : 1;
-            pendingThreadKey = { id, key: await decryptServedForRepin(response), version };
+            pendingThreadKey = { id, key: await decryptServedForRepin(response, id, version), version };
             threadKeyChanged.value = true;
             currentThreadKey.value = null;
             loading.value = false;
@@ -515,9 +515,9 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
 };
 
 // Clé servie différente de l'épingle : déchiffrée une fois de plus pour la garder de côté (jamais utilisée sans décision).
-const decryptServedForRepin = async (response: ServedThreadAccess): Promise<CryptoKey> => {
+const decryptServedForRepin = async (response: ServedThreadAccess, threadId: string, version: number): Promise<CryptoKey> => {
     const { decryptThreadKeyWithRsa } = await import('@/assets/utils/crypto');
-    return decryptThreadKeyWithRsa(response.encryptedKey!, privateKey.value!);
+    return decryptThreadKeyWithRsa(response.encryptedKey!, privateKey.value, { ctx: `thread:${threadId}`, version });
 };
 
 // ── Renouvellement de la clé (docs/plan/14 §4.2) ─────────────────────────

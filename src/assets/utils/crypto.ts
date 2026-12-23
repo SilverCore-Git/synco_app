@@ -2,6 +2,8 @@ import { computed, ref, shallowRef } from "vue";
 import { clearAllKeyCaches } from "./keyCaches";
 import { undecryptableMessageText } from "./undecryptable";
 import { isFileKeyV3, unwrapFileKeyV3 } from "./fileKeyV3";
+import { canonicalEncryptionKey, encryptionKeyKind, isPqSealed, sealTo, sealToBytes, type SealContext } from "./pqKem";
+import { open as kemOpen, openBytes as kemOpenBytes } from "./kemKey";
 
 export const privateKey = ref<CryptoKey | null>(null);
 // Clé privée ECDSA P-256 d'identité de signature — distincte de privateKey
@@ -29,6 +31,69 @@ async function rsaDecrypt(myPrivateKey: CryptoKey, data: BufferSource): Promise<
         }
         throw e;
     }
+}
+
+/**
+ * Contexte et version d'un scellé (spéc D5, D30) : un scellé `pq1` y est lié, l'ouverture doit
+ * présenter les mêmes. Ignorés par RSA-OAEP (ancien format).
+ */
+export interface SealParams { ctx: SealContext; version: number }
+
+/** Scellé pour soi sans clé versionnée (brouillons de MP, anciennes conversations IA chiffrées pour soi) : `self:<userId>`, v0. */
+export const selfSeal = (userId: string): SealParams => ({ ctx: `self:${userId}`, version: 0 });
+
+const b64OfBytes = (buf: ArrayBuffer | Uint8Array): string => {
+    const bytes = new Uint8Array(buf);
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+};
+const bytesOfB64 = (b64: string): Uint8Array => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const exactBuffer = (u: Uint8Array): ArrayBuffer => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+const jwkString = (k: string | object): string => (typeof k === 'string' ? k : JSON.stringify(k));
+
+async function rsaEncrypt(publicKeyJwk: string | object, raw: ArrayBuffer): Promise<ArrayBuffer> {
+    const key = await crypto.subtle.importKey("jwk", JSON.parse(jwkString(publicKeyJwk)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+    return crypto.subtle.encrypt({ name: "RSA-OAEP" }, key, raw);
+}
+
+/**
+ * Scelle `raw` pour une clé publique (spéc §7.1) : ML-KEM-1024 → `pq1:…` lié à (ctx, version) ;
+ * RSA → RSA-OAEP en base64 comme avant (ctx et version ignorés).
+ */
+export async function sealForRecipient(publicKey: string | object, raw: ArrayBuffer, seal: SealParams): Promise<string> {
+    if (encryptionKeyKind(publicKey) === 'ml-kem-1024') {
+        return sealTo(canonicalEncryptionKey(publicKey), new Uint8Array(raw), seal.ctx, seal.version);
+    }
+    return b64OfBytes(await rsaEncrypt(publicKey, raw));
+}
+
+/** Variante binaire (PeerJS, parts d'équipe SAV) : octets du scellé et algorithme, que le message transporte. */
+export async function sealBytesForRecipient(publicKey: string | object, raw: ArrayBuffer, seal: SealParams): Promise<{ bytes: ArrayBuffer; alg: 'rsa' | 'pq1' }> {
+    if (encryptionKeyKind(publicKey) === 'ml-kem-1024') {
+        return { bytes: exactBuffer(await sealToBytes(canonicalEncryptionKey(publicKey), new Uint8Array(raw), seal.ctx, seal.version)), alg: 'pq1' };
+    }
+    return { bytes: await rsaEncrypt(publicKey, raw), alg: 'rsa' };
+}
+
+/**
+ * Ouvre un scellé reçu (spéc §7.2), choix par préfixe : `pq1:…` → Worker de clé (graine courante
+ * puis archivées) avec (ctx, version) ; sinon RSA-OAEP avec `myPrivateKey` (par défaut la clé
+ * d'identité, puis les clés archivées).
+ */
+export async function openForMe(sealed: string, seal: SealParams, myPrivateKey?: CryptoKey | null): Promise<ArrayBuffer> {
+    if (isPqSealed(sealed)) return exactBuffer(await kemOpen(sealed, seal.ctx, seal.version));
+    const key = myPrivateKey ?? privateKey.value;
+    if (!key) throw new Error('Chiffrement de bout en bout verrouillé.');
+    return rsaDecrypt(key, bytesOfB64(sealed) as BufferSource);
+}
+
+/** Variante binaire d'openForMe : l'algorithme vient du message (`alg`), pas d'un préfixe. */
+export async function openBytesForMe(bytes: ArrayBuffer, alg: 'rsa' | 'pq1' | undefined, seal: SealParams, myPrivateKey?: CryptoKey | null): Promise<ArrayBuffer> {
+    if (alg === 'pq1') return exactBuffer(await kemOpenBytes(new Uint8Array(bytes), seal.ctx, seal.version));
+    const key = myPrivateKey ?? privateKey.value;
+    if (!key) throw new Error('Chiffrement de bout en bout verrouillé.');
+    return rsaDecrypt(key, bytes);
 }
 
 export const E2EEUnloked = computed(() => {
@@ -119,18 +184,10 @@ export async function decryptUserPrivateKey (
 
 
 
-export async function encryptForPeer (text: string, peerPublicKeyJWK: string, myPublicKeyJWK?: string | object, additionalData?: Uint8Array) 
+export async function encryptForPeer (text: string, peerPublicKeyJWK: string, seal: SealParams, myPublicKeyJWK?: string | object, additionalData?: Uint8Array)
 {
 
     const encoder = new TextEncoder();
-    
-    const publicKey = await crypto.subtle.importKey(
-        "jwk",
-        JSON.parse(peerPublicKeyJWK),
-        { name: "RSA-OAEP", hash: "SHA-256" },
-        true,
-        ["encrypt"]
-    );
 
     const messageKey = await crypto.subtle.generateKey(
         { name: "AES-GCM", length: 256 },
@@ -146,46 +203,27 @@ export async function encryptForPeer (text: string, peerPublicKeyJWK: string, my
     );
 
     const exportedAesKey = await crypto.subtle.exportKey("raw", messageKey);
-    const encryptedAesKey = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" },
-        publicKey,
-        exportedAesKey
-    );
+    const encryptedAesKey = await sealForRecipient(peerPublicKeyJWK, exportedAesKey, seal);
 
     let selfEncryptedAesKey = undefined;
     if (myPublicKeyJWK) {
-        selfEncryptedAesKey = await encryptAesKeyWithRsa(exportedAesKey, myPublicKeyJWK);
+        selfEncryptedAesKey = await sealForRecipient(myPublicKeyJWK, exportedAesKey, seal);
     }
+    new Uint8Array(exportedAesKey).fill(0);
 
     return {
-        ciphertext: btoa(String.fromCharCode(...new Uint8Array(ciphertext))),
-        encryptedAesKey: btoa(String.fromCharCode(...new Uint8Array(encryptedAesKey))),
-        iv: btoa(String.fromCharCode(...iv)),
+        ciphertext: b64OfBytes(ciphertext),
+        encryptedAesKey,
+        iv: b64OfBytes(iv),
         selfEncryptedAesKey
     };
 
-};
+}
 
 
-export async function encryptAesKeyWithRsa(rawAesKey: ArrayBuffer, pubKeyJWK: any) 
+export async function encryptAesKeyWithRsa(rawAesKey: ArrayBuffer, pubKeyJWK: string | object, seal: SealParams): Promise<string>
 {
-    
-    const pubKey = await crypto.subtle.importKey(
-        "jwk", 
-        typeof pubKeyJWK === 'string' ? JSON.parse(pubKeyJWK) : pubKeyJWK, 
-        { name: "RSA-OAEP", hash: "SHA-256" }, 
-        false, 
-        ["encrypt"]
-    );
-
-    const encrypted = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" }, 
-        pubKey, 
-        rawAesKey
-    );
-
-    return btoa(String.fromCharCode(...new Uint8Array(encrypted)));
-
+    return sealForRecipient(pubKeyJWK, rawAesKey, seal);
 }
 
 
@@ -193,30 +231,31 @@ export async function decryptFromPeer (
     ciphertextBase64: string,
     encryptedAesKeyBase64: string,
     ivBase64: string,
-    myPrivateKey: CryptoKey,
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams,
     additionalData?: Uint8Array
-) 
+)
 {
 
-    const ciphertext = Uint8Array.from(atob(ciphertextBase64), c => c.charCodeAt(0));
-    const encryptedAesKey = Uint8Array.from(atob(encryptedAesKeyBase64), c => c.charCodeAt(0));
-    const iv = Uint8Array.from(atob(ivBase64), c => c.charCodeAt(0));
+    const ciphertext = bytesOfB64(ciphertextBase64);
+    const iv = bytesOfB64(ivBase64);
 
-    const aesKeyRaw = await rsaDecrypt(myPrivateKey, encryptedAesKey);
+    const aesKeyRaw = await openForMe(encryptedAesKeyBase64, seal, myPrivateKey);
 
     const aesKey = await crypto.subtle.importKey(
         "raw", aesKeyRaw, "AES-GCM", false, ["decrypt"]
     );
+    new Uint8Array(aesKeyRaw).fill(0);
 
     const decrypted = await crypto.subtle.decrypt(
-        additionalData ? { name: "AES-GCM", iv, additionalData: additionalData as BufferSource } : { name: "AES-GCM", iv },
+        additionalData ? { name: "AES-GCM", iv: iv as BufferSource, additionalData: additionalData as BufferSource } : { name: "AES-GCM", iv: iv as BufferSource },
         aesKey,
-        ciphertext
+        ciphertext as BufferSource
     );
 
     return new TextDecoder().decode(decrypted);
 
-};
+}
 
 
 // Mêmes fonctions que encryptForPeer/decryptFromPeer, mais sur un ArrayBuffer
@@ -225,16 +264,8 @@ export async function decryptFromPeer (
 // PeerJS DataConnection utilisent sa sérialisation binaire native (le même
 // mécanisme qui découpe déjà les gros payloads en chunks), donc encoder en
 // base64 n'apporterait que ~33% de taille en plus pour rien.
-export async function encryptBufferForPeer (buffer: ArrayBuffer, peerPublicKeyJWK: string, myPublicKeyJWK?: string | object)
+export async function encryptBufferForPeer (buffer: ArrayBuffer, peerPublicKeyJWK: string, seal: SealParams)
 {
-
-    const publicKey = await crypto.subtle.importKey(
-        "jwk",
-        JSON.parse(peerPublicKeyJWK),
-        { name: "RSA-OAEP", hash: "SHA-256" },
-        true,
-        ["encrypt"]
-    );
 
     const fileKey = await crypto.subtle.generateKey(
         { name: "AES-GCM", length: 256 },
@@ -250,29 +281,15 @@ export async function encryptBufferForPeer (buffer: ArrayBuffer, peerPublicKeyJW
     );
 
     const exportedAesKey = await crypto.subtle.exportKey("raw", fileKey);
-    const encryptedAesKey = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" },
-        publicKey,
-        exportedAesKey
-    );
-
-    let selfEncryptedAesKey: ArrayBuffer | undefined = undefined;
-    if (myPublicKeyJWK) {
-        const myPubKey = await crypto.subtle.importKey(
-            "jwk",
-            typeof myPublicKeyJWK === 'string' ? JSON.parse(myPublicKeyJWK) : myPublicKeyJWK,
-            { name: "RSA-OAEP", hash: "SHA-256" },
-            false,
-            ["encrypt"]
-        );
-        selfEncryptedAesKey = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, myPubKey, exportedAesKey);
-    }
+    // Destinataire ML-KEM : octets du scellé pq1 (kem_ct ‖ iv ‖ gcm_ct) et `alg: 'pq1'` (spéc §7.1).
+    const { bytes: encryptedAesKey, alg } = await sealBytesForRecipient(peerPublicKeyJWK, exportedAesKey, seal);
+    new Uint8Array(exportedAesKey).fill(0);
 
     return {
         ciphertext,
         encryptedAesKey,
         iv: iv.buffer,
-        selfEncryptedAesKey
+        alg
     };
 
 }
@@ -281,15 +298,18 @@ export async function decryptBufferFromPeer (
     ciphertext: ArrayBuffer,
     encryptedAesKey: ArrayBuffer,
     iv: ArrayBuffer,
-    myPrivateKey: CryptoKey
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams,
+    alg: 'rsa' | 'pq1' = 'rsa'
 ): Promise<ArrayBuffer>
 {
 
-    const aesKeyRaw = await rsaDecrypt(myPrivateKey, encryptedAesKey);
+    const aesKeyRaw = await openBytesForMe(encryptedAesKey, alg, seal, myPrivateKey);
 
     const aesKey = await crypto.subtle.importKey(
         "raw", aesKeyRaw, "AES-GCM", false, ["decrypt"]
     );
+    new Uint8Array(aesKeyRaw).fill(0);
 
     return await crypto.subtle.decrypt(
         { name: "AES-GCM", iv },
@@ -304,21 +324,24 @@ export async function decryptBufferFromPeer (
 
 export async function decryptThreadKeyWithRsa(
     encryptedThreadKeyBase64: string,
-    myPrivateKey: CryptoKey
-): Promise<CryptoKey> 
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams
+): Promise<CryptoKey>
 {
 
-    const encryptedKeyBuffer = Uint8Array.from(atob(encryptedThreadKeyBase64), c => c.charCodeAt(0));
+    const decryptedRawAesKey = await openForMe(encryptedThreadKeyBase64, seal, myPrivateKey);
 
-    const decryptedRawAesKey = await rsaDecrypt(myPrivateKey, encryptedKeyBuffer);
-
-    return await crypto.subtle.importKey(
-        "raw",
-        decryptedRawAesKey,
-        { name: "AES-GCM", length: 256 },
-        true,
-        ["encrypt", "decrypt"]
-    );
+    try {
+        return await crypto.subtle.importKey(
+            "raw",
+            decryptedRawAesKey,
+            { name: "AES-GCM", length: 256 },
+            true,
+            ["encrypt", "decrypt"]
+        );
+    } finally {
+        new Uint8Array(decryptedRawAesKey).fill(0);
+    }
 
 }
 
@@ -379,29 +402,17 @@ export async function generateThreadKey(): Promise<CryptoKey>
 }
 
 export async function encryptThreadKeyForMember(
-    threadKey: CryptoKey, 
-    memberPublicKeyJWK: string | object
-): Promise<string> 
+    threadKey: CryptoKey,
+    memberPublicKeyJWK: string | object,
+    seal: SealParams
+): Promise<string>
 {
-    
-    const pubKey = await crypto.subtle.importKey(
-        "jwk", 
-        typeof memberPublicKeyJWK === 'string' ? JSON.parse(memberPublicKeyJWK) : memberPublicKeyJWK, 
-        { name: "RSA-OAEP", hash: "SHA-256" }, 
-        false, 
-        ["encrypt"]
-    );
-
     const rawThreadKey = await crypto.subtle.exportKey("raw", threadKey);
-
-    const encryptedBuffer = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" }, 
-        pubKey, 
-        rawThreadKey
-    );
-
-    return btoa(String.fromCharCode(...new Uint8Array(encryptedBuffer)));
-
+    try {
+        return await sealForRecipient(memberPublicKeyJWK, rawThreadKey, seal);
+    } finally {
+        new Uint8Array(rawThreadKey).fill(0);
+    }
 }
 
 
@@ -417,45 +428,38 @@ export async function generateSpaceKey(): Promise<CryptoKey>
 }
 
 export async function encryptSpaceKeyForMember(
-    spaceKey: CryptoKey, 
-    memberPublicKeyJWK: string | object
-): Promise<string> 
+    spaceKey: CryptoKey,
+    memberPublicKeyJWK: string | object,
+    seal: SealParams
+): Promise<string>
 {
-    const pubKey = await crypto.subtle.importKey(
-        "jwk", 
-        typeof memberPublicKeyJWK === 'string' ? JSON.parse(memberPublicKeyJWK) : memberPublicKeyJWK, 
-        { name: "RSA-OAEP", hash: "SHA-256" }, 
-        false, 
-        ["encrypt"]
-    );
-
     const rawKey = await crypto.subtle.exportKey("raw", spaceKey);
-
-    const encryptedBuffer = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" }, 
-        pubKey, 
-        rawKey
-    );
-
-    return btoa(String.fromCharCode(...new Uint8Array(encryptedBuffer)));
+    try {
+        return await sealForRecipient(memberPublicKeyJWK, rawKey, seal);
+    } finally {
+        new Uint8Array(rawKey).fill(0);
+    }
 }
 
 export async function decryptSpaceKeyWithRsa(
     encryptedSpaceKeyBase64: string,
-    myPrivateKey: CryptoKey
-): Promise<CryptoKey> 
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams
+): Promise<CryptoKey>
 {
-    const encryptedKeyBuffer = Uint8Array.from(atob(encryptedSpaceKeyBase64), c => c.charCodeAt(0));
+    const decryptedRawAesKey = await openForMe(encryptedSpaceKeyBase64, seal, myPrivateKey);
 
-    const decryptedRawAesKey = await rsaDecrypt(myPrivateKey, encryptedKeyBuffer);
-
-    return await crypto.subtle.importKey(
-        "raw",
-        decryptedRawAesKey,
-        { name: "AES-GCM", length: 256 },
-        true,
-        ["encrypt", "decrypt"]
-    );
+    try {
+        return await crypto.subtle.importKey(
+            "raw",
+            decryptedRawAesKey,
+            { name: "AES-GCM", length: 256 },
+            true,
+            ["encrypt", "decrypt"]
+        );
+    } finally {
+        new Uint8Array(decryptedRawAesKey).fill(0);
+    }
 }
 
 
@@ -911,38 +915,20 @@ export async function generateAiSessionKey(): Promise<CryptoKey>
 
 export async function wrapAiSessionKeyForMember(
     rawKeyBytes: ArrayBuffer,
-    recipientPublicKeyJWK: string | object
+    recipientPublicKeyJWK: string | object,
+    seal: SealParams
 ): Promise<string>
 {
-
-    const pubKey = await crypto.subtle.importKey(
-        "jwk",
-        typeof recipientPublicKeyJWK === 'string' ? JSON.parse(recipientPublicKeyJWK) : recipientPublicKeyJWK,
-        { name: "RSA-OAEP", hash: "SHA-256" },
-        false,
-        ["encrypt"]
-    );
-
-    const encryptedBuffer = await crypto.subtle.encrypt(
-        { name: "RSA-OAEP" },
-        pubKey,
-        rawKeyBytes
-    );
-
-    return btoa(String.fromCharCode(...new Uint8Array(encryptedBuffer)));
-
+    return sealForRecipient(recipientPublicKeyJWK, rawKeyBytes, seal);
 }
 
 export async function unwrapAiSessionKey(
     encryptedKeyBase64: string,
-    myPrivateKey: CryptoKey
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams
 ): Promise<ArrayBuffer>
 {
-
-    const encryptedKeyBuffer = Uint8Array.from(atob(encryptedKeyBase64), c => c.charCodeAt(0));
-
-    return await rsaDecrypt(myPrivateKey, encryptedKeyBuffer);
-
+    return openForMe(encryptedKeyBase64, seal, myPrivateKey);
 }
 
 /**

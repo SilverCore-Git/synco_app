@@ -97,7 +97,7 @@ export async function sealMemoryKey(input: {
     const { raw, orgId, userId, mkVersion } = input;
     if (raw.length !== 32 || !Number.isSafeInteger(mkVersion) || mkVersion < 1) throw new MemoryCryptoError('bad-key');
     const { commitment, signature } = await withKeyCopy(raw, copy => ops.sign(copy, memoryContext(orgId, userId), mkVersion, input.signKey));
-    const encryptedKey = await withKeyCopy(raw, copy => ops.wrap(copy, input.ownRsaPublicKey));
+    const encryptedKey = await withKeyCopy(raw, copy => ops.wrap(copy, input.ownRsaPublicKey, { ctx: memoryContext(orgId, userId), version: mkVersion }));
     return { mkVersion, encryptedKey, commitment, signature };
 }
 

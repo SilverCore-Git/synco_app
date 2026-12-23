@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import Peer, { type DataConnection } from 'peerjs';
-import { encryptForPeer, decryptFromPeer, encryptBufferForPeer, decryptBufferFromPeer } from '@/assets/utils/crypto';
+import { encryptForPeer, decryptFromPeer, encryptBufferForPeer, decryptBufferFromPeer, type SealParams } from '@/assets/utils/crypto';
 import { PEER_CONFIG } from '@/assets/utils/peerConfig';
 import useWSocket from './useWSocket';
 import useNotifications from './useNotifications';
@@ -61,12 +61,17 @@ interface IncomingFileTransfer {
     receivedChunks: number;
     totalChunks: number;
     encryptedAesKey: ArrayBuffer;
+    /** Algorithme du scellé de `encryptedAesKey` (spéc §7.1) ; absent = RSA (ancienne version). */
+    alg?: 'rsa' | 'pq1';
     iv: ArrayBuffer;
 }
 
 // Suivi interne des fichiers en cours de réception (pas exposé, pas
 // réactif — seul messages.value pilote l'affichage).
 const incomingFileTransfers = new Map<string, IncomingFileTransfer>();
+
+/** Contexte des scellés de la session (D30) : `peer:<expéditeur>:<destinataire>` (ids PeerJS), version 0. */
+const peerSeal = (from: string, to: string): SealParams => ({ ctx: `peer:${from}:${to}`, version: 0 });
 
 // Même son que les appels DM (useSecurePeer.ts) — une instance séparée pour
 // ne pas se marcher dessus si un appel classique sonne en même temps qu'une
@@ -427,7 +432,8 @@ const setupDataConnection = (conn: DataConnection) => {
                     data.ciphertext,
                     data.encryptedAesKey,
                     data.iv,
-                    sessionPrivateKey.value
+                    sessionPrivateKey.value,
+                    peerSeal(String(connection.value?.peer ?? ''), myPeerId.value)
                 );
 
                 messages.value.push({
@@ -456,7 +462,8 @@ const setupDataConnection = (conn: DataConnection) => {
                 receivedChunks: 0,
                 totalChunks: data.totalChunks,
                 encryptedAesKey: data.encryptedAesKey,
-                iv: data.iv
+                iv: data.iv,
+                alg: data.alg === 'pq1' ? 'pq1' : 'rsa'
             });
 
             messages.value.push({
@@ -507,7 +514,9 @@ const setupDataConnection = (conn: DataConnection) => {
                     fullCiphertext.buffer,
                     transfer.encryptedAesKey,
                     transfer.iv,
-                    sessionPrivateKey.value
+                    sessionPrivateKey.value,
+                    peerSeal(String(connection.value?.peer ?? ''), myPeerId.value),
+                    transfer.alg
                 );
 
                 const blob = new Blob([decryptedBuffer], { type: message?.fileType || 'application/octet-stream' });
@@ -600,7 +609,7 @@ const sendEncryptedMessage = async (text: string) => {
 
     try {
 
-        const { ciphertext, encryptedAesKey, iv } = await encryptForPeer(text, peerPublicKeyJWK.value);
+        const { ciphertext, encryptedAesKey, iv } = await encryptForPeer(text, peerPublicKeyJWK.value, peerSeal(myPeerId.value, String(connection.value.peer)));
 
         connection.value.send({
             type: 'ENCRYPTED_MESSAGE',
@@ -654,7 +663,7 @@ const sendEncryptedFile = async (file: File) => {
     try {
 
         const buffer = await file.arrayBuffer();
-        const { ciphertext, encryptedAesKey, iv } = await encryptBufferForPeer(buffer, peerPublicKeyJWK.value);
+        const { ciphertext, encryptedAesKey, iv, alg } = await encryptBufferForPeer(buffer, peerPublicKeyJWK.value, peerSeal(myPeerId.value, String(connection.value.peer)));
 
         const totalChunks = Math.max(1, Math.ceil(ciphertext.byteLength / FILE_CHUNK_SIZE));
 
@@ -666,7 +675,8 @@ const sendEncryptedFile = async (file: File) => {
             fileSize: file.size,
             totalChunks,
             encryptedAesKey,
-            iv
+            iv,
+            alg
         });
 
         // await sur chaque envoi : DataConnection.send() renvoie une promesse

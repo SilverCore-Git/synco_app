@@ -1,7 +1,7 @@
 import { user } from '@/assets/var';
 import useWSocket from '@/composables/useWSocket';
 import {
-    encryptMessageWithContentKey, encryptForPeer,
+    encryptMessageWithContentKey,
     privateKey, E2EEUnloked,
 } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
@@ -108,9 +108,8 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
 
     let encrypted;
     try {
-        encrypted = user.value?.id
-            ? await encryptDmV2(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId })
-            : await encryptForPeer(content, recipientPublicKey, user.value?.publicKey || undefined);
+        if (!user.value?.id) throw new Error('Session introuvable.');
+        encrypted = await encryptDmV2(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId });
     } catch (e) {
         console.error('[useShareReference] DM encryption failed:', e);
         return { ok: false, error: 'Erreur lors du chiffrement.' };

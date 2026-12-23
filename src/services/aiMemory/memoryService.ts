@@ -12,6 +12,7 @@
 import type { ApiPort, LocalStorePort, SignTrustPort } from '@/services/aiRuntime/ports';
 import { envelopeSignedBy } from '@/assets/utils/keyEnvelope';
 import type { KeyContext } from '@/assets/utils/keyPinning';
+import type { SealParams } from '@/assets/utils/crypto';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {
     apiDeleteAll, apiDeleteEntry, apiGetKey, apiGetMemorySettings, apiKeepEntry, apiListEntries, apiPostKey, apiPutEntry,
@@ -31,8 +32,8 @@ export interface MemoryDeps {
     signKey(): CryptoKey | null;
     publicSignKey(): string | null;
     signTrust: SignTrustPort;
-    /** RSA-OAEP avec la clé privée locale. */
-    unwrap(sealedB64: string): Promise<ArrayBuffer>;
+    /** Ouverture du scellé de `MK` (RSA-OAEP, ou pq1 lié à `aimem:<orgId>:<userId>` et à la version, D30). */
+    unwrap(sealedB64: string, seal: SealParams): Promise<ArrayBuffer>;
     /** Épinglage FC4 : lève si une autre clé était déjà épinglée pour (ctx, version). */
     pin(raw: ArrayBuffer, ctx: KeyContext, version: number): Promise<void>;
     /** Oublie toutes les épingles de `ctx` sur cet appareil (départ de l'org, clé disparue côté API). */
@@ -74,7 +75,7 @@ const requireUser = (deps: MemoryDeps): string => {
 /** Ouvre une enveloppe servie : refus (levée) si elle n'est pas pour CETTE org et CET utilisateur, ou pas signée par soi. */
 async function openEnvelope(deps: MemoryDeps, orgId: string, userId: string, env: MemoryEnvelope): Promise<LoadedKey> {
     const ctx = memoryContext(orgId, userId);
-    const raw = await deps.unwrap(env.encryptedKey).catch(() => { throw new MemoryCryptoError('bad-key'); });
+    const raw = await deps.unwrap(env.encryptedKey, { ctx, version: env.mkVersion }).catch(() => { throw new MemoryCryptoError('bad-key'); });
     try {
         if (raw.byteLength !== 32) throw new MemoryCryptoError('bad-key');
         const full = { ctx, version: env.mkVersion, commitment: env.commitment, signature: env.signature };
@@ -229,7 +230,7 @@ export async function openMemoryKeyBytesWith(deps: MemoryDeps, orgId: string, re
     if (!(await isMemoryEnabled(deps, orgId))) return null;
     const key = await loadMemoryKey(deps, orgId);
     if (!key || key.mkVersion !== version) return null;
-    return new Uint8Array(await deps.unwrap(key.encryptedKey));
+    return new Uint8Array(await deps.unwrap(key.encryptedKey, { ctx: memoryContext(orgId, userId), version: key.mkVersion }));
 }
 
 // --- interrupteur « Utiliser ma mémoire » (réglage du COMPTE, stocké par l'API, PC160) ---------------------------------

@@ -6,7 +6,7 @@
 import { get, set } from 'idb-keyval';
 import sfetch from '@/assets/utils/sfetch';
 import { openedOrg, user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
+import { assertOwnPublicKeyMatches, E2EEUnloked, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
 import { lookupCreatorSignKey, verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
 import { threadMemberIds, verifyServedKeyEnvelope } from '@/assets/utils/keyVersions';
@@ -66,10 +66,13 @@ interface ServedKey {
     error?: string;
 }
 
-/** Scellé RSA → octets ; enveloppe FC4 vérifiée si présente ; épinglage FC4 ; sinon `null`. */
-async function openSealed(data: ServedKey, ctx: KeyContext, version: number): Promise<Uint8Array | null> {
-    if (typeof data.encryptedKey !== 'string' || !privateKey.value) return null;
-    const raw = await unwrapAiSessionKey(data.encryptedKey, privateKey.value);
+/**
+ * Scellé (RSA ou pq1) → octets ; enveloppe FC4 vérifiée si présente ; épinglage FC4 ; sinon `null`. `sealCtx` : contexte du
+ * scellé (D30), distinct de celui de l'enveloppe pour une conversation à l'ancien contexte FC4.
+ */
+async function openSealed(data: ServedKey, ctx: KeyContext, version: number, sealCtx: KeyContext = ctx): Promise<Uint8Array | null> {
+    if (typeof data.encryptedKey !== 'string' || !E2EEUnloked.value) return null;
+    const raw = await unwrapAiSessionKey(data.encryptedKey, privateKey.value, { ctx: sealCtx, version });
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
@@ -94,8 +97,8 @@ async function openThreadKey(threadId: string, wanted: number): Promise<Uint8Arr
     // Version servie (14 §3.1) : la courante ; une version plus ancienne se dérive par la chaîne (non déléguée : lecture seule).
     const version = typeof response.version === 'number' && Number.isSafeInteger(response.version) && response.version >= 1 ? response.version : 1;
     if (version !== wanted) return null;
-    if (typeof response.encryptedKey !== 'string' || !privateKey.value) return null;
-    const raw = await unwrapAiSessionKey(response.encryptedKey, privateKey.value);
+    if (typeof response.encryptedKey !== 'string' || !E2EEUnloked.value) return null;
+    const raw = await unwrapAiSessionKey(response.encryptedKey, privateKey.value, { ctx: `thread:${threadId}`, version });
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
@@ -126,7 +129,7 @@ async function openConversationKeyBytes(orgId: string, sessionId: string, versio
     // (v2), ou si elle est ancienne et dans le registre local ; sinon `null` (échec fermé), puis mise à niveau de l'ancienne.
     const ctxVersion = data.envelopeCtxVersion === 2 ? 2 : 1;
     const ctx: KeyContext = ctxVersion === 2 ? conversationContextV2(orgId, sessionId) : conversationContextV1(sessionId);
-    const bytes = await openSealed(data, ctx, version);
+    const bytes = await openSealed(data, ctx, version, conversationContextV2(orgId, sessionId));
     if (!bytes) return null;
     const selfId = user.value?.id;
     const verdict = selfId

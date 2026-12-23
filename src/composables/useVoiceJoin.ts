@@ -39,7 +39,7 @@ async function bootstrapVocalThreadE2EE(thread: Thread): Promise<void> {
         members.push(currentUser);
     }
 
-    const { keys } = await sealNewThreadKey(members);
+    const { keys } = await sealNewThreadKey(thread.id, members);
     if (keys.length === 0) return;
 
     await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {

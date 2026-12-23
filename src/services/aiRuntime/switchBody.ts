@@ -454,7 +454,7 @@ async function sealConversationKeyForSelf(deps: AiRuntimeDeps, orgId: string, se
     if (!rsa || !signKey) throw new AiRuntimeError('e2ee_locked');
     const copy = ck.slice();
     try {
-        const encryptedKey = await wrapAiSessionKeyForMember(copy.buffer, rsa);
+        const encryptedKey = await wrapAiSessionKeyForMember(copy.buffer, rsa, { ctx: `aiconv:${orgId}:${sessionId}`, version: 1 });
         // L00h (14 §8.2, §8.4) : le contexte signé nomme l'org ; l'API exige alors commitment et signature.
         const { commitment, signature } = await signKeyEnvelope(copy.buffer, `aiconv:${orgId}:${sessionId}`, 1, signKey);
         return { encryptedKey, commitment, signature, envelopeCtxVersion: 2 };

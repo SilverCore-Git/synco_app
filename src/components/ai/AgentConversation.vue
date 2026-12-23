@@ -317,8 +317,8 @@ import { openConversationKey } from '@/services/aiRuntime';
 import sfetch from '@/assets/utils/sfetch';
 import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches';
 import { searchLocalIndex } from '@/services/agent/localMessageSearch';
-import { generateThreadKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
-import { resolveRecipientKey } from '@/assets/utils/keyTrust';
+import { newThreadId, sealNewThreadKey } from '@/assets/utils/threadKeySealing';
+import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import { planClientTool } from '@/services/aiRuntime/planKinds';
@@ -572,18 +572,15 @@ const createThreadHelper = async (orgId: string, spaceId: string | undefined, na
   const currentUser = user.value as { id: string; publicKey?: unknown } | null;
   if (currentUser && !members.some(m => m.id === currentUser.id)) members = [...members, currentUser];
 
-  const newThreadKey = await generateThreadKey();
-  const encryptedKeysPayload: { userId: string; encryptedKey: string }[] = [];
-  for (const member of members) {
-    if (typeof member.publicKey === 'string' && member.publicKey.trim().startsWith('{')) {
-      // Clé épinglée (audit FC1) : un membre dont la clé a changé est écarté.
-      let trustedKey: string;
-      try { trustedKey = await resolveRecipientKey(member.id, member.publicKey); }
-      catch { continue; }
-      encryptedKeysPayload.push({ userId: member.id, encryptedKey: await encryptThreadKeyForMember(newThreadKey, trustedKey) });
-    }
-  }
+  // D19 : id tiré ici, scellés liés à `thread:<id>` ; clé épinglée de chaque membre (audit FC1), un membre dont la clé a
+  // changé est écarté.
+  const newId = newThreadId();
+  const { threadKey: newThreadKey, keys: encryptedKeysPayload } = await sealNewThreadKey(
+    newId,
+    members.map(m => ({ id: m.id, publicKey: typeof m.publicKey === 'string' ? m.publicKey : null })),
+  );
   if (encryptedKeysPayload.length === 0) throw new Error('Aucun membre avec clé E2EE valide.');
+  const envelope = await signKeyEnvelope(newThreadKey, `thread:${newId}`, 1).catch(() => null);
 
   const home = openedOrg.value?.home as { categories?: { id: string }[]; threads?: unknown[] } | undefined;
   const categoryId = isHome ? home?.categories?.[0]?.id : space?.categories?.[0]?.id;
@@ -591,15 +588,16 @@ const createThreadHelper = async (orgId: string, spaceId: string | undefined, na
 
   // Au plus 500 clés avec la création, les suivantes par lots (organisation ou espace de plus de 500 membres).
   const { first, rest } = splitKeyBatches(encryptedKeysPayload, currentUser?.id ?? '');
-  const payload = { name, type: type || 'text', keys: first, index: 0, categoryId };
+  const payload = { id: newId, name, type: type || 'text', keys: first, index: 0, categoryId, ...(envelope ?? {}) };
   const endpoint = isHome ? `/api/threads/org/${orgId}` : `/api/threads/space/${actualSpaceId}`;
   const res = await sfetch(endpoint, { method: 'POST', body: JSON.stringify(payload) });
   const data = await res.json() as { error?: string; workspaceId?: string };
   if (data.error) throw new Error(data.error);
   const threadId = (data as { id?: string }).id;
-  if (threadId && rest.length) {
+  if (threadId !== newId) throw new Error('Création du salon refusée.');
+  if (rest.length) {
     const undelivered = await deliverKeyBatches(rest, async (batch) =>
-      (await sfetch(`/api/threads/${threadId}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch }) })).status);
+      (await sfetch(`/api/threads/${threadId}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch, ...(envelope ?? {}) }) })).status);
     if (undelivered.length) toast.show(`Salon créé, mais l'envoi de la clé a échoué pour ${undelivered.length.toLocaleString('fr-FR')} membre${undelivered.length > 1 ? 's' : ''}.`, 'warning', 10000);
   }
 

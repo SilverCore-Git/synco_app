@@ -326,7 +326,7 @@ import { encryptForPeer } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
-import { dmClientMsgIdOf, dmRevisionOf, encryptDmV2, encryptDmV3 } from '@/assets/utils/messageAuth';
+import { dmClientMsgIdOf, dmMessageSeal, dmRevisionOf, encryptDmV2, encryptDmV3 } from '@/assets/utils/messageAuth';
 import { isD3Nonce } from '@/assets/utils/agentMessage';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
@@ -764,7 +764,7 @@ const saveEdit = async () => {
     const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = originalId && user.value?.id
         // Révision d'un MP de l'agent (d3) : reste d3, la mention « avec Synco AI » ne disparaît pas (12 §4.3).
         ? await (isD3Nonce(props.msg.nonce) ? encryptDmV3 : encryptDmV2)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
-        : await encryptForPeer(content, trustedPeerKey, myPubKey);
+        : await encryptForPeer(content, trustedPeerKey, dmMessageSeal({ senderId: props.msg.senderId, recipientId: props.msg.recipientId }), myPubKey);
 
     const socket = await useWSocket();
 

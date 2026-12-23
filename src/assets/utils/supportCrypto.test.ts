@@ -13,7 +13,7 @@ const { KeyEnvelopeError } = await import("./keyEnvelope");
 const { KeyChangedError } = await import("./keyPinning");
 const {
     generateStaffKeyPair, signStaffKey, verifyStaffKey, StaffKeyError,
-    encryptStaffKeyShare, decryptStaffKeyShare,
+    encryptStaffKeyShare, decryptStaffKeyShare, staffShareSeal,
     generateTicketKey, sealTicketKey, signTicketKey, openTicketKey, supportKeyContext,
 } = await import("./supportCrypto");
 
@@ -46,14 +46,14 @@ describe("clé d'équipe du support", () => {
     test("aller-retour : copie scellée pour un membre, déchiffrement d'une clé de ticket", async () => {
         const member = await asUser("member");
 
-        const share = await encryptStaffKeyShare(staffPair.privateKey, member.publicKey);
+        const share = await encryptStaffKeyShare(staffPair.privateKey, member.publicKey, staffShareSeal('m1', 1));
         expect(share.startsWith("v1.")).toBe(true);
         expect(share.length).toBeLessThanOrEqual(16384);
 
-        const opened = await decryptStaffKeyShare(share, member.rsa.privateKey, staffPair.publicKey);
+        const opened = await decryptStaffKeyShare(share, member.rsa.privateKey, staffShareSeal('m1', 1), staffPair.publicKey);
 
         const ticketKey = await generateTicketKey();
-        const sealed = await sealTicketKey(ticketKey, staffPair.publicKey);
+        const sealed = await sealTicketKey(ticketKey, staffPair.publicKey, "t-roundtrip", "PUBLIC");
         const { ciphertext, iv } = await encryptMessageWithContentKey("bonjour", ticketKey);
         const key = await openTicketKey(sealed, opened, "t-roundtrip", "PUBLIC", {}, () => null);
         expect(await decryptMessageWithContentKey(ciphertext, iv, key)).toBe("bonjour");
@@ -62,14 +62,14 @@ describe("clé d'équipe du support", () => {
     test("copie fabriquée avec une autre paire : refusée (key-mismatch)", async () => {
         const member = await asUser("member");
         const other = await newUserPair();
-        const share = await encryptStaffKeyShare(other.privateKey, member.publicKey);
-        await expect(decryptStaffKeyShare(share, member.rsa.privateKey, staffPair.publicKey))
+        const share = await encryptStaffKeyShare(other.privateKey, member.publicKey, staffShareSeal('m1', 1));
+        await expect(decryptStaffKeyShare(share, member.rsa.privateKey, staffShareSeal('m1', 1), staffPair.publicKey))
             .rejects.toMatchObject({ reason: "key-mismatch" });
     });
 
     test("copie illisible : bad-share", async () => {
         const member = await asUser("member");
-        await expect(decryptStaffKeyShare("v1.AAAA.AAAA.AAAA", member.rsa.privateKey))
+        await expect(decryptStaffKeyShare("v1.AAAA.AAAA.AAAA", member.rsa.privateKey, staffShareSeal('m1', 1)))
             .rejects.toBeInstanceOf(StaffKeyError);
     });
 
@@ -130,8 +130,8 @@ describe("clés de ticket", () => {
         const envelope = await signTicketKey(key, ticketId, "PUBLIC");
         expect(envelope).not.toBeNull();
 
-        const forCreator = await sealTicketKey(key, client.publicKey);
-        const forStaff = await sealTicketKey(key, staffPair.publicKey);
+        const forCreator = await sealTicketKey(key, client.publicKey, ticketId, "PUBLIC");
+        const forStaff = await sealTicketKey(key, staffPair.publicKey, ticketId, "PUBLIC");
         const data = { creatorId: "client", ...envelope! };
 
         // Côté client (sa propre clé de signature, lue sur `user`).
@@ -153,12 +153,12 @@ describe("clés de ticket", () => {
 
         // Le serveur substitue une autre clé en gardant l'enveloppe d'origine.
         const forged = await generateTicketKey();
-        const sealedForged = await sealTicketKey(forged, client.publicKey);
+        const sealedForged = await sealTicketKey(forged, client.publicKey, ticketId, "PUBLIC");
         await expect(openTicketKey(sealedForged, client.rsa.privateKey, ticketId, "PUBLIC", { creatorId: "client", ...envelope }, () => null))
             .rejects.toBeInstanceOf(KeyEnvelopeError);
 
         // Rejeu de l'enveloppe PUBLIC sur le canal INTERNAL.
-        const sealed = await sealTicketKey(key, client.publicKey);
+        const sealed = await sealTicketKey(key, client.publicKey, ticketId, "PUBLIC");
         await expect(openTicketKey(sealed, client.rsa.privateKey, ticketId, "INTERNAL", { creatorId: "client", ...envelope }, () => null))
             .rejects.toBeInstanceOf(KeyEnvelopeError);
     });
@@ -166,8 +166,8 @@ describe("clés de ticket", () => {
     test("clé remplacée après épinglage (sans enveloppe) : KeyChangedError", async () => {
         const client = await asUser("client");
         const ticketId = "33333333-3333-4333-8333-333333333333";
-        await openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null);
-        await expect(openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null))
+        await openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey, ticketId, "PUBLIC"), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null);
+        await expect(openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey, ticketId, "PUBLIC"), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null))
             .rejects.toBeInstanceOf(KeyChangedError);
     });
 

@@ -22,10 +22,16 @@ export const AKP = 'AKP';
 export type EncryptionKeyKind = 'rsa' | 'ml-kem-1024';
 
 /**
- * Contexte d'un scellé : celui des clés versionnées (KeyContext), plus les usages qui ne distribuent
- * pas de clé versionnée (version 0), à compléter en P1 (messages privés, liens, PrivatMeet).
+ * Contexte d'un scellé (spéc D30) : celui des clés versionnées (KeyContext ; pour une clé de MP,
+ * `dm:<idA>:<idB>` triés), plus les usages en version 0 : PrivatMeet, clés par message des MP
+ * `d2`/`d3`, liens, appareils, liaison d'appareil, brouillons, parts de la clé d'équipe SAV.
  */
-export type SealContext = KeyContext | `peer:${string}` | `msg:${string}` | `link:${string}`;
+export type SealContext = KeyContext
+    | `peer:${string}` | `msg:${string}` | `link:${string}` | `device:${string}` | `devlink:${string}`
+    | `self:${string}` | `supportstaff:${string}`;
+
+/** Contexte de scellé d'une clé de MP : identifiants des deux participants triés (D30). */
+export const dmSealContext = (a: string, b: string): SealContext => (a < b ? `dm:${a}:${b}` : `dm:${b}:${a}`);
 
 const SEAL_INFO = 'synco-pq-seal-v1|ML-KEM-1024';
 const SEAL_AAD_PREFIX = 'synco-pq-seal-v1';

@@ -1,5 +1,5 @@
 import sfetch from './sfetch';
-import { encryptSpaceKeyForMember, encryptThreadKeyForMember, generateSpaceKey, generateThreadKey } from './crypto';
+import { encryptSpaceKeyForMember, encryptThreadKeyForMember, generateSpaceKey, generateThreadKey, type SealParams } from './crypto';
 import { resolveRecipientKey } from './keyTrust';
 import { signKeyEnvelope } from './keyEnvelope';
 import { sealKeyChainLink, type ChainContext } from './keyChain';
@@ -22,8 +22,8 @@ export interface RotationApi {
 export interface RotationCrypto {
     /** `K_n` aléatoire. */
     generate(kind: RotationKind): Promise<CryptoKey>;
-    /** Clé publique ÉPINGLÉE du destinataire (lève si elle a changé sans validation) puis scellé RSA-OAEP de `K_n`. */
-    sealFor(kind: RotationKind, key: CryptoKey, userId: string, publicKey: string): Promise<string>;
+    /** Clé publique ÉPINGLÉE du destinataire (lève si elle a changé sans validation) puis scellé de `K_n` lié à (ctx, version). */
+    sealFor(kind: RotationKind, key: CryptoKey, userId: string, publicKey: string, seal: SealParams): Promise<string>;
     /** Enveloppe FC4 signée par l'identité de l'appareil. */
     signEnvelope(key: CryptoKey, ctx: KeyContext, version: number): Promise<{ commitment: string; signature: string }>;
     /** Octets bruts de la clé (pour le maillon). */
@@ -44,9 +44,9 @@ export const defaultRotationDeps = (): RotationDeps => ({
     },
     crypto: {
         generate: (kind) => (kind === 'thread' ? generateThreadKey() : generateSpaceKey()),
-        async sealFor(kind, key, userId, publicKey) {
+        async sealFor(kind, key, userId, publicKey, seal) {
             const trusted = await resolveRecipientKey(userId, publicKey);
-            return kind === 'thread' ? encryptThreadKeyForMember(key, trusted) : encryptSpaceKeyForMember(key, trusted);
+            return kind === 'thread' ? encryptThreadKeyForMember(key, trusted, seal) : encryptSpaceKeyForMember(key, trusted, seal);
         },
         signEnvelope: (key, ctx, version) => signKeyEnvelope(key, ctx, version),
         exportRaw: (key) => crypto.subtle.exportKey('raw', key),
@@ -126,6 +126,7 @@ export async function rotateKey(
     if (fromVersion !== current.version || toVersion !== fromVersion + 1) throw new RotationFailedError('version_mismatch', 409);
 
     const ctx = ctxOf(kind, ref);
+    const seal: SealParams = { ctx: ctx as KeyContext, version: toVersion };
     const next = await c.generate(kind);
     let done = 0;
     let own: string | null = null;
@@ -139,7 +140,7 @@ export async function rotateKey(
         const copies: Array<{ userId: string; encryptedKey: string }> = [];
         for (const r of recipients) {
             // Clé publique non vérifiée : la rotation s'arrête (jamais une clé scellée pour une clé inconnue).
-            const sealed = await c.sealFor(kind, next, r.userId, r.publicKey);
+            const sealed = await c.sealFor(kind, next, r.userId, r.publicKey, seal);
             if (r.userId === options.selfId) own = sealed;
             copies.push({ userId: r.userId, encryptedKey: sealed });
             done += 1;

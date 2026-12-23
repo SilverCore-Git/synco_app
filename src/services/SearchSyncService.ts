@@ -112,7 +112,7 @@ export class SearchSyncService {
             const decryptedThreadKeys = new Map<string, CryptoKey>();
             for (const keyObj of threadKeys) {
                 try {
-                    const aesKey = await decryptThreadKeyWithRsa(keyObj.encryptedKey, rsaPrivateKey);
+                    const aesKey = await decryptThreadKeyWithRsa(keyObj.encryptedKey, rsaPrivateKey, { ctx: `thread:${keyObj.threadId}`, version: Number.isSafeInteger(keyObj.version) && keyObj.version >= 1 ? keyObj.version : 1 });
                     decryptedThreadKeys.set(keyObj.threadId, aesKey);
                 } catch (e: any) {
                     console.warn(`[SearchSyncService] Impossible de déchiffrer la clé du salon ${keyObj.threadId}. Raison:`, e.name || e.message || String(e), 'Key:', keyObj.encryptedKey);

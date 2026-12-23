@@ -7,7 +7,7 @@ import type { SealContext } from './pqKem';
  * La page ne voit jamais une graine : elle transmet la clé de compte AK (CryptoKey non extractable,
  * qui le reste une fois clonée) et les graines scellées, puis ne peut que demander `open`, `sign`
  * et `wipe`. Le scellé vers un destinataire (sealTo, pqKem.ts) se fait dans la page, sans secret.
- * Rien n'utilise encore ce module (P0) : il sera branché sur crypto.ts en P1.
+ * Branché sur crypto.ts (openForMe) et sur les liens de partage en P1.
  */
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
@@ -20,9 +20,14 @@ let worker: WorkerLike | null = null;
 let nextId = 1;
 const pending = new Map<number, Pending>();
 
-/** Tests seulement : remplace la fabrique du Worker. */
+/** Tests seulement : remplace la fabrique du Worker et abandonne le Worker en cours (le suivant viendra de `f`). */
 export function setKemKeyWorkerFactory(f: () => WorkerLike) {
     factory = f;
+    if (worker) {
+        worker.terminate();
+        worker = null;
+        failAll(new Error('Worker de clé remplacé'));
+    }
 }
 
 function failAll(error: Error) {
@@ -71,6 +76,9 @@ export const generate = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId
 
 /** Ouvre un scellé pq1 lié à (ctx, version) avec la graine courante puis les graines archivées. */
 export const open = (sealed: string, ctx: SealContext, version: number): Promise<Uint8Array> => call({ op: 'open', sealed, ctx, version });
+
+/** Scellé pq1 binaire (octets kem_ct ‖ iv ‖ gcm_ct). */
+export const openBytes = (bytes: Uint8Array, ctx: SealContext, version: number): Promise<Uint8Array> => call({ op: 'openBytes', bytes, ctx, version });
 
 /** Signe `message` pour `domain` (synco-e5-…) avec la clé d'identité (ML-DSA-87) ou de messages (ML-DSA-44). */
 export const sign = (key: SignKey, message: Uint8Array, domain: string): Promise<Uint8Array> => call({ op: 'sign', key, message, domain });
