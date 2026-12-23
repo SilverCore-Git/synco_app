@@ -850,6 +850,48 @@ const onSearchShortcut = (event: KeyboardEvent) => {
 };
 onMounted(() => window.addEventListener('keydown', onSearchShortcut, true));
 onBeforeUnmount(() => window.removeEventListener('keydown', onSearchShortcut, true));
+
+// ── Annuler / rétablir ───────────────────────────────────────────────────────
+// Historique de Yjs (extension Collaboration) : chacun n'annule que ses propres changements. Dans le texte, Ctrl+Z,
+// Ctrl+Y et Ctrl+Maj+Z sont ceux de l'extension ; ici, les mêmes raccourcis quand le focus a quitté le texte
+// pour une commande de l'éditeur (poignée de tableau, langage d'un bloc de code, menu refermé → focus sur <body>).
+
+const undo = (): boolean => !!editable.value && !!editor.value?.chain().focus().undo().run();
+const redo = (): boolean => !!editable.value && !!editor.value?.chain().focus().redo().run();
+/** État de l'historique, pour griser Annuler / Rétablir dans le menu ⋯ (lu à l'ouverture du menu). */
+const historyState = () => ({
+    canUndo: !!editable.value && !!editor.value?.can().undo(),
+    canRedo: !!editable.value && !!editor.value?.can().redo(),
+});
+
+/** Dernier focus « utile » : dans cet éditeur (true) ou ailleurs (false). Le <body> ne compte pas. */
+let focusedHere = false;
+const onFocusIn = (event: FocusEvent) => {
+    const t = event.target as Node | null;
+    if (!t || t === document.body) return;
+    focusedHere = !!scroller.value?.contains(t);
+};
+const isTypingField = (el: Element) => el.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+const onHistoryShortcut = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const wantsUndo = key === 'z' && !event.shiftKey;
+    const wantsRedo = key === 'y' || (key === 'z' && event.shiftKey);
+    if (!wantsUndo && !wantsRedo) return;
+    const target = event.target as Element | null;
+    if (!target || editor.value?.view.dom.contains(target)) return; // le texte : raccourcis de l'extension
+    const here = target === document.body ? focusedHere : !!scroller.value?.contains(target) && !isTypingField(target);
+    if (!here) return;
+    if (wantsUndo ? undo() : redo()) event.preventDefault();
+};
+onMounted(() => {
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('keydown', onHistoryShortcut);
+});
+onBeforeUnmount(() => {
+    document.removeEventListener('focusin', onFocusIn);
+    window.removeEventListener('keydown', onHistoryShortcut);
+});
 watch(editor, (e) => e?.setEditable(editable.value, false));
 
 /** Un clic sous le texte place le curseur à la fin (comme une page). */
@@ -1192,7 +1234,7 @@ function goToHeading(index: number) {
     el.animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.3 }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease' });
 }
 
-defineExpose({ leave, saveNow, exportPdf, exportHtml, copyMarkdown, openSearch, refreshAccess });
+defineExpose({ leave, saveNow, exportPdf, exportHtml, copyMarkdown, openSearch, refreshAccess, undo, redo, historyState });
 
 onBeforeUnmount(() => {
     for (const t of [markdownTimer, saveTimer, panelTimer]) if (t) clearTimeout(t);

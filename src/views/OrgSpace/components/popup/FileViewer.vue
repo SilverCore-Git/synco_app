@@ -90,7 +90,7 @@
                 >
                   <i class="bi bi-layout-sidebar-reverse text-lg" />
                 </button>
-                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" @toggled="(open: boolean) => open && checkShareLink()">
+                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" @toggled="onDocMenu">
                   <template #trigger>
                     <button
                       type="button"
@@ -103,6 +103,15 @@
                     </button>
                   </template>
                   <template #content>
+                    <template v-if="docStatus?.canWrite">
+                      <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2 disabled:opacity-40 disabled:pointer-events-none" :disabled="!docHistory.canUndo" @click="docEditor?.undo()">
+                        <i class="bi bi-arrow-counterclockwise" />Annuler<span class="ml-auto pl-4 text-xs text-(--text2)">Ctrl+Z</span>
+                      </button>
+                      <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2 disabled:opacity-40 disabled:pointer-events-none" :disabled="!docHistory.canRedo" @click="docEditor?.redo()">
+                        <i class="bi bi-arrow-clockwise" />Rétablir<span class="ml-auto pl-4 text-xs text-(--text2)">Ctrl+Y</span>
+                      </button>
+                      <div class="h-px bg-(--border-color) my-1" />
+                    </template>
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.openSearch()">
                       <i class="bi bi-search" />Rechercher<span class="ml-auto pl-4 text-xs text-(--text2)">Ctrl+F</span>
                     </button>
@@ -700,7 +709,17 @@ const docEditor = ref<{
   copyMarkdown: () => Promise<void>;
   openSearch: () => void;
   refreshAccess: () => void;
+  undo: () => boolean;
+  redo: () => boolean;
+  historyState: () => { canUndo: boolean; canRedo: boolean };
 } | null>(null);
+/** Annuler / Rétablir du menu ⋯ : état lu à chaque ouverture du menu. */
+const docHistory = ref({ canUndo: false, canRedo: false });
+const onDocMenu = (open: boolean) => {
+  if (!open) return;
+  docHistory.value = docEditor.value?.historyState() ?? { canUndo: false, canRedo: false };
+  checkShareLink();
+};
 /** Partage depuis le menu ⋯ d'un document. */
 const showDocShare = ref(false);
 const showDocLink = ref(false);
