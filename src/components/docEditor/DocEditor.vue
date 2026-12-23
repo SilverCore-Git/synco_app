@@ -1440,7 +1440,8 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.doc-prose img) { max-width: 100%; height: auto; border-radius: 0.5rem; }
 .doc-editor :deep(.doc-prose img.ProseMirror-selectednode) { outline: 2px solid var(--primary); }
 
-.doc-editor :deep(.doc-prose .tableWrapper) { overflow-x: auto; }
+/* Place sous le tableau pour la barre « + » d’jout de ligne, qui ne recouvre plus le bloc suivant. */
+.doc-editor :deep(.doc-prose .tableWrapper) { overflow-x: auto; margin-bottom: 1.75rem; }
 /* Redimensionnement des colonnes : trait sur le bord droit de la colonne saisie. */
 .doc-editor :deep(.doc-prose td),
 .doc-editor :deep(.doc-prose th) { position: relative; }

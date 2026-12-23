@@ -33,52 +33,51 @@
             <i class="bi bi-plus" aria-hidden="true" />
         </button>
 
-        <button
-            v-if="col"
-            type="button"
-            class="doc-table-grip doc-table-grip--col"
-            :class="{ 'doc-table-grip--on': menu?.kind === 'col' }"
-            :style="{ left: `${col.center}px`, top: `${box.top}px` }"
-            :aria-label="`Colonne ${col.index + 1} : options`"
-            aria-haspopup="menu"
-            @click="openMenu('col', col.index, col.center, box.top + 10)"
-        >
-            <i class="bi bi-three-dots" aria-hidden="true" />
-        </button>
-        <button
-            v-if="row"
-            type="button"
-            class="doc-table-grip doc-table-grip--row"
-            :class="{ 'doc-table-grip--on': menu?.kind === 'row' }"
-            :style="{ left: `${box.left}px`, top: `${row.center}px` }"
-            :aria-label="`Ligne ${row.index + 1} : options`"
-            aria-haspopup="menu"
-            @click="openMenu('row', row.index, box.left + 10, row.center)"
-        >
-            <i class="bi bi-three-dots-vertical" aria-hidden="true" />
-        </button>
-
-        <div
-            v-if="menu"
-            ref="menuEl"
-            class="doc-table-menu absolute z-20 w-56 p-1.5"
-            :style="{ left: `${menu.x}px`, top: `${menu.y + 6}px` }"
-            role="menu"
-            @keydown.esc.prevent="menu = null"
-        >
-            <template v-if="menu.kind === 'col'">
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" @click="act('addColumnBefore')"><i class="bi bi-arrow-bar-left" />Insérer à gauche</button>
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" @click="act('addColumnAfter')"><i class="bi bi-arrow-bar-right" />Insérer à droite</button>
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" :disabled="size.cols < 2" @click="act('deleteColumn')"><i class="bi bi-x-lg" />Supprimer la colonne</button>
-            </template>
-            <template v-else>
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" @click="act('addRowBefore')"><i class="bi bi-arrow-bar-up" />Insérer au-dessus</button>
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" @click="act('addRowAfter')"><i class="bi bi-arrow-bar-down" />Insérer en dessous</button>
-                <button v-if="menu.index === 0" type="button" role="menuitem" class="dropdown-item-style gap-2" @click="act('toggleHeaderRow')"><i class="bi bi-type-bold" />Ligne d'en-tête</button>
-                <button type="button" role="menuitem" class="dropdown-item-style gap-2" :disabled="size.rows < 2" @click="act('deleteRow')"><i class="bi bi-x-lg" />Supprimer la ligne</button>
-            </template>
-            <div class="h-px bg-(--border-color) my-1" />
-            <button type="button" role="menuitem" class="dropdown-item-style gap-2 text-red-400!" @click="act('deleteTable')"><i class="bi bi-trash3" />Supprimer le tableau</button>
+        <!-- Poignées de colonne et de ligne : le menu déroulant de Synco (mêmes animations, même style). -->
+        <div v-if="col" class="doc-table-grip-anchor" :style="{ left: `${col.center}px`, top: `${box.top}px` }">
+            <DropDown align="left" :z-index="2550" @toggled="(open: boolean) => onMenu(open, 'col', col!.index)">
+                <template #trigger>
+                    <button
+                        type="button"
+                        class="doc-table-grip doc-table-grip--col"
+                        :class="{ 'doc-table-grip--on': menu?.kind === 'col' }"
+                        :aria-label="`Colonne ${col.index + 1} : options`"
+                        aria-haspopup="menu"
+                    >
+                        <i class="bi bi-three-dots" aria-hidden="true" />
+                    </button>
+                </template>
+                <template #content>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="act('addColumnBefore')"><i class="bi bi-arrow-bar-left" />Insérer à gauche</button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="act('addColumnAfter')"><i class="bi bi-arrow-bar-right" />Insérer à droite</button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="size.cols < 2" @click="act('deleteColumn')"><i class="bi bi-x-lg" />Supprimer la colonne</button>
+                    <div class="h-px bg-(--border-color) my-1" />
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2 text-red-400!" @click="act('deleteTable')"><i class="bi bi-trash3" />Supprimer le tableau</button>
+                </template>
+            </DropDown>
+        </div>
+        <div v-if="row" class="doc-table-grip-anchor" :style="{ left: `${box.left}px`, top: `${row.center}px` }">
+            <DropDown align="left" :z-index="2550" @toggled="(open: boolean) => onMenu(open, 'row', row!.index)">
+                <template #trigger>
+                    <button
+                        type="button"
+                        class="doc-table-grip doc-table-grip--row"
+                        :class="{ 'doc-table-grip--on': menu?.kind === 'row' }"
+                        :aria-label="`Ligne ${row.index + 1} : options`"
+                        aria-haspopup="menu"
+                    >
+                        <i class="bi bi-three-dots-vertical" aria-hidden="true" />
+                    </button>
+                </template>
+                <template #content>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="act('addRowBefore')"><i class="bi bi-arrow-bar-up" />Insérer au-dessus</button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="act('addRowAfter')"><i class="bi bi-arrow-bar-down" />Insérer en dessous</button>
+                    <button v-if="row.index === 0" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="act('toggleHeaderRow')"><i class="bi bi-type-bold" />Ligne d'en-tête</button>
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="size.rows < 2" @click="act('deleteRow')"><i class="bi bi-x-lg" />Supprimer la ligne</button>
+                    <div class="h-px bg-(--border-color) my-1" />
+                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2 text-red-400!" @click="act('deleteTable')"><i class="bi bi-trash3" />Supprimer le tableau</button>
+                </template>
+            </DropDown>
         </div>
     </div>
 </template>
@@ -94,6 +93,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { TableMap } from '@tiptap/pm/tables';
+import DropDown from '@/components/DropDown.vue';
 
 const props = defineProps<{ editor: Editor; scroller: HTMLElement | null; editable: boolean }>();
 
@@ -105,8 +105,8 @@ const box = ref<{ top: number; bottom: number; left: number; right: number; heig
 const col = ref<{ index: number; center: number } | null>(null);
 const row = ref<{ index: number; center: number } | null>(null);
 const size = reactive({ cols: 0, rows: 0 });
-const menu = ref<{ kind: 'col' | 'row'; index: number; x: number; y: number } | null>(null);
-const menuEl = ref<HTMLElement | null>(null);
+/** Menu d'une poignée ouvert : le survol est figé tant qu'il l'est (la souris passe sur le menu, hors du tableau). */
+const menu = ref<{ kind: 'col' | 'row'; index: number } | null>(null);
 let dragging = false;
 let pointer: { x: number; y: number } | null = null;
 
@@ -212,14 +212,9 @@ function act(command: TableCommand) {
     void nextTick(remeasure);
 }
 
-async function openMenu(kind: 'col' | 'row', index: number, x: number, y: number) {
-    menu.value = menu.value?.kind === kind && menu.value.index === index ? null : { kind, index, x, y };
-    await nextTick();
-    menuEl.value?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
-}
-
-function onOutside(e: MouseEvent) {
-    if (menu.value && !menuEl.value?.contains(e.target as Node) && !(e.target as Element | null)?.closest?.('.doc-table-grip')) menu.value = null;
+function onMenu(open: boolean, kind: 'col' | 'row', index: number) {
+    if (open) menu.value = { kind, index };
+    else if (menu.value?.kind === kind) { menu.value = null; remeasure(); }
 }
 
 // ── Ajout au clic ou en glissant ─────────────────────────────────────────────
@@ -286,7 +281,6 @@ watch(table, () => { menu.value = null; remeasure(); });
 onMounted(() => {
     props.editor.on('update', remeasure);
     window.addEventListener('resize', remeasure);
-    window.addEventListener('mousedown', onOutside, true);
 });
 onBeforeUnmount(() => {
     const el = props.scroller;
@@ -295,19 +289,13 @@ onBeforeUnmount(() => {
     el?.removeEventListener('scroll', remeasure);
     props.editor.off('update', remeasure);
     window.removeEventListener('resize', remeasure);
-    window.removeEventListener('mousedown', onOutside, true);
     if (frameId) cancelAnimationFrame(frameId);
 });
 </script>
 
 <style scoped>
-/* Même surface que les menus flottants de l'éditeur (.doc-floating de DocEditor.vue). */
-.doc-table-menu {
-    background: var(--bg);
-    border: 1px solid var(--border-color);
-    border-radius: 0.75rem;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
-}
+/* Point d'ancrage d'une poignée, centré sur le bord de la colonne ou de la ligne. */
+.doc-table-grip-anchor { position: absolute; z-index: 11; transform: translate(-50%, -50%); line-height: 0; }
 .doc-table-add {
     position: absolute;
     z-index: 10;
@@ -328,12 +316,9 @@ onBeforeUnmount(() => {
 .doc-table-add--corner { width: 1.125rem; height: 1.125rem; border-radius: 9999px; cursor: nwse-resize; }
 
 .doc-table-grip {
-    position: absolute;
-    z-index: 11;
     display: flex;
     align-items: center;
     justify-content: center;
-    transform: translate(-50%, -50%);
     border-radius: 0.375rem;
     border: 1px solid var(--border-color);
     background: var(--bg);
