@@ -3,6 +3,7 @@ import { shallowRef } from 'vue';
 import { user } from '@/assets/var';
 import type { SupportChannel, SupportStaffKeyInfo } from '@/types/support';
 import {
+    sessionIdentitySigner,
     encryptBufferForPeer, decryptBufferFromPeer,
     encryptThreadKeyForMember, decryptThreadKeyWithRsa, generateThreadKey,
     type SealParams,
@@ -10,7 +11,6 @@ import {
 import { canonicalEncryptionJwk, canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
 import { verifyIdentitySignature } from './identitySig';
 import { signKeyEnvelope, verifyKeyEnvelopeFrom } from './keyEnvelope';
-import { sessionIdentitySigner } from './identitySigner';
 import { pinOrCheckKey, type KeyContext } from './keyPinning';
 import { registerKeyCache } from './keyCaches';
 

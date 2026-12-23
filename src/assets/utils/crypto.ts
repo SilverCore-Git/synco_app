@@ -4,6 +4,7 @@ import { undecryptableMessageText } from "./undecryptable";
 import { isFileKeyV3, unwrapFileKeyV3 } from "./fileKeyV3";
 import { canonicalEncryptionKey, encryptionKeyKind, isPqSealed, sealTo, sealToBytes, type SealContext } from "./pqKem";
 import { open as kemOpen, openBytes as kemOpenBytes, wipe as kemWipe } from "./kemKey";
+import { ecdsaIdentitySigner, workerIdentitySigner, type IdentitySigner } from "./identitySigner";
 
 export const privateKey = ref<CryptoKey | null>(null);
 // Clé privée ECDSA P-256 d'identité de signature — distincte de privateKey
@@ -109,6 +110,13 @@ export const E2EEUnloked = computed(() => {
 
 /** Identité v5 (ML-KEM + ML-DSA, dans le Worker) déverrouillée. */
 export const kemUnlocked = computed(() => kemPublicKey.value !== null);
+
+/** Signataire d'identité de la session déverrouillée (ECDSA en v4, ML-DSA-87 du Worker en v5), ou `null`. */
+export function sessionIdentitySigner(): IdentitySigner | null {
+    if (privateSignKey.value) return ecdsaIdentitySigner(privateSignKey.value);
+    if (kemPublicKey.value) return workerIdentitySigner;
+    return null;
+}
 
 // Existing accounts were provisioned with a 4-digit PIN and this iteration
 // count — bumping it globally would change the derived master key for

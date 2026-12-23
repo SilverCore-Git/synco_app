@@ -1,4 +1,5 @@
-import { asIdentitySigner, sessionIdentitySigner, type IdentitySigner } from './identitySigner';
+import { sessionIdentitySigner } from './crypto';
+import { asIdentitySigner, type IdentitySigner } from './identitySigner';
 import { keyCommitment, type KeyContext } from './keyPinning';
 import { lookupCreatorSignKey, verifyWithSignKeys } from './keyTrust';
 import { canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';

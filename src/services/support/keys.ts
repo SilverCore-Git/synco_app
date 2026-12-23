@@ -1,6 +1,5 @@
 import { user } from '@/assets/var';
-import { privateKey, E2EEUnloked, unwrapFileKey } from '@/assets/utils/crypto';
-import { sessionIdentitySigner } from '@/assets/utils/identitySigner';
+import { privateKey, E2EEUnloked, sessionIdentitySigner, unwrapFileKey } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {

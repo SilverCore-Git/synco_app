@@ -1,4 +1,3 @@
-import { kemUnlocked, privateSignKey } from './crypto';
 import { sign as kemSign } from './kemKey';
 import { IDENTITY_DOMAINS, type Generation, type IdentityFamily } from './identitySig';
 
@@ -9,6 +8,8 @@ import { IDENTITY_DOMAINS, type Generation, type IdentityFamily } from './identi
  *   famille d'objets (identitySig.IDENTITY_DOMAINS). La graine ne quitte jamais le Worker.
  * Les octets signés sont les mêmes pour les deux générations ; seule la clé (et donc le vérificateur,
  * identitySig.verifyIdentitySignature) change. Signature rendue en base64 standard.
+ * Module sans état ni Vue (utilisé par e2eeV4.ts) ; le signataire de la session déverrouillée est
+ * crypto.sessionIdentitySigner().
  */
 export interface IdentitySigner {
     readonly generation: Generation;
@@ -37,13 +38,6 @@ export const workerIdentitySigner: IdentitySigner = {
         return toB64(await kemSign('identity', bytes, IDENTITY_DOMAINS[family]));
     },
 };
-
-/** Signataire de la session déverrouillée, ou `null` si l'identité est verrouillée. */
-export function sessionIdentitySigner(): IdentitySigner | null {
-    if (privateSignKey.value) return ecdsaIdentitySigner(privateSignKey.value);
-    if (kemUnlocked.value) return workerIdentitySigner;
-    return null;
-}
 
 /** Accepte l'ancienne forme (`CryptoKey` ECDSA) partout où un signataire est attendu. */
 export const asIdentitySigner = (k: CryptoKey | IdentitySigner): IdentitySigner =>
