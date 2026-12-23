@@ -184,3 +184,67 @@ export const d4Aad = (senderId: string, recipientId: string, cid: string, k: num
 
 export const d4Signed = (senderId: string, recipientId: string, cid: string, k: number, mkid: string, ivB64: string, ctB64: string, rev: number): Uint8Array =>
     enc.encode(`synco-msg-v4|dm|${field('senderId', senderId)}|${field('recipientId', recipientId)}|${clientMsgId(cid)}|v${uint('k', k)}|${mkidField(mkid)}|${ivField(ivB64)}|${field('ciphertext', ctB64)}|rev:${uint('rev', rev)}`);
+
+// ── Messages rédigés par l'IA : m5 / d5 (D31) ────────────────────────────────
+//
+// Même construction que m4 / d4, avec l'auteur dans le format, l'AAD et les octets signés (préfixe
+// `synco-msg-v5`, distinct de `synco-msg-v4` : un m4 ne se fait pas passer pour un m5 ni l'inverse).
+// Signés par la clé de messages ML-DSA-44 de l'appareil (domaine synco-e5-message), comme m4 / d4.
+// Un appareil n'écrit que l'auteur `ai` ; `rt1:` relève du runtime (P3).
+//
+//   m5 : "m5." ivB64 "." clientMsgId "." author "." mkid "." sigB64 "." rev
+//   d5 : "d5." ivB64 "." clientMsgId "." k "." author "." mkid "." sigB64 "." rev
+
+export const M5_PREFIX = 'm5.';
+export const D5_PREFIX = 'd5.';
+export type V5Author = 'ai';
+
+function authorField(v: string): V5Author {
+    if (v !== 'ai') throw new MsgV5Error('Auteur invalide');
+    return v;
+}
+
+export interface ParsedM5 extends ParsedM4 { author: V5Author }
+export interface ParsedD5 extends ParsedD4 { author: V5Author }
+
+export const isM5Iv = (v: string | null | undefined): boolean => typeof v === 'string' && v.startsWith(M5_PREFIX);
+export const isD5Nonce = (v: string | null | undefined): boolean => typeof v === 'string' && v.startsWith(D5_PREFIX);
+
+export function formatM5(p: ParsedM5): string {
+    return M5_PREFIX + [ivField(p.iv), clientMsgId(p.clientMsgId), authorField(p.author), mkidField(p.mkid), sigField(p.signature), String(uint('rev', p.rev))].join('.');
+}
+
+export function parseM5(v: string): ParsedM5 {
+    if (!isM5Iv(v)) throw new MsgV5Error('Format m5 attendu');
+    const parts = v.slice(M5_PREFIX.length).split('.');
+    if (parts.length !== 6) throw new MsgV5Error('Format m5 invalide');
+    const [iv, cid, author, mkid, sig, rev] = parts as [string, string, string, string, string, string];
+    return { iv: ivField(iv), clientMsgId: clientMsgId(cid), author: authorField(author), mkid: mkidField(mkid), signature: sigField(sig), rev: parseUint('rev', rev) };
+}
+
+export const m5Aad = (threadId: string, senderId: string, cid: string, author: V5Author, mkid: string, rev: number): Uint8Array =>
+    enc.encode(`synco-msg-v5|${field('threadId', threadId)}|${field('senderId', senderId)}|${clientMsgId(cid)}|${authorField(author)}|${mkidField(mkid)}|rev:${uint('rev', rev)}`);
+
+export const m5Signed = (threadId: string, senderId: string, cid: string, author: V5Author, mkid: string, ivB64: string, ctB64: string, rev: number): Uint8Array =>
+    enc.encode(`synco-msg-v5|thread|${field('threadId', threadId)}|${field('senderId', senderId)}|${clientMsgId(cid)}|${authorField(author)}|${mkidField(mkid)}|${ivField(ivB64)}|${field('ciphertext', ctB64)}|rev:${uint('rev', rev)}`);
+
+export function formatD5(p: ParsedD5): string {
+    return D5_PREFIX + [ivField(p.iv), clientMsgId(p.clientMsgId), String(uint('k', p.k)), authorField(p.author), mkidField(p.mkid), sigField(p.signature), String(uint('rev', p.rev))].join('.');
+}
+
+export function parseD5(v: string): ParsedD5 {
+    if (!isD5Nonce(v)) throw new MsgV5Error('Format d5 attendu');
+    const parts = v.slice(D5_PREFIX.length).split('.');
+    if (parts.length !== 7) throw new MsgV5Error('Format d5 invalide');
+    const [iv, cid, k, author, mkid, sig, rev] = parts as [string, string, string, string, string, string, string];
+    return {
+        iv: ivField(iv), clientMsgId: clientMsgId(cid), k: parseUint('k', k), author: authorField(author), mkid: mkidField(mkid),
+        signature: sigField(sig), rev: parseUint('rev', rev),
+    };
+}
+
+export const d5Aad = (senderId: string, recipientId: string, cid: string, k: number, author: V5Author, mkid: string, rev: number): Uint8Array =>
+    enc.encode(`synco-dm-v5|${field('senderId', senderId)}|${field('recipientId', recipientId)}|${clientMsgId(cid)}|v${uint('k', k)}|${authorField(author)}|${mkidField(mkid)}|rev:${uint('rev', rev)}`);
+
+export const d5Signed = (senderId: string, recipientId: string, cid: string, k: number, author: V5Author, mkid: string, ivB64: string, ctB64: string, rev: number): Uint8Array =>
+    enc.encode(`synco-msg-v5|dm|${field('senderId', senderId)}|${field('recipientId', recipientId)}|${clientMsgId(cid)}|v${uint('k', k)}|${authorField(author)}|${mkidField(mkid)}|${ivField(ivB64)}|${field('ciphertext', ctB64)}|rev:${uint('rev', rev)}`);
