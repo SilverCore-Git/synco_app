@@ -5,6 +5,10 @@
  */
 import type { JSONContent } from '@tiptap/core';
 import { isCalloutKind, type CalloutKind } from './docNodes';
+import { tableColumnWidths } from './docTableWidths';
+
+/** Largeur utile de la page A4 en points (595,28 moins les marges de 56). */
+const CONTENT_WIDTH = 483;
 
 type Pdf = Record<string, unknown>;
 type Inline = string | Pdf;
@@ -174,7 +178,7 @@ function block(n: JSONContent, tight: boolean): Pdf | null {
             return boxed(label ? [{ text: label, fontSize: 7.5, color: MUTED, margin: [0, 0, 0, 3] }, code] : [code], { fill: CODE_FILL });
         }
         case 'horizontalRule':
-            return { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 483, y2: 0, lineWidth: 0.6, lineColor: RULE }], margin: [0, 6, 0, 12] };
+            return { canvas: [{ type: 'line', x1: 0, y1: 0, x2: CONTENT_WIDTH, y2: 0, lineWidth: 0.6, lineColor: RULE }], margin: [0, 6, 0, 12] };
         case 'table': {
             const rows = kids(n).filter((r) => r.type === 'tableRow');
             if (rows.length === 0) return null;
@@ -187,7 +191,7 @@ function block(n: JSONContent, tight: boolean): Pdf | null {
                 return cells;
             });
             return {
-                table: { headerRows: headerRows < rows.length ? headerRows : 0, widths: Array(cols).fill('*'), body, dontBreakRows: true },
+                table: { headerRows: headerRows < rows.length ? headerRows : 0, widths: pdfColumnWidths(n, cols), body, dontBreakRows: true },
                 layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => RULE, vLineColor: () => RULE, paddingTop: () => 4, paddingBottom: () => 2 },
                 margin: [0, 2, 0, 10],
             };
@@ -249,6 +253,22 @@ function buildDefinition(doc: JSONContent, fileName: string): Pdf {
             h6: { fontSize: 10.5, bold: true, color: MUTED, margin: [0, 6, 0, 3] },
         },
     };
+}
+
+/**
+ * Largeurs des colonnes : celles réglées dans l'éditeur (pixels → points), le reste se partage la place.
+ * Trop large pour la page : tout est réduit dans la même proportion, comme à l'écran en pages A4.
+ */
+function pdfColumnWidths(table: JSONContent, cols: number): (number | '*')[] {
+    const set = tableColumnWidths(table);
+    if (!set) return Array(cols).fill('*');
+    const pts = Array.from({ length: cols }, (_, i) => (set[i] ? set[i]! * 0.75 : null));
+    const fixed = pts.reduce<number>((sum, w) => sum + (w ?? 0), 0);
+    const autos = pts.filter((w) => w === null).length;
+    // pdfmake ajoute 4 pt de marge de chaque côté de chaque cellule, plus les traits ; une colonne automatique garde 60 pt.
+    const room = CONTENT_WIDTH - cols * 9 - autos * 60;
+    const scale = fixed > room ? Math.max(0.1, room / fixed) : 1;
+    return pts.map((w) => (w === null ? '*' : Math.floor(w * scale)));
 }
 
 export function pdfFileName(fileName: string): string {

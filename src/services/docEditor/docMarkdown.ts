@@ -2,10 +2,12 @@
  * Markdown ⇄ document de l'éditeur, avec ce que @tiptap/markdown ne fait pas seul :
  *   - en-tête YAML (frontmatter) gardé tel quel en premier bloc ;
  *   - alertes GitHub `> [!NOTE]` lues comme des callouts ;
- *   - pas plus d'une ligne vide d'affilée hors blocs de code (le sérialiseur en ajoute autour des tableaux).
+ *   - pas plus d'une ligne vide d'affilée hors blocs de code (le sérialiseur en ajoute autour des tableaux) ;
+ *   - largeur des colonnes des tableaux, dans un commentaire `synco:cols` juste avant eux (docTableWidths.ts).
  */
 import type { JSONContent } from '@tiptap/core';
 import { docTools } from './docSchema';
+import { applyColumnWidths } from './docTableWidths';
 
 const FRONT_MATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
@@ -40,7 +42,7 @@ export function markdownToDocJSON(markdown: string): JSONContent {
     const fm = FRONT_MATTER.exec(source);
     const body = fm ? source.slice(fm[0].length) : source.replace(/^\uFEFF/, '');
     const parsed = docTools().manager.parse(body);
-    const content = wrapLooseImages(convertAlerts(parsed.content) ?? []);
+    const content = applyColumnWidths(wrapLooseImages(convertAlerts(parsed.content) ?? []));
     if (fm) content.unshift({ type: 'frontMatter', content: fm[1] ? [{ type: 'text', text: fm[1] }] : [] });
     return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
 }

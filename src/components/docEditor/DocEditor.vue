@@ -50,6 +50,8 @@
             </span>
         </div>
 
+        <DocTableControls v-if="editor" :editor="editor" :scroller="scroller" :editable="editable" />
+
         <!-- Poignée et barre restent montées : les démonter sur un éditeur vivant (droits retirés puis rendus) casse leur DOM. -->
         <DragHandle v-if="editor" :editor="editor" :class="editable ? 'doc-drag-handle-wrap' : 'doc-drag-handle-wrap doc-drag-off'">
             <span class="doc-drag-handle" title="Glisser pour déplacer le bloc" aria-hidden="true">
@@ -279,6 +281,7 @@ import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import CalloutView from './CalloutView.vue';
+import DocTableControls from './DocTableControls.vue';
 import DocInfoPanel, { type DocFileInfo, type DocPanelMode, type DocPerson } from './DocInfoPanel.vue';
 import { openProfile } from '@/composables/useProfile';
 import useMotion from '@/composables/useMotion';
@@ -1395,11 +1398,40 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.doc-prose ol) { list-style: decimal; padding-left: 1.5rem; }
 .doc-editor :deep(.doc-prose li > p) { margin: 0; }
 .doc-editor :deep(.doc-prose li + li) { margin-top: 0.25rem; }
-.doc-editor :deep(.doc-prose ul[data-type='taskList']) { list-style: none; padding-left: 0.25rem; }
-.doc-editor :deep(.doc-prose ul[data-type='taskList'] li) { display: flex; align-items: flex-start; gap: 0.5rem; }
-.doc-editor :deep(.doc-prose ul[data-type='taskList'] li > label) { flex-shrink: 0; margin-top: 0.3rem; user-select: none; }
+.doc-editor :deep(.doc-prose ul[data-type='taskList']) { list-style: none; padding-left: 0; }
+/* La case prend la place de la puce (1,5rem) : le texte s'aligne sur celui des listes à puces. */
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] li) { display: flex; align-items: flex-start; }
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] li > label) {
+    flex: 0 0 1.5rem;
+    display: flex;
+    align-items: center;
+    height: 1.65em; /* repli */
+    height: 1lh; /* centrée sur la première ligne, quelle que soit la taille du texte */
+    margin: 0;
+    user-select: none;
+}
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] li > label > span) { display: none; }
 .doc-editor :deep(.doc-prose ul[data-type='taskList'] li > div) { flex: 1; min-width: 0; }
-.doc-editor :deep(.doc-prose ul[data-type='taskList'] input[type='checkbox']) { width: 1rem; height: 1rem; accent-color: var(--primary); cursor: pointer; }
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] li > div > p) { margin: 0; }
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] input[type='checkbox']) {
+    appearance: none;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent);
+    border-radius: 0.3rem;
+    background: transparent center / 0.75rem no-repeat;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+}
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] input[type='checkbox']:hover) { border-color: var(--primary); }
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] input[type='checkbox']:checked) {
+    border-color: var(--primary);
+    background-color: var(--primary);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+}
+.doc-editor :deep(.doc-prose ul[data-type='taskList'] input[type='checkbox']:focus-visible) { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 2px; }
 .doc-editor :deep(.doc-prose ul[data-type='taskList'] li[data-checked='true'] > div) { color: var(--text2); text-decoration: line-through; }
 
 .doc-editor :deep(.doc-prose hr) { border: none; border-top: 1px solid var(--border-color); margin: 1.5rem 0; }
@@ -1409,6 +1441,21 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.doc-prose img.ProseMirror-selectednode) { outline: 2px solid var(--primary); }
 
 .doc-editor :deep(.doc-prose .tableWrapper) { overflow-x: auto; }
+/* Redimensionnement des colonnes : trait sur le bord droit de la colonne saisie. */
+.doc-editor :deep(.doc-prose td),
+.doc-editor :deep(.doc-prose th) { position: relative; }
+.doc-editor :deep(.doc-prose .column-resize-handle) {
+    position: absolute;
+    top: 0;
+    bottom: -1px;
+    right: -2px;
+    width: 3px;
+    background: var(--primary);
+    pointer-events: none;
+    z-index: 2;
+}
+.doc-editor :deep(.doc-prose.resize-cursor),
+.doc-editor :deep(.resize-cursor) { cursor: col-resize; }
 .doc-editor :deep(.doc-prose table) { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.9375rem; }
 .doc-editor :deep(.doc-prose th),
 .doc-editor :deep(.doc-prose td) {

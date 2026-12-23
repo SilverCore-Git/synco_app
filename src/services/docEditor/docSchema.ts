@@ -11,6 +11,7 @@ import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { Callout, FootnoteDef, FootnoteRef, FrontMatter, HtmlBlock, SynRef } from './docNodes';
+import { DocTable } from './docTableWidths';
 
 /** Fragment Yjs qui porte le document. */
 export const DOC_FRAGMENT = 'doc';
@@ -35,7 +36,9 @@ export function docExtensions(): AnyExtension[] {
         }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        TableKit.configure({ table: { resizable: false } }),
+        // Colonnes redimensionnables ; largeurs gardées dans le Markdown (docTableWidths.ts).
+        TableKit.configure({ table: false }),
+        DocTable.configure({ resizable: true, cellMinWidth: 60, handleWidth: 6, lastColumnResizable: true }),
         Image.configure({ inline: true, allowBase64: false }),
         FrontMatter,
         Callout,
