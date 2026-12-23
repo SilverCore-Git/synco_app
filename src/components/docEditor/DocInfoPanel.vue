@@ -1,5 +1,8 @@
 <template>
-    <aside class="doc-info-panel w-80 shrink-0 h-full flex flex-col border-l border-(--text)/5 bg-(--bg) text-sm" aria-label="Informations du document" @keydown.esc.stop="emit('close')">
+    <aside class="doc-info-panel w-80 shrink-0 h-full overflow-hidden border-l border-(--text)/5 bg-(--bg) text-sm" aria-label="Informations du document" @keydown.esc.stop="emit('close')">
+      <!-- Largeur fixe à l'intérieur (pas de commentaire à la racine : la Transition de DocEditor l'exige) : quand la
+           largeur du panneau s'anime, son contenu glisse depuis la droite. -->
+      <div class="w-80 h-full flex flex-col">
         <div class="flex items-center gap-0.5 px-2 py-2.5 shrink-0">
             <button
                 v-for="t in TABS"
@@ -139,6 +142,7 @@
                 <p class="px-2 text-xs text-(--text2) leading-relaxed">Calculé sur cet appareil : le contenu chiffré ne quitte pas l'application.</p>
             </template>
         </div>
+      </div>
     </aside>
 </template>
 

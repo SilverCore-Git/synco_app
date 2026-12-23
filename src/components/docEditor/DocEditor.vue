@@ -205,6 +205,8 @@
         </Teleport>
     </div>
 
+    <!-- Glisse depuis la droite comme les autres barres latérales (sans fondu) ; coupé avec les animations. -->
+    <Transition name="doc-panel-slide" :css="animationsEnabled">
     <DocInfoPanel
         v-if="panel && synced"
         :mode="panel"
@@ -225,6 +227,7 @@
         @locate="locatePeer"
         @set-access="setPeerAccess"
     />
+    </Transition>
   </div>
 </template>
 
@@ -278,6 +281,7 @@ import { useToast } from '@/composables/useToast';
 import CalloutView from './CalloutView.vue';
 import DocInfoPanel, { type DocFileInfo, type DocPanelMode, type DocPerson } from './DocInfoPanel.vue';
 import { openProfile } from '@/composables/useProfile';
+import useMotion from '@/composables/useMotion';
 import { AccessError, accessChangeFor, effectiveLevel, fetchItemAccess, saveItemAccess, type AccessLevel, type ItemAccess } from '@/composables/useItemAccess';
 import type { User } from '@/types/types';
 import { docOutline, docStats, type DocStats, type OutlineItem } from '@/services/docEditor/docStats';
@@ -330,6 +334,7 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { animationsEnabled } = useMotion();
 
 const doc = new Y.Doc();
 const awareness = new Awareness(doc);
@@ -1500,6 +1505,12 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.ProseMirror-yjs-selection) { opacity: 0.35; }
 
 .doc-editor :deep(.ProseMirror-gapcursor)::after { border-top-color: var(--text); }
+
+/* Panneau latéral : seule sa largeur s'anime ; son contenu, de largeur fixe, glisse avec son bord gauche. */
+.doc-panel-slide-enter-active,
+.doc-panel-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.doc-panel-slide-enter-from,
+.doc-panel-slide-leave-to { width: 0 !important; }
 
 /* ── Pages A4 : feuilles blanches aux dimensions et tailles de l'export PDF (docPdf.ts, 1 pt = 4/3 px). ── */
 .doc-editor.doc-a4 {

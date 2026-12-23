@@ -77,12 +77,24 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
-                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" class="ml-2" @toggled="(open: boolean) => open && checkShareLink()">
+                <!-- Panneau latéral du document (plan, statistiques, présents) : ouvert directement, sans passer par ⋯. -->
+                <button
+                  v-if="isMarkdown && docStatus?.synced"
+                  type="button"
+                  class="p-2 ml-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
+                  :class="{ 'bg-(--text)/5 text-(--text)': docPanel }"
+                  :title="docPanel ? 'Fermer le panneau' : 'Plan, statistiques et présents'"
+                  :aria-label="docPanel ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral'"
+                  :aria-pressed="!!docPanel"
+                  @click="toggleDocPanel"
+                >
+                  <i class="bi bi-layout-sidebar-reverse text-lg" />
+                </button>
+                <DropDown v-if="isMarkdown && docStatus?.synced" align="right" :z-index="2550" @toggled="(open: boolean) => open && checkShareLink()">
                   <template #trigger>
                     <button
                       type="button"
                       class="p-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
-                      :class="{ 'bg-(--text)/5 text-(--text)': docPanel }"
                       title="Plus d'options"
                       aria-label="Plus d'options"
                       aria-haspopup="menu"
@@ -94,21 +106,24 @@
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.openSearch()">
                       <i class="bi bi-search" />Rechercher<span class="ml-auto pl-4 text-xs text-(--text2)">Ctrl+F</span>
                     </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'outline'">
-                      <i class="bi bi-list-nested" />Plan du document
+
+                    <p class="px-3 pt-2.5 pb-1 text-[10px] font-bold text-(--text2) uppercase tracking-wider">Affichage</p>
+                    <button
+                      v-for="mode in DOC_LAYOUTS"
+                      :key="mode.a4 ? 'a4' : 'infinite'"
+                      type="button"
+                      role="menuitemradio"
+                      :aria-checked="!!docPageView === mode.a4"
+                      class="dropdown-item-annimate dropdown-item-style gap-2"
+                      @click="docPageView = mode.a4"
+                    >
+                      <i class="bi" :class="mode.icon" />{{ mode.label }}
+                      <i class="bi bi-check-lg ml-auto pl-4 text-(--primary)" :class="!!docPageView === mode.a4 ? 'opacity-100' : 'opacity-0'" aria-hidden="true" />
                     </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'stats'">
-                      <i class="bi bi-bar-chart" />Statistiques
-                    </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docPanel = 'people'">
-                      <i class="bi bi-people" />Présents
-                    </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" role="menuitemcheckbox" :aria-checked="!!docPageView" @click="docPageView = !docPageView">
-                      <i class="bi bi-file-earmark-break" />Pages A4<i v-if="docPageView" class="bi bi-check-lg ml-auto pl-4 text-(--primary)" />
-                    </button>
+
                     <div class="h-px bg-(--border-color) my-1" />
                     <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocShare = true">
-                      <i class="bi bi-send" />Transférer dans un salon ou un MP
+                      <i class="bi bi-send" />Partager
                     </button>
                     <button v-if="canShareLink" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocLink = true">
                       <i class="bi bi-link-45deg" />Lien de téléchargement
@@ -116,16 +131,17 @@
                     <button v-if="canManageDocAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
                       <i class="bi bi-shield-lock" />Gérer les accès
                     </button>
-                    <div class="h-px bg-(--border-color) my-1" />
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('pdf')">
-                      <i class="bi bi-file-earmark-pdf" />Exporter en PDF
-                    </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('html')">
-                      <i class="bi bi-filetype-html" />Exporter en HTML
-                    </button>
-                    <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.copyMarkdown()">
-                      <i class="bi bi-markdown" />Copier le Markdown
-                    </button>
+                    <DropDownSubmenu label="Exporter" icon="bi-box-arrow-up">
+                      <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('pdf')">
+                        <i class="bi bi-file-earmark-pdf" />PDF
+                      </button>
+                      <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" :disabled="docExporting" @click="exportDoc('html')">
+                        <i class="bi bi-filetype-html" />HTML
+                      </button>
+                      <button type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="docEditor?.copyMarkdown()">
+                        <i class="bi bi-markdown" />Copier en Markdown
+                      </button>
+                    </DropDownSubmenu>
                   </template>
                 </DropDown>
                 <button
@@ -385,6 +401,7 @@ import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import DropDown from '@/components/DropDown.vue';
+import DropDownSubmenu from '@/components/DropDownSubmenu.vue';
 import { openedOrg } from '@/assets/var';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
@@ -685,8 +702,15 @@ const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
 const canManageDocAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
 /** Affichage des documents en pages A4 (aperçu de l'export PDF), retenu d'une ouverture à l'autre. */
 const { Item: docPageView } = useSettingsItem('docPageView', false);
-/** Panneau latéral du document (plan, statistiques), fermé par défaut. */
+/** Panneau latéral du document (plan, statistiques, présents), fermé par défaut ; rouvert sur le dernier onglet. */
 const docPanel = ref<DocPanelMode | null>(null);
+const lastDocPanel = ref<DocPanelMode>('outline');
+watch(docPanel, (mode) => { if (mode) lastDocPanel.value = mode; });
+const toggleDocPanel = () => { docPanel.value = docPanel.value ? null : lastDocPanel.value; };
+const DOC_LAYOUTS = [
+  { a4: false, label: 'Page infinie', icon: 'bi-file-earmark-text' },
+  { a4: true, label: 'Format A4', icon: 'bi-file-earmark-break' },
+] as const;
 const docReady = ref(false);
 const docKey = ref(0);
 const docStatus = ref<DocEditorStatus | null>(null);
