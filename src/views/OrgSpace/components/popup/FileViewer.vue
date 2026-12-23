@@ -27,6 +27,14 @@
                   <i class="bi bi-eye" />
                   Lecture seule
                 </span>
+                <span
+                  v-if="isPdf && pdfBytes && !canEditPdf"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                  title="Vous n'avez pas le droit de modifier ce PDF"
+                >
+                  <i class="bi bi-eye" />
+                  Lecture seule
+                </span>
                 <template v-if="isMarkdown && docStatus?.synced">
                   <span
                     v-if="docStatus.live"
@@ -153,7 +161,28 @@
               </template>
 
               <template v-else-if="isPdf">
-                <iframe :src="fileUrl" class="w-full h-full border-none bg-white" @load="isLoading = false" @error="handleError"></iframe>
+                <PdfEditor
+                  v-if="pdfBytes && me"
+                  ref="pdfEditor"
+                  :key="pdfKey"
+                  :bytes="pdfBytes"
+                  :file-name="file.originalName"
+                  :can-write="canEditPdf"
+                  :user-id="me"
+                  :display-name="memberName(me)"
+                  :save-pdf="savePdf"
+                  class="w-full h-full text-left"
+                  @status="pdfStatus = $event"
+                  @conflict="showBoardConflict = true"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi bi-file-earmark-pdf text-6xl text-(--text2)" />
+                  <p class="text-(--text2)">Le PDF n'a pas pu être ouvert.</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
               </template>
 
               <template v-else-if="isWhiteboard">
@@ -266,12 +295,16 @@
   />
 
   <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
-    <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
+    <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
     <p class="text-(--text) text-sm">
       Quelqu'un a enregistré <strong>{{ file.originalName }}</strong> pendant que vous le modifiiez.
       Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
     </p>
-    <p v-if="isMarkdown" class="text-(--text2) text-sm mt-3">
+    <p v-if="isPdf" class="text-(--text2) text-sm mt-3">
+      Recharger le PDF affiche sa dernière version et abandonne les modifications que vous n'avez pas
+      enregistrées : il faudra les refaire sur cette version.
+    </p>
+    <p v-else-if="isMarkdown" class="text-(--text2) text-sm mt-3">
       Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
       copiez-les d'abord.
     </p>
@@ -281,7 +314,7 @@
     </p>
     <template #footer>
       <button @click="showBoardConflict = false" class="default">Continuer sans enregistrer</button>
-      <button @click="isMarkdown ? reloadDoc() : reloadBoard()" class="danger">{{ isMarkdown ? 'Recharger le document' : 'Recharger le tableau' }}</button>
+      <button @click="isMarkdown ? reloadDoc() : isPdf ? reloadPdf() : reloadBoard()" class="danger">{{ isMarkdown ? 'Recharger le document' : isPdf ? 'Recharger le PDF' : 'Recharger le tableau' }}</button>
     </template>
   </Popup>
 
@@ -323,6 +356,7 @@ import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconc
 import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
+import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import DropDown from '@/components/DropDown.vue';
 import { openedOrg } from '@/assets/var';
 
@@ -330,6 +364,8 @@ import { openedOrg } from '@/assets/var';
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
 // Tiptap et Yjs, à l'ouverture d'un document Markdown seulement.
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
+// PDFium (WebAssembly) et EmbedPDF, à l'ouverture d'un PDF seulement.
+const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
 
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
@@ -479,9 +515,11 @@ const boardPeerCount = computed(() => boardSession.value?.peers.value.size ?? 0)
 
 const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && boardFingerprint.value !== savedBoardFingerprint.value);
 // À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
-const isDirty = computed(() => isWhiteboard.value
-  ? isBoardDirty.value && (!boardLive.value || boardIsSaver.value)
-  : isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value);
+const isDirty = computed(() => {
+  if (isWhiteboard.value) return isBoardDirty.value && (!boardLive.value || boardIsSaver.value);
+  if (isPdf.value) return canEditPdf.value && !!pdfStatus.value?.dirty;
+  return isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value;
+});
 
 const fingerprintOf = (elements: readonly OrderedExcalidrawElement[], appState: Pick<AppState, 'viewBackgroundColor'>, files: BinaryFiles) =>
   `${excalidrawRt!.excalidraw.hashElementsVersion(elements)}|${appState.viewBackgroundColor}|${Object.keys(files).length}`;
@@ -768,6 +806,60 @@ const reloadBoard = () => {
   stopCollaboration();
   loadBoard();
 };
+// ── PDF ─────────────────────────────────────────────────────────────────────
+// Octets déchiffrés, gardés en mémoire le temps de la fenêtre : l'éditeur en prend une copie.
+const pdfBytes = shallowRef<Uint8Array | null>(null);
+const pdfKey = ref(0); // change => éditeur remonté (rechargement après conflit)
+const pdfStatus = ref<PdfEditorStatus | null>(null);
+const canEditPdf = ref(false);
+const pdfEditor = ref<{
+  saveNow: () => Promise<void>;
+  isDirty: () => boolean;
+  openSearch: () => void;
+  consumeEscape: () => boolean;
+} | null>(null);
+
+const loadPdf = async () => {
+  isLoading.value = true;
+  pdfStatus.value = null;
+  try {
+    const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+    openFrom(metadata);
+    canEditPdf.value = await resolveCanWrite(metadata);
+    pdfBytes.value = new Uint8Array(buffer);
+    pdfKey.value++;
+  } catch (err) {
+    console.error('[FileViewer] lecture du PDF', err);
+    hasError.value = true;
+    pdfBytes.value = null;
+    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du PDF.'), 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+/** Rechiffre et remplace le PDF ; refusé (`file_changed`) si quelqu'un l'a enregistré depuis notre lecture. */
+const savePdf = async (bytes: Uint8Array): Promise<void> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('PDF non chargé.');
+  const updatedMetadata = await replaceFileContent(
+    props.file.id,
+    new Blob([bytes as BlobPart], { type: 'application/pdf' }),
+    props.file.originalName,
+    writeContext(meta),
+    { expectedBlobId: meta.blobId },
+  );
+  loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  pdfBytes.value = bytes;
+  emit('updated', updatedMetadata);
+};
+
+const reloadPdf = () => {
+  showBoardConflict.value = false;
+  hasError.value = false;
+  loadPdf();
+};
+
 const formatSize = (bytes: number | bigint) => {
     if (bytes === 0 || bytes === 0n) return '0 B';
     const k = 1024;
@@ -822,6 +914,21 @@ const loadPreview = async () => {
 const saveContent = async () => {
   if (isWhiteboard.value) return saveBoard();
   if (isMarkdown.value) return docEditor.value?.saveNow();
+  if (isPdf.value) {
+    // Pas de test de isDirty ici : l'éditeur valide d'abord un trait ou une saisie en cours.
+    if (!pdfEditor.value || isSaving.value || !canEditPdf.value) return;
+    isSaving.value = true;
+    try {
+      await pdfEditor.value.saveNow();
+      if (!pdfEditor.value?.isDirty()) toast.show('PDF enregistré', 'success');
+    } catch (err) {
+      console.error('[FileViewer] sauvegarde du PDF', err);
+      toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+    } finally {
+      isSaving.value = false;
+    }
+    return;
+  }
   if (fileContent.value === originalFileContent.value || isSaving.value) return;
   const meta = loadedMeta.value;
   if (!meta) return;
@@ -873,7 +980,9 @@ const load = () => {
     loadBoard();
   } else if (isTextFile.value || isMarkdown.value) {
     fetchTextContent();
-  } else if (isImage.value || isPdf.value || isVideo.value || isAudio.value) {
+  } else if (isPdf.value) {
+    loadPdf();
+  } else if (isImage.value || isVideo.value || isAudio.value) {
     loadPreview();
   } else {
     isLoading.value = false; // pas d'aperçu
@@ -881,6 +990,7 @@ const load = () => {
 };
 
 const releasePreview = () => {
+  pdfBytes.value = null;
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value);
     previewUrl.value = null;
@@ -930,6 +1040,8 @@ const handleKeydown = (e: KeyboardEvent) => {
     if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;
     // Idem dans un document (fermeture du menu « / », de la saisie d'un lien).
     if (isMarkdown.value && (e.target as Element | null)?.closest?.('.doc-editor, .doc-floating')) return;
+    // Dans un PDF : fermeture de la recherche, fin d'une saisie, désélection, outil reposé.
+    if (isPdf.value && pdfEditor.value?.consumeEscape()) return;
     closeViewer();
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
