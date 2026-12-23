@@ -5,7 +5,7 @@
         :channel="channel"
         :unavailable="!thread"
         :loading="loading"
-        :placeholder="currentThreadKey ? 'Envoyer un message...' : loading ? 'Génération de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
+        :placeholder="currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
         :selected-message-id="selectedMessage"
         :unread-after-id="showUnreadDelimiterAfterId"
         @read="saveLastRead"
@@ -166,6 +166,10 @@ const timelineRef = ref<InstanceType<typeof ChatTimeline> | null>(null);
 const socket = ref<any>(null);
 const loading = ref<boolean>(true);
 const debugMsg = ref<string>('');
+// Clé du salon demandée à ses détenteurs (après une réinitialisation du chiffrement) : la demande est gardée
+// par l'API et servie dès qu'un membre qui a la clé et a vérifié la nôtre se connecte (pendingKeyRequests.ts).
+const awaitingKey = ref(false);
+const AWAITING_KEY_TEXT = "Clé de ce salon en attente : elle arrivera dès qu'un membre qui l'a se connectera.";
 const showUnreadDelimiterAfterId = ref<string | null>(null);
 
 const saveLastRead = () => {
@@ -457,8 +461,9 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
                     threadId: id,
                     publicKey: user.value.publicKey
                 });
-                debugMsg.value = 'Récupération de la clé E2EE en cours... (en attente des autres membres)';
-                loading.value = true;
+                debugMsg.value = AWAITING_KEY_TEXT;
+                awaitingKey.value = true;
+                loading.value = false;
                 return null;
             } else {
                 debugMsg.value = 'Erreur : Clé publique introuvable. ' + response.error;
@@ -624,6 +629,7 @@ const joinThread = async (id: string, silent = false) => {
 
     if (!silent) {
         joinedThreadId = null;
+        awaitingKey.value = false;
         loading.value = true;
         currentThreadKey.value = null;
         timelineRef.value?.reset();

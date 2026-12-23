@@ -11,7 +11,7 @@ mock.module("idb-keyval", () => ({
 const { user, openedOrg } = await import("@/assets/var");
 const {
     canonicalRsaJwk, computeKeyFingerprint, requireTrustedKey, checkKeyTrust, keyTrustAlerts, UntrustedKeyError,
-    canonicalEcJwk, requireTrustedSignKey, lookupCreatorSignKey,
+    canonicalEcJwk, requireTrustedSignKey, lookupCreatorSignKey, isVerifiedKey, trustKey,
 } = await import("./keyTrust");
 
 const keyA = JSON.stringify({ kty: "RSA", n: "aaaa", e: "AQAB", alg: "RSA-OAEP-256", ext: true });
@@ -27,6 +27,21 @@ describe("keyTrust (audit FC1)", () => {
     test("empreinte complète (256 bits)", async () => {
         const fp = await computeKeyFingerprint(keyA);
         expect(fp.replace(/ /g, "")).toHaveLength(64);
+    });
+
+    test("isVerifiedKey (demandes de clé en attente) : jamais de confiance au premier contact", async () => {
+        (user as any).value = { id: "me" };
+        // inconnu : refusé, et rien n'est épinglé (la clé fournie par l'API n'est pas adoptée)
+        expect(await isVerifiedKey("carol", keyA)).toBe(false);
+        expect(await checkKeyTrust("carol", keyA)).toBe("new");
+        expect(keyTrustAlerts.value.map(a => a.userId)).not.toContain("carol");
+        // validée par l'utilisateur : acceptée, même resérialisée
+        await trustKey("carol", keyA);
+        expect(await isVerifiedKey("carol", keyAReordered)).toBe(true);
+        // changée sans chaîne signée (réinitialisation) : refusée et présentée pour validation
+        expect(await isVerifiedKey("carol", keyB)).toBe(false);
+        expect(keyTrustAlerts.value.map(a => a.userId)).toContain("carol");
+        expect(await isVerifiedKey("carol", null)).toBe(false);
     });
 
     test("première rencontre épinglée, clé changée refusée et signalée", async () => {

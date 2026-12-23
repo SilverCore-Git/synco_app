@@ -127,6 +127,29 @@ export async function requireTrustedKey(userId: string, publicKeyJWK: string | o
 }
 
 /**
+ * Variante STRICTE de requireTrustedKey, pour les chemins de fond (demandes de clé en attente,
+ * pendingKeyRequests.ts) : vrai seulement pour une clé déjà épinglée, ou à laquelle une chaîne de
+ * transitions signées mène depuis l'épingle. Jamais de confiance au premier contact : sans validation
+ * préalable, un membre inconnu, ou ajouté au salon par l'API elle-même, n'obtient rien. Une clé
+ * changée sans chaîne est présentée à l'utilisateur (KeyTrustAlerts.vue) ; la valider relance l'envoi.
+ */
+export async function isVerifiedKey(userId: string, publicKeyJWK: string | object | null | undefined): Promise<boolean> {
+    if (!publicKeyJWK) return false;
+    const jwk = typeof publicKeyJWK === 'string' ? publicKeyJWK : JSON.stringify(publicKeyJWK);
+    let state: KeyTrustResult;
+    try {
+        state = await checkKeyTrust(userId, jwk);
+    } catch {
+        return false;
+    }
+    if (state === 'match') return true;
+    if (state === 'new') return false;
+    if (await acceptedByTransitionChain(userId, { rsa: jwk })) return true;
+    reportUntrusted(userId, jwk);
+    return false;
+}
+
+/**
  * Clé publique à utiliser pour sceller une clé à destination de `userId`.
  * Pour soi-même : sa propre clé, vérifiée contre la clé privée au
  * déverrouillage (assertOwnPublicKeyMatches) ; pour un autre : la clé
