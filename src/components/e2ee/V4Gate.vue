@@ -320,7 +320,7 @@ import { E2eeV4Error } from '@/assets/utils/e2eeV4';
 import { PinRecoveryFailure, pinRecoveryStatus, recoverWithPin } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import {
-    applyIdentityKeys, autoUnlock, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, freshIdentity,
+    applyIdentityKeys, autoUnlock, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, freshIdentity, servedFrom,
 } from '@/assets/e2eeV4/runtime';
 
 /**
@@ -748,7 +748,7 @@ async function beginLink() {
     linkQr.value = '';
     step.value = 'link';
     try {
-        started = await startLink(dev, defaultDeviceName(platform.value), platform.value);
+        started = await startLink(dev, defaultDeviceName(platform.value), platform.value, servedFrom(user.value));
         linkQr.value = started.qrPayload;
         linkCode.value = started.codeText;
         linkExpiresAt = new Date(started.expiresAt).getTime() || Date.now() + 5 * 60_000;

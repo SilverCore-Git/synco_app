@@ -8,8 +8,8 @@ import { V4ApiError, type V4Api } from './session';
 
 const BASE = '/api/e2ee/v4';
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await sfetch(`${BASE}${path}`, {
+async function call<T>(method: string, path: string, body?: unknown, base = BASE): Promise<T> {
+    const res = await sfetch(`${base}${path}`, {
         method,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
@@ -46,4 +46,7 @@ export const httpV4Api: V4Api = {
     answerLink: (id, body) => call('POST', `/link/${encodeURIComponent(id)}/answer`, body),
     getLink: (id) => orNull(call('GET', `/link/${encodeURIComponent(id)}`)),
     cancelLink: (id) => call('DELETE', `/link/${encodeURIComponent(id)}`),
+    // E2EE v5 (synco_api src/routes/e2eeV5.ts).
+    v5Status: () => call('GET', '/status', undefined, '/api/e2ee/v5'),
+    publishMessageKey: async (body) => { await call('POST', '/message-keys', body, '/api/e2ee/v5'); },
 };

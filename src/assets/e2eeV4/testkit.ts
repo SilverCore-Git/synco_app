@@ -1,6 +1,8 @@
 import { PinVault } from "../deviceVault/pinVault";
 import { type DeviceVault, type KeyValueStore, type VaultError } from "../deviceVault/types";
 import { actionProofMessage, followIdentityChain, verifyDeviceCertificate, type IdentityTransition, type ProofAction } from "../utils/e2eeV4";
+import { identityPairGeneration, verifyIdentitySignature } from "../utils/identitySig";
+import { messageKeyId, verifyMkc1, type MessageKeyCert } from "../utils/msgV5";
 import {
     IdentityMismatchError, V4ApiError,
     type DeviceContext, type InitBody, type OwnIdentityTrust, type PendingLink, type RemoteDevice, type SealedIdentity, type V4Api,
@@ -27,22 +29,33 @@ export function fakeServer() {
         transitions: [] as IdentityTransition[],
         links: new Map<string, PendingLink & { responderPublicKey?: string; envelope?: string }>(),
         calls: [] as Array<{ route: string; body: unknown }>,
+        /** E2EE v5 ouverte (GET /api/e2ee/v5/status) : comptes neufs v5, identité RSA neuve refusée (D36). */
+        v5Enabled: false,
+        /** Certificats mkc1 publiés (POST /api/e2ee/v5/message-keys). */
+        messageKeys: [] as MessageKeyCert[],
     };
     /** Même contrôle que synco_api (verifyActionProof) : signature par la clé de signature actuelle. */
     const requireProof = async (action: ProofAction, body: Record<string, unknown>) => {
         const proof = body.proof;
         let ok = false;
         if (typeof proof === "string" && state.user) {
-            const key = await crypto.subtle.importKey("jwk", JSON.parse(state.user.publicSignKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+            // ECDSA (v4) ou ML-DSA-87 avec le domaine synco-e5-action-proof (v5), d'après la clé du compte.
             const msg = new TextEncoder().encode(await actionProofMessage(U, action, state.user.encryptedPrivateKey, body));
-            ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Uint8Array.from(atob(proof), c => c.charCodeAt(0)), msg);
+            ok = await verifyIdentitySignature(state.user.publicSignKey, proof, msg, "actionProof").catch(() => false);
         }
         if (!ok) throw new V4ApiError(403, "preuve d'identité");
     };
+    /** Même règle que checkIdentityGeneration (synco_api) : identité RSA neuve refusée une fois la v5 ouverte. */
+    const requireGeneration = (identity: InitBody["identity"], fresh: boolean) => {
+        const g = identityPairGeneration(identity.publicKey, identity.publicSignKey);
+        if (!g) throw new V4ApiError(400, "identité incohérente");
+        if (g === "v4" && fresh && state.v5Enabled) throw new V4ApiError(409, "v5 requise", { reason: "v5_required" });
+        if (g === "v5" && !state.v5Enabled) throw new V4ApiError(409, "v5 fermée", { reason: "v5_disabled" });
+    };
     const addDev = (d: InitBody["device"]) => state.devices.set(d.id, { id: d.id, name: d.name, platform: d.platform, publicKey: d.publicKey, certificate: d.certificate, envelope: d.envelope, createdAt: new Date().toISOString(), lastUsedAt: null });
     const api: V4Api & { __sealed(): Promise<SealedIdentity> } = {
-        async init(body) { state.calls.push({ route: "init", body }); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
-        async reset(body) { state.calls.push({ route: "reset", body }); state.devices.clear(); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
+        async init(body) { state.calls.push({ route: "init", body }); requireGeneration(body.identity, !body.verifier); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
+        async reset(body) { state.calls.push({ route: "reset", body }); requireGeneration(body.identity, true); state.devices.clear(); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
         async listDevices() { return [...state.devices.values()].map(({ envelope: _e, ...d }) => d); },
         async getEnvelope(id) { const d = state.devices.get(id); if (!d) throw new V4ApiError(404, "absent"); return { envelope: d.envelope, publicKey: d.publicKey, certificate: d.certificate }; },
         async renameDevice(id, name) { state.devices.get(id)!.name = name; },
@@ -114,10 +127,24 @@ export function fakeServer() {
         async answerLink(id, body) {
             await requireProof("link-answer", { ...body, requestId: id });
             const l = state.links.get(id); if (!l || l.envelope) throw new V4ApiError(404, "x");
+            // Même règle que synco_api (D34) : demande ML-KEM → pq1 sans clé du répondant ; demande EC → clé requise.
+            const pq = JSON.parse(l.publicKey).kty === "AKP";
+            if (pq ? (body.responderPublicKey !== undefined || !body.envelope.startsWith("pq1:")) : !body.responderPublicKey) throw new V4ApiError(400, "réponse de liaison");
             Object.assign(l, { responderPublicKey: body.responderPublicKey, envelope: body.envelope });
         },
         async getLink(id) { const l = state.links.get(id); return l ? { answered: !!l.envelope, responderPublicKey: l.responderPublicKey ?? null, envelope: l.envelope ?? null } : null; },
         async cancelLink(id) { state.links.delete(id); },
+        async v5Status() { return { enabled: state.v5Enabled }; },
+        async publishMessageKey(body) {
+            state.calls.push({ route: "publishMessageKey", body });
+            if (!state.user || identityPairGeneration(state.user.publicKey, state.user.publicSignKey) !== "v5") throw new V4ApiError(409, "pas v5", { reason: "not_v5" });
+            if (!state.devices.has(body.deviceId)) throw new V4ApiError(404, "appareil");
+            const cert: MessageKeyCert = { ...body, userId: U, mkid: await messageKeyId(body.publicKey) };
+            if (!(await verifyMkc1(cert, state.user.publicSignKey))) throw new V4ApiError(400, "certificat mkc1");
+            if (state.messageKeys.some(k => k.mkid === cert.mkid)) throw new V4ApiError(409, "déjà publiée");
+            for (const k of state.messageKeys) if (k.deviceId === body.deviceId && !k.revokedAt) k.revokedAt = Date.now();
+            state.messageKeys.push(cert);
+        },
     };
     return { api, state };
 }

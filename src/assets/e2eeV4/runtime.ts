@@ -1,7 +1,7 @@
 import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import type { User } from '@/types/types';
-import { archivedPrivateKeys, privateKey, privateSignKey } from '../utils/crypto';
+import { archivedPrivateKeys, kemPublicKey, messageKeyId, privateKey, privateSignKey } from '../utils/crypto';
 import { canonicalSignJwk, checkKeyTrust, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
 import { detectPlatform, getLocalDevice, idbStore, preferredVaults, vaultOfKind } from '../deviceVault';
 import type { DevicePlatform } from '../deviceVault/localDevice';
@@ -92,11 +92,16 @@ export async function freshIdentity(): Promise<{ sealed: SealedIdentity; served:
     return { sealed: sealedFrom(user.value), served: servedFrom(user.value) };
 }
 
-/** Arme la session déverrouillée (comme unlockSecurity*). */
+/**
+ * Arme la session déverrouillée (comme unlockSecurity*). v4 : CryptoKey RSA / ECDSA ; v5 : identité
+ * dans le Worker de clé, la page ne garde que la clé publique ML-KEM et le `mkid` de la clé de messages.
+ */
 export function applyIdentityKeys(keys: IdentityKeys) {
     archivedPrivateKeys.value = keys.archivedKeys;
     privateSignKey.value = keys.privateSignKey;
     privateKey.value = keys.privateKey;
+    messageKeyId.value = keys.messageKeyId;
+    kemPublicKey.value = keys.kemPublicKey;
 }
 
 export const PLATFORM_LABELS: Record<DevicePlatform, string> = {

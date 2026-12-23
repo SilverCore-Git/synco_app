@@ -1,16 +1,23 @@
 import {
-    E2eeV4Error, answerLinkRequest, completeLink, createDeviceEnvelope, createLinkRequest, createRecoveryEnvelope,
+    E2eeV4Error, answerLinkRequest, answerLinkRequestPq, completeLink, completeLinkPq, createDeviceEnvelope, createLinkRequest,
+    createLinkRequestPq, createRecoveryEnvelope, isPqDeviceKey, LINK_SECRET_BYTES, LINK_SECRET_BYTES_PQ,
     followIdentityChain, formatLinkSecret, formatRecoveryKey, generateAccountKeyBytes, generateRecoveryKeyBytes, importAccountKey,
     openIdentityArchiveEntries, openIdentityKey, openRecoveryEnvelope, parseLinkSecret, parseRecoveryKey, sealIdentityArchive,
     sealIdentityKey, signActionProof, signDeviceCertificate, signIdentityTransition, verifyDeviceCertificate,
-    archivedKeyBytes, archivedRsaKeys, type ArchivedKey, type IdentityTransition, type LinkRequest, type ProofAction,
+    archivedKeyBytes, archivedRsaKeys, type ArchivedKey, type IdentityTransition, type ProofAction,
 } from '../utils/e2eeV4';
 import {
-    enrollThisDevice, forgetThisDevice, getLocalDevice, setLocalIdentity, unlockAccountKey,
-    type DevicePayload, type DevicePlatform, type IdentityPin, type LocalDeviceRecord,
+    enrollThisDevice, forgetThisDevice, getLocalDevice, setLocalIdentity, setLocalMessageKey, unlockAccountKey,
+    type DevicePayload, type DevicePlatform, type IdentityPin, type LocalDeviceRecord, type LocalMessageKey,
 } from '../deviceVault/localDevice';
 import { VaultError, type DeviceVault, type KeyValueStore, type VaultContext, type VaultKind } from '../deviceVault/types';
 import { recordVaultUsage } from '../deviceVault/usage';
+import { canonicalIdentityEncryptionKey, canonicalIdentitySignKey, type Generation } from '../utils/identitySig';
+import { workerIdentitySigner, type IdentitySigner } from '../utils/identitySigner';
+import * as kemKey from '../utils/kemKey';
+import type { SealedSeed } from '../utils/kemKeyCore';
+import { messageKeyId as computeMessageKeyId, mkc1Bytes } from '../utils/msgV5';
+import { canonicalPqSignKey } from '../utils/pqSig';
 
 /**
  * Orchestration de l'E2EE v4 côté application (doc/securite/13-e2ee-v4-multi-appareil.md, P4) :
@@ -26,6 +33,12 @@ import { recordVaultUsage } from '../deviceVault/usage';
  * - L'identité ouverte est comparée à l'identité épinglée localement (et à celle que sert le
  *   serveur) ; les certificats d'appareil sont vérifiés contre la clé de signature épinglée.
  * - Rien de secret ne part vers l'API : ni PIN, ni AK, ni DK, ni RK, ni secret de liaison.
+ *
+ * E2EE v5 (P2, D33-D36) : une identité ML-KEM-1024 + ML-DSA-87 vit dans le Worker de clé (kemKey.ts) ;
+ * la page ne voit ni ses graines ni celle de la clé de messages ML-DSA-44 de l'appareil. La génération
+ * du compte se lit sur la clé de signature servie (ou épinglée) ; l'identité ouverte est ensuite
+ * vérifiée exactement comme en v4 (clés publiques recalculées dans le Worker). Les comptes v4 gardent
+ * leurs chemins ; un compte neuf (création, réinitialisation) naît v5 quand le serveur l'annonce.
  */
 
 // ---------------------------------------------------------------------------
@@ -117,9 +130,23 @@ export interface V4Api {
     deleteRecovery(proof: string): Promise<void>;
     createLink(body: { id: string; publicKey: string; name: string; platform: DevicePlatform }): Promise<{ expiresAt: string }>;
     pendingLinks(): Promise<PendingLink[]>;
-    answerLink(id: string, body: { responderPublicKey: string; envelope: string; proof: string }): Promise<void>;
+    /** `responderPublicKey` : liaison v4 (ECDH) seulement ; absent en v5 (D34). */
+    answerLink(id: string, body: { responderPublicKey?: string; envelope: string; proof: string }): Promise<void>;
     getLink(id: string): Promise<{ answered: boolean; responderPublicKey: string | null; envelope: string | null } | null>;
     cancelLink(id: string): Promise<void>;
+    /** GET /api/e2ee/v5/status : les comptes neufs naissent-ils v5 (D36) ? */
+    v5Status(): Promise<{ enabled: boolean }>;
+    /** POST /api/e2ee/v5/message-keys : certificat `mkc1` de la clé de messages d'un appareil (D33). */
+    publishMessageKey(body: { deviceId: string; publicKey: string; issuedAt: number; certificate: string }): Promise<void>;
+}
+
+/** La v5 est-elle ouverte ? Faute de réponse : non (le serveur refusera alors une identité RSA neuve, 409). */
+async function v5Open(api: V4Api): Promise<boolean> {
+    try {
+        return (await api.v5Status()).enabled === true;
+    } catch {
+        return false;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -225,22 +252,150 @@ async function derivePublic(id: IdentityBytes): Promise<IdentityPin> {
 }
 
 export interface IdentityKeys {
-    /** RSA-OAEP, non extractable, `decrypt` seulement (comme unlockSecurity*). */
-    privateKey: CryptoKey;
-    /** ECDSA, non extractable, `sign` seulement. */
-    privateSignKey: CryptoKey;
+    generation: Generation;
+    /** v4 : RSA-OAEP, non extractable, `decrypt` seulement (comme unlockSecurity*). `null` en v5. */
+    privateKey: CryptoKey | null;
+    /** v4 : ECDSA, non extractable, `sign` seulement. `null` en v5 (signature dans le Worker). */
+    privateSignKey: CryptoKey | null;
     /** Anciennes clés privées RSA (rotations d'identité passées) : lecture de l'historique. */
     archivedKeys: CryptoKey[];
+    /** v5 : clé publique ML-KEM-1024 canonique de l'identité chargée dans le Worker (§4.4). */
+    kemPublicKey: string | null;
+    /** v5 : `mkid` de la clé de messages de cet appareil, chargée dans le Worker et publiée (D33). */
+    messageKeyId: string | null;
 }
+
+const importArchivedRsa = (list: Uint8Array[]) =>
+    Promise.all(list.map(k => crypto.subtle.importKey('pkcs8', k as BufferSource, RSA_PARAMS, false, ['decrypt'])));
 
 async function importIdentity(id: IdentityBytes, archive: ArchivedKey[] = []): Promise<IdentityKeys> {
     // Seules les clés RSA servent ici ; les graines ML-KEM archivées (v5) sont conservées pour la rotation.
-    const archived = archivedRsaKeys(archive);
     return {
+        generation: 'v4',
         privateKey: await crypto.subtle.importKey('pkcs8', id.rsaPkcs8 as BufferSource, RSA_PARAMS, false, ['decrypt']),
         privateSignKey: await crypto.subtle.importKey('pkcs8', id.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']),
-        archivedKeys: await Promise.all(archived.map(k => crypto.subtle.importKey('pkcs8', k as BufferSource, RSA_PARAMS, false, ['decrypt']))),
+        archivedKeys: await importArchivedRsa(archivedRsaKeys(archive)),
+        kemPublicKey: null,
+        messageKeyId: null,
     };
+}
+
+/** Clés d'une identité v5 chargée dans le Worker ; les PKCS#8 RSA archivés sont effacés après import. */
+async function pqIdentityKeys(kemPublicKey: string, archivedRsa: Uint8Array[] = [], messageKeyId: string | null = null): Promise<IdentityKeys> {
+    try {
+        return { generation: 'v5', privateKey: null, privateSignKey: null, archivedKeys: await importArchivedRsa(archivedRsa), kemPublicKey, messageKeyId };
+    } finally {
+        archivedRsa.forEach(k => k.fill(0));
+    }
+}
+
+// --- Formes canoniques, communes aux deux générations ----------------------
+
+function canonEnc(k: string | object): string {
+    const c = canonicalIdentityEncryptionKey(k);
+    if (!c) throw new E2eeV4Error('Invalid identity public key');
+    return c.canonical;
+}
+
+function canonSign(k: string | object): string {
+    const c = canonicalIdentitySignKey(k);
+    if (!c) throw new E2eeV4Error('Invalid identity sign key');
+    return c.canonical;
+}
+
+/** Génération d'une identité d'après sa clé de signature ; absente ou illisible : v4 (chemin historique). */
+function generationOf(publicSignKey?: string | null): Generation {
+    if (!publicSignKey) return 'v4';
+    try {
+        return canonicalIdentitySignKey(publicSignKey)?.generation ?? 'v4';
+    } catch {
+        return 'v4';
+    }
+}
+
+const samePin = (a: IdentityPin, b: IdentityPin): boolean => {
+    try {
+        return canonEnc(a.publicKey) === canonEnc(b.publicKey) && canonSign(a.publicSignKey) === canonSign(b.publicSignKey);
+    } catch {
+        return false;
+    }
+};
+
+// --- Identité v5 dans le Worker de clé -------------------------------------
+
+const sealedSeeds = (s: SealedIdentity): { kem: SealedSeed; signPq: SealedSeed } => ({
+    kem: { ciphertext: s.encryptedPrivateKey, iv: s.keyIv },
+    signPq: { ciphertext: s.encryptedSignPrivateKey, iv: s.signKeyIv },
+});
+
+/**
+ * v5 : ouvre l'identité scellée (et l'archive, s'il y en a une) dans le Worker. Rend les clés
+ * publiques recalculées depuis les graines (à comparer, jamais à croire), les PKCS#8 RSA archivés
+ * (à effacer par l'appelant) et l'AK importée, pour la clé de messages.
+ */
+async function openIdentityPq(dev: DeviceContext, akBytes: Uint8Array, sealed: SealedIdentity): Promise<{ derived: IdentityPin; archivedRsa: Uint8Array[]; ak: CryptoKey }> {
+    const ak = await importAccountKey(akBytes);
+    const archive = await dev.api.getIdentityArchive();
+    const r = await kemKey.unlock(ak, dev.userId, { ...sealedSeeds(sealed), ...(archive ? { archive } : {}) });
+    try {
+        if (!r.kemPublicKey || !r.signPublicKey) throw new E2eeV4Error('Identity cannot be opened');
+        return { derived: { publicKey: canonEnc(r.kemPublicKey), publicSignKey: canonSign(r.signPublicKey) }, archivedRsa: r.archivedRsa ?? [], ak };
+    } catch (e) {
+        r.archivedRsa?.forEach(k => k.fill(0));
+        throw e;
+    }
+}
+
+/** Certificat `mkc1` (D26) signé par l'identité chargée dans le Worker, à la date du jour. */
+async function certifyMessageKey(userId: string, deviceId: string, mkid: string, publicKey: string): Promise<{ issuedAt: number; certificate: string }> {
+    const issuedAt = Date.now();
+    return { issuedAt, certificate: await workerIdentitySigner.sign(mkc1Bytes({ userId, deviceId, mkid, publicKey, issuedAt }), 'msgKeyCert') };
+}
+
+/** Nouvelle clé de messages de l'appareil (D33) : graine tirée et scellée sous l'AK dans le Worker. */
+async function newMessageKey(ak: CryptoKey, userId: string, deviceId: string): Promise<LocalMessageKey> {
+    const g = await kemKey.generate(ak, userId, 'msg-pq', deviceId);
+    const publicKey = canonicalPqSignKey(g.publicKey);
+    const mkid = await computeMessageKeyId(publicKey);
+    return { mkid, sealed: { ciphertext: g.ciphertext, iv: g.iv }, publicKey, ...(await certifyMessageKey(userId, deviceId, mkid, publicKey)), published: false };
+}
+
+/**
+ * Publie le certificat de la clé de messages (signé à nouveau : la date d'émission doit être récente)
+ * et le note publié dans l'enregistrement local. Faux en cas d'échec : nouvel essai au déverrouillage.
+ */
+async function publishMessageKey(dev: DeviceContext, deviceId: string, mk: LocalMessageKey): Promise<boolean> {
+    const fresh: LocalMessageKey = { ...mk, ...(await certifyMessageKey(dev.userId, deviceId, mk.mkid, mk.publicKey)) };
+    try {
+        await dev.api.publishMessageKey({ deviceId, publicKey: fresh.publicKey, issuedAt: fresh.issuedAt, certificate: fresh.certificate });
+    } catch (e) {
+        // 409 sans motif : ce mkid est déjà publié (réponse précédente perdue).
+        if (!(e instanceof V4ApiError && e.status === 409 && !e.body?.reason)) {
+            console.warn('[E2EE v5] publication de la clé de messages :', e);
+            return false;
+        }
+    }
+    await setLocalMessageKey(dev.store, dev.userId, { ...fresh, published: true });
+    return true;
+}
+
+/**
+ * Déverrouillage v5 : charge la clé de messages de cet appareil dans le Worker. Graine absente ou
+ * illisible (AK changée depuis un autre appareil) : une nouvelle est tirée puis publiée (D33).
+ * Rend le `mkid` utilisable, ou `null` si la clé n'a pas pu être publiée (envoi impossible pour l'instant).
+ */
+async function ensureMessageKey(dev: DeviceContext, ak: CryptoKey, record: LocalDeviceRecord): Promise<string | null> {
+    let mk = record.messageKey;
+    if (mk) {
+        const r = await kemKey.unlock(ak, dev.userId, { msgPq: { sealed: mk.sealed, deviceId: record.deviceId } }).catch(() => null);
+        if (!r?.msgPublicKey || canonicalPqSignKey(r.msgPublicKey) !== mk.publicKey) mk = undefined;
+    }
+    if (!mk) {
+        mk = await newMessageKey(ak, dev.userId, record.deviceId);
+        await setLocalMessageKey(dev.store, dev.userId, mk);
+    }
+    if (mk.published) return mk.mkid;
+    return (await publishMessageKey(dev, record.deviceId, mk)) ? mk.mkid : null;
 }
 
 const wipeAll = (list: ArchivedKey[]) => list.forEach(k => archivedKeyBytes(k).fill(0));
@@ -289,11 +444,21 @@ export interface ServedIdentity {
 
 function assertServed(derived: IdentityPin, served: ServedIdentity) {
     try {
-        if (!served.publicKey || canonicalRsa(served.publicKey) !== derived.publicKey) throw 0;
-        if (!served.publicSignKey || canonicalEc(served.publicSignKey) !== derived.publicSignKey) throw 0;
+        if (!served.publicKey || canonEnc(served.publicKey) !== derived.publicKey) throw 0;
+        if (!served.publicSignKey || canonSign(served.publicSignKey) !== derived.publicSignKey) throw 0;
     } catch {
         throw new IdentityMismatchError('served');
     }
+}
+
+/**
+ * Identité ouverte contre l'identité épinglée sur cet appareil : égale, ou atteinte par une chaîne de
+ * transitions signées. Enregistrement antérieur à P4 : keyTrust sert de référence (et refuse un changement).
+ */
+async function checkOwnIdentity(dev: DeviceContext, record: LocalDeviceRecord, derived: IdentityPin): Promise<void> {
+    const pinned = record.identity;
+    if (!pinned) return dev.trust.pin(derived);
+    if (!samePin(pinned, derived)) await acceptRotatedIdentity(dev, pinned, derived);
 }
 
 // ---------------------------------------------------------------------------
@@ -314,7 +479,17 @@ export interface OwnIdentityTrust {
 async function referenceSignKey(record: LocalDeviceRecord | undefined, trust: OwnIdentityTrust): Promise<string> {
     const pinned = record?.identity?.publicSignKey ?? await trust.pinnedSignKey();
     if (!pinned) throw new IdentityMismatchError('pinned');
-    return canonicalEc(pinned);
+    try {
+        return canonSign(pinned);
+    } catch {
+        throw new IdentityMismatchError('pinned');
+    }
+}
+
+/** Génération du compte d'après l'identité épinglée sur cet appareil (jamais d'après le serveur). */
+async function accountGeneration(dev: DeviceContext): Promise<Generation> {
+    const record = await getLocalDevice(dev.store, dev.userId);
+    return generationOf(record?.identity?.publicSignKey ?? await dev.trust.pinnedSignKey());
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +512,12 @@ export interface DeviceContext {
  */
 export async function proveAction(dev: DeviceContext, akBytes: Uint8Array, action: ProofAction, body: Record<string, unknown>): Promise<string> {
     const sealed = await dev.fetchSealed();
+    if (await accountGeneration(dev) === 'v5') {
+        // Graine ML-DSA-87 rouverte dans le Worker depuis l'identité scellée actuelle (même graine : sans effet).
+        const r = await kemKey.unlock(await importAccountKey(akBytes), dev.userId, { signPq: sealedSeeds(sealed).signPq });
+        if (!r.signPublicKey) throw new E2eeV4Error('Identity cannot be opened');
+        return signActionProof(workerIdentitySigner, dev.userId, action, sealed.encryptedPrivateKey, body);
+    }
     const signPkcs8 = new Uint8Array(await openIdentityKey(await importAccountKey(akBytes), 'sign', dev.userId, { ciphertext: sealed.encryptedSignPrivateKey, iv: sealed.signKeyIv }));
     try {
         const key = await crypto.subtle.importKey('pkcs8', signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
@@ -387,6 +568,8 @@ export interface UnlockResult extends IdentityKeys {
  * l'identité épinglée localement puis contre celle que sert le serveur.
  */
 export async function unlockV4(dev: DeviceContext, sealed: SealedIdentity, served: ServedIdentity, ctx?: VaultContext): Promise<UnlockResult> {
+    // La génération servie ne choisit que la façon d'ouvrir : l'identité ouverte est comparée ensuite.
+    if (generationOf(served.publicSignKey) === 'v5') return unlockPq(dev, sealed, served, ctx);
     let id: IdentityBytes | undefined;
     let archived: ArchivedKey[] = [];
     try {
@@ -396,20 +579,40 @@ export async function unlockV4(dev: DeviceContext, sealed: SealedIdentity, serve
             return rec;
         });
         const derived = await derivePublic(id!);
-        const pinned = record.identity;
-        if (pinned) {
-            if (canonicalRsa(pinned.publicKey) !== derived.publicKey || canonicalEc(pinned.publicSignKey) !== derived.publicSignKey) {
-                await acceptRotatedIdentity(dev, pinned, derived);
-            }
-        } else {
-            // Enregistrement antérieur à P4 : keyTrust sert de référence (et refuse un changement).
-            await dev.trust.pin(derived);
-        }
+        await checkOwnIdentity(dev, record, derived);
         assertServed(derived, served);
         return { ...(await importIdentity(id!, archived)), deviceId: record.deviceId };
     } finally {
         wipeIdentity(id);
         wipeAll(archived);
+    }
+}
+
+/**
+ * Déverrouillage v5 : graines ouvertes dans le Worker, clés publiques recalculées comparées à
+ * l'identité épinglée puis à celle servie (avant toute signature), puis clé de messages (D33).
+ * Tout échec vide le Worker.
+ */
+async function unlockPq(dev: DeviceContext, sealed: SealedIdentity, served: ServedIdentity, ctx?: VaultContext): Promise<UnlockResult> {
+    let archivedRsa: Uint8Array[] = [];
+    try {
+        const out = await withAccountKey(dev, ctx, async (akBytes, record) => {
+            const opened = await openIdentityPq(dev, akBytes, sealed);
+            archivedRsa = opened.archivedRsa;
+            await checkOwnIdentity(dev, record, opened.derived);
+            assertServed(opened.derived, served);
+            const mkid = await ensureMessageKey(dev, opened.ak, record).catch((e) => {
+                console.warn('[E2EE v5] clé de messages indisponible :', e);
+                return null;
+            });
+            return { kemPublicKey: opened.derived.publicKey, deviceId: record.deviceId, mkid };
+        });
+        return { ...(await pqIdentityKeys(out.kemPublicKey, archivedRsa, out.mkid)), deviceId: out.deviceId };
+    } catch (e) {
+        await kemKey.wipe();
+        throw e;
+    } finally {
+        archivedRsa.forEach(k => k.fill(0));
     }
 }
 
@@ -442,13 +645,17 @@ async function enroll(
     userId: string,
     store: KeyValueStore,
     akBytes: Uint8Array,
-    signPkcs8: Uint8Array,
+    signer: Uint8Array | IdentitySigner,
     identity: IdentityPin,
     opts: EnrollOptions,
+    messageKey?: (deviceId: string) => Promise<LocalMessageKey>,
 ) {
-    const identitySignKey = await crypto.subtle.importKey('pkcs8', signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
+    // v4 : PKCS#8 ECDSA importé le temps de certifier ; v5 : signataire ML-DSA-87 du Worker (appareil ML-KEM).
+    const identitySignKey = signer instanceof Uint8Array
+        ? await crypto.subtle.importKey('pkcs8', signer as BufferSource, EC_SIGN, false, ['sign'])
+        : signer;
     const vaults = opts.ctx?.pin ? opts.vaults.filter(v => v.capabilities.needsPin) : opts.vaults;
-    return enrollThisDevice({ userId, name: opts.name, platform: opts.platform, akBytes, identitySignKey, vaults, store, ctx: opts.ctx, identity });
+    return enrollThisDevice({ userId, name: opts.name, platform: opts.platform, akBytes, identitySignKey, vaults, store, ctx: opts.ctx, identity, ...(messageKey ? { messageKey } : {}) });
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +691,9 @@ export async function prepareV4Account(
 ): Promise<PreparedAccount> {
     const migration = opts.mode === 'migrate' ? opts.migration : undefined;
     if (opts.mode === 'migrate' && !migration) throw new E2eeV4Error('Migration source required');
+    // D36 : création et réinitialisation produisent une identité v5 dès que le serveur l'annonce.
+    // La migration v3 → v4 garde les mêmes clés (RSA / ECDSA).
+    if (opts.mode !== 'migrate' && await v5Open(dev.api)) return preparePqAccount(dev, { ...opts, mode: opts.mode });
     // Migration : les MÊMES clés privées (rien ne change pour les messages, fichiers et DM existants).
     const id: IdentityBytes & IdentityPin = migration
         ? { rsaPkcs8: migration.rsaPkcs8, signPkcs8: migration.signPkcs8, ...(await derivePublic(migration)) }
@@ -529,6 +739,55 @@ export async function prepareV4Account(
     }
 }
 
+/**
+ * Compte v5 (P2) : graines ML-KEM-1024 et ML-DSA-87 tirées et scellées sous l'AK dans le Worker,
+ * appareil ML-KEM certifié par l'identité, clé de messages ML-DSA-44 de l'appareil (publiée à
+ * l'envoi du compte, sinon au prochain déverrouillage).
+ */
+async function preparePqAccount(dev: DeviceContext, opts: EnrollOptions & { mode: 'create' | 'reset' }): Promise<PreparedAccount> {
+    const akBytes = generateAccountKeyBytes();
+    const rk = generateRecoveryKeyBytes();
+    try {
+        // Nouvelle identité voulue : rien d'une session précédente ne doit rester dans le Worker (ni y être archivé).
+        await kemKey.wipe();
+        const ak = await importAccountKey(akBytes);
+        const kem = await kemKey.generate(ak, dev.userId, 'kem');
+        const sig = await kemKey.generate(ak, dev.userId, 'sign-pq');
+        const pin: IdentityPin = { publicKey: canonEnc(kem.publicKey), publicSignKey: canonSign(sig.publicKey) };
+        const sealed: SealedIdentity = { encryptedPrivateKey: kem.ciphertext, keyIv: kem.iv, encryptedSignPrivateKey: sig.ciphertext, signKeyIv: sig.iv };
+        const { payload, record } = await enroll(dev.userId, dev.store, akBytes, workerIdentitySigner, pin, opts, (deviceId) => newMessageKey(ak, dev.userId, deviceId));
+        const recoveryEnvelope = await createRecoveryEnvelope(rk, akBytes, dev.userId);
+        const recoveryKeyText = await formatRecoveryKey(rk);
+        const keys = await pqIdentityKeys(pin.publicKey);
+
+        const discard = async () => {
+            await forgetThisDevice(dev.userId, dev.store, dev.vaultFor);
+            await kemKey.wipe();
+        };
+        return {
+            recoveryKeyText, keys, identity: pin, discard,
+            async commit(withRecovery: boolean) {
+                const body = { device: payload, identity: { ...sealed, ...pin }, ...(withRecovery ? { recoveryEnvelope } : {}) };
+                try {
+                    if (opts.mode === 'reset') await dev.api.reset(body);
+                    else await dev.api.init(body);
+                } catch (e) {
+                    await discard();
+                    throw e;
+                }
+                await dev.trust.pin(pin, { replace: opts.mode === 'reset' });
+                if (record.messageKey && await publishMessageKey(dev, record.deviceId, record.messageKey)) keys.messageKeyId = record.messageKey.mkid;
+            },
+        };
+    } catch (e) {
+        await kemKey.wipe();
+        throw e;
+    } finally {
+        akBytes.fill(0);
+        rk.fill(0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Nouvel appareil : ouverture d'AK (liaison ou récupération), puis inscription
 // ---------------------------------------------------------------------------
@@ -545,6 +804,7 @@ export async function enrollWithAccountKey(
     opts: EnrollOptions,
     linkRequestId?: string,
 ): Promise<IdentityKeys> {
+    if (generationOf(served.publicSignKey) === 'v5') return enrollPq(dev, akBytes, sealed, served, opts, linkRequestId);
     const id = await openIdentity(akBytes, dev.userId, sealed);
     let archived: ArchivedKey[] = [];
     try {
@@ -564,6 +824,39 @@ export async function enrollWithAccountKey(
     } finally {
         wipeIdentity(id);
         wipeAll(archived);
+    }
+}
+
+/** enrollWithAccountKey pour une identité v5 : ouverte dans le Worker, appareil ML-KEM, clé de messages. */
+async function enrollPq(
+    dev: DeviceContext,
+    akBytes: Uint8Array,
+    sealed: SealedIdentity,
+    served: ServedIdentity,
+    opts: EnrollOptions,
+    linkRequestId?: string,
+): Promise<IdentityKeys> {
+    let archivedRsa: Uint8Array[] = [];
+    try {
+        const opened = await openIdentityPq(dev, akBytes, sealed);
+        archivedRsa = opened.archivedRsa;
+        assertServed(opened.derived, served);
+        await pinOwnIdentity(dev, opened.derived);
+        const { payload, record } = await enroll(dev.userId, dev.store, akBytes, workerIdentitySigner, opened.derived, opts,
+            (deviceId) => newMessageKey(opened.ak, dev.userId, deviceId));
+        try {
+            await dev.api.addDevice({ device: payload, ...(linkRequestId ? { linkRequestId } : {}) });
+        } catch (e) {
+            await forgetThisDevice(dev.userId, dev.store, dev.vaultFor);
+            throw e;
+        }
+        const mkid = record.messageKey && await publishMessageKey(dev, record.deviceId, record.messageKey) ? record.messageKey.mkid : null;
+        return await pqIdentityKeys(opened.derived.publicKey, archivedRsa, mkid);
+    } catch (e) {
+        await kemKey.wipe();
+        throw e;
+    } finally {
+        archivedRsa.forEach(k => k.fill(0));
     }
 }
 
@@ -590,21 +883,27 @@ export async function recoverWithKey(
 
 // --- Liaison : côté nouvel appareil ---------------------------------------
 
-const QR_PREFIX = 'synco-link:1:';
+/** Préfixe du QR code selon la taille du secret : 128 bits (liaison v4, ECDH), 256 bits (v5, D34). */
+const QR_PREFIXES = { 'synco-link:1:': LINK_SECRET_BYTES, 'synco-link:2:': LINK_SECRET_BYTES_PQ } as const;
 
 /** Contenu du QR code : identifiant de la demande + secret de liaison (jamais envoyé à l'API). */
 export async function linkQrPayload(requestId: string, linkSecret: Uint8Array): Promise<string> {
-    return `${QR_PREFIX}${requestId}:${(await formatLinkSecret(linkSecret)).replace(/-/g, '')}`;
+    const prefix = linkSecret.length === LINK_SECRET_BYTES_PQ ? 'synco-link:2:' : 'synco-link:1:';
+    return `${prefix}${requestId}:${(await formatLinkSecret(linkSecret)).replace(/-/g, '')}`;
 }
 
-/** Lit un QR code de liaison. `null` si ce n'en est pas un. */
+/** Lit un QR code de liaison (v4 ou v5). `null` si ce n'en est pas un. */
 export async function parseLinkQr(text: string): Promise<{ requestId: string; linkSecret: Uint8Array } | null> {
     const t = text.trim();
-    if (!t.startsWith(QR_PREFIX)) return null;
-    const [requestId, secret, extra] = t.slice(QR_PREFIX.length).split(':');
+    const entry = Object.entries(QR_PREFIXES).find(([p]) => t.startsWith(p));
+    if (!entry) return null;
+    const [prefix, bytes] = entry;
+    const [requestId, secret, extra] = t.slice(prefix.length).split(':');
     if (!requestId || !secret || extra !== undefined || !/^[0-9a-f-]{36}$/i.test(requestId)) return null;
     try {
-        return { requestId, linkSecret: await parseLinkSecret(secret) };
+        const linkSecret = await parseLinkSecret(secret);
+        if (linkSecret.length !== bytes) { linkSecret.fill(0); return null; }
+        return { requestId, linkSecret };
     } catch {
         return null;
     }
@@ -613,7 +912,7 @@ export async function parseLinkQr(text: string): Promise<{ requestId: string; li
 export interface StartedLink {
     requestId: string;
     qrPayload: string;
-    /** Le même secret, à recopier à la main (28 caractères). */
+    /** Le même secret, à recopier à la main (28 caractères en v4, 56 en v5). */
     codeText: string;
     expiresAt: string;
     /** Attend la réponse de l'appareil connecté ; renvoie le code à comparer et la suite. */
@@ -630,14 +929,28 @@ export interface OpenedLink {
     dispose(): Promise<void>;
 }
 
-export async function startLink(dev: DeviceContext, name: string, platform: DevicePlatform): Promise<StartedLink> {
-    const request: LinkRequest = await createLinkRequest();
-    const { expiresAt } = await dev.api.createLink({ id: request.requestId, publicKey: JSON.stringify(request.publicKey), name, platform });
+/**
+ * Demande de liaison depuis le nouvel appareil. `served` : identité servie du compte, dont la génération
+ * choisit la liaison (v4 : ECDH et secret de 128 bits ; v5 : paire ML-KEM éphémère et secret de 256
+ * bits, D34). Le serveur refuse une demande d'une autre génération que le compte.
+ */
+export async function startLink(dev: DeviceContext, name: string, platform: DevicePlatform, served?: ServedIdentity): Promise<StartedLink> {
+    const pq = generationOf(served?.publicSignKey) === 'v5' ? createLinkRequestPq() : null;
+    const ec = pq ? null : await createLinkRequest();
+    const request = (pq ?? ec)!;
+    const wipe = () => { request.linkSecret.fill(0); pq?.seed.fill(0); };
+    let expiresAt: string;
+    try {
+        ({ expiresAt } = await dev.api.createLink({ id: request.requestId, publicKey: JSON.stringify(request.publicKey), name, platform }));
+    } catch (e) {
+        wipe();
+        throw e;
+    }
     const qrPayload = await linkQrPayload(request.requestId, request.linkSecret);
     const codeText = await formatLinkSecret(request.linkSecret);
 
     const cancel = async () => {
-        request.linkSecret.fill(0);
+        wipe();
         await dev.api.cancelLink(request.requestId).catch(() => {});
     };
 
@@ -646,9 +959,13 @@ export async function startLink(dev: DeviceContext, name: string, platform: Devi
         async poll() {
             const state = await dev.api.getLink(request.requestId);
             if (!state) throw new V4ApiError(404, 'La demande de liaison a expiré.');
-            if (!state.answered || !state.envelope || !state.responderPublicKey) return null;
-            const { akBytes, sas } = await completeLink(request, { responderPublicKey: JSON.parse(state.responderPublicKey), envelope: state.envelope }, dev.userId);
-            request.linkSecret.fill(0);
+            if (!state.answered || !state.envelope) return null;
+            let opened: { akBytes: Uint8Array; sas: string };
+            if (pq) opened = await completeLinkPq(pq, state.envelope, dev.userId);
+            else if (!state.responderPublicKey) return null;
+            else opened = await completeLink(ec!, { responderPublicKey: JSON.parse(state.responderPublicKey), envelope: state.envelope }, dev.userId);
+            const { akBytes, sas } = opened;
+            wipe();
             let done = false;
             return {
                 sas,
@@ -691,12 +1008,22 @@ export async function answerLink(
 ): Promise<{ sas: string }> {
     try {
         return await withAccountKey(dev, ctx, async (akBytes) => {
-            const answer = await answerLinkRequest(JSON.parse(pending.publicKey), akBytes, dev.userId, pending.id, linkSecret);
-            const body = { responderPublicKey: JSON.stringify(answer.responderPublicKey), envelope: answer.envelope };
+            let body: { responderPublicKey?: string; envelope: string };
+            let sas: string;
+            if (isPqDeviceKey(pending.publicKey)) {
+                // v5 (D34) : scellé pq1 vers la clé éphémère ML-KEM, sans clé du répondant.
+                const answer = await answerLinkRequestPq(pending.publicKey, akBytes, dev.userId, pending.id, linkSecret);
+                body = { envelope: answer.envelope };
+                sas = answer.sas;
+            } else {
+                const answer = await answerLinkRequest(JSON.parse(pending.publicKey), akBytes, dev.userId, pending.id, linkSecret);
+                body = { responderPublicKey: JSON.stringify(answer.responderPublicKey), envelope: answer.envelope };
+                sas = answer.sas;
+            }
             // La preuve couvre aussi l'identifiant de la demande.
             const proof = await proveAction(dev, akBytes, 'link-answer', { ...body, requestId: pending.id });
             await dev.api.answerLink(pending.id, { ...body, proof });
-            return { sas: answer.sas };
+            return { sas };
         });
     } finally {
         linkSecret.fill(0);
@@ -771,36 +1098,56 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
     let thisDeviceId = '';
     let signKey = '';
     let anchor = '';
+    // v5 : identité, archive et clé de messages restent dans le Worker ; seuls leurs scellés changent (D35).
+    let pq = false;
+    let pqMessageKey: LocalMessageKey | undefined;
     try {
         // Une seule confirmation (coffre) pour toute l'opération, reprises comprises.
         await withAccountKey(dev, o.ctx, async (akBytes, record) => {
             thisDeviceId = record.deviceId;
             signKey = await referenceSignKey(record, dev.trust);
+            pq = generationOf(signKey) === 'v5';
+            // D32 : la rotation d'identité v5 → v5 arrive en P4.
+            if (pq && o.newIdentity) throw new E2eeV4Error('Identity rotation is not available for v5 accounts yet');
             const sealed = await o.fetchSealed();
             anchor = sealed.encryptedPrivateKey;
-            id = await openIdentity(akBytes, dev.userId, sealed);
             hadArchive = (await dev.api.getIdentityArchive()) !== null;
-            archived = await openArchive(dev, akBytes);
+            if (pq) {
+                const opened = await openIdentityPq(dev, akBytes, sealed);
+                opened.archivedRsa.forEach(k => k.fill(0));
+                oldPin = opened.derived;
+                // Clé de messages rescellée avec le reste si elle s'ouvre ; sinon régénérée au prochain déverrouillage.
+                if (record.messageKey) {
+                    const r = await kemKey.unlock(opened.ak, dev.userId, { msgPq: { sealed: record.messageKey.sealed, deviceId: record.deviceId } }).catch(() => null);
+                    if (r?.msgPublicKey && canonicalPqSignKey(r.msgPublicKey) === record.messageKey.publicKey) pqMessageKey = record.messageKey;
+                }
+            } else {
+                id = await openIdentity(akBytes, dev.userId, sealed);
+                archived = await openArchive(dev, akBytes);
+                oldPin = await derivePublic(id);
+            }
             if (o.pinRecovery) sealPinRecovery = await o.pinRecovery(akBytes);
-            oldPin = await derivePublic(id);
-            if (record.identity && canonicalEc(record.identity.publicSignKey) !== oldPin.publicSignKey) throw new IdentityMismatchError('pinned');
+            if (record.identity && canonSign(record.identity.publicSignKey) !== oldPin.publicSignKey) throw new IdentityMismatchError('pinned');
         });
 
         let transition: RotateIdentityBody['transition'] | undefined;
         let newSignKey: CryptoKey | undefined;
         // Preuves de possession signées par l'identité ACTUELLE (audit V4A1).
-        const currentSigner = await crypto.subtle.importKey('pkcs8', id!.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
+        const currentSigner: CryptoKey | IdentitySigner = pq
+            ? workerIdentitySigner
+            : await crypto.subtle.importKey('pkcs8', id!.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
         if (o.newIdentity) {
             next = await generateIdentity();
             // L'ancienne clé RSA rejoint l'archive : l'historique scellé pour elle reste lisible.
             archived = [...archived, { kind: 'rsa', pkcs8: id!.rsaPkcs8.slice() }];
-            const oldSigner = await crypto.subtle.importKey('pkcs8', id!.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
             const seq = (await dev.api.getTransitions(dev.userId)).length;
-            const t = await signIdentityTransition(oldSigner, dev.userId, seq, oldPin!.publicSignKey, next.publicKey, next.publicSignKey);
+            const t = await signIdentityTransition(currentSigner, dev.userId, seq, oldPin!.publicSignKey, next.publicKey, next.publicSignKey);
             transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature };
             newSignKey = await crypto.subtle.importKey('pkcs8', next.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
         }
-        const target = next ?? id!;
+        const target = next ?? id;
+        // Archive v2 systématique une fois la v5 ouverte (avant : v1, lisible par les clients antérieurs à P1).
+        const archiveV2 = !pq && (hadArchive || o.newIdentity) && await v5Open(dev.api);
 
         for (let attempt = 1; ; attempt++) {
             const checked = await checkDevices(dev, await dev.api.listDevices());
@@ -817,7 +1164,22 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
             const newAk = generateAccountKeyBytes();
             const rk = generateRecoveryKeyBytes();
             try {
-                const identity = await sealIdentity(newAk, dev.userId, target);
+                let identity: SealedIdentity;
+                let identityArchive: string | undefined;
+                let messageKeySealed: SealedSeed | undefined;
+                if (pq) {
+                    const ak = await importAccountKey(newAk);
+                    const kem = await kemKey.reseal(ak, dev.userId, 'kem');
+                    const sig = await kemKey.reseal(ak, dev.userId, 'sign-pq');
+                    identity = { encryptedPrivateKey: kem.ciphertext, keyIv: kem.iv, encryptedSignPrivateKey: sig.ciphertext, signKeyIv: sig.iv };
+                    identityArchive = hadArchive ? await kemKey.sealArchive(ak, dev.userId) : undefined;
+                    messageKeySealed = pqMessageKey ? await kemKey.reseal(ak, dev.userId, 'msg-pq', thisDeviceId) : undefined;
+                } else {
+                    identity = await sealIdentity(newAk, dev.userId, target!);
+                    identityArchive = (hadArchive || o.newIdentity)
+                        ? await sealIdentityArchive(await importAccountKey(newAk), dev.userId, archived, { v2: archiveV2 })
+                        : undefined;
+                }
                 const envelopes = await Promise.all(keep.map(async d => ({
                     deviceId: d.id,
                     envelope: await createDeviceEnvelope(JSON.parse(d.publicKey), newAk, dev.userId, d.id),
@@ -825,7 +1187,6 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
                 const hasRecovery = (await dev.api.getRecovery()) !== null;
                 const recoveryEnvelope = hasRecovery ? await createRecoveryEnvelope(rk, newAk, dev.userId) : undefined;
                 const pinRecoveryEnvelope = sealPinRecovery ? await sealPinRecovery(newAk) : undefined;
-                const identityArchive = (hadArchive || o.newIdentity) ? await sealIdentityArchive(await importAccountKey(newAk), dev.userId, archived) : undefined;
                 const extras = {
                     ...(recoveryEnvelope ? { recoveryEnvelope } : {}),
                     ...(pinRecoveryEnvelope ? { pinRecoveryEnvelope } : {}),
@@ -850,6 +1211,7 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
                 }
                 const removedThisDevice = remove.has(thisDeviceId);
                 if (removedThisDevice) await forgetThisDevice(dev.userId, dev.store, dev.vaultFor);
+                else if (pqMessageKey && messageKeySealed) await setLocalMessageKey(dev.store, dev.userId, { ...pqMessageKey, sealed: messageKeySealed });
                 let keys: IdentityKeys | undefined;
                 if (next) {
                     const pin: IdentityPin = { publicKey: next.publicKey, publicSignKey: next.publicSignKey };
@@ -895,6 +1257,7 @@ export function removeDevices(
  * par l'ancienne clé de signature (les autres membres suivent la chaîne et acceptent les nouvelles
  * clés sans alerte), appareils conservés recertifiés, ancienne clé RSA archivée sous AK. Peut retirer
  * des appareils dans la même opération. Les nouvelles clés sont dans `result.keys`.
+ * Compte v5 : refusée jusqu'à la P4 (D32) ; `removeDevices` (rotation d'AK) reste possible.
  */
 export function rotateIdentity(
     dev: DeviceContext,
