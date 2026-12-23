@@ -7,11 +7,11 @@
  */
 import { ref } from 'vue';
 import { TranscriptionEngine } from '@/services/callTranscript/transcriptionEngine';
-import { SAMPLE_RATE } from '@/services/callTranscript/pipeline';
+import { SAMPLE_RATE, cleanText } from '@/services/callTranscript/pipeline';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
 import { getTranscriptionLang } from '@/assets/utils/voicePrefs';
-import { splitForWhisper } from './voiceChunks';
+import { isSilent, splitForWhisper } from './voiceChunks';
 
 const IDLE_MS = 2 * 60 * 1000;
 
@@ -72,9 +72,33 @@ async function decodeTo16k(blob: Blob): Promise<Float32Array> {
 
 const transcripts = new Map<string, Promise<string>>();
 
+/** Texte partiel d'une transcription en cours, par fichier (un lecteur remonté reprend l'affichage là où il en est). */
+const partials = new Map<string, string>();
+const partialListeners = new Map<string, Set<(text: string) => void>>();
+
+/** Suit le texte partiel d'une transcription en cours ; rend la fonction de désabonnement. */
+export function onVoiceTranscriptPartial(fileId: string, listener: (text: string) => void): () => void {
+    const set = partialListeners.get(fileId) ?? new Set();
+    set.add(listener);
+    partialListeners.set(fileId, set);
+    const current = partials.get(fileId);
+    if (current) listener(current);
+    return () => { set.delete(listener); };
+}
+
+const publishPartial = (fileId: string, text: string) => {
+    partials.set(fileId, text);
+    partialListeners.get(fileId)?.forEach((l) => l(text));
+};
+
 /**
  * Texte d'un vocal. Gardé par fichier pour la durée de l'onglet (un second clic, ou le même vocal affiché deux fois, ne
  * relance rien) ; une erreur n'est pas gardée.
+ *
+ * - le modèle se charge PENDANT le téléchargement et le décodage de l'audio (au premier usage, son téléchargement domine) ;
+ * - les tranches silencieuses sont sautées : le moteur complète chaque tranche à 30 s, et Whisper invente du texte sur le
+ *   silence ; ce qu'il invente malgré tout (« Sous-titres réalisés par… ») est retiré par `cleanText` ;
+ * - le texte s'affiche tranche par tranche (`onVoiceTranscriptPartial`).
  */
 export function transcribeVoiceNote(fileId: string, loadAudio: () => Promise<Blob>): Promise<string> {
     let pending = transcripts.get(fileId);
@@ -82,15 +106,20 @@ export function transcribeVoiceNote(fileId: string, loadAudio: () => Promise<Blo
         pending = (async () => {
             const eng = acquireEngine();
             try {
-                const pcm = await decodeTo16k(await loadAudio());
+                const [pcm] = await Promise.all([loadAudio().then(decodeTo16k), eng.load()]);
                 const lang = getTranscriptionLang();
                 const parts: string[] = [];
                 for (const [a, b] of splitForWhisper(pcm, SAMPLE_RATE)) {
-                    const text = (await eng.transcribe(pcm.subarray(a, b), lang)).trim();
-                    if (text) parts.push(text);
+                    if (isSilent(pcm, a, b)) continue;
+                    const text = cleanText(await eng.transcribe(pcm.subarray(a, b), lang));
+                    if (!text) continue;
+                    parts.push(text);
+                    publishPartial(fileId, parts.join(' '));
                 }
                 return parts.join(' ');
             } finally {
+                partials.delete(fileId);
+                partialListeners.delete(fileId);
                 releaseEngine();
             }
         })();

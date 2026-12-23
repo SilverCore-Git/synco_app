@@ -28,3 +28,14 @@ export function splitForWhisper(pcm: Float32Array, sampleRate: number): Array<[n
     if (pcm.length - start > 0) out.push([start, pcm.length]);
     return out;
 }
+
+/** Sous ce niveau efficace, une tranche ne contient pas de parole : Whisper n'y inventerait que du texte. */
+const SILENCE_RMS = 0.004;
+
+/** Vrai si l'extrait [a, b[ est silencieux (inutile de le donner au moteur). */
+export function isSilent(pcm: Float32Array, a = 0, b = pcm.length): boolean {
+    if (b <= a) return true;
+    let energy = 0;
+    for (let i = a; i < b; i++) energy += pcm[i]! * pcm[i]!;
+    return Math.sqrt(energy / (b - a)) < SILENCE_RMS;
+}

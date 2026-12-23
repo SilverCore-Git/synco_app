@@ -76,7 +76,10 @@
                 <p v-if="transcript !== null" class="px-1 text-sm leading-relaxed text-(--text) whitespace-pre-line wrap-break-word">
                     {{ transcript || 'Aucune parole reconnue.' }}
                 </p>
-                <div v-else class="flex items-center gap-2 px-1 min-h-6">
+                <p v-if="transcribing && partialTranscript" class="px-1 text-sm leading-relaxed text-(--text) whitespace-pre-line wrap-break-word">
+                    {{ partialTranscript }}
+                </p>
+                <div v-if="transcript === null" class="flex items-center gap-2 px-1 min-h-6">
                     <template v-if="transcribing">
                         <span class="w-3 h-3 shrink-0 rounded-full border-2 border-(--primary) border-t-transparent animate-spin" />
                         <span class="text-xs text-(--text2) truncate">
@@ -128,7 +131,7 @@ import { MediaPreviewError } from '@/assets/utils/mediaPreview';
 import { formatVoiceDuration, type VoiceMeta } from '@/services/voice/voiceFormat';
 import { readVoiceMeta, voiceMediaCache } from '@/services/voice/voiceNotes';
 import { claimVoicePlayback, releaseVoicePlayback } from '@/services/voice/voicePlayback';
-import { cachedTranscript, transcribeVoiceNote, voiceModelProgress, voiceTranscriptionAllowed } from '@/services/voice/voiceTranscription';
+import { cachedTranscript, onVoiceTranscriptPartial, transcribeVoiceNote, voiceModelProgress, voiceTranscriptionAllowed } from '@/services/voice/voiceTranscription';
 import { openedOrg } from '@/assets/var';
 import VoiceWaveform from './VoiceWaveform.vue';
 
@@ -269,11 +272,16 @@ const canTranscribe = ref(false);
 const transcript = ref<string | null>(null);
 const transcribing = ref(false);
 const transcriptError = ref('');
+/** Texte déjà reconnu pendant une transcription en cours (tranche par tranche). */
+const partialTranscript = ref('');
+let stopPartial: (() => void) | null = null;
 
 const transcribe = async () => {
     if (transcribing.value) return;
     transcribing.value = true;
     transcriptError.value = '';
+    partialTranscript.value = '';
+    stopPartial = onVoiceTranscriptPartial(props.file.id, (text) => { partialTranscript.value = text; });
     try {
         const text = await transcribeVoiceNote(props.file.id, async () => {
             const blobUrl = await loadAudioBlob();
@@ -285,6 +293,8 @@ const transcribe = async () => {
         console.error('[VoiceMessage] transcription impossible', e);
         transcriptError.value = 'Transcription impossible sur cet appareil.';
     } finally {
+        stopPartial?.();
+        stopPartial = null;
         transcribing.value = false;
     }
 };
@@ -318,6 +328,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     disposed = true;
+    stopPartial?.();
     cancelAnimationFrame(frame);
     if (audioEl.value) releaseVoicePlayback(audioEl.value);
     if (holdsReference) voiceMediaCache.release(props.file.id);

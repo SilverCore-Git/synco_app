@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { splitForWhisper } from "./voiceChunks";
+import { isSilent, splitForWhisper } from "./voiceChunks";
 
 const RATE = 100; // 100 échantillons par seconde : assez pour tester les bornes
 
@@ -23,5 +23,20 @@ describe("splitForWhisper", () => {
         const [first] = splitForWhisper(pcm, RATE);
         expect(first![1]).toBeGreaterThanOrEqual(24 * RATE);
         expect(first![1]).toBeLessThanOrEqual(25 * RATE);
+    });
+});
+
+describe("isSilent", () => {
+    test("silence and near-silence are skipped, speech-level audio is not", () => {
+        expect(isSilent(new Float32Array(1000))).toBe(true);
+        expect(isSilent(new Float32Array(1000).fill(0.001))).toBe(true);
+        expect(isSilent(new Float32Array(1000).fill(0.05))).toBe(false);
+        expect(isSilent(new Float32Array(0))).toBe(true);
+    });
+    test("looks only at the given range", () => {
+        const pcm = new Float32Array(2000);
+        pcm.fill(0.2, 1000);
+        expect(isSilent(pcm, 0, 1000)).toBe(true);
+        expect(isSilent(pcm, 1000, 2000)).toBe(false);
     });
 });
