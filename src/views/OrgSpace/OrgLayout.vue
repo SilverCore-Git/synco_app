@@ -119,10 +119,10 @@ watch(() => route.name, (name) => {
 }, { immediate: true });
 
 watch(() => route.params.spaceId, async (newSpaceId, oldSpaceId) => {
-    if (newSpaceId && newSpaceId !== oldSpaceId && privateKey.value) {
+    if (newSpaceId && newSpaceId !== oldSpaceId && E2EEUnloked.value) {
         const spaceId = newSpaceId as string;
-        // Build the entire workspace search index in the background using E2EE keys
-        await SearchSyncService.restoreWorkspaceIndexes(spaceId, toRaw(privateKey.value));
+        // Build the entire workspace search index in the background using E2EE keys (v5 : clés pq1 ouvertes par le Worker)
+        await SearchSyncService.restoreWorkspaceIndexes(spaceId, privateKey.value ? toRaw(privateKey.value) : null);
     }
 }, { immediate: true });
 

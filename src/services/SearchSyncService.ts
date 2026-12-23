@@ -101,7 +101,7 @@ export class SearchSyncService {
      * Récupère tous les index d'un workspace, déchiffre les clés de salons avec la clé privée de l'utilisateur,
      * puis déchiffre tous les vecteurs pour permettre la recherche globale sur tout l'espace.
      */
-    static async restoreWorkspaceIndexes(spaceId: string, rsaPrivateKey: CryptoKey) {
+    static async restoreWorkspaceIndexes(spaceId: string, rsaPrivateKey: CryptoKey | null) {
         try {
             const res = await sfetch(`/api/search-index/workspace/${spaceId}`);
             if (!res.ok) throw new Error('Failed to fetch workspace indexes');

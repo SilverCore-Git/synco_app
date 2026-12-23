@@ -9,7 +9,7 @@
  */
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, privateKey, E2EEUnloked, unwrapAiSessionKey, wrapAiSessionKeyForMember } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, unwrapAiSessionKey, verifiedOwnPublicKey, wrapAiSessionKeyForMember } from '@/assets/utils/crypto';
 import { pinOrCheckKey } from '@/assets/utils/keyPinning';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import { emptyBoardJson, encodeBoard } from './boardFile';
@@ -113,8 +113,9 @@ const currentUserId = (): string => {
 };
 
 async function loadKey(orgId: string, userId: string): Promise<LoadedKey> {
+    // v4 : clé RSA ; v5 : identité dans le Worker (priv vaut null, le scellé pq1 s'ouvre par le Worker).
+    if (!E2EEUnloked.value) throw new PersonalBoardError('locked');
     const priv = privateKey.value;
-    if (!priv) throw new PersonalBoardError('locked');
     const ctx = whiteboardContext(orgId, userId);
 
     const open = async (wkVersion: number, raw: ArrayBuffer | Uint8Array): Promise<LoadedKey> => {
@@ -145,15 +146,11 @@ async function loadKey(orgId: string, userId: string): Promise<LoadedKey> {
         if (got.status !== 404) fail(got.status, got.body);
 
         // Première fois dans cette org : la clé est tirée ici et scellée pour soi.
-        const pub = user.value?.publicKey;
-        try {
-            await assertOwnPublicKeyMatches(pub, priv);
-        } catch {
-            throw new PersonalBoardError('locked');
-        }
+        const pub = await verifiedOwnPublicKey(user.value?.publicKey);
+        if (!pub) throw new PersonalBoardError('locked');
         const raw = newWhiteboardKeyBytes();
         try {
-            const encryptedKey = await wrapAiSessionKeyForMember(raw.slice().buffer, pub!, { ctx, version: 1 });
+            const encryptedKey = await wrapAiSessionKeyForMember(raw.slice().buffer, pub, { ctx, version: 1 });
             const posted = await request('POST', `${base(orgId)}/key`, { wkVersion: 1, encryptedKey });
             if (posted.status === 201) return await open(1, raw);
             // Un autre appareil vient de la créer : on relit la sienne.
