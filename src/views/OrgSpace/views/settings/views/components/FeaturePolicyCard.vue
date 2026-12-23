@@ -101,6 +101,11 @@ const METAS: Record<PolicyFeature, Meta> = {
         risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. La transcription se fait sur son appareil ; le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est envoyé ni conservé.",
         all: 'Chaque membre peut démarrer une transcription', none: 'Aucune transcription possible',
     },
+    voice_note_transcription: {
+        title: 'Transcription des messages vocaux', short: "Sur l'appareil de la personne qui écoute", showUsage: false,
+        risk: "Sous chaque message vocal reçu, un bouton « Transcrire » met la voix en texte. La transcription se fait sur l'appareil de la personne qui l'a demandée et reste affichée chez elle seule : ni l'audio ni le texte ne sont envoyés.",
+        all: 'Chaque membre peut transcrire les vocaux reçus', none: 'Aucun bouton « Transcrire »',
+    },
 };
 
 /** `note` : remplace la ligne grise (ex. « Sans effet tant qu'aucun runtime n'est appairé »), texte seulement. */

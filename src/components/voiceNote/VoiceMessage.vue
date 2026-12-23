@@ -71,7 +71,32 @@
                 <button type="button" class="ml-auto text-(--text2) hover:text-(--primary) hover:underline" @click="retry">Réessayer</button>
             </p>
 
-            <slot :meta="meta" :load-audio="loadAudioBlob" />
+            <!-- Transcription locale, à la demande (politique voice_note_transcription) -->
+            <template v-if="canTranscribe">
+                <p v-if="transcript !== null" class="px-1 text-sm leading-relaxed text-(--text) whitespace-pre-line wrap-break-word">
+                    {{ transcript || 'Aucune parole reconnue.' }}
+                </p>
+                <div v-else class="flex items-center gap-2 px-1 min-h-6">
+                    <template v-if="transcribing">
+                        <span class="w-3 h-3 shrink-0 rounded-full border-2 border-(--primary) border-t-transparent animate-spin" />
+                        <span class="text-xs text-(--text2) truncate">
+                            {{ voiceModelProgress !== null ? `Téléchargement du modèle de transcription… ${Math.round(voiceModelProgress)} %` : 'Transcription sur cet appareil…' }}
+                        </span>
+                    </template>
+                    <template v-else>
+                        <button
+                            type="button"
+                            class="flex items-center gap-1.5 text-xs font-medium text-(--text2) hover:text-(--primary) transition-colors"
+                            title="Mettre ce vocal en texte, sur cet appareil : rien n'est envoyé"
+                            @click="transcribe"
+                        >
+                            <i class="bi bi-text-paragraph" />
+                            Transcrire
+                        </button>
+                        <span v-if="transcriptError" class="text-[11px] text-red-400 truncate">{{ transcriptError }}</span>
+                    </template>
+                </div>
+            </template>
 
             <audio
                 ref="audioEl"
@@ -103,6 +128,8 @@ import { MediaPreviewError } from '@/assets/utils/mediaPreview';
 import { formatVoiceDuration, type VoiceMeta } from '@/services/voice/voiceFormat';
 import { readVoiceMeta, voiceMediaCache } from '@/services/voice/voiceNotes';
 import { claimVoicePlayback, releaseVoicePlayback } from '@/services/voice/voicePlayback';
+import { cachedTranscript, transcribeVoiceNote, voiceModelProgress, voiceTranscriptionAllowed } from '@/services/voice/voiceTranscription';
+import { openedOrg } from '@/assets/var';
 import VoiceWaveform from './VoiceWaveform.vue';
 
 const props = defineProps<{ file: StoredFile }>();
@@ -237,6 +264,31 @@ const download = async () => {
 
 const extensionOf = (mime: string) => (mime === 'audio/webm' ? 'webm' : mime === 'audio/mp4' ? 'm4a' : 'ogg');
 
+// --- Transcription ----------------------------------------------------------
+const canTranscribe = ref(false);
+const transcript = ref<string | null>(null);
+const transcribing = ref(false);
+const transcriptError = ref('');
+
+const transcribe = async () => {
+    if (transcribing.value) return;
+    transcribing.value = true;
+    transcriptError.value = '';
+    try {
+        const text = await transcribeVoiceNote(props.file.id, async () => {
+            const blobUrl = await loadAudioBlob();
+            return (await fetch(blobUrl)).blob();
+        });
+        if (!disposed) transcript.value = text;
+    } catch (e) {
+        if (disposed) return;
+        console.error('[VoiceMessage] transcription impossible', e);
+        transcriptError.value = 'Transcription impossible sur cet appareil.';
+    } finally {
+        transcribing.value = false;
+    }
+};
+
 /** Autre lecteur qui demande à jouer celui-ci (enchaînement des vocaux). */
 const playFromStart = () => {
     position.value = 0;
@@ -251,7 +303,11 @@ onMounted(async () => {
         const voice = await readVoiceMeta(props.file.id);
         if (disposed) return;
         meta.value = voice;
-        if (!voice) emit('not-voice');
+        if (!voice) { emit('not-voice'); return; }
+        const [allowed, known] = await Promise.all([voiceTranscriptionAllowed(openedOrg.value?.id), cachedTranscript(props.file.id)]);
+        if (disposed) return;
+        canTranscribe.value = allowed;
+        if (known !== undefined) transcript.value = known;
     } catch (e) {
         if (disposed) return;
         console.error('[VoiceMessage] manifeste illisible', e);
