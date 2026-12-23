@@ -273,6 +273,7 @@ import MentionsList from '@/components/common/MentionsList.vue';
 import SpaceLogo from '@/components/common/SpaceLogo.vue';
 import RefChipView from './RefChipView.vue';
 import ImageView from './ImageView.vue';
+import CodeBlockView from './CodeBlockView.vue';
 import { DocImageUpload, type ImageUploadError } from '@/services/docEditor/docImageUpload';
 import { docImageBlob, syncoFileId } from '@/composables/useDocImages';
 import { saveBlob } from '@/assets/utils/downloadFile';
@@ -715,6 +716,7 @@ const extensions: AnyExtension[] = [
         if (e.name === 'callout') return Callout.extend({ addNodeView: () => VueNodeViewRenderer(CalloutView) });
         if (e.name === 'synRef') return SynRef.extend({ addNodeView: () => VueNodeViewRenderer(RefChipView), addProseMirrorPlugins: () => [RefCards()] });
         if (e.name === 'image') return e.extend({ addNodeView: () => VueNodeViewRenderer(ImageView) });
+        if (e.name === 'codeBlock') return e.extend({ addNodeView: () => VueNodeViewRenderer(CodeBlockView) });
         return e;
     }),
     Placeholder.configure({
@@ -1294,6 +1296,109 @@ onBeforeUnmount(() => {
     line-height: 1.55;
 }
 .doc-editor :deep(.doc-prose pre code) { background: none; padding: 0; font-size: inherit; }
+
+/* Bloc de code (CodeBlockView.vue) : langage en haut à droite, coloration highlight.js. */
+.doc-editor :deep(.doc-code-block) {
+    position: relative;
+    background: var(--bg2);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+}
+.doc-editor :deep(.doc-code-block pre) { background: none; border: 0; border-radius: 0; padding-top: 0.25rem; }
+.doc-editor :deep(.doc-code-head) {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.375rem 0.5rem 0;
+    min-height: 0.75rem;
+    user-select: none;
+}
+.doc-editor :deep(.doc-code-lang .select-menu-trigger) {
+    height: 1.625rem;
+    padding: 0 0.5rem;
+    gap: 0.375rem;
+    border-radius: 0.5rem;
+    border-color: transparent;
+    background: transparent;
+    font-size: 0.75rem;
+    opacity: 0.7;
+    transition: opacity 150ms, border-color 150ms, background-color 150ms;
+}
+.doc-editor :deep(.doc-code-block:hover .doc-code-lang .select-menu-trigger),
+.doc-editor :deep(.doc-code-lang .select-menu-trigger.select-menu-open),
+.doc-editor :deep(.doc-code-lang .select-menu-trigger:focus-visible) {
+    opacity: 1;
+    border-color: var(--border-color);
+    background: var(--bg);
+}
+.doc-editor :deep(.doc-code-lang-label) { font-size: 0.75rem; color: var(--text2); padding: 0 0.25rem; }
+
+/* Couleurs des jetons : sombre par défaut, clair pour le thème clair et la feuille A4. */
+.doc-editor {
+    --hl-comment: #8b949e;
+    --hl-keyword: #ff7b72;
+    --hl-string: #a5d6ff;
+    --hl-number: #79c0ff;
+    --hl-title: #d2a8ff;
+    --hl-type: #ffa657;
+    --hl-tag: #7ee787;
+    --hl-attr: #79c0ff;
+    --hl-add: #aff5b4;
+    --hl-add-bg: rgb(46 160 67 / 0.15);
+    --hl-del: #ffdcd7;
+    --hl-del-bg: rgb(248 81 73 / 0.15);
+}
+:global(body.light) .doc-editor,
+.doc-a4-sheet {
+    --hl-comment: #6e7781;
+    --hl-keyword: #cf222e;
+    --hl-string: #0a3069;
+    --hl-number: #0550ae;
+    --hl-title: #8250df;
+    --hl-type: #953800;
+    --hl-tag: #116329;
+    --hl-attr: #0550ae;
+    --hl-add: #116329;
+    --hl-add-bg: #dafbe1;
+    --hl-del: #82071e;
+    --hl-del-bg: #ffebe9;
+}
+.doc-editor :deep(.hljs-comment),
+.doc-editor :deep(.hljs-quote),
+.doc-editor :deep(.hljs-meta) { color: var(--hl-comment); }
+.doc-editor :deep(.hljs-comment) { font-style: italic; }
+.doc-editor :deep(.hljs-keyword),
+.doc-editor :deep(.hljs-selector-tag),
+.doc-editor :deep(.hljs-doctag),
+.doc-editor :deep(.hljs-template-tag) { color: var(--hl-keyword); }
+.doc-editor :deep(.hljs-string),
+.doc-editor :deep(.hljs-regexp),
+.doc-editor :deep(.hljs-meta .hljs-string) { color: var(--hl-string); }
+.doc-editor :deep(.hljs-number),
+.doc-editor :deep(.hljs-literal),
+.doc-editor :deep(.hljs-symbol),
+.doc-editor :deep(.hljs-bullet),
+.doc-editor :deep(.hljs-variable.language_),
+.doc-editor :deep(.hljs-attr),
+.doc-editor :deep(.hljs-attribute),
+.doc-editor :deep(.hljs-property),
+.doc-editor :deep(.hljs-selector-attr),
+.doc-editor :deep(.hljs-selector-class),
+.doc-editor :deep(.hljs-selector-id) { color: var(--hl-number); }
+.doc-editor :deep(.hljs-title),
+.doc-editor :deep(.hljs-title.function_),
+.doc-editor :deep(.hljs-section) { color: var(--hl-title); }
+.doc-editor :deep(.hljs-type),
+.doc-editor :deep(.hljs-built_in),
+.doc-editor :deep(.hljs-title.class_),
+.doc-editor :deep(.hljs-variable),
+.doc-editor :deep(.hljs-template-variable) { color: var(--hl-type); }
+.doc-editor :deep(.hljs-name),
+.doc-editor :deep(.hljs-tag),
+.doc-editor :deep(.hljs-selector-pseudo) { color: var(--hl-tag); }
+.doc-editor :deep(.hljs-addition) { color: var(--hl-add); background: var(--hl-add-bg); }
+.doc-editor :deep(.hljs-deletion) { color: var(--hl-del); background: var(--hl-del-bg); }
+.doc-editor :deep(.hljs-emphasis) { font-style: italic; }
+.doc-editor :deep(.hljs-strong) { font-weight: 700; }
 
 /* En-tête YAML et HTML brut : du texte gardé tel quel, nommé au-dessus. */
 .doc-editor :deep(.doc-prose pre.doc-front-matter),

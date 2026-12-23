@@ -250,6 +250,7 @@ export default defineConfig({
       '@tiptap/starter-kit', '@tiptap/markdown', '@tiptap/extensions', '@tiptap/extension-list',
       '@tiptap/extension-table', '@tiptap/extension-image', '@tiptap/extension-collaboration',
       '@tiptap/extension-collaboration-caret', '@tiptap/extension-drag-handle-vue-3', '@tiptap/suggestion',
+      '@tiptap/extension-code', '@tiptap/extension-code-block-lowlight', 'lowlight',
       '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
       'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
     ],
