@@ -331,7 +331,8 @@ import {
  * - compte neuf : création de l'identité, de la clé de compte et du premier appareil.
  * Les comptes legacy / v2 / v3 n'arrivent jamais ici (App.vue garde leur écran PIN).
  */
-const props = defineProps<{ mode: 'unlock' | 'onboard' }>();
+// 'reset' : réinitialisation du PIN d'un compte v3 une fois la v5 ouverte (D6) : nouvelles clés v5 d'emblée.
+const props = defineProps<{ mode: 'unlock' | 'onboard' | 'reset' }>();
 
 const toast = useToast();
 const { resolvedTheme: theme } = useTheme();
@@ -898,7 +899,7 @@ const pinRecoveryUnavailableText = computed(() => {
 });
 
 async function refreshPinRecovery() {
-    if (!pinRecoveryConfigured || props.mode === 'onboard') return;
+    if (!pinRecoveryConfigured || props.mode !== 'unlock') return;
     try {
         const st = await pinRecoveryStatus(pinRecoveryActors);
         Object.assign(pinRecovery, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable });
@@ -1051,7 +1052,7 @@ onMounted(async () => {
         vaults = await enrollmentVaults();
         hasPinVault.value = vaults.some(v => v.capabilities.needsPin);
         if (props.mode === 'onboard') { step.value = 'onboard-intro'; return; }
-        if (consumeV4ResetRequest()) { await beginReset(); return; }
+        if (props.mode === 'reset' || consumeV4ResetRequest()) { await beginReset(); return; }
         refreshPinRecovery();
         const local = await refreshLocalState();
         if (!local?.record) { await beginLink(); return; }
@@ -1108,7 +1109,8 @@ onMounted(async () => {
     } catch (e) {
         console.error('[E2EE v4] initialisation :', e);
         toast.show("Impossible d'initialiser le chiffrement sur cet appareil.", 'error');
-        step.value = props.mode === 'onboard' ? 'onboard-intro' : 'connect';
+        if (props.mode === 'reset') resetMode.value = true;
+        step.value = props.mode === 'unlock' ? 'connect' : 'onboard-intro';
     }
 });
 

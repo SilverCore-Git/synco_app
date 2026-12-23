@@ -155,11 +155,14 @@
                         <i class="bi bi-arrow-repeat row-ico" aria-hidden="true" />
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-bold text-(--text)">Renouveler mes clés de chiffrement</p>
-                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">
+                            <p v-if="kemUnlocked" class="text-xs text-(--text2) mt-1 leading-relaxed">
+                                Pas encore disponible pour vos clés post-quantiques : ce sera possible dans une prochaine version. En attendant, déconnectez l'appareil perdu : il ne pourra plus se reconnecter à votre compte.
+                            </p>
+                            <p v-else class="text-xs text-(--text2) mt-1 leading-relaxed">
                                 Un appareil perdu était déverrouillé ? Il ne pourra plus lire ce qu'on vous enverra ensuite. Votre historique reste lisible.
                             </p>
                         </div>
-                        <button class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
+                        <button class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || kemUnlocked || rotating" @click="confirmRotate = true">Renouveler</button>
                     </div>
                 </div>
             </div>
@@ -177,7 +180,7 @@
                 <div>
                     <label for="add-code" class="field-label">{{ add.useCamera ? 'Ou saisissez le code affiché sous le QR code' : 'Code affiché sous le QR code' }}</label>
                     <input id="add-code" v-model="add.code" type="text" spellcheck="false" autocomplete="off" autocapitalize="characters" @keydown.stop @keyup.enter="submitCode"
-                        placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" class="field font-mono tracking-wider" />
+                        :placeholder="kemUnlocked ? 'XXXX-XXXX-XXXX-XXXX-…  (14 groupes)' : 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX'" class="field font-mono tracking-wider" />
                 </div>
             </div>
 
@@ -343,7 +346,7 @@
             button-text="Déconnecter"
             :checkbox="!!removeTarget?.isThisDevice"
             checkbox-label="Je comprends que je devrai reconnecter cet appareil pour lire mes messages."
-            extra-option-label="Renouveler aussi mes clés (si l'appareil était déverrouillé quand vous l'avez perdu)"
+            :extra-option-label="kemUnlocked ? '' : 'Renouveler aussi mes clés (si l\'appareil était déverrouillé quand vous l\'avez perdu)'"
             v-model:extra-option-value="rotateWithRemoval"
             @confirm="confirmRemove"
             @cancel="removeTarget = null"
@@ -392,7 +395,7 @@ import ExtensionScene from '../e2ee/ExtensionScene.vue';
 import { createExtensionScene, type SceneMode, type SceneView } from '@/assets/e2eeV4/extensionScene';
 import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
-import { E2EEUnloked, lockSecurity } from '@/assets/utils/crypto';
+import { E2EEUnloked, kemUnlocked, lockSecurity } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
 import { getLocalDevice, idbStore, switchVault, VaultError, type VaultContext, type VaultKind } from '@/assets/deviceVault';
 import { PinVault } from '@/assets/deviceVault/pinVault';
@@ -650,7 +653,7 @@ const removeWarning = computed(() => {
     if (pinRec.enabled) parts.push('Votre code PIN de récupération vous sera demandé.');
     const uncertified = devices.value.filter(x => !x.certified && x.id !== removeTarget.value?.id).length;
     if (uncertified) parts.push(`${uncertified} appareil(s) non certifié(s) seront aussi retirés.`);
-    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
+    if (!removeTarget.value?.isThisDevice) parts.push(kemUnlocked.value ? 'Appareil perdu ou volé ? Changez aussi votre mot de passe.' : 'Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
     return parts.join(' ');
 });
 
@@ -663,7 +666,8 @@ async function confirmRemove() {
     if (!d) return;
     // La confirmation (z-index 3000) doit être fermée avant de demander le coffre : la fenêtre du PIN
     // local (2200) et celle du code de récupération s'ouvriraient sinon derrière elle, sans issue.
-    const renewIdentity = rotateWithRemoval.value;
+    // D32 : pas de renouvellement des clés d'une identité v5 avant la P4.
+    const renewIdentity = rotateWithRemoval.value && !kemUnlocked.value;
     removeTarget.value = null;
     rotateWithRemoval.value = false;
     await runRotation([d.id], renewIdentity, d.name);

@@ -45,6 +45,7 @@ import BannedScreen from './components/BannedScreen.vue';
 import { isProfileOpen, profileUser, closeProfile } from './composables/useProfile';
 import V4Gate from './components/e2ee/V4Gate.vue';
 import { isV4Account, sealedFrom } from './assets/e2eeV4/runtime';
+import { httpV4Api } from './assets/e2eeV4/api';
 import { discardV3Migration, handOffV3Migration } from './assets/e2eeV4/v3MigrationHandoff';
 import useFavicon from './composables/useFavicon';
 import { banned } from './composables/useBanStatus';
@@ -140,6 +141,12 @@ const pinSetup = computed(() =>
   user.value?.encryptedPrivateKey?.trim()
 );
 const isResettingPIN = ref<boolean>(false);
+// D6 : réinitialisation du PIN d'un compte v3 alors que la v5 est ouverte → V4Gate (nouvelles clés v5).
+const v5Reset = ref<boolean>(false);
+// Réinitialisation v5 terminée (compte passé en v4:) : l'écran PIN v3 n'a plus rien à réinitialiser.
+watch(() => user.value?.pinSalt, (salt) => {
+  if (isV4Account(salt)) { isResettingPIN.value = false; v5Reset.value = false; }
+});
 
 // Three PIN schemes coexist, detected by the pinSalt prefix (must match
 // crypto.ts's SALT_V2_PREFIX/SALT_V3_PREFIX exactly, checked in that order
@@ -167,8 +174,9 @@ const pinScheme = computed<PinScheme>(() => {
 const isUnlockMode = computed(() => pinSetup.value && !isResettingPIN.value);
 // v4 : compte v4, ou compte neuf (création directement en v4). Les comptes
 // legacy / v2 / v3 gardent exactement l'écran PIN ci-dessous.
-const v4GateMode = computed<'unlock' | 'onboard' | null>(() => {
+const v4GateMode = computed<'unlock' | 'onboard' | 'reset' | null>(() => {
   if (pinScheme.value === 'v4') return 'unlock';
+  if (isResettingPIN.value && v5Reset.value) return 'reset';
   if (!pinSetup.value && !isResettingPIN.value) return 'onboard';
   return null;
 });
@@ -489,12 +497,13 @@ const resetPIN = async () => {
       return;
     }
     const body = await res.json().catch(() => ({}));
+    v5Reset.value = await httpV4Api.v5Status().then(s => s.enabled === true, () => false);
     closeResetPopup();
     isResettingPIN.value = true;
     pin.value = '';
     // L'API de dev accepte un code de test (NODE_ENV=development) : on le dit clairement.
     if (body.dev) toast.show(body.message || 'Mode développement : code de test accepté.', 'warning', 8000);
-    else toast.show('Email validé. Veuillez définir un nouveau code PIN', 'info');
+    else toast.show(v5Reset.value ? 'E-mail validé. Créez vos nouvelles clés de chiffrement.' : 'Email validé. Veuillez définir un nouveau code PIN', 'info');
   } finally {
     resetBusy.value = false;
   }
