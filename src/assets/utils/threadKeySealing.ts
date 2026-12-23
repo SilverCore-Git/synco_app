@@ -1,4 +1,4 @@
-import { generateThreadKey, encryptThreadKeyForMember, E2EEUnloked, privateKey } from './crypto';
+import { generateThreadKey, encryptThreadKeyForMember, E2EEUnloked } from './crypto';
 import { resolveRecipientKey } from './keyTrust';
 
 /** Destinataire d'une clé de salon : un utilisateur et sa clé publique (JWK sérialisée). */
@@ -18,7 +18,7 @@ export const hasUsableKey = (r?: KeyRecipient | null): boolean =>
 export function ownE2eeProblem(me: KeyRecipient | null | undefined): string | null {
     if (!hasUsableKey(me)) return "Votre clé publique de chiffrement E2EE n'est pas configurée.";
     if (!E2EEUnloked.value) return "Votre session E2EE n'est pas déverrouillée. Veuillez entrer votre code PIN.";
-    if (!privateKey.value) return "Votre clé privée n'est pas chargée. Veuillez recharger la page ou réinitialiser votre PIN.";
+    if (!E2EEUnloked.value) return "Votre clé privée n'est pas chargée. Veuillez recharger la page ou réinitialiser votre PIN.";
     return null;
 }
 

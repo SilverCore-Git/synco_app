@@ -13,7 +13,7 @@ const JOIN_TIMEOUT_MS = 15_000;
 
 async function decryptOne(msg: RawDm, replayed: boolean): Promise<{ text: string; ok: boolean }> {
     const me = user.value?.id;
-    if (!me || !E2EEUnloked.value || !privateKey.value || !msg.isE2EE || !msg.nonce) return { text: '', ok: false };
+    if (!me || !E2EEUnloked.value || !msg.isE2EE || !msg.nonce) return { text: '', ok: false };
     const key = msg.senderId === me ? msg.selfEncryptedAesKey : msg.encryptedAesKey;
     if (!key && !isConversationKeyDm(msg.nonce)) return { text: '', ok: false };
     try {

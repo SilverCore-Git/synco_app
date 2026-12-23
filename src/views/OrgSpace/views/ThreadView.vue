@@ -93,7 +93,7 @@ import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Thread, Message } from '@/types/types';
 import useWSocket from '@/composables/useWSocket';
-import { privateKey } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked } from '@/assets/utils/crypto';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
@@ -611,7 +611,7 @@ const joinThread = async (id: string, silent = false) => {
 
     if (joinInFlight === id) return;
 
-    if (!privateKey.value) 
+    if (!E2EEUnloked.value) 
     {
         debugMsg.value = 'Erreur : Clé privée introuvable (verrouillé).';
         loading.value = false;

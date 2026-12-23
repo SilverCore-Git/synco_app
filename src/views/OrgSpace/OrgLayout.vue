@@ -26,7 +26,7 @@ import { navDirection } from '@/assets/navDirection';
 
 import isDesktopApp from '@/assets/isDesktopApp';
 import { useToast } from '@/composables/useToast';
-import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
@@ -335,7 +335,7 @@ const initSocketListener = async () => {
     });
 
     socket.value?.on('key-requested', async ({ threadId, requesterId }: { threadId: string, requesterId: string }) => {
-        if (!privateKey.value || !requesterId) return;
+        if (!E2EEUnloked.value || !requesterId) return;
 
         // La clé publique du demandeur n'est plus prise dans l'événement
         // (recopiée du payload par le serveur) : on scelle uniquement pour la

@@ -1,7 +1,7 @@
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
 import {
-    privateKey,
+    privateKey, E2EEUnloked,
     generateAiSessionKey,
     wrapAiSessionKeyForMember,
     unwrapAiSessionKey,
@@ -92,7 +92,7 @@ export async function ensureAiSessionKey(orgId: string): Promise<CryptoKey> {
     let inflight = pending.get(orgId);
     if (!inflight) {
         inflight = (async () => {
-            if (!privateKey.value) {
+            if (!E2EEUnloked.value) {
                 throw new AiSessionKeyUnavailableError('🔒 Déverrouillez votre sécurité (code PIN) pour accéder à l\'IA.');
             }
             const myPrivateKey = privateKey.value;
@@ -138,7 +138,7 @@ export async function ensureAiSessionKey(orgId: string): Promise<CryptoKey> {
 export async function getAiSessionKeyRawBase64(orgId: string): Promise<string> {
     if (!cache.get(orgId)) await ensureAiSessionKey(orgId);
     const cached = cache.get(orgId)!;
-    if (!privateKey.value) {
+    if (!E2EEUnloked.value) {
         throw new AiSessionKeyUnavailableError('🔒 Déverrouillez votre sécurité (code PIN) pour accéder à l\'IA.');
     }
     const rawKeyBytes = await unwrapAiSessionKey(cached.sealedForMe, privateKey.value, aiSeal(orgId));
@@ -176,7 +176,7 @@ export async function shareAiSessionKeyWithMember(
 ): Promise<void> {
     await ensureAiSessionKey(orgId);
     const cached = cache.get(orgId)!;
-    if (!privateKey.value) {
+    if (!E2EEUnloked.value) {
         throw new AiSessionKeyUnavailableError('🔒 Déverrouillez votre sécurité (code PIN) pour accéder à l\'IA.');
     }
 

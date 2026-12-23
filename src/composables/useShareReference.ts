@@ -2,7 +2,7 @@ import { user } from '@/assets/var';
 import useWSocket from '@/composables/useWSocket';
 import {
     encryptMessageWithContentKey,
-    privateKey, E2EEUnloked,
+    E2EEUnloked,
 } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { loadThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
@@ -54,7 +54,7 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     const socket = socketRef.value;
     if (!socket) return { ok: false, error: 'Non connecté au serveur.' };
 
-    if (!privateKey.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
+    if (!E2EEUnloked.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
     let key: CryptoKey;
     let keyVersion: number;
     try {

@@ -1,4 +1,4 @@
-import { decryptThreadKeyWithRsa, privateKey } from './crypto';
+import { decryptThreadKeyWithRsa, privateKey, E2EEUnloked } from './crypto';
 import { getCachedThreadKey, setCachedThreadKey } from './threadKeyCache';
 import { pinOrCheckKey } from './keyPinning';
 import { threadMemberIds, verifyServedKeyEnvelope } from './keyVersions';
@@ -49,7 +49,7 @@ export async function openServedThreadKey(threadId: string, access: ServedThread
     const version = servedVersion(access);
     const cached = getCachedThreadKey(threadId);
     if (cached && cached.encryptedKey === access.encryptedKey && cached.version === version) return { key: cached.key, version };
-    if (!privateKey.value) throw new Error('Chiffrement de bout en bout verrouillé.');
+    if (!E2EEUnloked.value) throw new Error('Chiffrement de bout en bout verrouillé.');
     const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value, { ctx: `thread:${threadId}`, version });
     await verifyServedKeyEnvelope(key, `thread:${threadId}`, version, access, threadMemberIds(threadId)); // FC4 §2, 14 §3.4
     await pinOrCheckKey(key, `thread:${threadId}`, version); // FC4 §1

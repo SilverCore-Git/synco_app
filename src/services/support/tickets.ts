@@ -1,5 +1,5 @@
 import { user } from '@/assets/var';
-import { decryptMessageWithContentKey, encryptMessageWithContentKey, privateKey } from '@/assets/utils/crypto';
+import { decryptMessageWithContentKey, encryptMessageWithContentKey, E2EEUnloked } from '@/assets/utils/crypto';
 import { pinOrCheckKey } from '@/assets/utils/keyPinning';
 import { uploadFiles } from '@/assets/uploadFile';
 import {
@@ -71,7 +71,7 @@ export interface CreateSupportTicketResult {
  *     `support:edit-message-files`, comme un thread.
  */
 export async function createSupportTicket(input: CreateSupportTicketInput): Promise<CreateSupportTicketResult> {
-    if (!privateKey.value) throw new SupportLockedError();
+    if (!E2EEUnloked.value) throw new SupportLockedError();
     const me = user.value;
     if (!me?.publicKey) throw new Error("Votre clé de chiffrement n'est pas configurée.");
     const description = input.description.trim();

@@ -699,7 +699,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
         if (!msg.content || msg.content.trim() === "") return { ...msg, authState: undefined };
 
         // Check if E2EE is unlocked and we have a private key
-        if (!E2EEUnloked.value || !privateKey.value) {
+        if (!E2EEUnloked.value) {
             return { ...msg, content: "[🔒 E2EE non déverrouillé]", authState: undefined };
         }
 

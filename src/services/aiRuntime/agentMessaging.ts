@@ -73,7 +73,7 @@ export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: C
     const socket = await socketOrFail();
     const access = await emitAck<ServedThreadAccess>(socket, 'get-thread-access', { threadId, v: 2 });
     if (access?.error || !access?.encryptedKey) throw new DeviceHttpError(403);
-    if (!privateKey.value) throw new AgentMessageError('no_thread_key');
+    if (!E2EEUnloked.value) throw new AgentMessageError('no_thread_key');
     try {
         const { key, version } = await openServedThreadKey(threadId, access);
         return { key, access: access as ThreadAccess, version };
@@ -326,7 +326,7 @@ export async function getThreadMessage(args: { orgId: string; messageId: string 
 export async function readDm(args: { orgId: string; peerId: string; before?: string; limit?: number }) {
     assertPeerInOrg(args.orgId, args.peerId);
     const myId = me();
-    if (!privateKey.value) throw new DeviceNotSentError('e2ee_locked');
+    if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
     const socket = await socketOrFail();
     const page = await emitAck<{ messages?: ServedDm[]; error?: string }>(socket, 'dm:read-page', { recipientId: args.peerId, before: args.before, limit: Math.min(Math.max(args.limit ?? 50, 1), 100) });
     if (!page?.messages) throw new DeviceHttpError(403);

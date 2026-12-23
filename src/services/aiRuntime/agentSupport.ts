@@ -16,7 +16,7 @@
  */
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
-import { decryptMessageWithContentKey, encryptMessageWithContentKey, privateKey } from '@/assets/utils/crypto';
+import { decryptMessageWithContentKey, encryptMessageWithContentKey, E2EEUnloked } from '@/assets/utils/crypto';
 import { pinOrCheckKey } from '@/assets/utils/keyPinning';
 import { decryptMessages } from '@/assets/utils/decryptMessages';
 import { isWellFormedText } from '@/assets/utils/agentMessage';
@@ -83,7 +83,7 @@ const me = (): string => {
 };
 
 function assertUnlocked(): void {
-    if (!privateKey.value) throw new DeviceNotSentError('e2ee_locked');
+    if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
 }
 
 /** Mon ticket (jamais celui d'un autre) : absent de MA liste → introuvable, sans rien révéler de plus. */

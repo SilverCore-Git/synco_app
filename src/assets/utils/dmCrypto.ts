@@ -1,5 +1,5 @@
 import sfetch from './sfetch';
-import { privateKey, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
+import { privateKey, E2EEUnloked, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
 import { openedOrg, user } from '@/assets/var';
 import { registerKeyCache } from './keyCaches';
 import { requireTrustedKey } from './keyTrust';
@@ -74,7 +74,7 @@ export function getDMConversationKeyAt(peerId: string, version: number): Promise
     const inflight = dmKeyAtInflight.get(id);
     if (inflight) return inflight;
     const promise = (async () => {
-        if (!privateKey.value) throw new Error('Private key not loaded');
+        if (!E2EEUnloked.value) throw new Error('Private key not loaded');
         const r = await fetchDMConversationKey(peerId, undefined, version);
         if (!r) throw new Error(`DM key version ${version} not found`);
         return r.key;
@@ -93,7 +93,7 @@ async function resolveDMConversationKey(peerId: string): Promise<{ key: CryptoKe
         };
     }
 
-    if (!privateKey.value) {
+    if (!E2EEUnloked.value) {
         throw new Error("Private key not loaded");
     }
 

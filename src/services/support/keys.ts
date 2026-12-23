@@ -1,5 +1,5 @@
 import { user } from '@/assets/var';
-import { privateKey, privateSignKey, unwrapFileKey } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, privateSignKey, unwrapFileKey } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {
@@ -93,8 +93,9 @@ export class StaffKeySetupError extends Error {
     }
 }
 
-const requireUnlocked = (): CryptoKey => {
-    if (!privateKey.value) throw new SupportLockedError();
+/** Lève si le chiffrement est verrouillé ; rend la clé RSA (null pour une identité sans RSA : ouverture `pq1` par le Worker). */
+const requireUnlocked = (): CryptoKey | null => {
+    if (!E2EEUnloked.value) throw new SupportLockedError();
     return privateKey.value;
 };
 
@@ -372,7 +373,7 @@ async function primeSignKey(userId: string | null | undefined): Promise<void> {
 // Clés de ticket
 // ---------------------------------------------------------------------------
 
-async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, rsa: CryptoKey): Promise<CryptoKey> {
+async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, rsa: CryptoKey | null): Promise<CryptoKey> {
     const cached = getCachedTicketKey(ticketId, channel, dto.encryptedKey);
     if (cached) return cached;
     await primeSignKey(dto.creatorId);

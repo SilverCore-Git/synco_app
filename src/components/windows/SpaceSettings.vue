@@ -149,7 +149,7 @@ import MembersManager from '../settings/MembersManager.vue';
 import { openedOrg } from '@/assets/var';
 import sfetch from '@/assets/utils/sfetch';
 import useWSocket from '@/composables/useWSocket';
-import { encryptThreadKeyForMember, privateKey } from '@/assets/utils/crypto';
+import { encryptThreadKeyForMember, E2EEUnloked } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
@@ -294,7 +294,7 @@ const addMember = async (member: OrgMember) => {
     let threadKeysPayload: Array<{ threadId: string, keys: Array<{ userId: string; encryptedKey: string }>, commitment?: string, signature?: string, keyVersion: number }> = [];
 
     try {
-        if (!privateKey.value) throw new Error("Clé privée introuvable. Veuillez déverrouiller votre espace sécurisé.");
+        if (!E2EEUnloked.value) throw new Error("Clé privée introuvable. Veuillez déverrouiller votre espace sécurisé.");
 
         const resKeys = await sfetch(`/api/spaces/${props.space.id}/keys`);
         if (!resKeys.ok) throw new Error("Impossible de récupérer les clés des salons existants.");

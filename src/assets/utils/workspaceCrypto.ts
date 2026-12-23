@@ -1,5 +1,5 @@
 import sfetch from './sfetch';
-import { privateKey, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
+import { privateKey, E2EEUnloked, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
 import { registerKeyCache } from './keyCaches';
 import { resolveRecipientKey } from './keyTrust';
 import { pinOrCheckKey } from './keyPinning';
@@ -127,7 +127,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
         };
     }
 
-    if (!privateKey.value) {
+    if (!E2EEUnloked.value) {
         throw new Error("Private key not loaded");
     }
 
@@ -240,7 +240,7 @@ export async function getWorkspaceKeyAtVersion(workspaceId: string, version: num
     const res = await sfetch(`/api/spaces/${workspaceId}/key?version=${version}`, { method: 'GET' });
     if (!res.ok) throw new Error('Ancienne clé de l\'espace indisponible.');
     const data = await res.json();
-    if (data.version !== version || !privateKey.value) throw new Error('Ancienne clé de l\'espace illisible.');
+    if (data.version !== version || !E2EEUnloked.value) throw new Error('Ancienne clé de l\'espace illisible.');
     const key = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: `space:${workspaceId}`, version });
     await verifyKeyEnvelopeIfPresent(key, `space:${workspaceId}`, version, data);
     await pinOrCheckKey(key, `space:${workspaceId}`, version);

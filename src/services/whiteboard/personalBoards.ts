@@ -9,7 +9,7 @@
  */
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, privateKey, unwrapAiSessionKey, wrapAiSessionKeyForMember } from '@/assets/utils/crypto';
+import { assertOwnPublicKeyMatches, privateKey, E2EEUnloked, unwrapAiSessionKey, wrapAiSessionKeyForMember } from '@/assets/utils/crypto';
 import { pinOrCheckKey } from '@/assets/utils/keyPinning';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import { emptyBoardJson, encodeBoard } from './boardFile';
@@ -108,7 +108,7 @@ registerKeyCache(() => keys.clear());
 
 const currentUserId = (): string => {
     const id = user.value?.id;
-    if (!id || !privateKey.value) throw new PersonalBoardError('locked');
+    if (!id || !E2EEUnloked.value) throw new PersonalBoardError('locked');
     return id;
 };
 

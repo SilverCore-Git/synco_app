@@ -15,7 +15,7 @@ import {
     type RemoteTrackPublication
 } from 'livekit-client';
 import { openedOrg } from '@/assets/var';
-import { privateKey } from '@/assets/utils/crypto';
+import { E2EEUnloked } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { RNNoiseProcessor } from '@/assets/utils/rnnoiseProcessor';
 import { getVoicePrefs, saveVoicePrefs } from '@/assets/utils/voicePrefs';
@@ -184,7 +184,7 @@ async function unwrapRoomKey(
     threadId: string,
     opts: Pick<ConnectOptions, 'creatorId' | 'commitment' | 'signature' | 'keyVersion'> = {}
 ): Promise<ArrayBuffer | null> {
-    if (!encryptedThreadKey || !privateKey.value) return null;
+    if (!encryptedThreadKey || !E2EEUnloked.value) return null;
     try {
         // Revue L21c (I5, PC120) : même chemin que les messages du salon — version SERVIE, enveloppe vérifiée par
         // verifyServedKeyEnvelope (stricte en version ≥ 2) puis épinglage à cette version. Plus de version 1 en dur : une clé
