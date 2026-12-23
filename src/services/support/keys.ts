@@ -1,5 +1,6 @@
 import { user } from '@/assets/var';
-import { privateKey, E2EEUnloked, privateSignKey, unwrapFileKey } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, unwrapFileKey } from '@/assets/utils/crypto';
+import { sessionIdentitySigner } from '@/assets/utils/identitySigner';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {
@@ -279,7 +280,7 @@ async function fetchStaffPublicKeys(): Promise<Map<string, string | null>> {
  */
 export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
     requireUnlocked();
-    if (!privateSignKey.value) throw new SupportLockedError();
+    if (!sessionIdentitySigner()) throw new SupportLockedError();
     if (!user.value?.id || !user.value.publicKey) throw new StaffKeySetupError("Votre clé de chiffrement n'est pas configurée.");
 
     const current = await supportApi.getStaffKey();

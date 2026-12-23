@@ -1,4 +1,4 @@
-import { privateSignKey } from './crypto';
+import { asIdentitySigner, sessionIdentitySigner, type IdentitySigner } from './identitySigner';
 import { keyCommitment, type KeyContext } from './keyPinning';
 import { lookupCreatorSignKey, verifyWithSignKeys } from './keyTrust';
 import { canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
@@ -11,7 +11,7 @@ import { canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig
  * épinglée une première fois, mais fait confiance sans preuve à la toute
  * première clé vue pour un (contexte, version). Cette enveloppe comble ce
  * trou : le créateur signe (ctx, version, commitment) avec sa propre clé
- * d'identité (ECDSA P-256, voir crypto.ts), et le destinataire vérifie cette
+ * d'identité (ECDSA P-256 en v4, ML-DSA-87 en v5), et le destinataire vérifie cette
  * signature contre la clé d'identité épinglée du créateur (keyTrust.ts)
  * avant de faire confiance à la clé — y compris au premier contact.
  *
@@ -31,23 +31,20 @@ function envelopeBytes(ctx: KeyContext, version: number, commitment: string): Ui
 }
 
 /**
- * Signe la clé `rawKey` pour (ctx, version) avec la clé de signature déverrouillée, ou avec `signKey`
- * quand l'appelant injecte la sienne (service runtime, testable sans état global).
+ * Signe la clé `rawKey` pour (ctx, version) avec l'identité déverrouillée (ECDSA en v4, ML-DSA-87 et
+ * domaine `synco-e5-key-envelope` en v5, D29), ou avec `signKey` quand l'appelant injecte la sienne
+ * (service runtime, testable sans état global).
  */
 export async function signKeyEnvelope(
     rawKey: CryptoKey | ArrayBuffer,
     ctx: KeyContext,
     version: number,
-    signKey: CryptoKey | null = privateSignKey.value
+    signKey: CryptoKey | IdentitySigner | null = sessionIdentitySigner()
 ): Promise<{ commitment: string; signature: string }> {
     if (!signKey) throw new Error('Clé de signature verrouillée');
     const commitment = await keyCommitment(rawKey, ctx, version);
-    const sig = await crypto.subtle.sign(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        signKey,
-        envelopeBytes(ctx, version, commitment) as BufferSource
-    );
-    return { commitment, signature: btoa(String.fromCharCode(...new Uint8Array(sig))) };
+    const signature = await asIdentitySigner(signKey).sign(envelopeBytes(ctx, version, commitment), 'keyEnvelope');
+    return { commitment, signature };
 }
 
 export class KeyEnvelopeError extends Error {

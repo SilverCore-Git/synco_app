@@ -3,7 +3,6 @@ import { shallowRef } from 'vue';
 import { user } from '@/assets/var';
 import type { SupportChannel, SupportStaffKeyInfo } from '@/types/support';
 import {
-    privateSignKey,
     encryptBufferForPeer, decryptBufferFromPeer,
     encryptThreadKeyForMember, decryptThreadKeyWithRsa, generateThreadKey,
     type SealParams,
@@ -11,6 +10,7 @@ import {
 import { canonicalEncryptionJwk, canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
 import { verifyIdentitySignature } from './identitySig';
 import { signKeyEnvelope, verifyKeyEnvelopeFrom } from './keyEnvelope';
+import { sessionIdentitySigner } from './identitySigner';
 import { pinOrCheckKey, type KeyContext } from './keyPinning';
 import { registerKeyCache } from './keyCaches';
 
@@ -117,13 +117,9 @@ export async function generateStaffKeyPair(): Promise<GeneratedStaffKey> {
 
 /** Signature (base64) de la version `version` par la clé d'identité déverrouillée. */
 export async function signStaffKey(version: number, publicKeyJwk: string): Promise<string> {
-    if (!privateSignKey.value) throw new Error('Clé de signature verrouillée');
-    const sig = await crypto.subtle.sign(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        privateSignKey.value,
-        staffKeySignedBytes(version, publicKeyJwk) as BufferSource
-    );
-    return toB64(sig);
+    const signer = sessionIdentitySigner();
+    if (!signer) throw new Error('Clé de signature verrouillée');
+    return signer.sign(staffKeySignedBytes(version, publicKeyJwk), 'supportStaffKey');
 }
 
 /** Vérification pure de la signature (aucun épinglage). */
@@ -266,7 +262,7 @@ export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object, tic
  * traitera comme non vérifiable, pas comme invalide).
  */
 export async function signTicketKey(key: CryptoKey, ticketId: string, channel: SupportChannel): Promise<{ commitment: string; signature: string } | null> {
-    if (!privateSignKey.value) return null;
+    if (!sessionIdentitySigner()) return null;
     return signKeyEnvelope(key, supportKeyContext(ticketId, channel), SUPPORT_KEY_VERSION);
 }
 

@@ -3,7 +3,7 @@ import { clearAllKeyCaches } from "./keyCaches";
 import { undecryptableMessageText } from "./undecryptable";
 import { isFileKeyV3, unwrapFileKeyV3 } from "./fileKeyV3";
 import { canonicalEncryptionKey, encryptionKeyKind, isPqSealed, sealTo, sealToBytes, type SealContext } from "./pqKem";
-import { open as kemOpen, openBytes as kemOpenBytes } from "./kemKey";
+import { open as kemOpen, openBytes as kemOpenBytes, wipe as kemWipe } from "./kemKey";
 
 export const privateKey = ref<CryptoKey | null>(null);
 // Clé privée ECDSA P-256 d'identité de signature — distincte de privateKey
@@ -13,6 +13,13 @@ export const privateSignKey = ref<CryptoKey | null>(null);
 // E2EE v4 — anciennes clés privées RSA (rotations d'identité passées), non extractables : elles ne
 // servent qu'à relire ce qui a été scellé pour une ancienne clé publique (rsaDecrypt ci-dessous).
 export const archivedPrivateKeys = shallowRef<CryptoKey[]>([]);
+// E2EE v5 : l'identité ML-KEM-1024 + ML-DSA-87 vit dans le Worker de clé (kemKey.ts, spéc §4.3). La page
+// ne garde que la clé publique ML-KEM recalculée depuis la graine au déverrouillage (§4.4, canonique) :
+// non nulle = identité v5 déverrouillée. Un compte a soit `privateKey` (RSA), soit celle-ci.
+export const kemPublicKey = ref<string | null>(null);
+// Identifiant (`mkid`) de la clé de messages ML-DSA-44 de cet appareil, chargée dans le Worker et dont
+// le certificat `mkc1` est publié (D26, D33) : sans elle, un compte v5 ne peut pas signer de message.
+export const messageKeyId = ref<string | null>(null);
 
 /**
  * Déchiffrement RSA-OAEP avec la clé donnée ; si c'est la clé d'identité courante et qu'elle échoue,
@@ -97,8 +104,11 @@ export async function openBytesForMe(bytes: ArrayBuffer, alg: 'rsa' | 'pq1' | un
 }
 
 export const E2EEUnloked = computed(() => {
-    return privateKey.value !== null && typeof privateKey.value === 'object';
+    return (privateKey.value !== null && typeof privateKey.value === 'object') || kemPublicKey.value !== null;
 });
+
+/** Identité v5 (ML-KEM + ML-DSA, dans le Worker) déverrouillée. */
+export const kemUnlocked = computed(() => kemPublicKey.value !== null);
 
 // Existing accounts were provisioned with a 4-digit PIN and this iteration
 // count — bumping it globally would change the derived master key for
@@ -575,6 +585,32 @@ export class OwnKeyMismatchError extends Error {
     }
 }
 
+/**
+ * Identité v5 (§4.4) : la clé servie doit être, une fois canonisée, la clé ML-KEM recalculée depuis la
+ * graine au déverrouillage. Plus strict que l'aller-retour RSA, et sans opération cryptographique.
+ */
+export function assertOwnKemPublicKeyMatches(publicKeyJWK: string | null | undefined): void {
+    let served: string | null = null;
+    try { served = publicKeyJWK ? canonicalEncryptionKey(publicKeyJWK) : null; } catch { served = null; }
+    if (!served || !kemPublicKey.value || served !== kemPublicKey.value) throw new OwnKeyMismatchError();
+}
+
+/**
+ * Sa propre clé publique de chiffrement, vérifiée contre la clé privée déverrouillée (RSA : aller-retour ;
+ * ML-KEM : clé recalculée depuis la graine) ; `null` si rien n'est déverrouillé ou si elle ne correspond pas.
+ */
+export async function verifiedOwnPublicKey(publicKeyJWK: string | null | undefined): Promise<string | null> {
+    if (!publicKeyJWK) return null;
+    try {
+        if (kemPublicKey.value) assertOwnKemPublicKeyMatches(publicKeyJWK);
+        else if (privateKey.value) await assertOwnPublicKeyMatches(publicKeyJWK, privateKey.value);
+        else return null;
+        return publicKeyJWK;
+    } catch {
+        return null;
+    }
+}
+
 export async function assertOwnPublicKeyMatches(publicKeyJWK: string | null | undefined, priv: CryptoKey): Promise<void> {
     if (!publicKeyJWK) throw new OwnKeyMismatchError();
     const pub = await crypto.subtle.importKey(
@@ -593,6 +629,10 @@ export function lockSecurity()
     privateKey.value = null;
     privateSignKey.value = null;
     archivedPrivateKeys.value = [];
+    kemPublicKey.value = null;
+    messageKeyId.value = null;
+    // Graines v5 remises à zéro et Worker terminé (sans effet si aucun Worker n'a été démarré).
+    void kemWipe().catch(() => {});
     // Sans cet appel, workspaceKeyCache/dmKeyCache/le cache de clé de
     // session IA restaient utilisables après un verrouillage manuel — seul
     // threadKeyCache réagissait déjà (watch(E2EEUnloked, ...) local) à ce
