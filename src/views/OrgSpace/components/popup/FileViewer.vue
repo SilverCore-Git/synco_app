@@ -292,6 +292,14 @@
     </template>
   </Popup>
 
+  <FileViewer
+    v-if="refFile"
+    :is-open="refFileOpen"
+    :file="refFile"
+    show-parent-folder
+    @close="refFileOpen = false"
+  />
+
   <Popup :isOpen="showUnsavedConfirm" :z-index="2600" @close="showUnsavedConfirm = false">
     <template #title>Modifications non enregistrées</template>
     <p class="text-(--text) text-sm">
@@ -339,6 +347,7 @@ const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboar
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 
 import * as monaco from 'monaco-editor';
+import { ensureRefCard } from '@/composables/useReferenceCards';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
@@ -614,8 +623,22 @@ const docPanel = ref<DocPanelMode | null>(null);
 const docReady = ref(false);
 const docKey = ref(0);
 const docStatus = ref<DocEditorStatus | null>(null);
-/** Référence cliquée dans un document : on ferme (dernières modifications enregistrées), puis on y va. */
+/** Fichier cité dans le document et ouvert par-dessus lui, sans le quitter (comme une carte de fichier d'un message). */
+const refFile = ref<StoredFile | null>(null);
+const refFileOpen = ref(false);
+/**
+ * Référence cliquée dans un document. Un fichier s'ouvre par-dessus ; pour le reste, on ferme (dernières
+ * modifications enregistrées), puis on y va.
+ */
 const openDocRef = async (ref: { kind: string; id: string; spaceId?: string | null }) => {
+  if (ref.kind === 'file') {
+    if (ref.id === props.file.id) return;
+    const target = await ensureRefCard('file', ref.id);
+    if (!target) return void toast.show("Ce fichier n'est pas accessible.", 'warning');
+    refFile.value = target;
+    refFileOpen.value = true;
+    return;
+  }
   if (docEditor.value && !(await docEditor.value.leave())) { showUnsavedConfirm.value = true; return; }
   emit('close');
   const orgId = openedOrg.value?.id;
@@ -933,6 +956,8 @@ const confirmCloseWithoutSaving = () => {
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
+  // Un fichier cité est ouvert par-dessus : les raccourcis sont les siens.
+  if (refFileOpen.value) return;
   if (e.key === 'Escape') {
     // Échap sert à Excalidraw (désélection, fermeture de ses menus) : il ne ferme pas la fenêtre.
     if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;

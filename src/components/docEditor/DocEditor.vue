@@ -246,6 +246,7 @@ import { DocSearch, MAX_MATCHES, searchKey } from '@/services/docEditor/docSearc
 import { MarkdownPaste } from '@/services/docEditor/docPaste';
 import { DOC_TRIGGERS, DocMentions, insertDocRef, type DocTriggerChar } from '@/services/docEditor/docRefs';
 import { SynRef, type DocRefKind } from '@/services/docEditor/docNodes';
+import { RefCards } from '@/services/docEditor/docRefCards';
 import { useMentionSource } from '@/composables/mentionSource';
 import { docRefLabel, ensureDocRefLabel } from '@/composables/useDocRefLabels';
 import type { MentionEntry } from '@/composables/useMentions';
@@ -641,7 +642,7 @@ function onImageError(reason: ImageUploadError, file?: File) {
 const extensions: AnyExtension[] = [
     ...docExtensions().map((e) => {
         if (e.name === 'callout') return Callout.extend({ addNodeView: () => VueNodeViewRenderer(CalloutView) });
-        if (e.name === 'synRef') return SynRef.extend({ addNodeView: () => VueNodeViewRenderer(RefChipView) });
+        if (e.name === 'synRef') return SynRef.extend({ addNodeView: () => VueNodeViewRenderer(RefChipView), addProseMirrorPlugins: () => [RefCards()] });
         if (e.name === 'image') return e.extend({ addNodeView: () => VueNodeViewRenderer(ImageView) });
         return e;
     }),
@@ -1306,6 +1307,11 @@ onBeforeUnmount(() => {
 .doc-editor :deep(.doc-ref-chip--link:hover) { filter: brightness(1.2); }
 .doc-editor :deep(.doc-ref-chip--restricted) { background-color: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text2); }
 .doc-editor :deep(.ProseMirror-selectednode.doc-ref-chip) { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); }
+/* Tâche, fichier ou dossier seul sur sa ligne : la carte des messages, à l'abri des styles du texte. */
+.doc-editor :deep(.doc-ref-card) { display: block; max-width: 28rem; margin: 0.25rem 0; font-size: 0.875rem; line-height: 1.4; white-space: normal; }
+.doc-editor :deep(.doc-ref-card p) { margin: 0; }
+.doc-editor :deep(.doc-ref-card .doc-ref-chip) { margin: 0; }
+.doc-editor :deep(.ProseMirror-selectednode.doc-ref-card) { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 2px; border-radius: 0.75rem; }
 
 .doc-editor :deep(.doc-prose blockquote) {
     border-left: 3px solid var(--border-color);

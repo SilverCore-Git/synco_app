@@ -53,9 +53,14 @@
 
 </template>
 
+<script lang="ts">
+/** Fenêtres ouvertes, la dernière ouverte au-dessus : seule elle se ferme sur Échap (fichier ouvert depuis un document…). */
+const openWindows: symbol[] = [];
+</script>
+
 <script setup lang="ts">
 
-import { onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted, watch } from 'vue';
 
 // Teleporté à body comme Popup.vue — sans z-index explicite de l'appelant,
 // rien ne garantit l'ordre d'empilement entre une Window et une Popup
@@ -71,11 +76,15 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits(['close']);
 
+const self = Symbol('window');
+const forget = () => { const i = openWindows.indexOf(self); if (i >= 0) openWindows.splice(i, 1); };
+watch(() => props.isOpen, (open) => { forget(); if (open) openWindows.push(self); }, { immediate: true });
+
 const handleEsc = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') emit('close');
+  if (e.key === 'Escape' && props.isOpen && openWindows[openWindows.length - 1] === self) emit('close');
 };
 
 onMounted(() => window.addEventListener('keydown', handleEsc));
-onUnmounted(() => window.removeEventListener('keydown', handleEsc));
+onUnmounted(() => { window.removeEventListener('keydown', handleEsc); forget(); });
 
 </script>
