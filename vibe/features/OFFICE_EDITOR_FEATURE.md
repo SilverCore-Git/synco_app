@@ -1,9 +1,9 @@
 # Éditeur Office (Word, Excel, PowerPoint) — bêta
 
-**Statut** : module d'organisation `office` livré le 2026-12-24 (API + paramètres). Éditeur Word (`.docx`) intégré
-le 2026-12-25 (édition, collaboration chiffrée, enregistrement automatique) ; recette navigateur à faire. Excel et
-PowerPoint à venir.
-Fonctionnalité en **bêta**, derrière ce module.
+**Statut** : module d'organisation `office` livré le 2026-12-24 (API + paramètres). Éditeurs Word (`.docx`, le
+2026-12-25) et Excel (`.xlsx`, le 2026-12-25) intégrés : édition, collaboration chiffrée, enregistrement
+automatique, couleurs de Synco ; recette navigateur à faire. PowerPoint à venir. ODT : pas pris en charge
+(ooxml le lit mais l'enregistre en .docx).
 
 ## Objectif
 
@@ -100,7 +100,8 @@ Fichiers prévus à l'origine (sur le modèle de `whiteboard`) :
 
 ```
 FileViewer.vue
-  └─ isOffice : extension .docx et module office actif (officeEnabled)
+  └─ officeKind : .docx → Word, .xlsx → Excel, si le module office est actif (officeEnabled)
+     (.docm/.xlsm exclus : l'éditeur ne garde pas leurs macros)
        └─ fetchDecryptedFile → octets → OfficeEditor
 
 components/officeEditor/OfficeEditor.vue      Seul composant qui affiche ooxml (WordEditor). Statut, enregistrement
@@ -118,6 +119,15 @@ services/officeEditor/docSessionProvider.ts   useDocSession (salle board:<fileId
   attendent ce blobId au prochain enregistrement (passage de relais de l'enregistreur sans faux conflit).
 - Récupération automatique d'ooxml neutralisée (stockage `readRecovery`/`writeRecovery` vides) : sinon, une fois
   activée par l'utilisateur, une copie en clair du document irait dans IndexedDB.
+- Excel : le modèle fusionne, l'éditeur amorce lui-même une salle vide (`startCollaboration({ session })`).
+  Sa présence porte la sélection (`sheet`, `range`, `joined`) : validée par `sanitizeXlsxPresence` à la
+  réception, identité imposée par l'expéditeur.
+- Macros (VBA) : `disable-macros` posé sur l'élément avant tout chargement ; jamais exécutées.
+- Couleurs : `themeColors` reliés aux variables de `style.css` (`var(--bg)`…), icônes du ruban via
+  `--office-accent` / `--office-info` ; suivent palette et thème sans recréer l'éditeur.
+- Versions (règle des 15 jours) : docx-vue-viewer 2.4.1, xlsx-vue-viewer 2.3.1, ooxml-core 2.14.1,
+  ooxml-ui 2.13.1, docx-core 2.2.0, @christophervr/xlsx-core 2.1.0 (attention : `xlsx-core` sans portée est
+  un autre paquet).
 - Fichier › Ouvrir et Partager retirés (`customization.capabilities`) : Synco gère fichiers et droits.
 - Enregistrement : export `.docx` par l'éditeur → chiffrement → nouvelle version du fichier, comme DocEditor.
 - Une seule copie de `yjs`, `y-prosemirror` et `prosemirror-*` dans le bundle (`overrides`) : Synco utilise déjà

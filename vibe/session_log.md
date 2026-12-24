@@ -2039,3 +2039,20 @@ vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 12/0. Serv
 
 #### **Reste ouvert**
 Recette navigateur (deux postes, enregistrement, ouverture dans Word/LibreOffice). Gros documents (images) : taille des états Yjs sur le relais à mesurer. Blocage côté serveur du relais quand le module est éteint. Excel puis PowerPoint.
+
+### Éditeur Excel (.xlsx), couleurs Synco, macros coupées (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.xlsx` comme les `.docx` ; éditeurs aux couleurs de Synco. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | Générique Word/Excel (`kind`), `themeColors` Synco, `disable-macros`, présence Excel validée |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | `presence` / `ooxmlPresence` : validateur de charge, identité imposée |
+| `popup/FileViewer.vue` | `.xlsx` (MIME, icône) ; `.docm`/`.xlsm` exclus |
+| `package.json`, `vite.config.ts` | xlsx-vue-viewer 2.3.1, @christophervr/xlsx-core 2.1.0 épinglé ; pré-optimisation |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 13/0. Captures Firefox sans interface d'une page d'aperçu locale (`.office-preview/`, hors git) : Word et Excel, palettes classique et sauge, clair et sombre.
+
+#### **Reste ouvert**
+Recette navigateur à deux postes (Word et Excel). ODT : non pris en charge (choix utilisateur). Blocage serveur du relais module éteint. PowerPoint.
