@@ -3,8 +3,9 @@
       <!-- Largeur fixe à l'intérieur (pas de commentaire à la racine : les Transition des parents l'exigent) : quand la
            largeur du panneau s'anime, son contenu glisse depuis la droite. -->
       <div class="w-80 h-full flex flex-col">
-        <div class="flex items-center gap-0.5 px-2 py-2.5 shrink-0">
-            <div class="flex items-center gap-0.5 min-w-0 overflow-x-auto side-panel-tabs" role="tablist" :aria-label="label">
+        <div class="flex items-start gap-0.5 px-2 py-2.5 shrink-0">
+            <!-- Tous les libellés restent visibles : au-delà d'une ligne, les onglets passent à la suivante. -->
+            <div class="flex flex-wrap items-center gap-0.5 min-w-0" role="tablist" :aria-label="label">
                 <button
                     v-for="t in tabs"
                     :key="t.id"
@@ -13,11 +14,9 @@
                     class="shrink-0 flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors"
                     :class="mode === t.id ? 'bg-(--primary)/10 text-(--primary)' : 'text-(--text2) hover:bg-(--text)/5 hover:text-(--text)'"
                     :aria-selected="mode === t.id"
-                    :title="compact ? t.label : undefined"
-                    :aria-label="compact ? t.label : undefined"
                     @click="emit('update:mode', t.id)"
                 >
-                    <i class="bi" :class="t.icon" aria-hidden="true" /><span v-if="!compact || mode === t.id">{{ t.label }}</span>
+                    <i class="bi" :class="t.icon" aria-hidden="true" />{{ t.label }}
                     <span
                         v-if="t.badge"
                         class="min-w-4 px-1 rounded-full text-[0.625rem] leading-4 tabular-nums text-center"
@@ -43,8 +42,6 @@
  * signatures, statistiques…), « Présents » en dernier partout. Chaque onglet est un emplacement nommé d'après
  * son identifiant.
  */
-import { computed } from 'vue';
-
 export interface SidePanelTab<Id extends string = string> {
     id: Id;
     label: string;
@@ -53,7 +50,7 @@ export interface SidePanelTab<Id extends string = string> {
     badge?: number;
 }
 
-const props = defineProps<{
+defineProps<{
     tabs: readonly SidePanelTab[];
     mode: string;
     label: string;
@@ -63,12 +60,5 @@ const emit = defineEmits<{
     (e: 'update:mode', mode: string): void;
     (e: 'close'): void;
 }>();
-
-// Au-delà de trois onglets, les libellés ne tiennent plus : icônes seules, libellé de l'onglet ouvert.
-const compact = computed(() => props.tabs.length > 3);
 </script>
 
-<style scoped>
-.side-panel-tabs { scrollbar-width: none; }
-.side-panel-tabs::-webkit-scrollbar { display: none; }
-</style>
