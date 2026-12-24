@@ -45,6 +45,10 @@
             </p>
         </div>
 
+        <p v-if="engineError && myConsent === 'accepted'" class="text-xs text-red-500" role="status">{{ engineError }}</p>
+
+        <TranscriptEngineChoice />
+
         <label class="flex items-center gap-2 text-xs text-(--text2)">
             Langue de ma voix
             <select :value="voiceLang" @change="onLang" class="tr-select">
@@ -59,8 +63,10 @@ import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
+import TranscriptEngineChoice from './TranscriptEngineChoice.vue';
 
-const { myConsent, engineStatus, engineProgress, engineLabel, voiceLang, answer, setLanguage, isPaused } = useCallTranscription();
+const { myConsent, engineStatus, engineProgress, engineLabel, engineLocation, engineError, voiceLang, answer, setLanguage, isPaused } = useCallTranscription();
+const WHERE = { device: 'Sur cet appareil', org: 'Serveur de l\'organisation', cloud: 'Dans le cloud' } as const;
 const { animationsEnabled } = useMotion();
 
 const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
@@ -72,10 +78,12 @@ const view = computed<{ title: string; detail: string; icon: string; live?: bool
     if (isPaused.value) return { title: 'Transcription en pause', detail: 'Rien n\'est transcrit ; votre accord tient pour la reprise.', icon: 'bi-pause-fill text-amber-500' };
     switch (engineStatus.value) {
         case 'downloading': return { title: 'Préparation de votre voix', detail: 'Téléchargement du modèle vocal', icon: 'bi-cloud-arrow-down text-(--text2)' };
-        case 'testing': return { title: 'Préparation de votre voix', detail: 'Test de votre appareil…', icon: 'bi-cpu text-(--text2)' };
-        case 'running': return { title: 'Votre voix est transcrite', detail: `Sur cet appareil${engineLabel.value ? ` · ${engineLabel.value}` : ''}`, icon: 'bi-mic-fill text-(--text)', live: true };
+        case 'testing': return engineLocation.value === 'device' || !engineLocation.value
+            ? { title: 'Préparation de votre voix', detail: 'Test de votre appareil…', icon: 'bi-cpu text-(--text2)' }
+            : { title: 'Préparation de votre voix', detail: 'Connexion au moteur de transcription…', icon: 'bi-hdd-network text-(--text2)' };
+        case 'running': return { title: 'Votre voix est transcrite', detail: `${WHERE[engineLocation.value ?? 'device']}${engineLabel.value ? ` · ${engineLabel.value}` : ''}`, icon: 'bi-mic-fill text-(--text)', live: true };
         case 'unable': return { title: 'Votre appareil ne peut pas transcrire', detail: 'Il n\'a pas la puissance nécessaire pour transcrire sur place. Les autres le voient.', icon: 'bi-exclamation-circle text-amber-500' };
-        case 'error': return { title: 'La transcription n\'a pas démarré', detail: 'Le moteur n\'a pas pu se lancer sur cet appareil.', icon: 'bi-exclamation-circle text-amber-500' };
+        case 'error': return { title: 'La transcription n\'a pas démarré', detail: engineError.value ?? 'Le moteur n\'a pas pu se lancer sur cet appareil.', icon: 'bi-exclamation-circle text-amber-500' };
         default: return { title: 'Préparation de votre voix', detail: 'Un instant…', icon: 'bi-mic text-(--text2)' };
     }
 });
