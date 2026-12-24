@@ -140,11 +140,11 @@ export function parseJsonForMap(source: string, rootLabel: string, limits: JsonM
 }
 
 /**
- * Profondeur de repli de départ : la plus grande qui laisse au plus `maxVisible` nœuds visibles (au moins 1, la
+ * Profondeur de repli de départ : la plus grande qui laisse au plus `maxVisible` nœuds visibles (au-delà, les libellés deviennent illisibles une fois la carte ajustée à la fenêtre) (au moins 1, la
  * racine et ses enfants), sans dépasser la profondeur de l'arbre. Même sens que l'option `foldLevel` de markmap :
  * les nœuds à cette profondeur et au-delà sont repliés.
  */
-export function initialFoldLevel(root: MarkmapNode, maxVisible = 150): number {
+export function initialFoldLevel(root: MarkmapNode, maxVisible = 80): number {
     const perDepth: number[] = [];
     const walk = (n: MarkmapNode, depth: number) => {
         perDepth[depth] = (perDepth[depth] ?? 0) + 1;

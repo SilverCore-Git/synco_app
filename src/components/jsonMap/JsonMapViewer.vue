@@ -24,19 +24,19 @@
       </p>
       <span v-else class="mr-auto" />
       <template v-if="parsed.ok">
-        <button type="button" class="default h-9 px-3 rounded-lg gap-2 text-sm" title="Tout déplier" @click="mm?.expandAll()">
+        <button type="button" class="default h-9 px-3 rounded-lg gap-2 !text-sm" title="Tout déplier" @click="mm?.expandAll()">
           <i class="bi bi-arrows-expand" /><span class="hidden lg:inline">Déplier</span>
         </button>
-        <button type="button" class="default h-9 px-3 rounded-lg gap-2 text-sm" title="Revenir au repli de départ" @click="resetFolds">
+        <button type="button" class="default h-9 px-3 rounded-lg gap-2 !text-sm" title="Revenir au repli de départ" @click="resetFolds">
           <i class="bi bi-arrows-collapse" /><span class="hidden lg:inline">Replier</span>
         </button>
-        <button type="button" class="default h-9 w-9 rounded-lg text-sm" title="Zoom arrière" aria-label="Zoom arrière" @click="mm?.zoomOut()">
+        <button type="button" class="default h-9 w-9 rounded-lg !text-sm" title="Zoom arrière" aria-label="Zoom arrière" @click="mm?.zoomOut()">
           <i class="bi bi-dash-lg" />
         </button>
-        <button type="button" class="default h-9 w-9 rounded-lg text-sm" title="Zoom avant" aria-label="Zoom avant" @click="mm?.zoomIn()">
+        <button type="button" class="default h-9 w-9 rounded-lg !text-sm" title="Zoom avant" aria-label="Zoom avant" @click="mm?.zoomIn()">
           <i class="bi bi-plus-lg" />
         </button>
-        <button type="button" class="default h-9 px-3 rounded-lg gap-2 text-sm" title="Ajuster à la fenêtre" @click="mm?.fit()">
+        <button type="button" class="default h-9 px-3 rounded-lg gap-2 !text-sm" title="Ajuster à la fenêtre" @click="mm?.fit()">
           <i class="bi bi-fullscreen" /><span class="hidden lg:inline">Ajuster</span>
         </button>
       </template>

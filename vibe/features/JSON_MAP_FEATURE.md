@@ -21,7 +21,7 @@ Un tableau blanc Excalidraw enregistré en `.json` reste ouvert en tableau blanc
 - **Libellés** : `clé "valeur"` pour une valeur simple, `clé {n}` pour un objet, `clé [n]` pour un tableau. Un
   élément de tableau qui est un objet prend le nom de son premier champ `name`, `title`, `label`, `nom`, `titre`,
   `key`, `id` ou `type` (« [0] · Alice »).
-- **Repli** : au départ, autant de niveaux que possible sans dépasser ~150 nœuds visibles (au moins la racine et ses
+- **Repli** : au départ, autant de niveaux que possible sans dépasser 80 nœuds visibles (au moins la racine et ses
   enfants). Clic sur un rond pour replier ou déplier, Ctrl+clic pour toute la branche, boutons Déplier / Replier.
 - **Gros fichiers** : 200 enfants au plus par objet ou tableau, 5 000 nœuds au plus en tout, 120 caractères au plus par
   chaîne ; le reste est résumé (« … 953 de plus (voir la vue Texte) ») et l'en-tête signale « affichage limité ».
