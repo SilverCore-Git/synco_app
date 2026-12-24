@@ -27,6 +27,17 @@
                   <i class="bi bi-eye" />
                   Lecture seule
                 </span>
+                <!-- Enregistrement automatique, comme le PDF : seul l'enregistreur (ou le poste seul) l'affiche. -->
+                <span
+                  v-else-if="isWhiteboard && boardReady && (boardIsSaver || !boardLive)"
+                  class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                  role="status"
+                >
+                  <template v-if="isSaving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                  <template v-else-if="boardSaveFailed"><i class="bi bi-exclamation-triangle" />Non enregistré</template>
+                  <template v-else-if="isBoardDirty"><i class="bi bi-pencil" />Modifié</template>
+                  <template v-else><i class="bi bi-check2" />Enregistré</template>
+                </span>
                 <template v-if="isPdf && pdfStatus?.synced">
                   <span
                     v-if="pdfStatus.live"
@@ -86,7 +97,7 @@
                   </span>
                 </template>
                 <button
-                  v-if="isDirty"
+                  v-if="isDirty && !isWhiteboard"
                   @click="saveContent"
                   class="primary !px-4 !py-2 text-sm gap-2"
                   :class="{ 'loader': isSaving }"
@@ -714,6 +725,8 @@ const loadBoard = async () => {
   boardError.value = '';
   boardApi = null;
   boardTouched.value = false;
+  boardSaveFailed.value = false;
+  boardDirtySince = 0;
   try {
     const [{ buffer, metadata }, rt] = await Promise.all([fetchDecryptedFile(props.file.id), loadExcalidraw()]);
     excalidrawRt = rt;
@@ -953,6 +966,33 @@ const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: 
   if (!boardTouched.value) savedBoardFingerprint.value = fingerprint;
 };
 
+// Enregistrement automatique (comme le PDF) : peu après la dernière modification, au plus tard
+// BOARD_SAVE_MAX_MS après la première ; à plusieurs, seul l'élu enregistre.
+const BOARD_SAVE_IDLE_MS = 2000;
+const BOARD_SAVE_MAX_MS = 10_000;
+let boardSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let boardDirtySince = 0;
+const boardSaveFailed = ref(false);
+const boardCanSave = computed(() => canEditBoard.value && boardReady.value && (!boardLive.value || boardIsSaver.value) && !showBoardConflict.value);
+
+const clearBoardSaveTimer = () => {
+  if (boardSaveTimer) clearTimeout(boardSaveTimer);
+  boardSaveTimer = null;
+};
+
+function scheduleBoardSave(): void {
+  if (!isBoardDirty.value || !boardCanSave.value) {
+    if (!isBoardDirty.value) boardDirtySince = 0;
+    clearBoardSaveTimer();
+    return;
+  }
+  boardDirtySince ||= Date.now();
+  clearBoardSaveTimer();
+  const wait = Math.max(0, Math.min(BOARD_SAVE_IDLE_MS, boardDirtySince + BOARD_SAVE_MAX_MS - Date.now()));
+  boardSaveTimer = setTimeout(() => { boardSaveTimer = null; void saveBoard({ silent: true }); }, wait);
+}
+watch([boardFingerprint, savedBoardFingerprint, boardCanSave], scheduleBoardSave);
+
 const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}): Promise<void> => {
   const meta = loadedMeta.value;
   const api = boardApi;
@@ -986,6 +1026,8 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
     );
     loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
     savedBoardFingerprint.value = fingerprint;
+    boardSaveFailed.value = false;
+    boardDirtySince = 0;
     if (!options.silent) toast.show('Tableau enregistré', 'success');
     emit('updated', updatedMetadata);
     void boardSession.value?.announceSaved(fingerprint);
@@ -1006,15 +1048,23 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
       }
       showBoardConflict.value = true;
     } else {
-      console.error('[FileViewer] sauvegarde du tableau', err);
-      toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+      console.error('[FileViewer] sauvegarde du tableau', err instanceof Error ? err.message : 'erreur');
+      // Une seule alerte par série d'échecs ; nouvel essai automatique un peu plus tard.
+      if (!boardSaveFailed.value || !options.silent) toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+      boardSaveFailed.value = true;
+      clearBoardSaveTimer();
+      boardSaveTimer = setTimeout(() => { boardSaveTimer = null; void saveBoard({ silent: true }); }, BOARD_SAVE_MAX_MS);
+      return;
     }
   } finally {
     isSaving.value = false;
   }
+  // Modifié pendant l'envoi : l'enregistrement suivant est programmé.
+  if (!boardSaveTimer) scheduleBoardSave();
 };
 
 const stopCollaboration = () => {
+  clearBoardSaveTimer();
   boardSession.value?.stop();
   boardSession.value = null;
 };
@@ -1186,7 +1236,10 @@ const loadPreview = async () => {
 };
 
 const saveContent = async () => {
-  if (isWhiteboard.value) return saveBoard();
+  if (isWhiteboard.value) {
+    clearBoardSaveTimer();
+    return saveBoard();
+  }
   if (isMarkdown.value) return docEditor.value?.saveNow();
   if (isPdf.value) {
     // Pas de test de isDirty ici : l'éditeur valide d'abord un trait ou une saisie en cours.
@@ -1291,6 +1344,11 @@ const closeViewer = async () => {
     await session.leave();
     boardSession.value = null;
     if (othersWillSave || !isDirty.value) return emit('close');
+  }
+  if (isWhiteboard.value && isDirty.value) {
+    // Les dernières modifications sont enregistrées avant de fermer (sans attendre le délai).
+    clearBoardSaveTimer();
+    await saveBoard({ silent: true });
   }
   if (isDirty.value) {
     showUnsavedConfirm.value = true;
