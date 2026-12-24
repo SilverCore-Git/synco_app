@@ -3,24 +3,24 @@
 :root {
 
   --primary: #16ac77;
-  --primary-dark: #062d1f;
+  --primary-dark: #0b3626;
   --primary-hover: #128a60;
   --primary-rgb: 22, 172, 119;
 
-  --bg: #121214;
-  --bg2: #09090a;
-  --bg3: #000000;
+  --bg: #1b1d1f;
+  --bg2: #16181a;
+  --bg3: #101213;
 
   --black: #000;
   --white: #fff;
 
 
-  --text: #fff;
+  --text: #eceeef;
   /* --text: #BFC3C7; */
 
   --rounded-2xl: 1rem;
 
-  --border-color: rgba(255, 255, 255, 0.1);
+  --border-color: rgba(255, 255, 255, 0.09);
   --scrollbar-thumb: var(--primary-dark);
 
 }
@@ -28,24 +28,26 @@
 body.dark {
 
   --primary: #16ac77;
-  --primary-dark: #062d1f;
+  --primary-dark: #0b3626;
   --primary-hover: #128a60;
   --primary-rgb: 22, 172, 119;
 
-  --bg: #121214;
-  --bg2: #09090a;
-  --bg3: #000000;
+  --bg: #1b1d1f;
+  --bg2: #16181a;
+  --bg3: #101213;
 
   --black: #000;
   --white: #fff;
 
-  --text: #fff;
-  --text2: rgba(255, 255, 255, 0.6);
+  --text: #eceeef;
+  --text2: #9da3a6;
+
+  --border-color: rgba(255, 255, 255, 0.09);
 
   --scrollbar-thumb: var(--primary-dark);
 
-  --surface-sunken: rgba(0, 0, 0, 0.3);
-  --shadow-elevated: rgba(0, 0, 0, 0.5);
+  --surface-sunken: rgba(0, 0, 0, 0.25);
+  --shadow-elevated: rgba(0, 0, 0, 0.45);
   --glow-primary-strong: rgba(var(--primary-rgb), 0.5);
   --glow-primary-soft: rgba(var(--primary-rgb), 0.2);
   --glow-primary-faint: rgba(var(--primary-rgb), 0.1);
@@ -54,43 +56,40 @@ body.dark {
 
 }
 
-/* Thème clair. Ce n'est pas le négatif du sombre : la hiérarchie s'inverse.
-   Sombre : cadre --bg (le plus clair) > cartes --bg2 > zone de travail --bg3 (noir).
-   Clair  : zone de travail --bg3 = fond sauge soutenu, cartes/panneaux --bg2 =
-   blanc, cadre et encarts --bg = blanc teinté. Les gris sont teintés du vert
-   Synco (pas de zinc neutre) et chaque niveau de texte tient 4.5:1 sur toutes
-   les surfaces, --bg3 compris :
-   - --text2 est opaque (#46544d, ~6.4:1 sur --bg3) : une opacité le rendait
+/* Thème clair « Pierre ». Ce n'est pas le négatif du sombre : la hiérarchie s'inverse.
+   Sombre : cadre --bg (le plus clair) > cartes --bg2 > zone de travail --bg3 (la plus sombre).
+   Clair  : cartes/panneaux --bg2 (les plus claires) > cadre --bg > zone de travail --bg3.
+   Fonds en gris neutres, sans blanc pur ni teinte verte : le vert Synco est la seule
+   couleur de l'interface et le blanc n'éblouit plus. Chaque niveau de texte tient
+   4.5:1 sur toutes les surfaces, --bg3 compris :
+   - --text2 est opaque (#474d4f, ~6.1:1 sur --bg3) : une opacité le rendait
      illisible dès qu'il passait sur un fond gris ou recevait lui-même un /60.
-   - --primary #0b7a53 : 5.4:1 avec un libellé blanc (l'ancien #108e62 était
-     sous 4.5:1).
-   - --primary-dark reste un vert pâle (lavis de surbrillance, ring, citation),
-     moins saturé que l'ancien menthe #a7f3d0 qui « criait ».
-   - --scrollbar-thumb, --text2, --primary-rgb : cf. thème sombre ; les halos
-     (--glow-*, --shadow-elevated) gardent des intensités réduites, une même
+   - --primary #0b7a53 : 5.4:1 avec un libellé blanc.
+   - --primary-dark reste un vert pâle (lavis de surbrillance, ring, citation).
+   - les halos (--glow-*, --shadow-elevated) gardent des intensités réduites, une même
      opacité étant bien plus voyante sur fond clair. */
 body.light {
 
   --primary: #0b7a53;
-  --primary-dark: #b9e5cf;
+  --primary-dark: #bfe0cf;
   --primary-hover: #08603f;
   --primary-rgb: 11, 122, 83;
 
-  --bg: #f5f8f6;
-  --bg2: #ffffff;
-  --bg3: #e6ece8;
+  --bg: #e7e8e6;
+  --bg2: #f3f4f2;
+  --bg3: #d8dad7;
 
   --black: #000;
   --white: #fff;
 
-  --text: #0f1b15;
-  --text2: #46544d;
+  --text: #16191a;
+  --text2: #474d4f;
 
-  --border-color: rgba(15, 40, 28, 0.14);
-  --scrollbar-thumb: rgba(15, 40, 28, 0.28);
+  --border-color: rgba(20, 25, 25, 0.15);
+  --scrollbar-thumb: rgba(20, 25, 25, 0.28);
 
-  --surface-sunken: #dde5e0;
-  --shadow-elevated: rgba(15, 40, 28, 0.14);
+  --surface-sunken: #cdd0cc;
+  --shadow-elevated: rgba(20, 25, 25, 0.14);
   --glow-primary-strong: rgba(var(--primary-rgb), 0.22);
   --glow-primary-soft: rgba(var(--primary-rgb), 0.12);
   --glow-primary-faint: rgba(var(--primary-rgb), 0.08);

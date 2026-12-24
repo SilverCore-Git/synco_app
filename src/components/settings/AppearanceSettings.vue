@@ -242,11 +242,11 @@ const initialOf = (name: string) => name.charAt(0).toUpperCase();
 }
 
 .preview-half.dark {
-    --p-bg: #121214; --p-bg2: #09090a; --p-bg3: #000; --p-line: rgba(255,255,255,.16);
+    --p-bg: #1b1d1f; --p-bg2: #16181a; --p-bg3: #101213; --p-line: rgba(255,255,255,.16);
     --p-strong: rgba(255,255,255,.55); --p-primary: #16ac77; --p-border: rgba(255,255,255,.08);
 }
 .preview-half.light {
-    --p-bg: #f5f8f6; --p-bg2: #ffffff; --p-bg3: #e6ece8; --p-line: rgba(15,27,21,.16);
+    --p-bg: #e7e8e6; --p-bg2: #f3f4f2; --p-bg3: #d8dad7; --p-line: rgba(15,27,21,.16);
     --p-strong: rgba(15,27,21,.6); --p-primary: #0b7a53; --p-border: rgba(15,40,28,.12);
 }
 
