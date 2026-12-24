@@ -1,5 +1,23 @@
 <template>
-  <div ref="host" class="code-editor" />
+  <div class="flex w-full h-full overflow-hidden">
+    <div ref="host" class="code-editor flex-1 min-w-0" />
+    <!-- Glisse depuis la droite comme les autres barres latérales ; coupé avec les animations. -->
+    <Transition name="code-panel-slide" :css="animationsEnabled">
+      <CodeSidePanel
+        v-if="panel"
+        :mode="panel"
+        :has-symbols="hasSymbols"
+        :symbols="panelData.symbols"
+        :stats="panelData.stats"
+        :language="CODE_LANGUAGE_LABELS[languageId]"
+        :can-write="!readOnly"
+        :info="info"
+        @update:mode="emit('update:panel', $event)"
+        @close="emit('update:panel', null)"
+        @go="goTo"
+      />
+    </Transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -8,11 +26,12 @@
 //
 // Couleurs : variables de style.css pour l'interface, palette --hl-* de DocEditor pour les jetons ; l'éditeur suit
 // donc le thème clair ou sombre sans reconfiguration.
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
-  HighlightStyle, bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting,
+  HighlightStyle, bracketMatching, ensureSyntaxTree, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting,
+  syntaxTree,
 } from '@codemirror/language';
 import { lintKeymap } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
@@ -22,16 +41,24 @@ import {
   highlightSpecialChars, keymap, lineNumbers, rectangularSelection,
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
-import { codeLanguageOf, detectIndentUnit, detectLineSeparator, loadCodeLanguage, type LineSeparator } from './codeLanguages';
+import { codeLanguageOf, detectIndentUnit, detectLineSeparator, loadCodeLanguage, type CodeLanguageId, type LineSeparator } from './codeLanguages';
+import { CODE_LANGUAGE_LABELS, codeSymbols, codeTextStats, type CodeSymbol, type CodeTextStats } from './codeOutline';
+import CodeSidePanel, { type CodePanelMode } from './CodeSidePanel.vue';
+import type { PanelFileInfo } from '@/components/collab/panelFormat';
+import useMotion from '@/composables/useMotion';
 
 const props = defineProps<{
   modelValue: string;
   filename: string;
   mimeType: string;
   readOnly?: boolean;
+  /** Barre latérale ouverte (symboles, informations), ou null. */
+  panel?: CodePanelMode | null;
+  info?: PanelFileInfo;
 }>();
 
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: string]; 'update:panel': [panel: CodePanelMode | null] }>();
+const { animationsEnabled } = useMotion();
 
 const host = ref<HTMLDivElement | null>(null);
 let view: EditorView | null = null;
@@ -197,6 +224,7 @@ onMounted(() => {
         readOnly.of(readOnlyExtension(!!props.readOnly)),
         indentation.of(indentExtension(props.modelValue)),
         EditorView.updateListener.of((update) => {
+          if (props.panel && (update.docChanged || syntaxTree(update.state) !== syntaxTree(update.startState))) schedulePanel();
           if (!update.docChanged || update.transactions.some((tr) => tr.annotation(fromParent))) return;
           lastValue = serialize(update.state.doc);
           emit('update:modelValue', lastValue);
@@ -205,6 +233,7 @@ onMounted(() => {
     }),
   });
   void applyLanguage();
+  if (props.panel) computePanel();
 });
 
 watch(() => props.modelValue, (value) => {
@@ -225,7 +254,40 @@ watch(() => props.readOnly, (value) => {
 
 watch(() => [props.filename, props.mimeType], () => void applyLanguage());
 
+// ── Barre latérale ────────────────────────────────────────────────────────────
+// Langages à grammaire Lezer qui déclarent fonctions, classes et types (les anciens modes n'ont pas d'arbre).
+const SYMBOL_LANGUAGES = new Set<CodeLanguageId>(['javascript', 'jsx', 'typescript', 'tsx', 'python', 'java', 'cpp', 'php', 'go', 'rust']);
+const languageId = computed(() => codeLanguageOf(props.mimeType, props.filename));
+const hasSymbols = computed(() => SYMBOL_LANGUAGES.has(languageId.value));
+const panelData = shallowRef<{ symbols: CodeSymbol[]; stats: CodeTextStats }>({ symbols: [], stats: codeTextStats('') });
+let panelTimer: ReturnType<typeof setTimeout> | null = null;
+
+const computePanel = () => {
+  panelTimer = null;
+  if (!view || !props.panel) return;
+  const state = view.state;
+  // Arbre complet si l'analyse tient en 50 ms, sinon ce qui est déjà analysé (le reste suit à la mise à jour).
+  const tree = hasSymbols.value ? ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state) : null;
+  panelData.value = {
+    symbols: tree ? codeSymbols(tree, state.doc) : [],
+    stats: codeTextStats(serialize(state.doc)),
+  };
+};
+function schedulePanel(): void {
+  if (!panelTimer) panelTimer = setTimeout(computePanel, 250);
+}
+watch(() => props.panel, (mode) => { if (mode) computePanel(); });
+
+/** Un symbole cliqué : curseur sur son nom, ligne au milieu de la vue. */
+const goTo = (position: number) => {
+  if (!view) return;
+  const pos = Math.min(position, view.state.doc.length);
+  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+  view.focus();
+};
+
 onBeforeUnmount(() => {
+  if (panelTimer) clearTimeout(panelTimer);
   languageRequest++;
   view?.destroy();
   view = null;
@@ -249,6 +311,10 @@ onBeforeUnmount(() => {
   height: 100%;
   overflow: hidden;
 }
+.code-panel-slide-enter-active,
+.code-panel-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.code-panel-slide-enter-from,
+.code-panel-slide-leave-to { width: 0 !important; }
 body.light .code-editor {
   --hl-comment: #6e7781;
   --hl-keyword: #cf222e;

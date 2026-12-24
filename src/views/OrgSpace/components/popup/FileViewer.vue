@@ -15,10 +15,10 @@
                   v-if="boardLive"
                   type="button"
                   class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
-                  :class="presenceOpen ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                  :class="boardPanel === 'people' ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
                   :title="`Voir qui est sur le tableau. ${boardIsSaver ? 'Ce poste enregistre le tableau automatiquement.' : 'Le tableau est enregistré automatiquement.'}`"
-                  :aria-pressed="presenceOpen"
-                  @click="presenceOpen = !presenceOpen"
+                  :aria-pressed="boardPanel === 'people'"
+                  @click="boardPanel = boardPanel === 'people' ? null : 'people'"
                 >
                   <i class="bi bi-broadcast" />
                   En direct · {{ boardPeerCount + 1 }}
@@ -47,10 +47,10 @@
                     v-if="pdfStatus.live"
                     type="button"
                     class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
-                    :class="presenceOpen ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                    :class="pdfPanel === 'people' ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
                     :title="`Voir qui est sur le PDF. ${pdfStatus.isSaver ? 'Ce poste enregistre le PDF automatiquement.' : 'Le PDF est enregistré automatiquement.'}`"
-                    :aria-pressed="presenceOpen"
-                    @click="presenceOpen = !presenceOpen"
+                    :aria-pressed="pdfPanel === 'people'"
+                    @click="pdfPanel = pdfPanel === 'people' ? null : 'people'"
                   >
                     <i class="bi bi-broadcast" />
                     En direct · {{ pdfStatus.peerCount + 1 }}
@@ -123,29 +123,16 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
-                <!-- Présents (tableau blanc, PDF en collaboration) : même barre latérale que celle des documents. -->
+                <!-- Barre latérale du fichier : ses onglets dépendent du type (plan, cadres, annotations, symboles…, présents). -->
                 <button
-                  v-if="presenceAvailable"
+                  v-if="sidePanelAvailable"
                   type="button"
                   class="p-2 ml-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
-                  :class="{ 'bg-(--text)/5 text-(--text)': presenceOpen }"
-                  :title="presenceOpen ? 'Fermer le panneau' : 'Présents'"
-                  :aria-label="presenceOpen ? 'Fermer le panneau latéral' : 'Ouvrir le panneau des présents'"
-                  :aria-pressed="presenceOpen"
-                  @click="presenceOpen = !presenceOpen"
-                >
-                  <i class="bi bi-layout-sidebar-reverse text-lg" />
-                </button>
-                <!-- Panneau latéral du document (plan, statistiques, présents) : ouvert directement, sans passer par ⋯. -->
-                <button
-                  v-if="isMarkdown && docStatus?.synced"
-                  type="button"
-                  class="p-2 ml-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
-                  :class="{ 'bg-(--text)/5 text-(--text)': docPanel }"
-                  :title="docPanel ? 'Fermer le panneau' : 'Plan, statistiques et présents'"
-                  :aria-label="docPanel ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral'"
-                  :aria-pressed="!!docPanel"
-                  @click="toggleDocPanel"
+                  :class="{ 'bg-(--text)/5 text-(--text)': sidePanelOpen }"
+                  :title="sidePanelOpen ? 'Fermer le panneau' : sidePanelTitle"
+                  :aria-label="sidePanelOpen ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral'"
+                  :aria-pressed="sidePanelOpen"
+                  @click="toggleSidePanel"
                 >
                   <i class="bi bi-layout-sidebar-reverse text-lg" />
                 </button>
@@ -302,9 +289,10 @@
                     :save-pdf="savePdf"
                     :on-peer-saved="onPdfPeerSaved"
                     :can-request-signature="!!signatureContext"
-                    :presence-open="presenceOpen"
+                    :panel="pdfPanel"
+                    :file-info="fileInfo"
                     :can-manage-access="canManageFileAccess"
-                    @close-presence="presenceOpen = false"
+                    @update:panel="pdfPanel = $event"
                     class="flex-1 min-h-0"
                     @status="pdfStatus = $event"
                     @conflict="showBoardConflict = true"
@@ -341,13 +329,19 @@
                     />
                   </div>
                   <Transition name="presence-slide" :css="animationsEnabled">
-                    <PresencePanel
-                      v-if="presenceOpen && boardReady"
+                    <BoardSidePanel
+                      v-if="boardPanel && boardReady"
+                      :mode="boardPanel"
+                      :frames="boardFrameList"
+                      :stats="boardStatsData"
                       :people="boardPresence.people.value"
                       :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
-                      subject="ce tableau"
-                      locate-icon="bi-cursor"
-                      @close="presenceOpen = false"
+                      :can-write="canEditBoard"
+                      :live="boardLive ? boardPeerCount + 1 : 0"
+                      :info="fileInfo"
+                      @update:mode="boardPanel = $event"
+                      @close="boardPanel = null"
+                      @go="goToBoardFrame"
                       @profile="boardPresence.openPeerProfile"
                       @locate="locateBoardPeer"
                       @set-access="boardPresence.setAccess"
@@ -403,9 +397,11 @@
               <template v-else-if="isTextFile">
                 <CodeEditor
                   v-model="fileContent"
+                  v-model:panel="codePanel"
                   :filename="file.originalName"
                   :mime-type="file.mimeType"
                   :read-only="isSaving"
+                  :info="fileInfo"
                   class="w-full h-full text-left"
                 />
               </template>
@@ -542,7 +538,10 @@ import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
-import PresencePanel from '@/components/collab/PresencePanel.vue';
+import BoardSidePanel, { type BoardPanelMode } from '@/components/whiteboard/BoardSidePanel.vue';
+import type { PdfPanelMode } from '@/components/pdfEditor/PdfSidePanel.vue';
+import type { CodePanelMode } from '@/components/codeEditor/CodeSidePanel.vue';
+import { boardFrames, boardStats, type BoardElementLike, type BoardFileLike } from '@/services/whiteboard/boardStats';
 import { usePresencePeople } from '@/composables/usePresencePeople';
 import type { WorkspaceZone } from '@/components/pdfEditor/signature/signatureZones';
 import { uploadSelfSignedPdf } from '@/services/pdfEditor/selfSignedUpload';
@@ -826,11 +825,68 @@ const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
 /** Gérer les accès : réservé au propriétaire, sur un fichier d'espace (comme dans le gestionnaire de fichiers). */
 const canManageFileAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
 
-// ── Présents (tableau blanc, PDF) ───────────────────────────────────────────
-// Même barre latérale que les documents, partie « Présents » seulement.
-const presenceOpen = ref(false);
-const presenceAvailable = computed(() => !!loadedMeta.value && isCollaborative(loadedMeta.value)
-  && ((isWhiteboard.value && boardReady.value) || (isPdf.value && !!pdfStatus.value?.synced)));
+// ── Barre latérale (tous les types) ─────────────────────────────────────────
+// Un état par type de fichier, rouvert sur le dernier onglet utilisé ; « En direct · N » ouvre Présents.
+const boardPanel = ref<BoardPanelMode | null>(null);
+const pdfPanel = ref<PdfPanelMode | null>(null);
+const codePanel = ref<CodePanelMode | null>(null);
+const lastBoardPanel = ref<BoardPanelMode>('frames');
+const lastPdfPanel = ref<PdfPanelMode>('annotations');
+const lastCodePanel = ref<CodePanelMode>('symbols');
+watch(boardPanel, (mode) => { if (mode) lastBoardPanel.value = mode; });
+watch(pdfPanel, (mode) => { if (mode) lastPdfPanel.value = mode; });
+watch(codePanel, (mode) => { if (mode) lastCodePanel.value = mode; });
+/** Fichier texte ou code ouvert dans CodeEditor (ni document, ni tableau, ni PDF, ni média). */
+const isCodeFile = computed(() => isTextFile.value && !isMarkdown.value && !isWhiteboard.value && !isPdf.value
+  && !isImage.value && !isVideo.value && !isAudio.value);
+const sidePanelAvailable = computed(() => {
+  if (isWhiteboard.value) return boardReady.value;
+  if (isPdf.value) return !!pdfStatus.value?.synced;
+  if (isMarkdown.value) return !!docStatus.value?.synced;
+  return isCodeFile.value && !isLoading.value && !hasError.value;
+});
+const sidePanelOpen = computed(() => {
+  if (isWhiteboard.value) return !!boardPanel.value;
+  if (isPdf.value) return !!pdfPanel.value;
+  if (isMarkdown.value) return !!docPanel.value;
+  return !!codePanel.value;
+});
+const sidePanelTitle = computed(() => {
+  if (isWhiteboard.value) return 'Cadres, statistiques et présents';
+  if (isPdf.value) return 'Annotations, signatures, infos et présents';
+  if (isMarkdown.value) return 'Plan, statistiques et présents';
+  return 'Symboles et infos';
+});
+const toggleSidePanel = () => {
+  if (isWhiteboard.value) boardPanel.value = boardPanel.value ? null : lastBoardPanel.value;
+  else if (isPdf.value) pdfPanel.value = pdfPanel.value ? null : lastPdfPanel.value;
+  else if (isMarkdown.value) toggleDocPanel();
+  else codePanel.value = codePanel.value ? null : lastCodePanel.value;
+};
+/** Ce que la fenêtre sait du fichier, pour l'onglet d'informations de chaque éditeur. */
+const fileInfo = computed(() => ({ size: props.file.size, createdAt: props.file.createdAt, updatedAt: props.file.updatedAt }));
+
+// Tableau : la scène relue à l'ouverture de la barre, puis au fil des changements (au plus toutes les 250 ms).
+const boardScene = shallowRef<{ elements: readonly BoardElementLike[]; files: Readonly<Record<string, BoardFileLike | undefined>> }>({ elements: [], files: {} });
+let boardSceneTimer: ReturnType<typeof setTimeout> | null = null;
+const readBoardScene = () => {
+  boardSceneTimer = null;
+  if (!boardApi || !boardPanel.value) return;
+  boardScene.value = { elements: boardApi.getSceneElements(), files: boardApi.getFiles() };
+};
+const scheduleBoardScene = () => {
+  if (boardPanel.value && !boardSceneTimer) boardSceneTimer = setTimeout(readBoardScene, 250);
+};
+watch([boardPanel, boardReady], ([mode, ready]) => { if (mode && ready) readBoardScene(); });
+const boardFrameList = computed(() => boardFrames(boardScene.value.elements));
+const boardStatsData = computed(() => boardStats(boardScene.value.elements, boardScene.value.files));
+/** Un cadre cliqué : la vue se cadre dessus. */
+const goToBoardFrame = (frameId: string) => {
+  const frame = boardApi?.getSceneElements().find((e) => e.id === frameId);
+  if (!boardApi || !frame) return void toast.show("Ce cadre n'existe plus.", 'info');
+  boardApi.scrollToContent(frame, { fitToContent: true, animate: true });
+};
+
 const boardPresence = usePresencePeople({
   fileId: () => props.file.id,
   userId: () => me ?? '',
@@ -838,7 +894,7 @@ const boardPresence = usePresencePeople({
   peers: () => boardSession.value?.peers.value.values() ?? [],
   displayName: memberName,
   canManageAccess: () => canManageFileAccess.value,
-  active: () => presenceOpen.value && isWhiteboard.value,
+  active: () => boardPanel.value === 'people' && isWhiteboard.value,
   hasCursor: (userId) => boardSession.value?.pointerOwners.value.has(userId) ?? false,
 });
 const locateBoardPeer = (userId: string) => {
@@ -958,6 +1014,7 @@ const mergeLatestBoard = async (api: ExcalidrawImperativeAPI) => {
 
 const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
   if (!excalidrawRt) return;
+  scheduleBoardScene();
   boardSession.value?.onLocalChange(elements, appState, files);
   const fingerprint = fingerprintOf(elements, appState, files);
   if (fingerprint === boardFingerprint.value) return;

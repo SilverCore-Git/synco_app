@@ -1,102 +1,69 @@
 <template>
-    <aside class="doc-info-panel w-80 shrink-0 h-full overflow-hidden border-l border-(--text)/5 bg-(--bg) text-sm" aria-label="Informations du document" @keydown.esc.stop="emit('close')">
-      <!-- Largeur fixe à l'intérieur (pas de commentaire à la racine : la Transition de DocEditor l'exige) : quand la
-           largeur du panneau s'anime, son contenu glisse depuis la droite. -->
-      <div class="w-80 h-full flex flex-col">
-        <div class="flex items-center gap-0.5 px-2 py-2.5 shrink-0">
-            <button
-                v-for="t in TABS"
-                :key="t.id"
-                type="button"
-                class="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors"
-                :class="mode === t.id ? 'bg-(--primary)/10 text-(--primary)' : 'text-(--text2) hover:bg-(--text)/5 hover:text-(--text)'"
-                :aria-pressed="mode === t.id"
-                @click="emit('update:mode', t.id)"
-            >
-                <i class="bi" :class="t.icon" aria-hidden="true" />{{ t.label }}
-                <span
-                    v-if="t.id === 'people' && people.length > 1"
-                    class="min-w-4 px-1 rounded-full text-[0.625rem] leading-4 tabular-nums text-center"
-                    :class="mode === t.id ? 'bg-(--primary)/20' : 'bg-(--text)/10'"
-                >{{ people.length }}</span>
-            </button>
-            <button type="button" class="ml-auto shrink-0 p-1.5 rounded-lg text-(--text2) hover:bg-(--text)/5 hover:text-(--text)" title="Fermer" aria-label="Fermer le panneau" @click="emit('close')">
-                <i class="bi bi-x-lg" aria-hidden="true" />
-            </button>
-        </div>
+    <SidePanel :tabs="tabs" :mode="mode" label="Informations du document" @update:mode="onMode" @close="emit('close')">
+        <!-- Plan : titres cliquables, indentés par niveau. -->
+        <template #outline>
+            <nav v-if="outline.length" aria-label="Plan du document">
+                <button
+                    v-for="h in outline"
+                    :key="h.index"
+                    type="button"
+                    class="w-full block text-left truncate rounded-md py-1.5 pr-2 transition-colors"
+                    :class="h.index === activeHeading ? 'bg-(--primary)/10 text-(--primary) font-medium' : 'text-(--text) hover:bg-(--text)/5'"
+                    :style="{ paddingLeft: `${0.5 + (h.level - minLevel) * 0.875}rem` }"
+                    :title="h.text"
+                    :aria-current="h.index === activeHeading ? 'location' : undefined"
+                    @click="emit('go', h.index)"
+                >
+                    <span :class="h.level - minLevel === 0 ? 'font-semibold' : h.level - minLevel === 1 ? '' : 'text-(--text2)'">{{ h.text }}</span>
+                </button>
+            </nav>
+            <p v-else class="px-2 py-6 text-(--text2) leading-relaxed">
+                Aucun titre pour l'instant. Commencez une ligne par <code class="px-1 rounded bg-(--bg2)/50">#</code> ou tapez <code class="px-1 rounded bg-(--bg2)/50">/titre</code> pour en ajouter.
+            </p>
+        </template>
 
-        <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-6">
-            <!-- Plan : titres cliquables, indentés par niveau. -->
-            <template v-if="mode === 'outline'">
-                <nav v-if="outline.length" aria-label="Plan du document">
-                    <button
-                        v-for="h in outline"
-                        :key="h.index"
-                        type="button"
-                        class="w-full block text-left truncate rounded-md py-1.5 pr-2 transition-colors"
-                        :class="h.index === activeHeading ? 'bg-(--primary)/10 text-(--primary) font-medium' : 'text-(--text) hover:bg-(--text)/5'"
-                        :style="{ paddingLeft: `${0.5 + (h.level - minLevel) * 0.875}rem` }"
-                        :title="h.text"
-                        :aria-current="h.index === activeHeading ? 'location' : undefined"
-                        @click="emit('go', h.index)"
-                    >
-                        <span :class="h.level - minLevel === 0 ? 'font-semibold' : h.level - minLevel === 1 ? '' : 'text-(--text2)'">{{ h.text }}</span>
-                    </button>
-                </nav>
-                <p v-else class="px-2 py-6 text-(--text2) leading-relaxed">
-                    Aucun titre pour l'instant. Commencez une ligne par <code class="px-1 rounded bg-(--bg2)/50">#</code> ou tapez <code class="px-1 rounded bg-(--bg2)/50">/titre</code> pour en ajouter.
+        <!-- Statistiques : calculées sur l'appareil, à jour pendant la frappe. -->
+        <template #stats>
+            <div class="px-2 pt-2 pb-4">
+                <p class="text-2xl font-bold text-(--text) tabular-nums">{{ formatNumber(stats.words) }} <span class="text-base font-semibold">{{ stats.words > 1 ? 'mots' : 'mot' }}</span></p>
+                <p class="text-(--text2) mt-0.5">
+                    {{ stats.readingMinutes ? `Environ ${stats.readingMinutes} min de lecture` : 'Document vide' }}
                 </p>
-            </template>
+            </div>
 
-            <!-- Présents : les personnes qui ont le document ouvert en ce moment (liste commune aux fichiers en collaboration). -->
+            <div v-if="stats.tasksTotal" class="mx-2 mb-4 p-3 rounded-xl bg-(--bg2)/30">
+                <div class="flex items-baseline justify-between">
+                    <span class="font-semibold text-(--text)">Tâches</span>
+                    <span class="tabular-nums text-(--text2)">{{ stats.tasksDone }} sur {{ stats.tasksTotal }}</span>
+                </div>
+                <div class="mt-2 h-1.5 rounded-full bg-(--text)/10 overflow-hidden" role="progressbar" :aria-valuenow="taskPercent" aria-valuemin="0" aria-valuemax="100" aria-label="Tâches terminées">
+                    <div class="h-full rounded-full bg-(--primary) transition-[width] duration-300" :style="{ width: `${taskPercent}%` }" />
+                </div>
+            </div>
+
+            <PanelGroups :groups="groups" footnote="Calculé sur cet appareil : le contenu chiffré ne quitte pas l'application." />
+        </template>
+
+        <!-- Présents : les personnes qui ont le document ouvert en ce moment (liste commune aux fichiers en collaboration). -->
+        <template #people>
             <PresenceList
-                v-else-if="mode === 'people'"
                 :people="people"
                 :collaborative="collaborative"
                 @profile="(id, e) => emit('profile', id, e)"
                 @locate="(id) => emit('locate', id)"
                 @set-access="(id, level) => emit('set-access', id, level)"
             />
-
-            <!-- Statistiques : calculées sur l'appareil, à jour pendant la frappe. -->
-            <template v-else>
-                <div class="px-2 pt-2 pb-4">
-                    <p class="text-2xl font-bold text-(--text) tabular-nums">{{ n(stats.words) }} <span class="text-base font-semibold">{{ stats.words > 1 ? 'mots' : 'mot' }}</span></p>
-                    <p class="text-(--text2) mt-0.5">
-                        {{ stats.readingMinutes ? `Environ ${stats.readingMinutes} min de lecture` : 'Document vide' }}
-                    </p>
-                </div>
-
-                <div v-if="stats.tasksTotal" class="mx-2 mb-4 p-3 rounded-xl bg-(--bg2)/30">
-                    <div class="flex items-baseline justify-between">
-                        <span class="font-semibold text-(--text)">Tâches</span>
-                        <span class="tabular-nums text-(--text2)">{{ stats.tasksDone }} sur {{ stats.tasksTotal }}</span>
-                    </div>
-                    <div class="mt-2 h-1.5 rounded-full bg-(--text)/10 overflow-hidden" role="progressbar" :aria-valuenow="taskPercent" aria-valuemin="0" aria-valuemax="100" aria-label="Tâches terminées">
-                        <div class="h-full rounded-full bg-(--primary) transition-[width] duration-300" :style="{ width: `${taskPercent}%` }" />
-                    </div>
-                </div>
-
-                <section v-for="g in groups" :key="g.title" class="mb-4">
-                    <h4 class="px-2 mb-1 text-xs font-semibold text-(--text2)">{{ g.title }}</h4>
-                    <dl>
-                        <div v-for="row in g.rows" :key="row[0]" class="flex items-baseline justify-between gap-3 px-2 py-1 rounded-md hover:bg-(--text)/5">
-                            <dt class="text-(--text2) truncate">{{ row[0] }}</dt>
-                            <dd class="text-(--text) tabular-nums text-right">{{ row[1] }}</dd>
-                        </div>
-                    </dl>
-                </section>
-                <p class="px-2 text-xs text-(--text2) leading-relaxed">Calculé sur cet appareil : le contenu chiffré ne quitte pas l'application.</p>
-            </template>
-        </div>
-      </div>
-    </aside>
+        </template>
+    </SidePanel>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { DocStats, OutlineItem } from '@/services/docEditor/docStats';
 import PresenceList from '@/components/collab/PresenceList.vue';
+import SidePanel, { type SidePanelTab } from '@/components/collab/SidePanel.vue';
+import PanelGroups from '@/components/collab/PanelGroups.vue';
+import { fileGroup, formatBytes, formatNumber, keepRows, type PanelFileInfo, type PanelGroup } from '@/components/collab/panelFormat';
 import type { AccessLevel } from '@/composables/useItemAccess';
 import type { PresencePerson } from '@/composables/usePresencePeople';
 
@@ -106,11 +73,7 @@ export type DocPanelMode = 'outline' | 'stats' | 'people';
 export type DocPerson = PresencePerson;
 
 /** Ce que le visionneur sait du fichier (le document lui-même n'en sait rien). */
-export interface DocFileInfo {
-    size?: number;
-    createdAt?: string | Date;
-    updatedAt?: string | Date;
-}
+export type DocFileInfo = PanelFileInfo;
 
 const props = defineProps<{
     mode: DocPanelMode;
@@ -137,72 +100,48 @@ const emit = defineEmits<{
     (e: 'set-access', userId: string, level: AccessLevel): void;
 }>();
 
-const TABS: { id: DocPanelMode; label: string; icon: string }[] = [
+const tabs = computed<SidePanelTab<DocPanelMode>[]>(() => [
     { id: 'outline', label: 'Plan', icon: 'bi-list-nested' },
     { id: 'stats', label: 'Statistiques', icon: 'bi-bar-chart' },
-    { id: 'people', label: 'Présents', icon: 'bi-people' },
-];
+    { id: 'people', label: 'Présents', icon: 'bi-people', badge: props.people.length > 1 ? props.people.length : 0 },
+]);
+const onMode = (mode: string) => emit('update:mode', mode as DocPanelMode);
 
 const REF_LABELS: Record<string, string> = {
     user: 'Personnes', role: 'Rôles', task: 'Tâches liées', file: 'Fichiers liés', folder: 'Dossiers liés', thread: 'Salons', space: 'Espaces',
 };
 
-const nf = new Intl.NumberFormat('fr-FR');
-const n = (v: number) => nf.format(v);
-const df = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
-const date = (v?: string | Date) => {
-    if (!v) return null;
-    const d = new Date(v);
-    return Number.isNaN(d.getTime()) ? null : df.format(d);
-};
-function bytes(v: number): string {
-    if (v < 1024) return `${n(v)} o`;
-    if (v < 1024 * 1024) return `${(v / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Ko`;
-    return `${(v / 1024 / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
-}
-
 const minLevel = computed(() => Math.min(...props.outline.map((h) => h.level), 6));
 const taskPercent = computed(() => (props.stats.tasksTotal ? Math.round((props.stats.tasksDone / props.stats.tasksTotal) * 100) : 0));
 
-const groups = computed(() => {
+const groups = computed<PanelGroup[]>(() => {
     const s = props.stats;
-    const keep = (rows: [string, string | number | null][]) => rows.filter((r): r is [string, string | number] => r[1] !== null && r[1] !== 0 && r[1] !== '0');
-    const refs = Object.entries(s.references).map(([k, v]) => [REF_LABELS[k] ?? k, n(v)] as [string, string]);
-    const out = [
+    return [
         {
             title: 'Texte',
-            rows: keep([
-                ['Caractères', n(s.characters)],
-                ['Sans les espaces', n(s.charactersNoSpaces)],
-                ['Paragraphes', s.paragraphs ? n(s.paragraphs) : null],
+            rows: keepRows([
+                ['Caractères', s.characters],
+                ['Sans les espaces', s.charactersNoSpaces],
+                ['Paragraphes', s.paragraphs],
                 ['À voix haute', s.speakingMinutes ? `${s.speakingMinutes} min` : null],
             ]),
         },
         {
             title: 'Structure',
-            rows: keep([
-                ['Titres', s.headings], ['Listes', s.lists], ['Tableaux', s.tables], ['Blocs de code', s.codeBlocks], ['Encadrés', s.callouts],
-            ]).map(([k, v]) => [k, typeof v === 'number' ? n(v) : v] as [string, string]),
+            rows: keepRows([['Titres', s.headings], ['Listes', s.lists], ['Tableaux', s.tables], ['Blocs de code', s.codeBlocks], ['Encadrés', s.callouts]]),
         },
         {
             title: 'Contenu lié',
-            rows: [
-                ...keep([['Liens', s.links], ['Images', s.images], ['Notes de bas de page', s.footnotes]]).map(([k, v]) => [k, n(Number(v))] as [string, string]),
-                ...refs,
-            ],
-        },
-        {
-            title: 'Fichier',
-            rows: keep([
-                ['Taille du texte', bytes(props.markdownBytes)],
-                ['Taille enregistrée', props.info?.size ? bytes(props.info.size) : null],
-                ['Créé le', date(props.info?.createdAt)],
-                ['Modifié le', date(props.info?.updatedAt)],
-                ['Accès', props.canWrite ? 'Modification' : 'Lecture seule'],
-                ['En direct', props.live ? `${props.participants} ${props.participants > 1 ? 'personnes' : 'personne'}` : null],
+            rows: keepRows([
+                ['Liens', s.links], ['Images', s.images], ['Notes de bas de page', s.footnotes],
+                ...Object.entries(s.references).map(([k, v]) => [REF_LABELS[k] ?? k, v] as [string, number]),
             ]),
         },
+        fileGroup(props.info, {
+            canWrite: props.canWrite,
+            live: props.live ? props.participants : 0,
+            extra: [['Taille du texte', formatBytes(props.markdownBytes)]],
+        }),
     ];
-    return out.filter((g) => g.rows.length);
 });
 </script>

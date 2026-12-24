@@ -262,15 +262,28 @@
                 <SelectionClipboard />
             </div>
 
-            <!-- Présents : même barre latérale que les documents. -->
+            <!-- Barre latérale : signets, annotations, signatures, infos, présents. -->
             <Transition name="presence-slide">
-                <PresencePanel
-                    v-if="presenceOpen"
+                <PdfSidePanel
+                    v-if="panel"
+                    :mode="panel"
                     :people="presencePeople.people.value"
                     :collaborative="collaborative"
-                    subject="ce PDF"
-                    locate-icon="bi-cursor"
-                    @close="emit('closePresence')"
+                    :can-write="canWrite"
+                    :can-annotate="canAnnotate"
+                    :can-sign="canSign"
+                    :can-place-zone="canWrite && !isSigned"
+                    :can-request-signature="canRequestSignature"
+                    :sign-blocked="signBlocked"
+                    :sign-busy="signBusy"
+                    :zones="panelZones"
+                    :live="liveCount"
+                    :info="fileInfo"
+                    @update:mode="emit('update:panel', $event)"
+                    @close="emit('update:panel', null)"
+                    @sign="openSelfSign"
+                    @place-zone="placeZone"
+                    @request-signature="requestSignature"
                     @profile="presencePeople.openPeerProfile"
                     @locate="locatePeer"
                     @set-access="presencePeople.setAccess"
@@ -310,7 +323,8 @@ import { signatureApi } from '@/services/pdfEditor/signatureApi';
 import { sealSigner, signField, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
 import SignatureBanner from './signature/SignatureBanner.vue';
 import SignatureZoneControl from './signature/SignatureZoneControl.vue';
-import PresencePanel from '@/components/collab/PresencePanel.vue';
+import PdfSidePanel, { type PanelZone, type PdfPanelMode } from './PdfSidePanel.vue';
+import type { PanelFileInfo } from '@/components/collab/panelFormat';
 import { usePresencePeople } from '@/composables/usePresencePeople';
 import { usePdfPresence } from './pdfPresence';
 import { SignatureZoneKey, sameFieldRef, signatureZonesOf, type WorkspaceZone, type ZoneAction } from './signature/signatureZones';
@@ -333,8 +347,11 @@ const props = defineProps<{
     userId: string;
     /** Session en direct possible pour ce fichier. */
     collaborative: boolean;
-    presenceOpen: boolean;
+    /** Barre latérale ouverte, sur cet onglet (pilotée par la fenêtre), ou null. */
+    panel: PdfPanelMode | null;
     canManageAccess: boolean;
+    /** Ce que la fenêtre sait du fichier : taille, dates. */
+    fileInfo?: PanelFileInfo;
     displayName: (userId: string) => string;
     fileId: string;
     /** Nom du compte : celui que porte une signature faite ici. */
@@ -350,7 +367,7 @@ const emit = defineEmits<{
     requestSignature: [];
     /** Les zones de signature du document, à chaque changement. */
     zones: [zones: WorkspaceZone[]];
-    closePresence: [];
+    'update:panel': [panel: PdfPanelMode | null];
     /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
     ready: [sync: ClientDocumentSync | null];
 }>();
@@ -547,6 +564,24 @@ const zoneControls: FieldControl[] = [
     { for: (w) => w.control === 'signature' && !w.signed, component: SignatureZoneControl },
 ];
 
+/** Les zones telles que les montre la barre latérale : état, demande en attente, page. */
+const panelZones = computed<PanelZone[]>(() => zones.value.map((z) => {
+    const field = fields.value.find((f) => sameFieldRef(f.ref, z.ref));
+    return {
+        name: z.name,
+        number: z.number,
+        signed: z.signed,
+        reserved: props.reservedZones.has(z.name),
+        reservedFor: props.reservedZones.get(z.name) ?? null,
+        page: field?.widgets[0]?.page ?? null,
+    };
+}));
+/** Depuis la barre latérale : l'outil de zone, prêt à poser. */
+const placeZone = () => {
+    if (activeToolId.value !== SIGNATURE_ZONE_TOOL) interaction.activateTool(SIGNATURE_ZONE_TOOL);
+    toast.show('Tracez la zone de signature sur la page.', 'info');
+};
+
 const toggleZoneTool = () => {
     if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
     else interaction.activateTool(SIGNATURE_ZONE_TOOL);
@@ -640,8 +675,13 @@ const presencePeople = usePresencePeople({
     peers: () => presence?.peers.value.values() ?? [],
     displayName: props.displayName,
     canManageAccess: () => props.canManageAccess,
-    active: () => props.presenceOpen,
+    active: () => props.panel === 'people',
     hasCursor: (userId) => pageOf(userId) !== null,
+});
+/** Personnes en direct, soi compris (0 sans autre participant). */
+const liveCount = computed(() => {
+    const n = presence?.peers.value.size ?? 0;
+    return n ? n + 1 : 0;
 });
 const locatePeer = (userId: string) => {
     const page = pageOf(userId);

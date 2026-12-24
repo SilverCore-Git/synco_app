@@ -39,10 +39,11 @@
                     :reserved-zones="reservedZones ?? NO_RESERVED_ZONES"
                     :user-id="userId"
                     :collaborative="collaborative"
-                    :presence-open="!!presenceOpen"
+                    :panel="panel ?? null"
+                    :file-info="fileInfo"
                     :can-manage-access="!!canManageAccess"
                     :display-name="displayName"
-                    @close-presence="emit('closePresence')"
+                    @update:panel="(p) => emit('update:panel', p)"
                     :file-id="fileId"
                     :signer-name="displayName(userId)"
                     :sign-blocked="signBlocked"
@@ -86,6 +87,10 @@ import { useToast } from '@/composables/useToast';
 import { usePdfSession } from '@/composables/usePdfSession';
 import { namePrefixOf } from '@/services/pdfEditor/pdfSync';
 import PdfWorkspace from './PdfWorkspace.vue';
+import type { PdfPanelMode } from './PdfSidePanel.vue';
+import type { PanelFileInfo } from '@/components/collab/panelFormat';
+import { outlinePlugin } from '@embedpdf/vue/outline';
+import { metadataPlugin } from '@embedpdf/vue/metadata';
 import type { WorkspaceZone } from './signature/signatureZones';
 import { PDF_TOOL_DEFAULTS, READ_ONLY_SYNC_SCOPE, SIGN_ONLY_SYNC_SCOPE } from './pdfTools';
 import { THUMBS_STAGE_ID, ThumbsToken } from './pdfThumbsToken';
@@ -135,8 +140,10 @@ const props = defineProps<{
      * (permis même sous verrou) ; rend la nouvelle version. Absent : enregistrement ordinaire.
      */
     saveSignedPdf?: (bytes: Uint8Array) => Promise<string | null>;
-    /** Barre « Présents » ouverte (pilotée par la fenêtre). */
-    presenceOpen?: boolean;
+    /** Barre latérale ouverte, sur cet onglet (pilotée par la fenêtre), ou null. */
+    panel?: PdfPanelMode | null;
+    /** Ce que la fenêtre sait du fichier : taille, dates. */
+    fileInfo?: PanelFileInfo;
     /** Le lecteur peut régler les droits des présents (propriétaire). */
     canManageAccess?: boolean;
 }>();
@@ -149,7 +156,7 @@ const emit = defineEmits<{
     requestSignature: [];
     /** Les zones de signature du document (pour attribuer une zone à une demande). */
     zones: [zones: WorkspaceZone[]];
-    closePresence: [];
+    'update:panel': [panel: PdfPanelMode | null];
 }>();
 
 const toast = useToast();
@@ -179,6 +186,9 @@ const plugins = [
     searchPlugin(),
     annotationPlugin({ tools: PDF_TOOL_DEFAULTS }),
     historyPlugin(),
+    // Barre latérale : signets et métadonnées du PDF (lecture seule ici).
+    outlinePlugin(),
+    metadataPlugin(),
     // Zones de signature (champs de formulaire) et signature PAdES par le cachet Synco.
     formPlugin(),
     syncoSignaturePlugin(appSignatureRoutes()),
