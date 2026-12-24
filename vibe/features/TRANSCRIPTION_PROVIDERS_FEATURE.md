@@ -268,8 +268,8 @@ Garde-fous du relais (`POST /api/orgs/:orgId/ai/transcription/transcribe`) :
 - Relais : authentification, gardes du §5, limitation de débit, corps borné, aucun journal du contenu.
 - Modèles locaux : commit épinglé obligatoire, hôte Hugging Face inchangé, ONNX Runtime servi par notre
   origine (`speechAssets.ts`).
-- Fournisseurs personnels (clé d'un membre) : **hors v1** ; ils s'ajouteraient comme les fournisseurs
-  personnels de Synco AI (§10, L6).
+- Fournisseurs personnels (clé d'un membre) : **écartés** (décision du 2026-12-24) ; seule l'org
+  définit les fournisseurs de transcription.
 - Tests qui échouent sans chaque garde du relais (consentement, participant, droit sur le fichier, usage,
   politique, taille).
 
@@ -283,7 +283,6 @@ Garde-fous du relais (`POST /api/orgs/:orgId/ai/transcription/transcribe`) :
 | **L4** | api + app | Cloud fichier : `transcriptionKeys`, relais avec ses gardes, Mistral puis Scaleway et OVHcloud, test de clé, quotas, consommation ; politique `cloud_transcription` ; carte d'accord nommant le fournisseur. |
 | **L5** | gateway + app | Route `/audio/transcriptions` de la passerelle, fournisseur `gateway`. |
 | **L6** | api + app | Temps réel Mistral (pont WebSocket), brouillons par deltas. |
-| **L7** | api + app | Fournisseurs personnels de transcription (facultatif). |
 
 L1 apporte déjà le « choix du modèle » sans toucher au modèle de confiance actuel.
 
@@ -331,10 +330,11 @@ Fait :
   quota en secondes par personne et par org, test de clé, usage ;
 - L5 choix de la personne dans la carte d'accord et « Ma voix », moteur annoncé avant l'accord.
 
+Écarté : fournisseurs personnels de transcription, seule l'org en définit.
+
 Reste :
 - passerelle Rust : route `/v1/audio/transcriptions` et vérification des tickets sgt1 (absentes de
   `Synco_AI_Gateway` main, y compris pour le chat) ;
 - `prisma db push` pour la colonne `transcriptionKeys` ;
 - L6 temps réel Mistral (WebSocket) avec brouillons distants ;
-- L7 fournisseurs personnels ;
 - build Vite complet et essai manuel sur recipe.
