@@ -114,8 +114,8 @@ const props = defineProps<{
     savePdf: (bytes: Uint8Array) => Promise<string | null>;
     /** Un autre participant a enregistré la version `blobId`. */
     onPeerSaved?: (blobId: string) => void;
-    /** Le fichier peut recevoir une demande de signature par lien (fichier d'espace). */
-    canRequestSignature: boolean;
+    /** Le fichier peut recevoir une demande de signature par lien (fichier d'espace). Absent : non. */
+    canRequestSignature?: boolean;
 }>();
 
 const emit = defineEmits<{
