@@ -63,6 +63,7 @@ describe('searchSettings', () => {
         expect(pageOf('fournisseurs ia privés')).toBe('OrgSettingsAIMemberKeys');
         expect(pageOf('mode runtime')).toBe('OrgSettingsAIRuntime');
         expect(pageOf('mode autonome')).toBe('OrgSettingsAISecurity');
+        expect(pageOf('transcription dans le cloud')).toBe('OrgSettingsAITranscription');
     });
 });
 

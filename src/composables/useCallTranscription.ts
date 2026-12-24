@@ -25,7 +25,10 @@ import { TRANSCRIPT_TOPIC, openChannelMessage, sealChannelMessage } from '@/serv
 import type { TranscriptContext } from '@/services/callTranscript/crypto';
 import { VoicePipeline } from '@/services/callTranscript/pipeline';
 import { SegmentUploader } from '@/services/callTranscript/uploader';
-import { TranscriptionEngine } from '@/services/callTranscript/transcriptionEngine';
+import { createSpeechEngine, resolveSttTargetFor, useSttPrefs } from '@/services/transcription/engineFactory';
+import { engineErrorMessage, type EngineLocation, type SpeechEngine } from '@/services/transcription/speechEngine';
+import { SttEngineError } from '@/services/transcription/remoteEngines';
+import { STT_PROVIDERS, type SttTarget } from '@/services/transcription/sttProviders';
 import { startMicSource, type MicSource } from '@/services/callTranscript/micSource';
 import { createTranscriptKeyring, type TranscriptKeyring } from '@/services/callTranscript/keys';
 import { finalizeTranscript } from '@/services/callTranscript/finalizer';
@@ -58,7 +61,26 @@ const busy = ref(false);
 const engineStatus = ref<EngineStatus>('idle');
 const engineProgress = ref<number | null>(null);
 const engineLabel = ref('');
+/** Où part ma voix avec le moteur retenu, et lequel (carte d'accord, carte « Ma voix »). */
+const engineTarget = ref<SttTarget | null>(null);
+const engineLocation = computed<EngineLocation | null>(() => engineTarget.value?.location ?? null);
+/** Message lisible de la dernière erreur d'un moteur distant (quota, refus, serveur injoignable). */
+const engineError = ref<string | null>(null);
 const draftsOn = ref(true);
+/** Mode développeur : moteur réellement retenu (fournisseur, modèle chargé, appareil, vitesse mesurée). */
+export interface EngineDebug {
+    provider: string;
+    /** Modèle demandé (`auto` compris) et modèle effectivement chargé. */
+    requested: string;
+    model: string;
+    device?: string;
+    dtype?: string;
+    revision?: string;
+    /** Secondes de calcul par seconde d'audio : au test de capacité, puis au dernier calcul. */
+    rtf: number | null;
+    lastRtf: { value: number; kind: 'draft' | 'final' } | null;
+}
+const engineDebug = ref<EngineDebug | null>(null);
 const finalizeStatus = ref<FinalizeStatus>('idle');
 const finalizedFolderId = ref<string | null>(null);
 const previous = ref<TranscriptListItem[]>([]);
@@ -66,7 +88,7 @@ const previousLoading = ref(false);
 
 const gate = new ConsentGate();
 let keyring: TranscriptKeyring | null = null;
-let engine: TranscriptionEngine | null = null;
+let engine: SpeechEngine | null = null;
 let pipeline: VoicePipeline | null = null;
 let uploader: SegmentUploader | null = null;
 let mic: MicSource | null = null;
@@ -216,20 +238,54 @@ async function onUtterance(u: LocalUtterance) {
     if (u.kind === 'final') void uploader?.submit({ ...u, engine: engineLabel.value || undefined });
 }
 
+/** Moteur que j'utiliserais pour cet appel (config de l'org, mon choix, politique cloud), pour l'annoncer avant l'accord. */
+async function refreshEngineTarget(): Promise<SttTarget | null> {
+    if (!orgId.value) return (engineTarget.value = null);
+    const target = await resolveSttTargetFor(orgId.value, 'calls', useSttPrefs(orgId.value).prefs.value);
+    engineTarget.value = target;
+    return target;
+}
+
+/** Erreurs consécutives d'un moteur distant avant d'arrêter de lui envoyer ma voix. */
+const REMOTE_FAILURES_BEFORE_STOP = 3;
+
 async function startEngine() {
     const t = transcript.value;
     const c = ctxOf();
     if (!t || !c || !keyring || engine || !gate.isOpen() || !capturing()) return;
     const run = ++engineRun;
     const lang = getTranscriptionLang();
-    engine = new TranscriptionEngine({ onProgress: (p) => { engineProgress.value = p; engineStatus.value = p === null ? 'testing' : 'downloading'; } });
-    engineStatus.value = 'downloading';
+    engineError.value = null;
+    const target = await refreshEngineTarget();
+    if (run !== engineRun || engine) return;
+    if (!target) {
+        engineError.value = "Aucun moteur de transcription n'est permis pour les appels dans votre organisation.";
+        engineStatus.value = 'error';
+        return;
+    }
+    engine = createSpeechEngine({
+        orgId: c.orgId, userId: me(), target,
+        scope: { usage: 'calls', threadId: c.threadId, transcriptId: c.transcriptId },
+        hooks: { onProgress: (p) => { engineProgress.value = p; engineStatus.value = p === null ? 'testing' : 'downloading'; } },
+    });
+    engineStatus.value = target.location === 'device' ? 'downloading' : 'testing';
     try {
         const cap = await engine.capability(lang);
         // L'accord a pu être retiré, ou l'appel terminé, pendant le téléchargement.
         // (Une pause pendant le chargement ne l'interrompt pas : le micro ne sera branché qu'à la reprise.)
         if (run !== engineRun || !gate.isOpen()) { stopEngine(); return; }
-        engineLabel.value = cap.plan.label;
+        engineLabel.value = cap.label;
+        const plan = 'plan' in cap ? (cap as { plan?: { device: string; model: string; dtype: string | Record<string, string>; revision: string } }).plan : undefined;
+        engineDebug.value = {
+            provider: target.provider,
+            requested: target.model,
+            model: plan?.model ?? target.model,
+            device: plan?.device,
+            dtype: plan ? (typeof plan.dtype === 'string' ? plan.dtype : Object.entries(plan.dtype).map(([k, v]) => `${k}:${v}`).join(' ')) : undefined,
+            revision: plan?.revision.slice(0, 7),
+            rtf: target.location === 'device' ? cap.rtf : null,
+            lastRtf: null,
+        };
         if (cap.verdict === 'unable') {
             engineStatus.value = 'unable';
             setParticipant(me(), { deviceUnable: true });
@@ -239,11 +295,30 @@ async function startEngine() {
         }
         draftsOn.value = cap.verdict === 'drafts';
         const eng = engine;
+        let failures = 0;
+        // Un moteur distant qui échoue : l'erreur est montrée ; après plusieurs échecs de suite, ma voix n'est plus envoyée.
+        const transcribe = async (audio: Float32Array, l: string) => {
+            try {
+                const text = await eng.transcribe(audio, l);
+                failures = 0;
+                if (engineError.value) engineError.value = null;
+                return text;
+            } catch (e) {
+                if (eng.location !== 'device' && run === engineRun) {
+                    failures++;
+                    engineError.value = engineErrorMessage(e instanceof SttEngineError ? e.code : 'stt_unreachable');
+                    const fatal = e instanceof SttEngineError && (e.code === 'consent_required' || e.code === 'stt_not_allowed');
+                    if (fatal || failures >= REMOTE_FAILURES_BEFORE_STOP) { stopEngine(false); engineStatus.value = 'error'; }
+                }
+                throw e;
+            }
+        };
         pipeline = new VoicePipeline({
             gate, lang, epochMs: t.startedAtMs, draftsEnabled: draftsOn.value, firstSeq: nextSeqForMe(),
-            transcribe: (audio, l) => eng.transcribe(audio, l),
+            transcribe,
             emit: (u) => { void onUtterance(u); },
             onDraftsDisabled: () => { draftsOn.value = false; },
+            onRealtimeFactor: (rtf, kind) => { if (engineDebug.value && run === engineRun) engineDebug.value.lastRtf = { value: rtf, kind }; },
             onTiming: (t) => console.debug(
                 `[Transcription] phrase : ${Math.round(t.endToTextMs)} ms après la fin de la parole (attente ${Math.round(t.waitMs)} ms, calcul ${Math.round(t.computeMs)} ms, ${(t.audioMs / 1000).toFixed(1)} s d'audio)`,
             ),
@@ -259,10 +334,23 @@ async function startEngine() {
         engineStatus.value = 'running';
         await attachMic();
     } catch (e) {
-        console.error('[Transcription] moteur indisponible :', e);
+        console.error('[Transcription] moteur indisponible :', e instanceof Error ? e.message : e);
+        if (e instanceof SttEngineError) engineError.value = engineErrorMessage(e.code);
         engineStatus.value = 'error';
         stopEngine(false);
     }
+}
+
+/** Le membre change de moteur ou de modèle : le moteur en cours est relancé avec le nouveau choix. */
+async function setEngineChoice(provider: SttTarget['provider'], model?: string) {
+    if (!orgId.value) return;
+    const prefs = useSttPrefs(orgId.value);
+    prefs.setProvider(provider);
+    if (model) prefs.setModel(provider, model);
+    const running = !!engine;
+    stopEngine(running ? false : true);
+    await refreshEngineTarget();
+    if (running && capturing() && gate.isOpen()) void startEngine();
 }
 
 function stopEngine(resetStatus = true) {
@@ -301,6 +389,7 @@ async function adopt(state: TranscriptState, consent: ConsentState) {
     finalizedFolderId.value = null;
     gate.reset(state.transcriptId); // rouvre seulement un accord déjà donné ici pour cet appel
     showServerConsent(consent);
+    void refreshEngineTarget(); // la carte d'accord annonce le moteur (et l'endroit) avant toute réponse
     keyring = createTranscriptKeyring(threadId.value, state.transcriptId, me());
     if (state.status === 'active') {
         panelOpen.value = true;
@@ -585,10 +674,11 @@ async function loadPrevious() {
 export function useCallTranscription() {
     return {
         transcript, myConsent, participants, lines, drafts, policyAllowed, panelOpen, busy, previous, previousLoading,
-        engineStatus, engineProgress, engineLabel, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
+        engineStatus, engineProgress, engineLabel, engineDebug, engineTarget, engineLocation, engineError, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
         isActive, isPaused, canStart, canStop, panelAvailable, nameOf,
         orgId, threadId, spaceId,
         voiceLang, onRoomConnected, onRoomLeft, start, stop, pause, resume, answer, loadPrevious, setLanguage,
+        setEngineChoice, refreshEngineTarget, providerName: (id: SttTarget['provider']) => STT_PROVIDERS[id].name,
         retryFinalize: () => { void maybeFinalize(); },
         togglePanel: () => { panelOpen.value = !panelOpen.value; },
     };
