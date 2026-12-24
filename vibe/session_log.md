@@ -1993,3 +1993,9 @@ Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQ
 - Chargement : la fenêtre affiche « Chargement du fichier… » pendant le déchiffrement ; DataViewer couvre la grille d'un indicateur par étape (démarrage du moteur, lecture, import des lignes x/y, exécution du script SQL x instructions sur ~y, recensement des tables, affichage de la table), avec barre de progression.
 - Worker → client : messages `{ id, progress }` ; le délai d'ouverture devient un délai d'inactivité (60 s, relancé à chaque signal).
 - vue-tsc 0 erreur ; tests `services/dataViewer` 19/0.
+
+### Visionneuse de données — colonnes sur toute la largeur, 2026-12-24
+
+- `maxWidth: 420` empêchait l'étirement (`fitDataStretch` n'étire que la dernière colonne, plafonnée) : vide à droite avec peu de colonnes.
+- Désormais `fitData` + `maxInitialWidth: 420` (plafond à l'ouverture seulement), puis `stretchColumns` répartit l'espace libre au prorata des largeurs (au build et quand la zone change de taille, ResizeObserver). Plus de colonnes que de place : défilement horizontal inchangé.
+- vue-tsc 0 erreur. Pas de vérification visuelle.

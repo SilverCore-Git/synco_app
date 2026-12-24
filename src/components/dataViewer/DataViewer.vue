@@ -245,6 +245,41 @@ const rowsOf = (r: DataResult): Row[] => r.rows.map((values) => {
   return row;
 });
 
+// Largeur à l'ouverture : ajustée au contenu, plafonnée pour qu'une colonne de texte long n'occupe pas tout l'écran.
+// Plafond initial seulement (maxInitialWidth, absent des types) : l'utilisateur peut ensuite élargir à volonté.
+const COLUMN_DEFAULTS: Partial<ColumnDefinition> & { maxInitialWidth: number } = { resizable: true, maxInitialWidth: 420 };
+
+/**
+ * Si les colonnes n'occupent pas toute la largeur, l'espace libre est réparti entre elles au prorata de leur
+ * largeur (la dernière absorbe l'arrondi). Plus large que la zone : rien ne change, la grille défile.
+ */
+const stretchColumns = () => {
+  const table = grid.value;
+  const host = gridHost.value;
+  if (!table || !host) return;
+  const holder = host.querySelector<HTMLElement>('.tabulator-tableholder');
+  const available = (holder?.clientWidth ?? host.clientWidth) - 1;
+  const columns = table.getColumns().filter((c) => c.isVisible());
+  const widths = columns.map((c) => c.getWidth());
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (!columns.length || total <= 0 || total >= available) return;
+  const factor = available / total;
+  let used = 0;
+  columns.forEach((c, i) => {
+    const w = i === columns.length - 1 ? available - used : Math.floor((widths[i] ?? 0) * factor);
+    used += w;
+    c.setWidth(w);
+  });
+};
+
+let stretchFrame = 0;
+const scheduleStretch = () => {
+  cancelAnimationFrame(stretchFrame);
+  stretchFrame = requestAnimationFrame(stretchColumns);
+};
+// Fenêtre agrandie ou panneau SQL ouvert : on comble de nouveau l'espace.
+const hostObserver = new ResizeObserver(scheduleStretch);
+
 const show = (r: DataResult) => {
   grid.value?.destroy();
   grid.value = null;
@@ -257,12 +292,13 @@ const show = (r: DataResult) => {
     data: rowsOf(r),
     columns: columnsOf(r),
     height: '100%',
-    layout: 'fitDataStretch',
+    layout: 'fitData',
     movableColumns: true,
     placeholder: r.columns.length ? 'Aucune ligne ne correspond.' : 'Aucune colonne.',
-    columnDefaults: { maxWidth: 420, resizable: true },
+    columnDefaults: COLUMN_DEFAULTS,
   });
   table.on('dataFiltered', (_filters, rows) => { shownRows.value = rows.length; });
+  table.on('tableBuilt', scheduleStretch);
   grid.value = table;
 };
 
@@ -424,7 +460,11 @@ onMounted(async () => {
   }
 });
 
+onMounted(() => { if (gridHost.value) hostObserver.observe(gridHost.value); });
+
 onBeforeUnmount(() => {
+  hostObserver.disconnect();
+  cancelAnimationFrame(stretchFrame);
   clearTimeout(copiedTimer);
   grid.value?.destroy();
   grid.value = null;
