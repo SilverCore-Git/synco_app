@@ -1,4 +1,5 @@
 import { openedOrg } from '@/assets/var';
+import { findTextFormat } from '@/assets/utils/textFileFormats';
 import { createChunkedFileKey } from '@/assets/utils/chunkedCrypto';
 import { E2EE_V2_CHUNK_SIZE, GCM_TAG_LENGTH, chunkCountForPlain, encryptedSizeForPlain, plainChunkRange } from '@/assets/utils/chunkedCryptoCore';
 import { encryptChunkInPool } from '@/assets/utils/cryptoPool';
@@ -70,6 +71,10 @@ const PARTS_PER_FILE = 4;
 export function uploadMimeType(name: string, type: string): string {
     const ext = name.split('.').pop()?.toLowerCase();
     if (ext === 'md' || ext === 'markdown') return 'text/markdown';
+    // Idem pour le code : .js arrive en application/x-javascript ou vide,
+    // .ts en video/mp2t. Une extension connue l'emporte, sauf type déjà text/*.
+    const format = ext ? findTextFormat(ext) : undefined;
+    if (format && !type.startsWith('text/')) return format.mimeType;
     return type || 'application/octet-stream';
 }
 

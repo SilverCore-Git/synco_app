@@ -512,6 +512,7 @@ import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
 import useMotion from '@/composables/useMotion';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
+import { extensionOf, findTextFormat } from '@/assets/utils/textFileFormats';
 import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
 import { shareReference } from '@/composables/useShareReference';
@@ -548,13 +549,16 @@ const getMonacoLanguage = (mimeType: string, filename: string) => {
   if (mimeType === 'application/json' || ext === 'json') return 'json';
   if (mimeType === 'application/xml' || ext === 'xml') return 'xml';
   if (mimeType === 'application/javascript' || ext === 'js') return 'javascript';
-  if (ext === 'ts') return 'typescript';
+  if (mimeType === 'application/x-javascript' || ext === 'mjs' || ext === 'cjs' || ext === 'jsx') return 'javascript';
+  if (ext === 'ts' || ext === 'tsx') return 'typescript';
+  if (ext === 'yml' || ext === 'yaml') return 'yaml';
+  if (ext === 'ini' || ext === 'toml') return 'ini';
   if (ext === 'vue' || ext === 'html') return 'html';
   if (ext === 'css') return 'css';
   if (ext === 'scss') return 'scss';
   if (ext === 'py') return 'python';
   if (ext === 'java') return 'java';
-  if (ext === 'c' || ext === 'cpp' || ext === 'h') return 'cpp';
+  if (ext === 'c' || ext === 'cpp' || ext === 'h' || ext === 'hpp') return 'cpp';
   if (ext === 'cs') return 'csharp';
   if (ext === 'php') return 'php';
   if (ext === 'go') return 'go';
@@ -615,11 +619,20 @@ const openFrom = (metadata: FileMetadata) => {
 
 const isImage = computed(() => props.file.mimeType.startsWith('image/'));
 const isPdf = computed(() => props.file.mimeType === 'application/pdf');
-const isVideo = computed(() => props.file.mimeType.startsWith('video/'));
-const isAudio = computed(() => props.file.mimeType.startsWith('audio/'));
+// Extension de code/texte connue : prime sur le mimeType, que le navigateur
+// donne mal à l'envoi (.js en application/x-javascript ou vide, .ts en
+// video/mp2t). Les fichiers déjà en base gardent ce mauvais mimeType.
+const isTextByExtension = computed(() =>
+  !!findTextFormat(extensionOf(props.file.originalName)) ||
+  ['mjs', 'cjs', 'jsx', 'tsx', 'h', 'hpp', 'yaml', 'toml', 'markdown'].includes(extensionOf(props.file.originalName)));
+const isVideo = computed(() => props.file.mimeType.startsWith('video/') && !isTextByExtension.value);
+const isAudio = computed(() => props.file.mimeType.startsWith('audio/') && !isTextByExtension.value);
 const isTextFile = computed(() => {
   const mime = props.file.mimeType;
-  return mime.startsWith('text/') ||
+  return isTextByExtension.value ||
+         mime.startsWith('text/') ||
+         mime === 'application/x-javascript' ||
+         mime === 'application/ecmascript' ||
          mime === 'application/json' ||
          mime === 'application/xml' ||
          mime === 'application/javascript' ||
