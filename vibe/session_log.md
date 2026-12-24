@@ -1859,3 +1859,20 @@ vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/polls.test.ts` 
 
 #### **Reste ouvert**
 « Lier une note » : aucune notion de note sur `recipe/main`, à préciser avec l'utilisateur.
+
+### Signature électronique des PDF — app et share (`feat/e-signature`), 2026-12-24
+
+**Objectif** : signer un PDF dans l'éditeur, demander une signature par lien public, signer sur share.synco.one (spec : `synco_api/vibe/features/E_SIGNATURE_FEATURE.md`, §12 pour les écarts).
+
+- `signCrypto.ts` : clés de demande (HKDF `synco-sign-v1`), DEK `s1:`, secret sous la clé d'espace `ss1:`, méta scellées, URL `/s/<id>#<S>`, contrôle de préfixe.
+- `pdfSigning.ts` (plugin de signature, ancres TSA épinglées, `sealSigner`, `signFields`), `signatureApi.ts`, `signatureRequests.ts`, `publicSigning.ts` (parcours sans compte : ouverture, vérification SHA-256, rechiffrement sous la même DEK, envoi CDN).
+- Éditeur : `formPlugin` + plugin de signature, `FormLayer`, outils « Zone de signature », « Signer » (cachet via `/self/sign`, enregistrement immédiat), « Demander une signature » ; annotations en lecture seule une fois signé ; `SignatureBanner.vue` (verdicts) ; signature refusée en session à plusieurs.
+- FileViewer : `SignatureRequestPanel.vue` (bandeau de la demande en attente, copier le lien, annuler, création), éditeur remonté sans écriture tant que le PDF est verrouillé.
+- Share : `SignPage.vue` / `SignWorkspace.vue` sur `/s/<id>` (chargés à la demande), CSP avec `'wasm-unsafe-eval'`, `connect-src 'self'`, `img-src blob:`.
+- Commits : `51630f43`, `427631e6`, `6c93bee0`, `d4c7eab9`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `bun test` signCrypto 5/0, publicSigning 2/0 (aller-retour complet, refus des substitutions), tests pdfEditor existants verts ; `vite build --config vite.share.config.ts` OK. Signature réelle de bout en bout en headless (cachet de dev + jeton ACCV) : verdict `valid`.
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (app + share + CDN) ; restauration de la version d'avant signature depuis le bandeau ; export du dossier de preuve.
