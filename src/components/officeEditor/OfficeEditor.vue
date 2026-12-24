@@ -8,6 +8,7 @@
       :review-author="displayName(userId)"
       locale="fr"
       :theme="resolvedTheme"
+      :theme-colors="SYNCO_THEME"
       :storage="storage"
       :customization="customization"
       @document-change="onDocumentChange"
@@ -40,7 +41,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as Y from 'yjs';
-import { WordEditor, type EditorHandle, type WordCustomization } from 'docx-vue-viewer';
+import { WordEditor, type EditorHandle, type EditorTheme, type WordCustomization } from 'docx-vue-viewer';
 import { createCollabSession, type CollabSession } from 'ooxml-core/collab';
 import type { DocumentStorage } from 'ooxml-core/embedding';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
@@ -105,6 +106,32 @@ const live = computed(() => session.value?.live.value ?? false);
 const isSaver = computed(() => session.value?.isSaver.value ?? true);
 const editable = computed(() => opened.value && canWrite.value && !blocked.value);
 const canSave = computed(() => canWrite.value && isSaver.value && !blocked.value);
+
+// Couleurs de Synco (style.css) : des références aux variables, pas des valeurs, pour que l'éditeur suive la
+// palette et le thème choisis sans être recréé. L'éditeur les pose en `--dve-*` sur son élément.
+const SYNCO_THEME: Partial<EditorTheme> = {
+  background: 'var(--bg)',
+  foreground: 'var(--text)',
+  card: 'var(--bg)',
+  cardForeground: 'var(--text)',
+  popover: 'var(--bg)',
+  popoverForeground: 'var(--text)',
+  primary: 'var(--primary)',
+  primaryForeground: 'var(--white)',
+  primaryInk: 'var(--primary)',
+  secondary: 'var(--bg2)',
+  secondaryForeground: 'var(--text)',
+  muted: 'var(--surface-sunken)',
+  mutedForeground: 'var(--text2)',
+  accent: 'rgba(var(--primary-rgb), 0.14)',
+  accentForeground: 'var(--text)',
+  destructive: '#ef4444',
+  destructiveForeground: 'var(--white)',
+  border: 'var(--border-color)',
+  input: 'var(--border-color)',
+  ring: 'var(--primary)',
+  radius: '8px',
+};
 
 // Ouvrir, Partager : Synco s'en charge (fichiers des espaces, droits du dossier). Objet stable : l'éditeur
 // ne le réapplique que quand son identité change.
@@ -330,3 +357,15 @@ onBeforeUnmount(() => {
   doc.destroy();
 });
 </script>
+
+<style scoped>
+/*
+ * Jetons internes de l'éditeur, posés sur son :host : les styles de la page l'emportent. Les icônes du ruban
+ * prennent le vert de Synco au lieu des bleus et violets de Word ; le rouge et l'orange gardent leur sens.
+ */
+.office-editor :deep(docx-editor) {
+  --office-accent: var(--primary);
+  --office-info: var(--primary);
+}
+</style>
+
