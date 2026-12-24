@@ -2021,3 +2021,21 @@ Module `office` (API + app), composant `OfficeEditor` et session Yjs chiffrée, 
 
 #### **Reste ouvert**
 Essai dans le navigateur non fait. Éditeur (`OfficeEditor`, session Yjs chiffrée, branchement `FileViewer`) à venir.
+
+### Éditeur Word (.docx) natif et collaboratif (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.docx` dans Synco quand le module Office est actif, à plusieurs, chiffré de bout en bout. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | WordEditor d'ooxml (fr, thème), session ooxml sur la session Synco, enregistrement automatique (élu), conflits, `leave`/`saveNow` |
+| `services/officeEditor/docSessionProvider.ts` (+ test) | `useDocSession` présenté comme `SyncProvider` ooxml |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | Option `withPresence` / `ooxmlPresence` : champ `presence` reconstruit depuis l'expéditeur |
+| `popup/FileViewer.vue` | Branche `.docx` : chargement, statut + badge Bêta, Ctrl+S, Échap, fermeture, conflit |
+| `package.json`, `vite.config.ts` | `ooxml-core` 2.14.1 en direct ; pré-optimisation Vite avec yjs (une seule copie) |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 12/0. Serveur de dev : modules servis, Yjs dans un seul chunk pré-optimisé.
+
+#### **Reste ouvert**
+Recette navigateur (deux postes, enregistrement, ouverture dans Word/LibreOffice). Gros documents (images) : taille des états Yjs sur le relais à mesurer. Blocage côté serveur du relais quand le module est éteint. Excel puis PowerPoint.

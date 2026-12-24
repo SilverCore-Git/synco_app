@@ -1,6 +1,8 @@
 # Éditeur Office (Word, Excel, PowerPoint) — bêta
 
-**Statut** : module d'organisation `office` livré le 2026-12-24 (API + paramètres) ; éditeur pas encore intégré.
+**Statut** : module d'organisation `office` livré le 2026-12-24 (API + paramètres). Éditeur Word (`.docx`) intégré
+le 2026-12-25 (édition, collaboration chiffrée, enregistrement automatique) ; recette navigateur à faire. Excel et
+PowerPoint à venir.
 Fonctionnalité en **bêta**, derrière ce module.
 
 ## Objectif
@@ -98,15 +100,25 @@ Fichiers prévus à l'origine (sur le modèle de `whiteboard`) :
 
 ```
 FileViewer.vue
-  └─ officeFormatOf(nom) → docx | xlsx | pptx | null   (si le module office est actif)
+  └─ isOffice : extension .docx et module office actif (officeEnabled)
        └─ fetchDecryptedFile → octets → OfficeEditor
 
-components/officeEditor/OfficeEditor.vue   Seul endroit qui importe ooxml. Badge bêta, statut, enregistrement.
-composables/useOfficeSession.ts            Session Yjs sur le relais board:<fileId> : chiffrement boardCrypto.ts,
-                                           découpage docSync.ts, awareness (présence, curseurs), lignée du document.
-services/officeEditor/officeTransport.ts   Adaptateur entre le relais chiffré et transportProvider d'ooxml.
+components/officeEditor/OfficeEditor.vue      Seul composant qui affiche ooxml (WordEditor). Statut, enregistrement
+                                              automatique (élu), conflits, départ (leave).
+services/officeEditor/docSessionProvider.ts   useDocSession (salle board:<fileId>, boardCrypto, docSync) présenté
+                                              comme SyncProvider de createCollabSession (ooxml-core/collab).
 ```
 
+- Collaboration : le poste qui part du fichier (personne d'autre n'écrit) initialise la salle
+  (`startYjsCollaboration(…, { initializeIfEmpty: true })`) ; les suivants reprennent l'état d'un écrivain
+  présent. Lignée tirée au hasard par l'initiateur ; deux initiateurs simultanés divergent → rechargement.
+- Présence : `sanitizeAwareness(…, withPresence)` reconstruit le champ `presence` d'ooxml depuis l'expéditeur
+  authentifié par le serveur ; seuls `user`, `cursor` et `presence` passent.
+- Enregistré : annonce `empreinte du vecteur d'état Yjs:blobId` ; les autres postes se marquent propres et
+  attendent ce blobId au prochain enregistrement (passage de relais de l'enregistreur sans faux conflit).
+- Récupération automatique d'ooxml neutralisée (stockage `readRecovery`/`writeRecovery` vides) : sinon, une fois
+  activée par l'utilisateur, une copie en clair du document irait dans IndexedDB.
+- Fichier › Ouvrir et Partager retirés (`customization.capabilities`) : Synco gère fichiers et droits.
 - Enregistrement : export `.docx` par l'éditeur → chiffrement → nouvelle version du fichier, comme DocEditor.
 - Une seule copie de `yjs`, `y-prosemirror` et `prosemirror-*` dans le bundle (`overrides`) : Synco utilise déjà
   `yjs` 13.6.33 et `@tiptap/y-tiptap`. Deux copies de Yjs cassent la collaboration. Vérifié à la compilation.
