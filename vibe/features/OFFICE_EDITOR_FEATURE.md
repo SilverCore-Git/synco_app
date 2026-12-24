@@ -1,6 +1,7 @@
 # Éditeur Office (Word, Excel, PowerPoint) — bêta
 
-**Statut** : conception, 2026-12-24. Fonctionnalité livrée en **bêta**, derrière le module d'organisation `office`.
+**Statut** : module d'organisation `office` livré le 2026-12-24 (API + paramètres) ; éditeur pas encore intégré.
+Fonctionnalité en **bêta**, derrière ce module.
 
 ## Objectif
 
@@ -79,7 +80,13 @@ Même mécanisme que Tableau blanc, Tâches et Agenda : **disponible** si l'admi
   PowerPoint arriveront.
 - Un lien « Signaler un problème de rendu » dans l'éditeur, vers le support Synco.
 
-Fichiers à toucher (sur le modèle de `whiteboard`) :
+Fait (2026-12-24) : API `middleware/officeModule.ts` (`isOfficeModuleOn`, `clampOfficeModule`, tests), création
+d'organisation, `orgService.ts`, `admin.ts`, script `office-module-backfill.ts` ; app `var.ts` (`officeEnabled`),
+`orgModules.ts` (badge Bêta, `requires: 'files'`), `ModulesSettings.vue`, `GeneralSettings.vue`, `settingsSearch.ts`,
+`OrgsQuota.vue`. Pas fait : outil Synco AI de configuration (il ne gère pas non plus `whiteboard`), et
+`FileViewer.vue` (avec l'éditeur).
+
+Fichiers prévus à l'origine (sur le modèle de `whiteboard`) :
 
 - API : `routes/orgs.ts` (`ORG_MODULES`), `services/orgService.ts` et `routes/admin.ts` (forçage à `false` si absent
   de `features`), `services/orgModuleEvents.ts`, outils Synco AI de configuration (`services/ai/tools/orgConfig.ts`).
@@ -135,7 +142,7 @@ services/officeEditor/officeTransport.ts   Adaptateur entre le relais chiffré e
 
 ## Questions ouvertes
 
-- Module `office` allumé ou éteint par défaut pendant la bêta ? Proposition : disponible (`features`) mais éteint
-  (`activeModules.office = false`), l'organisation choisit de l'essayer.
+- ~~Module allumé ou éteint par défaut ?~~ Tranché : disponible (`features`) mais éteint (`activeModules.office =
+  false`) à la création ; organisations existantes : `bun run office:module-backfill --apply` (synco_api).
 - Guide de collaboration Excel (`docs/xlsx/collaboration.md`) à lire avant la phase 2.
 - Taille réelle d'ooxml dans le bundle et possibilité de lire les fichiers dans un Web Worker.

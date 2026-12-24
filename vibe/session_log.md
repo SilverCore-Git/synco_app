@@ -2003,3 +2003,21 @@ Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQ
 
 #### **Reste ouvert**
 Module `office` (API + app), composant `OfficeEditor` et session Yjs chiffrée, CI de la copie synco_ooxml (compilation des `.tgz`), prototype Word et sa recette. Choix : module allumé ou éteint par défaut pendant la bêta.
+
+### Module d'organisation Office (bêta), 2026-12-24
+
+**Objectif** : rendre l'éditeur Office (à venir) désactivable par organisation, en bêta (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`). Branche `feat/office-editor`, worktree `synco_app-office` ; côté API, même branche dans `synco_api-office`.
+
+| Fichier | Modification |
+|---|---|
+| `src/assets/var.ts` | `isOfficeModuleOn` / `officeEnabled` : disponible, allumé (`true`), module Fichiers actif |
+| `settings/orgModules.ts` | Module `office` (icône, description, `beta`, `requires: 'files'`), `stats` et `purge` facultatifs, `BETA_NOTICE` |
+| `settings/views/ModulesSettings.vue` | Badge Bêta, interrupteur bloqué sans Fichiers (et éteint avec lui), pas de statistiques, retrait sans suppression de données |
+| `settings/views/GeneralSettings.vue`, `settings/settingsSearch.ts` | Résumé des modules, entrée de recherche |
+| `views/admin/OrgsQuota.vue` | Case Office (bêta) dans le panel admin |
+
+#### **Vérifications**
+`vue-tsc --noEmit -p tsconfig.app.json` sous Node (hôte) : 0 erreur. Sous `bun x`, vue-tsc ne charge pas le greffon Vue (faux « Cannot find module '*.vue' »). Tests `settingsSearch` 12/0. `node_modules` du worktree : lien vers celui de `synco_app` (même `package.json`).
+
+#### **Reste ouvert**
+Essai dans le navigateur non fait. Éditeur (`OfficeEditor`, session Yjs chiffrée, branchement `FileViewer`) à venir.
