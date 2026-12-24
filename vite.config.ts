@@ -334,6 +334,9 @@ export default defineConfig({
             // ProseMirror le partage.
             if (/\/node_modules\/(@codemirror\/(lang-|legacy-modes)|@lezer\/(?!(common|highlight|lr)\/))/.test(id)) return undefined;
             if (/\/node_modules\/(@codemirror|@lezer|@marijn\/find-cluster-break|crelt|style-mod)\//.test(id)) return 'vendor-code';
+            // Visionneuse de données (Tabulator, PapaParse), chargée à l'ouverture d'un CSV, TSV, SQL ou SQLite
+            // seulement. sql.js vit dans son worker (dataViewer.worker.ts), hors de ce découpage.
+            if (/\/node_modules\/(tabulator-tables|papaparse)\//.test(id)) return 'vendor-data';
             if (id.includes('vue') || id.includes('@vue')) return 'vendor-vue';
             
             // Tout le reste des bibliothèques externes dans un gros chunk "vendor"

@@ -104,6 +104,25 @@
                     <template v-else><i class="bi bi-check2" />Enregistré</template>
                   </span>
                 </template>
+                <!-- CSV, TSV, SQL : tableau (lecture, filtres, requêtes) ou texte (modification). -->
+                <div
+                  v-if="dataFormat && !isSqliteFile && isTextFile"
+                  class="flex items-center rounded-lg border border-(--border-color) p-0.5 text-sm"
+                  role="group"
+                  aria-label="Affichage du fichier"
+                >
+                  <button
+                    v-for="v in DATA_VIEWS"
+                    :key="v.id"
+                    type="button"
+                    class="flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+                    :class="dataView === v.id ? 'bg-(--text)/10 text-(--text)' : 'text-(--text2) hover:text-(--text)'"
+                    :aria-pressed="dataView === v.id"
+                    @click="dataView = v.id"
+                  >
+                    <i :class="v.icon" />{{ v.label }}
+                  </button>
+                </div>
                 <button
                   v-if="isDirty && !isWhiteboard"
                   @click="saveContent"
@@ -394,6 +413,34 @@
                 </div>
               </template>
 
+              <template v-else-if="isSqliteFile">
+                <DataViewer
+                  v-if="dataBytes"
+                  format="sqlite"
+                  :filename="file.originalName"
+                  :bytes="dataBytes"
+                  class="w-full h-full"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi bi-database-x text-6xl text-(--text2)" />
+                  <p class="text-(--text2)">La base de données n'a pas pu être ouverte.</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="isTextFile && dataFormat && dataView === 'table'">
+                <DataViewer
+                  v-if="!isLoading && !hasError"
+                  :format="dataFormat"
+                  :filename="file.originalName"
+                  :text="fileContent"
+                  class="w-full h-full"
+                />
+              </template>
+
               <template v-else-if="isTextFile">
                 <CodeEditor
                   v-model="fileContent"
@@ -558,12 +605,15 @@ const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocE
 const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
 // CodeMirror et la grammaire du langage, à l'ouverture d'un fichier texte ou de code seulement.
 const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
+// sql.js (WebAssembly) et Tabulator, à l'ouverture d'un fichier de données (CSV, TSV, SQL, SQLite) seulement.
+const DataViewer = defineAsyncComponent(() => import('@/components/dataViewer/DataViewer.vue'));
 
 import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
 import useMotion from '@/composables/useMotion';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
 import { extensionOf, findTextFormat } from '@/assets/utils/textFileFormats';
+import { dataFormatOf } from '@/services/dataViewer/dataFormats';
 import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
 import { shareReference } from '@/composables/useShareReference';
@@ -615,6 +665,19 @@ const openFrom = (metadata: FileMetadata) => {
   openedScope = keyScopeOf(keyContextOf(metadata));
 };
 
+// ── Fichiers de données ─────────────────────────────────────────────────────
+// CSV, TSV et SQL s'ouvrent en tableau (DataViewer), avec une bascule vers le texte (CodeEditor) pour les modifier.
+// Une base SQLite est binaire : tableau seulement, en lecture. Détection par extension (le MIME d'un .db varie).
+const dataFormat = computed(() => dataFormatOf(props.file.originalName));
+const isSqliteFile = computed(() => dataFormat.value === 'sqlite');
+const dataView = ref<'table' | 'text'>('table');
+const dataBytes = shallowRef<Uint8Array | null>(null);
+const DATA_VIEWS = [
+  { id: 'table', label: 'Tableau', icon: 'bi bi-table' },
+  { id: 'text', label: 'Texte', icon: 'bi bi-code-slash' },
+] as const;
+const showDataTable = computed(() => isSqliteFile.value || (!!dataFormat.value && dataView.value === 'table'));
+
 const isImage = computed(() => props.file.mimeType.startsWith('image/'));
 const isPdf = computed(() => props.file.mimeType === 'application/pdf');
 // Extension de code/texte connue : prime sur le mimeType, que le navigateur
@@ -627,6 +690,7 @@ const isVideo = computed(() => props.file.mimeType.startsWith('video/') && !isTe
 const isAudio = computed(() => props.file.mimeType.startsWith('audio/') && !isTextByExtension.value);
 const isTextFile = computed(() => {
   const mime = props.file.mimeType;
+  if (isSqliteFile.value) return false; // application/x-sqlite3 contient « sql » : ce n'est pas du texte
   return isTextByExtension.value ||
          mime.startsWith('text/') ||
          mime === 'application/x-javascript' ||
@@ -838,7 +902,7 @@ watch(pdfPanel, (mode) => { if (mode) lastPdfPanel.value = mode; });
 watch(codePanel, (mode) => { if (mode) lastCodePanel.value = mode; });
 /** Fichier texte ou code ouvert dans CodeEditor (ni document, ni tableau, ni PDF, ni média). */
 const isCodeFile = computed(() => isTextFile.value && !isMarkdown.value && !isWhiteboard.value && !isPdf.value
-  && !isImage.value && !isVideo.value && !isAudio.value);
+  && !isImage.value && !isVideo.value && !isAudio.value && !showDataTable.value);
 const sidePanelAvailable = computed(() => {
   if (isWhiteboard.value) return boardReady.value;
   if (isPdf.value) return !!pdfStatus.value?.synced;
@@ -1276,6 +1340,23 @@ const fetchTextContent = async () => {
   }
 };
 
+/** Base SQLite : octets déchiffrés passés tels quels à DataViewer (copie en mémoire, jamais réenregistrée). */
+const loadDataBytes = async () => {
+  isLoading.value = true;
+  try {
+    const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+    openFrom(metadata);
+    dataBytes.value = new Uint8Array(buffer);
+  } catch (err) {
+    console.error('[FileViewer] lecture de la base de données', err);
+    hasError.value = true;
+    dataBytes.value = null;
+    toast.show(fileErrorMessage(err, 'Erreur lors du chargement de la base de données.'), 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
 const loadPreview = async () => {
   isLoading.value = true;
   try {
@@ -1351,6 +1432,8 @@ const load = () => {
   hasError.value = false;
   if (isWhiteboard.value) {
     loadBoard();
+  } else if (isSqliteFile.value) {
+    loadDataBytes();
   } else if (isTextFile.value || isMarkdown.value) {
     fetchTextContent();
   } else if (isPdf.value) {
@@ -1364,6 +1447,7 @@ const load = () => {
 
 const releasePreview = () => {
   pdfBytes.value = null;
+  dataBytes.value = null;
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value);
     previewUrl.value = null;

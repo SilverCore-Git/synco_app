@@ -1965,3 +1965,24 @@ Essai manuel dans le navigateur (API non lancée pendant la session) : signets d
 
 #### **Reste ouvert**
 Noms de dossiers non masqués (sauf dans les liens de partage, où la cible peut être un dossier).
+
+### Visionneuse de données — CSV, TSV, SQL, SQLite, 2026-12-24
+
+**Objectif** : ouvrir les fichiers de données en tableau dans FileViewer, avec filtres, tri, regroupement, recherche et console SQL (spec : `vibe/features/DATA_VIEWER_FEATURE.md`). Excel hors périmètre.
+
+| Fichier | Description |
+|---------|-------------|
+| `src/components/dataViewer/DataViewer.vue` | Grille Tabulator (filtre par colonne, `>100` / `10..20` pour les nombres), tables et vues, recherche, regroupement, copie CSV, console SQL |
+| `src/services/dataViewer/dataFormats.ts` (+ test) | Formats par extension, typage des colonnes CSV, filtres d'en-tête, adaptation des exports MySQL |
+| `src/services/dataViewer/dataEngine.ts` (+ test) | Import CSV/TSV/SQL dans SQLite en mémoire (sql.js), lecture des tables, requêtes |
+| `src/services/dataViewer/dataViewerClient.ts` | Dialogue avec le worker, délais, arrêt et réouverture |
+| `src/workers/dataViewer.worker.ts` | sql.js + wasm hors du thread principal |
+| `src/views/OrgSpace/components/popup/FileViewer.vue` | `.csv/.tsv/.sql` : bascule Tableau / Texte (défaut Tableau) ; `.sqlite/.db…` : tableau en lecture ; un SQLite n'est plus pris pour du texte (MIME contenant « sql ») |
+| `vite.config.ts` | Chunk `vendor-data` (Tabulator, PapaParse), hors du `vendor` chargé au démarrage |
+| `package.json` | `tabulator-tables` 6.7.1, `sql.js` 1.17.0, `papaparse` 5.7.1 (MIT) + types |
+
+#### **Vérifications**
+vue-tsc 0 erreur ; tests bun `services/dataViewer` 19/0 ; `vite build` OK (worker 81 Ko + wasm 688 Ko, `vendor-data` 219 Ko, rien au démarrage).
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQLite réelle, export MySQL, thème clair. Suites : édition en tableau avec collaboration Yjs, pagination côté worker pour les très gros fichiers.
