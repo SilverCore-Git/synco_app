@@ -66,6 +66,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsModules', keywords: ['ia', 'assistant'] },
     { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsModules', keywords: ['calendrier', 'événements', 'réunions'] },
     { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsModules', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
+    { id: 'general-module-office', label: 'Module Office (bêta)', route: 'OrgSettingsModules', keywords: ['word', 'excel', 'powerpoint', 'docx', 'xlsx', 'pptx', 'traitement de texte', 'tableur', 'présentation', 'beta'] },
     { id: 'modules-add', label: 'Ajouter un module au forfait', route: 'OrgSettingsModules', keywords: ['acheter', 'offre', 'forfait', 'facturation'] },
     { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsProfile', keywords: ['zone de danger', 'effacer', 'fermer'] },
 
