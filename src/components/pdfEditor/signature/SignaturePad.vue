@@ -2,7 +2,7 @@
     <div class="sig-pad relative w-full select-none">
         <canvas
             ref="canvas"
-            class="block w-full h-full touch-none cursor-crosshair rounded-lg"
+            class="block w-full h-full touch-none cursor-crosshair"
             role="img"
             aria-label="Zone de dessin de la signature"
             @pointerdown="onDown"
@@ -11,18 +11,14 @@
             @pointercancel="onUp"
             @pointerleave="onUp"
         />
-        <div class="sig-pad-line pointer-events-none absolute left-6 right-6 bottom-8" aria-hidden="true" />
-        <p v-if="empty" class="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-(--text2)">
-            Signez ici avec la souris, le doigt ou un stylet
+        <!-- Ligne de signature, comme sur papier. -->
+        <div class="pointer-events-none absolute left-5 right-5 bottom-9 flex items-end gap-2" aria-hidden="true">
+            <span class="sig-pad-cross">×</span>
+            <span class="sig-pad-line flex-1" />
+        </div>
+        <p v-if="empty" class="sig-pad-hint pointer-events-none absolute inset-x-0 top-[38%] -translate-y-1/2 flex items-center justify-center gap-2 text-sm">
+            <i class="bi bi-vector-pen" aria-hidden="true" />Signez ici (souris, doigt ou stylet)
         </p>
-        <button
-            v-if="!empty"
-            type="button"
-            class="absolute top-2 right-2 h-7 px-2.5 rounded-md text-xs text-(--text2) hover:text-(--text) sig-pad-clear"
-            @click="clear"
-        >
-            Effacer
-        </button>
     </div>
 </template>
 
@@ -170,18 +166,25 @@ defineExpose({ clear, toPng, isEmpty: () => empty.value });
 </script>
 
 <style scoped>
+/* Toujours sur blanc, comme la page du PDF où le tracé sera posé. */
 .sig-pad {
-    height: 11rem;
-    border-radius: 0.5rem;
+    height: 11.5rem;
+    border-radius: 0.875rem;
     background: #ffffff;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+    box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.12);
+    overflow: hidden;
 }
+.sig-pad:focus-within, .sig-pad:hover { box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.2); }
 .sig-pad-line {
     height: 1px;
-    background: color-mix(in srgb, #1b2a5e 25%, transparent);
+    margin-bottom: 0.3rem;
+    background-image: linear-gradient(to right, rgb(27 42 94 / 0.35) 50%, transparent 0);
+    background-size: 8px 1px;
 }
-.sig-pad-clear {
-    background: color-mix(in srgb, #ffffff 85%, transparent);
+.sig-pad-cross {
+    font-size: 1.1rem;
+    line-height: 1;
+    color: rgb(27 42 94 / 0.45);
 }
-.sig-pad-clear:hover { background: #f1f3f5; }
+.sig-pad-hint { color: rgb(71 85 105 / 0.75); }
 </style>
