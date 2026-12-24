@@ -123,6 +123,7 @@
     "vue-router": "^4.6.3",
     "vue-starport": "^0.4.0",
     "vuedraggable": "^4.1.0",
+    "xlsx-vue-viewer": "2.3.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
@@ -163,6 +164,7 @@
     "ooxml-ui": "2.13.1",
     "docx-core": "2.2.0",
     "yjs": "$yjs",
-    "prosemirror-view": "1.43.1"
+    "prosemirror-view": "1.43.1",
+    "@christophervr/xlsx-core": "2.1.0"
   }
 }
