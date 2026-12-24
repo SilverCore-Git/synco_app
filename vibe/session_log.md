@@ -1953,3 +1953,4 @@ Essai manuel dans le navigateur (API non lancée pendant la session) : signets d
 - `themePalettes.ts` : `Palette`, `PALETTES`, `applyPalette`, `followStoredPalette` (localStorage `synco.palette`). `useTheme` : `palette` (réglage compte `palette`, défaut non persisté). Les réglages `darkPalette` / `lightPalette` de la version précédente ne sont plus lus.
 - `AppearanceSettings.vue` : section « Thème » (5 cartes, vignette coupée sombre/clair) puis « Mode » (Auto / Sombre / Clair, aperçu dans le thème choisi).
 - vue-tsc 0 erreur. Pas de vérification visuelle dans l'app.
+- Correctif : libellés des onglets toujours visibles (plus de mode « icônes seules » au-delà de 3 onglets ; les onglets passent à la ligne). Commit : `02da317b`.
