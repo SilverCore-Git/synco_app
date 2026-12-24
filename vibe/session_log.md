@@ -1859,3 +1859,48 @@ vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/polls.test.ts` 
 
 #### **Reste ouvert**
 « Lier une note » : aucune notion de note sur `recipe/main`, à préciser avec l'utilisateur.
+
+### Signature électronique des PDF — app et share (`feat/e-signature`), 2026-12-24
+
+**Objectif** : signer un PDF dans l'éditeur, demander une signature par lien public, signer sur share.synco.one (spec : `synco_api/vibe/features/E_SIGNATURE_FEATURE.md`, §12 pour les écarts).
+
+- `signCrypto.ts` : clés de demande (HKDF `synco-sign-v1`), DEK `s1:`, secret sous la clé d'espace `ss1:`, méta scellées, URL `/s/<id>#<S>`, contrôle de préfixe.
+- `pdfSigning.ts` (plugin de signature, ancres TSA épinglées, `sealSigner`, `signFields`), `signatureApi.ts`, `signatureRequests.ts`, `publicSigning.ts` (parcours sans compte : ouverture, vérification SHA-256, rechiffrement sous la même DEK, envoi CDN).
+- Éditeur : `formPlugin` + plugin de signature, `FormLayer`, outils « Zone de signature », « Signer » (cachet via `/self/sign`, enregistrement immédiat), « Demander une signature » ; annotations en lecture seule une fois signé ; `SignatureBanner.vue` (verdicts) ; signature refusée en session à plusieurs.
+- FileViewer : `SignatureRequestPanel.vue` (bandeau de la demande en attente, copier le lien, annuler, création), éditeur remonté sans écriture tant que le PDF est verrouillé.
+- Share : `SignPage.vue` / `SignWorkspace.vue` sur `/s/<id>` (chargés à la demande), CSP avec `'wasm-unsafe-eval'`, `connect-src 'self'`, `img-src blob:`.
+- Commits : `51630f43`, `427631e6`, `6c93bee0`, `d4c7eab9`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `bun test` signCrypto 5/0, publicSigning 2/0 (aller-retour complet, refus des substitutions), tests pdfEditor existants verts ; `vite build --config vite.share.config.ts` OK. Signature réelle de bout en bout en headless (cachet de dev + jeton ACCV) : verdict `valid`.
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (app + share + CDN) ; restauration de la version d'avant signature depuis le bandeau ; export du dossier de preuve.
+
+### Signature électronique — multisignature (app et share), 2026-12-24
+
+**Objectif** : chaque zone de signature se remplit indépendamment, une signature n'en remplit qu'une ; plusieurs signataires par document ; notification au demandeur à chaque signature (côté API, spec §13).
+
+- `signField` remplace `signFields` (une zone par signature). `signatureZones.ts` + `SignatureZoneControl.vue` (via `FormLayer :controls`) : zones numérotées, « Signer ici » / « Réservée à … ».
+- Éditeur : clic sur une zone libre → signature de cette zone ; signature permise sous verrou (`SIGN_ONLY_SYNC_SCOPE`, prop `canSign`) ; PDF signé enregistré sous la même DEK (`saveSignedPdf` → `selfSignedUpload.ts` → `/api/signatures/self/upload`).
+- `SignatureRequestPanel.vue` : toutes les demandes en attente (zone, signataire, copier, annuler), dialogue avec choix de la zone et nom du signataire ; relecture au retour sur l'onglet, PDF rechargé quand une demande se clôt.
+- Share : ne signe que `meta.field` ; ouverture d'une version déjà signée par d'autres (préfixe de la base) ; `409 file_changed` → `reopenSignRequest` puis nouvelle signature.
+- `sameKeyUpload.ts` partagé (rechiffrement même DEK + envoi CDN). FileViewer garde la dernière version enregistrée pour les remontages de l'éditeur.
+- Commit : `73503b63`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `publicSigning.test.ts` + `signCrypto.test.ts` 10/0 (multisignature, préfixe refusé, 409) ; suite complète 2089/1 (échec préexistant `AIService.syncSession`, présent sans ces changements) ; build share OK ; rendu des zones vérifié en capture Firefox (zone attribuée « Signer ici », autre « Réservée »).
+
+#### **Reste ouvert**
+Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se placent avant le premier lien (verrou ensuite).
+
+### Tableau blanc — enregistrement automatique comme le PDF, 2026-12-24
+
+- `FileViewer.vue` : enregistrement 2 s après la dernière modification (10 s au plus en continu), seul ou par l'élu de la session ; bouton « Enregistrer » retiré au profit de l'état Modifié / Enregistrement… / Enregistré / Non enregistré ; nouvel essai après échec ; enregistrement immédiat à la fermeture ; Ctrl+S conservé.
+- Commit : `c47001af`. Vérifié : vue-tsc 0 erreur, rechargement à chaud sans erreur.
+
+### Barre « Présents » pour le tableau blanc et le PDF, 2026-12-24
+
+- Partie « Présents » du panneau des documents rendue commune : `components/collab/PresenceList.vue`, `composables/usePresencePeople.ts` (personnes, droits, réglage par le propriétaire, profil) ; `DocInfoPanel` / `DocEditor` s'en servent.
+- `PresencePanel.vue` (barre latérale) pour le tableau blanc (FileViewer) et le PDF (PdfWorkspace), ouverte par « En direct · N » ou un bouton de barre latérale ; « aller au curseur » : pointeur centré (tableau, `useBoardSession.locate`), page du curseur (PDF).
+- Commit : `c5105537`. Vérifié : vue-tsc 0 erreur, tests docEditor/whiteboard/pdfEditor/composables 144/0.

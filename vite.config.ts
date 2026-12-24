@@ -264,6 +264,7 @@ export default defineConfig({
       // Éditeur PDF (PdfEditor.vue), chargé à la demande : pré-optimisé pour éviter un rechargement en cours de session.
       '@embedpdf/engine', '@embedpdf/vue/runtime', '@embedpdf/vue/stage', '@embedpdf/vue/render', '@embedpdf/vue/interaction',
       '@embedpdf/vue/selection', '@embedpdf/vue/search', '@embedpdf/vue/annotation', '@embedpdf/vue/history',
+      '@embedpdf/vue/form', '@embedpdf/vue/signature',
     ],
   },
   server: {
