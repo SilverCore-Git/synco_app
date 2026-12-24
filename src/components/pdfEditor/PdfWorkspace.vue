@@ -58,10 +58,10 @@
             </template>
 
             <!-- Signature : zones (avant toute signature), signer soi-même, demander à quelqu'un. -->
-            <template v-if="canWrite">
+            <template v-if="canSign">
                 <div class="pdf-sep" />
                 <button
-                    v-if="!isSigned"
+                    v-if="canWrite && !isSigned"
                     type="button"
                     class="pdf-tool"
                     :class="{ 'pdf-tool-on': activeToolId === SIGNATURE_ZONE_TOOL }"
@@ -76,8 +76,8 @@
                     type="button"
                     class="pdf-text-tool"
                     :disabled="signBusy"
-                    :title="unsignedFields.length ? 'Signer les zones de signature' : 'Placez d’abord une zone de signature'"
-                    @click="openSelfSign"
+                    :title="freeZones.length ? 'Signer une zone : cliquez ensuite sur « Signer ici »' : 'Placez d’abord une zone de signature'"
+                    @click="openSelfSign()"
                 >
                     <i class="bi bi-pen" aria-hidden="true" />Signer
                 </button>
@@ -192,7 +192,7 @@
                         <SearchLayer />
                         <SelectionLayer />
                         <AnnotationLayer />
-                        <FormLayer />
+                        <FormLayer :controls="zoneControls" />
                         <PdfCursors :page-index="page.pageIndex" />
                     </template>
                     <template #overlay>
@@ -265,8 +265,8 @@
 
         <SignDialog
             v-if="signOpen"
-            title="Signer ce PDF"
-            :zone-count="unsignedFields.length"
+            :title="signTarget ? `Signer la zone ${signTarget.number}` : 'Signer ce PDF'"
+            :zone-count="1"
             :default-name="signerName"
             name-locked
             :busy="signBusy"
@@ -278,7 +278,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useDocuments, useDocumentsEvent } from '@embedpdf/vue/runtime';
 import { Stage, useStage, useStageState } from '@embedpdf/vue/stage';
 import { RenderLayer } from '@embedpdf/vue/render';
@@ -289,11 +289,13 @@ import { useInteraction, useInteractionState } from '@embedpdf/vue/interaction';
 import { useHistory, useHistoryEvent, useHistoryState } from '@embedpdf/vue/history';
 import { useCapability } from '@embedpdf/vue/runtime';
 import type { ClientDocumentSync } from '@embedpdf/engine';
-import { FormLayer, useFormEvent, useFormState } from '@embedpdf/vue/form';
+import { FormLayer, useFormEvent, useFormState, type FieldControl } from '@embedpdf/vue/form';
 import { useSignature, useSignatureState } from '@embedpdf/vue/signature';
 import { signatureApi } from '@/services/pdfEditor/signatureApi';
-import { sealSigner, signFields, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
+import { sealSigner, signField, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
 import SignatureBanner from './signature/SignatureBanner.vue';
+import SignatureZoneControl from './signature/SignatureZoneControl.vue';
+import { SignatureZoneKey, sameFieldRef, signatureZonesOf, type WorkspaceZone, type ZoneAction } from './signature/signatureZones';
 import SignDialog from './signature/SignDialog.vue';
 import { useToast } from '@/composables/useToast';
 import PdfCommentThread from './PdfCommentThread.vue';
@@ -306,6 +308,10 @@ import { PDF_COLORS, PDF_TOOLS, formatZoom, parsePageInput, toolById, type PdfTo
 
 const props = defineProps<{
     canWrite: boolean;
+    /** Peut signer (et demander une signature) même quand le PDF est verrouillé par une demande. */
+    canSign: boolean;
+    /** Zones réservées à une demande en attente : nom de champ → pour qui. */
+    reservedZones: ReadonlyMap<string, string | null>;
     fileId: string;
     /** Nom du compte : celui que porte une signature faite ici. */
     signerName: string;
@@ -318,6 +324,8 @@ const emit = defineEmits<{
     /** Une signature vient d'entrer dans le document : à enregistrer tout de suite. */
     signed: [];
     requestSignature: [];
+    /** Les zones de signature du document, à chaque changement. */
+    zones: [zones: WorkspaceZone[]];
     /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
     ready: [sync: ClientDocumentSync | null];
 }>();
@@ -489,6 +497,31 @@ const unsignedFields = computed(() => {
     return signature.listUnsignedFields();
 });
 
+// ── Zones : une zone = un signataire ────────────────────────────────────────
+const zones = computed(() => signatureZonesOf(fields.value).map((z) => ({
+    ...z,
+    signed: !unsignedFields.value.some((ref) => sameFieldRef(ref, z.ref)),
+})));
+/** Zones encore vides et réservées à personne : celles que l'on peut signer ici ou attribuer. */
+const freeZones = computed(() => zones.value.filter((z) => !z.signed && !props.reservedZones.has(z.name)));
+watch(zones, (list) => emit('zones', list.map(({ name, number, signed }) => ({ name, number, signed }))), { immediate: true });
+
+const zoneAction = (name: string): ZoneAction => {
+    if (props.reservedZones.has(name)) return { kind: 'reserved', label: props.reservedZones.get(name) ?? null };
+    return props.canSign ? { kind: 'sign' } : { kind: 'idle' };
+};
+provide(SignatureZoneKey, {
+    zoneOf: (ref) => {
+        const zone = zones.value.find((z) => sameFieldRef(z.ref, ref));
+        return zone ? { name: zone.name, number: zone.number, action: zoneAction(zone.name) } : null;
+    },
+    activate: (name) => openSelfSign(name),
+});
+// Liste fixe (une liste écrite dans le gabarit serait neuve à chaque rendu).
+const zoneControls: FieldControl[] = [
+    { for: (w) => w.control === 'signature' && !w.signed, component: SignatureZoneControl },
+];
+
 const toggleZoneTool = () => {
     if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
     else interaction.activateTool(SIGNATURE_ZONE_TOOL);
@@ -506,9 +539,22 @@ const signing = ref(false);
 const signError = ref<string | null>(null);
 const signBusy = computed(() => signing.value || engineBusy.value);
 
-const openSelfSign = () => {
+/** La zone que l'on signe : une seule à la fois, jamais toutes d'un coup. */
+const signTarget = ref<{ name: string; number: number } | null>(null);
+
+const openSelfSign = (name?: string) => {
     if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
-    if (!unsignedFields.value.length) return void toast.show('Placez d’abord une zone de signature sur la page.', 'info');
+    if (!zones.value.length) return void toast.show('Placez d’abord une zone de signature sur la page.', 'info');
+    const target = name ? freeZones.value.find((z) => z.name === name) : freeZones.value[0];
+    if (!target) {
+        const reserved = name && props.reservedZones.has(name);
+        return void toast.show(reserved ? 'Cette zone est réservée à un autre signataire.' : 'Toutes les zones sont signées ou réservées.', 'info');
+    }
+    // Plusieurs zones libres, depuis la barre : on désigne celle que l'on signe sur la page.
+    if (!name && freeZones.value.length > 1) {
+        return void toast.show('Cliquez sur « Signer ici » dans la zone que vous signez.', 'info');
+    }
+    signTarget.value = { name: target.name, number: target.number };
     signError.value = null;
     signOpen.value = true;
 };
@@ -523,8 +569,10 @@ async function selfSign({ name, png }: { name: string; png: Uint8Array }): Promi
         await flushPending();
         sealInfo ??= signatureApi.seal();
         const { maxCmsBytes } = await sealInfo.catch((err: unknown) => { sealInfo = null; throw err; });
-        const result = await signFields(signature, {
-            fields: unsignedFields.value,
+        const target = zones.value.find((z) => z.name === signTarget.value?.name && !z.signed);
+        if (!target) throw new Error('Cette zone est déjà signée.');
+        const result = await signField(signature, {
+            field: target.ref,
             mark: png,
             signerName: name,
             reason: 'Signé dans Synco',
@@ -544,7 +592,8 @@ async function selfSign({ name, png }: { name: string; png: Uint8Array }): Promi
 
 const requestSignature = () => {
     if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
-    if (!unsignedFields.value.length) return void toast.show('Placez d’abord la zone où la personne signera.', 'info');
+    if (!zones.value.length) return void toast.show('Placez d’abord la zone où la personne signera.', 'info');
+    if (!freeZones.value.length) return void toast.show('Toutes les zones sont déjà signées ou réservées : placez-en une autre.', 'info');
     emit('requestSignature');
 };
 

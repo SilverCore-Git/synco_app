@@ -64,6 +64,10 @@ export interface SignatureRequestSummary {
     signedAt: string | null;
     cancelledAt: string | null;
     signerName: string | null;
+    /** Zone de signature attribuée (une demande = une zone). */
+    fieldName: string | null;
+    /** Pour qui la zone est réservée (libellé saisi par le demandeur). */
+    signerLabel: string | null;
     createdBy: { id: string; name: string };
     canManage: boolean;
 }
@@ -86,6 +90,26 @@ export interface CreateSignatureRequestBody {
     baseBlobId: string;
     baseSha256: string;
     baseLength: number;
+    fieldName: string;
+    signerLabel?: string;
+}
+
+/** Ticket d'envoi CDN d'une version signée (même DEK, prolonge la version courante). */
+export interface SignedUploadTicket {
+    tid: string;
+    cdnUrl: string;
+    ticket: string;
+    partSize: number;
+    partCount: number;
+}
+
+export interface SignedUploadBody {
+    /** Version sur laquelle on a signé : 409 file_changed si une autre signature est passée avant. */
+    expectedBlobId: string;
+    size: number;
+    partSize: number;
+    encryptedFileKey: string;
+    iv: string;
 }
 
 export const signatureApi = {
@@ -98,6 +122,10 @@ export const signatureApi = {
         });
         return fromB64(cms);
     },
+
+    /** Enregistre la version que l'on vient de signer soi-même (permise même sous demande en attente). */
+    selfUpload: (fileId: string, body: SignedUploadBody) =>
+        json<SignedUploadTicket>('/api/signatures/self/upload', { method: 'POST', body: JSON.stringify({ fileId, ...body }) }),
 
     list: (orgId: string, fileId: string) =>
         json<FileSignatures>(`/api/orgs/${encodeURIComponent(orgId)}/signatures?fileId=${encodeURIComponent(fileId)}`),

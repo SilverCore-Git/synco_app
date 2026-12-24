@@ -35,7 +35,7 @@
 
     <!-- Document et signature -->
     <div v-else-if="state === 'ready' && request" class="relative flex-1 min-h-0 sign-viewer">
-      <Viewer :engine="engine" :plugins="plugins!" :initial-documents="initialDocuments">
+      <Viewer :key="viewerKey" :engine="engine" :plugins="plugins!" :initial-documents="initialDocuments">
         <DocumentGate>
           <template #fallback>
             <div class="absolute inset-0 flex items-center justify-center text-sm text-(--text2)">Ouverture du PDF…</div>
@@ -43,7 +43,7 @@
           <template #error>
             <div class="absolute inset-0 flex items-center justify-center text-sm text-(--text2)">Ce PDF n'a pas pu être ouvert.</div>
           </template>
-          <SignWorkspace :request="request" @signed="upload" />
+          <SignWorkspace :request="request" :notice="notice" @signed="upload" />
         </DocumentGate>
       </Viewer>
     </div>
@@ -100,7 +100,8 @@ import { formPlugin } from '@embedpdf/vue/form';
 import { safeFileName } from '@/assets/utils/linkCrypto';
 import { syncoSignaturePlugin } from '@/services/pdfEditor/pdfSigning';
 import {
-  SignRequestUnavailableError, openSignRequest, publicSignatureRoutes, publicSigningErrorMessage, readSignLocation, uploadSignedPdf,
+  SignRequestUnavailableError, SignedVersionStaleError, openSignRequest, publicSignatureRoutes, publicSigningErrorMessage, readSignLocation,
+  reopenSignRequest, uploadSignedPdf,
   type OpenedSignRequest,
 } from '@/services/pdfEditor/publicSigning';
 import SignWorkspace from './SignWorkspace.vue';
@@ -112,6 +113,8 @@ const message = ref('');
 const progressLabel = ref('');
 const request = shallowRef<OpenedSignRequest | null>(null);
 const signedPdf = shallowRef<Uint8Array | null>(null);
+const notice = ref('');
+const viewerKey = ref(0);
 
 const engine = () => localEngine();
 let plugins: ReturnType<typeof buildPlugins> | null = null;
@@ -169,10 +172,32 @@ async function upload(pdf: Uint8Array) {
     });
     state.value = 'done';
   } catch (error) {
+    // Une autre personne a signé sa zone entre-temps : on reprend sa version, et l'on resigne la sienne.
+    if (error instanceof SignedVersionStaleError && await reopen(opened)) {
+      notice.value = error.message;
+      return;
+    }
     message.value = publicSigningErrorMessage(error, "L'envoi a échoué.");
     state.value = 'upload-failed';
   } finally {
     progressLabel.value = '';
+  }
+}
+
+async function reopen(opened: OpenedSignRequest): Promise<boolean> {
+  state.value = 'loading';
+  try {
+    request.value = await reopenSignRequest(opened, (loaded, total) => {
+      progressLabel.value = `Rechargement du document… ${percent(loaded, total)} %`;
+    });
+    signedPdf.value = null;
+    viewerKey.value++;
+    state.value = 'ready';
+    return true;
+  } catch (error) {
+    state.value = 'unavailable';
+    message.value = error instanceof SignRequestUnavailableError ? '' : publicSigningErrorMessage(error, "Le document n'a pas pu être rouvert.");
+    return true;
   }
 }
 

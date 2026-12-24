@@ -32,6 +32,10 @@ export interface CreateSignatureRequestInput {
     message: string;
     expiresAt: Date;
     pdf: PreparedPdf;
+    /** La zone que ce signataire remplira (une demande = une zone). */
+    field: string;
+    /** Pour qui la zone est réservée (affiché aux autres signataires). */
+    signerLabel?: string;
 }
 
 export async function createSignatureRequest(input: CreateSignatureRequestInput): Promise<{ id: string; url: string }> {
@@ -53,11 +57,16 @@ export async function createSignatureRequest(input: CreateSignatureRequestInput)
                     wrappedSecret: await wrapSignSecretForSpace(spaceKey, id, secret),
                     authHash: await signAuthHashOf(auth),
                     wrappedDek: await wrapDekForSignature(raw, kek, id, fileUid),
-                    sealedMeta: await sealSignMeta({ fileName: input.fileName, message: input.message, from: input.from }, kek, id),
+                    sealedMeta: await sealSignMeta({
+                        fileName: input.fileName, message: input.message, from: input.from, field: input.field,
+                        ...(input.signerLabel ? { signerLabel: input.signerLabel } : {}),
+                    }, kek, id),
                     expiresAt: input.expiresAt.toISOString(),
                     baseBlobId: input.pdf.blobId,
                     baseSha256,
                     baseLength: input.pdf.bytes.length,
+                    fieldName: input.field,
+                    ...(input.signerLabel ? { signerLabel: input.signerLabel } : {}),
                 });
             } catch (error) {
                 if (error instanceof SignatureApiError && error.status === 409 && error.message.startsWith('Identifiant') && attempt < 2) continue;
@@ -85,7 +94,8 @@ export async function revealSignatureUrl(requestId: string): Promise<string> {
 /** Message lisible pour un refus de l'API. */
 export function requestErrorMessage(error: unknown): string {
     if (error instanceof SignatureApiError) {
-        if (error.message === 'file_locked_for_signature') return 'Une demande de signature est déjà en attente sur ce PDF.';
+        if (error.message === 'zone_already_requested') return 'Une demande est déjà en attente pour cette zone : choisissez-en une autre.';
+        if (error.message === 'file_locked_for_signature') return 'Le PDF est en cours de signature.';
         if (error.message === 'file_changed') return 'Le PDF a changé entre-temps : réessayez.';
         if (error.status === 503) return "La signature électronique n'est pas disponible sur ce serveur.";
         return error.message;

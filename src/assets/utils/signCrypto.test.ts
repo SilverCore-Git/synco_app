@@ -38,7 +38,7 @@ describe("signCrypto", () => {
     test("métadonnées et secret d'espace", async () => {
         const id = newSignRequestId();
         const { kek } = await deriveSignKeys(id, newSignSecret());
-        const meta = { fileName: "contrat.pdf", message: "Merci de signer", from: "Alice" };
+        const meta = { fileName: "contrat.pdf", message: "Merci de signer", from: "Alice", field: "Signature2", signerLabel: "Jean" };
         expect(await openSignMeta(await sealSignMeta(meta, kek, id), kek, id)).toEqual(meta);
         await expect(openSignMeta(await sealSignMeta(meta, kek, id), kek, newSignRequestId())).rejects.toThrow();
 

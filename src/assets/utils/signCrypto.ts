@@ -119,6 +119,10 @@ export interface SignRequestMeta {
     message: string;
     /** Nom du créateur, affiché au signataire. */
     from: string;
+    /** La zone à signer (nom complet du champ de signature) : la seule que ce lien signe. */
+    field: string;
+    /** Nom attendu du signataire, proposé dans le dialogue (facultatif). */
+    signerLabel?: string;
 }
 
 export const SIGN_MESSAGE_MAX = 2000;
@@ -131,10 +135,14 @@ export async function openSignMeta(sealed: string, kek: CryptoKey, requestId: st
     const parsed: unknown = JSON.parse(dec.decode(await open(kek, `synco-sign-meta-v1|${requestId}`, fromB64(sealed))));
     const value = parsed as Partial<SignRequestMeta> | null;
     if (typeof value?.fileName !== 'string' || typeof value.message !== 'string' || typeof value.from !== 'string'
-        || value.message.length > SIGN_MESSAGE_MAX) {
+        || typeof value.field !== 'string' || !value.field || value.message.length > SIGN_MESSAGE_MAX
+        || (value.signerLabel !== undefined && typeof value.signerLabel !== 'string')) {
         throw new Error('Métadonnées de demande invalides.');
     }
-    return { fileName: value.fileName, message: value.message, from: value.from };
+    return {
+        fileName: value.fileName, message: value.message, from: value.from, field: value.field,
+        ...(value.signerLabel ? { signerLabel: value.signerLabel } : {}),
+    };
 }
 
 const SPACE_SECRET_PREFIX = 'ss1:';

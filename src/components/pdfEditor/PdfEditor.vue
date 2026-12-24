@@ -11,7 +11,7 @@
             :plugins="plugins"
             :initial-documents="initialDocuments"
             :identity="{ userId, displayName: displayName(userId) }"
-            :scope="writable ? null : READ_ONLY_SYNC_SCOPE"
+            :scope="writable ? null : signable ? SIGN_ONLY_SYNC_SCOPE : READ_ONLY_SYNC_SCOPE"
         >
             <DocumentGate>
                 <template #fallback>
@@ -35,6 +35,8 @@
                 <PdfWorkspace
                     ref="workspace"
                     :can-write="writable"
+                    :can-sign="signable"
+                    :reserved-zones="reservedZones ?? NO_RESERVED_ZONES"
                     :file-id="fileId"
                     :signer-name="displayName(userId)"
                     :sign-blocked="signBlocked"
@@ -43,6 +45,7 @@
                     @ready="onWorkspaceReady"
                     @signed="onSigned"
                     @request-signature="emit('requestSignature')"
+                    @zones="(z) => emit('zones', z)"
                 />
             </DocumentGate>
         </Viewer>
@@ -77,7 +80,8 @@ import { useToast } from '@/composables/useToast';
 import { usePdfSession } from '@/composables/usePdfSession';
 import { namePrefixOf } from '@/services/pdfEditor/pdfSync';
 import PdfWorkspace from './PdfWorkspace.vue';
-import { PDF_TOOL_DEFAULTS, READ_ONLY_SYNC_SCOPE } from './pdfTools';
+import type { WorkspaceZone } from './signature/signatureZones';
+import { PDF_TOOL_DEFAULTS, READ_ONLY_SYNC_SCOPE, SIGN_ONLY_SYNC_SCOPE } from './pdfTools';
 import { THUMBS_STAGE_ID, ThumbsToken } from './pdfThumbsToken';
 import { pdfSyncPlugin } from './pdfSyncPlugin';
 import { PdfPresenceKey } from './pdfPresence';
@@ -116,13 +120,25 @@ const props = defineProps<{
     onPeerSaved?: (blobId: string) => void;
     /** Le fichier peut recevoir une demande de signature par lien (fichier d'espace). Absent : non. */
     canRequestSignature?: boolean;
+    /** Peut signer une zone même quand l'écriture est retirée (PDF verrouillé par une demande). Absent : canWrite. */
+    canSign?: boolean;
+    /** Zones réservées par une demande en attente : nom de champ → pour qui. */
+    reservedZones?: ReadonlyMap<string, string | null>;
+    /**
+     * Enregistre un PDF que l'on vient de signer sous la même clé, en prolongeant la version courante
+     * (permis même sous verrou) ; rend la nouvelle version. Absent : enregistrement ordinaire.
+     */
+    saveSignedPdf?: (bytes: Uint8Array) => Promise<string | null>;
 }>();
+const NO_RESERVED_ZONES: ReadonlyMap<string, string | null> = new Map();
 
 const emit = defineEmits<{
     status: [status: PdfEditorStatus];
     conflict: [];
     /** « Demander une signature » : le parent prépare la demande (prepareSignatureBase). */
     requestSignature: [];
+    /** Les zones de signature du document (pour attribuer une zone à une demande). */
+    zones: [zones: WorkspaceZone[]];
 }>();
 
 const toast = useToast();
@@ -165,6 +181,7 @@ const baseKey = ref(0);
 const sessionCanWrite = ref<boolean | null>(null);
 // Le parent peut retirer l'écriture (PDF verrouillé par une demande de signature) même si la session la permet.
 const writable = computed(() => props.canWrite && (sessionCanWrite.value ?? true));
+const signable = computed(() => (props.canSign ?? props.canWrite) && (sessionCanWrite.value ?? true));
 
 // Copie : le moteur prend possession des octets qu'on lui donne. Synchronisation en mode client, noms
 // d'annotations préfixés par auteur (un pair ne peut créer que sous son propre préfixe).
@@ -331,7 +348,7 @@ async function leave(): Promise<boolean> {
 
 // Une signature scelle une révision précise : personne d'autre ne doit écrire en même temps.
 const signBlocked = computed<string | null>(() => {
-    if (!writable.value) return "Vous n'avez pas le droit de modifier ce PDF.";
+    if (!signable.value) return "Vous n'avez pas le droit de signer ce PDF.";
     if (session.peers.value.size > 0) return "Pas de signature pendant une modification à plusieurs : attendez d'être seul sur ce PDF.";
     if (blocked.value) return 'Le PDF a été modifié entre-temps : rechargez-le avant de signer.';
     return null;
@@ -340,8 +357,47 @@ const signBlocked = computed<string | null>(() => {
 /** Après une signature : enregistrée tout de suite, la signature n'existe qu'une fois dans le fichier. */
 async function onSigned(): Promise<void> {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    if (await save(true)) toast.show('PDF signé et enregistré', 'success');
-    else toast.show("Le PDF signé n'a pas pu être enregistré : ne fermez pas la fenêtre et réessayez (Ctrl+S).", 'error');
+    if (await saveSigned()) toast.show('PDF signé et enregistré', 'success');
+}
+
+/**
+ * Le PDF signé part sous la même clé et doit prolonger la version enregistrée : les signatures déjà
+ * apposées (et les demandes en attente) restent valides. Sans route dédiée : enregistrement ordinaire.
+ */
+async function saveSigned(): Promise<boolean> {
+    const saveSignedPdf = props.saveSignedPdf;
+    if (!saveSignedPdf) {
+        if (await save(true)) return true;
+        toast.show("Le PDF signé n'a pas pu être enregistré : ne fermez pas la fenêtre et réessayez (Ctrl+S).", 'error');
+        return false;
+    }
+    if (!workspace.value || saving.value) return false;
+    saving.value = true;
+    report();
+    try {
+        await workspace.value.flushPending();
+        const bytes = await workspace.value.download();
+        const seq = changeSeq.value;
+        const blobId = await saveSignedPdf(bytes);
+        knownBytes = bytes;
+        savedSeq.value = seq;
+        dirtySince = 0;
+        if (blobId) void session.announceSaved(blobId);
+        return true;
+    } catch (err) {
+        if ((err as { code?: unknown } | null)?.code === 'file_changed') {
+            blocked.value = true;
+            emit('conflict');
+            toast.show("Quelqu'un vient de signer ou de modifier ce PDF : rechargez-le, puis signez à nouveau votre zone.", 'warning');
+        } else {
+            console.error('[PdfEditor] enregistrement signé', err instanceof Error ? err.message : 'erreur');
+            toast.show(err instanceof Error && err.message ? err.message : "Le PDF signé n'a pas pu être enregistré.", 'error');
+        }
+        return false;
+    } finally {
+        saving.value = false;
+        report();
+    }
 }
 
 /**

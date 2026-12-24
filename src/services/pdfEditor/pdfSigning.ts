@@ -8,8 +8,8 @@ import { signatureTrust } from './signatureTrust';
  * Signature électronique d'un PDF dans le navigateur (synco_api vibe/features/E_SIGNATURE_FEATURE.md).
  * Commun à l'éditeur de l'app (signature directe) et à la page share.synco.one (signature par lien).
  *
- *   1. toutes les zones à signer sauf une reçoivent le dessin (apparence seule) ;
- *   2. la dernière est signée en PAdES : le moteur calcule l'empreinte, le cachet Synco la signe
+ *   1. une signature = une zone : chaque zone est signée seule, par son signataire ;
+ *   2. elle est signée en PAdES : le moteur calcule l'empreinte, le cachet Synco la signe
  *      côté API (`seal`), le jeton d'horodatage d'une TSA européenne est vérifié contre les ancres
  *      épinglées, puis données de validation (DSS) et horodatage de document : PAdES-B-LTA ;
  *   3. le PDF signé (une révision de plus) est enregistré par l'appelant.
@@ -57,9 +57,9 @@ export function sealSigner(seal: SealCall, maxCmsBytes: number): CmsSigner {
     });
 }
 
-export interface SignFieldsInput {
-    /** Zones à signer, dans l'ordre du document. La dernière porte la signature cryptographique. */
-    fields: readonly FormFieldRef[];
+export interface SignFieldInput {
+    /** La zone à signer : une signature, une zone (les autres restent vides). */
+    field: FormFieldRef;
     /** Le dessin du signataire, en PNG. */
     mark: Uint8Array;
     signerName: string;
@@ -67,19 +67,16 @@ export interface SignFieldsInput {
     signingKey: CmsSigner;
     /**
      * Première signature d'un document : certification DocMDP P=2 (remplir des formulaires et
-     * signer restent permis, rien d'autre).
+     * signer les autres zones restent permis, rien d'autre).
      */
     certify: boolean;
 }
 
-export async function signFields(signature: SignatureCapability, input: SignFieldsInput): Promise<SignFieldResult> {
-    const last = input.fields[input.fields.length - 1];
-    if (!last) throw new Error('Aucune zone de signature.');
-    const mark = { source: { data: input.mark, mimeType: 'image/png' } };
-    for (const field of input.fields.slice(0, -1)) await signature.fillField(field, mark);
+/** Signe une seule zone en PAdES : dessin, cachet, horodatage, puis données de validation (B-LTA). */
+export function signField(signature: SignatureCapability, input: SignFieldInput): Promise<SignFieldResult> {
     return signature.sign({
-        field: last,
-        mark,
+        field: input.field,
+        mark: { source: { data: input.mark, mimeType: 'image/png' } },
         signingKey: input.signingKey,
         signer: { name: input.signerName, reason: input.reason },
         ...(input.certify ? { certify: { permission: 2 as const } } : {}),
@@ -92,5 +89,6 @@ export function signingErrorMessage(error: unknown): string {
     if (/authority|timestamp|horodat/i.test(message)) return "L'horodatage n'a pas pu être obtenu : réessayez dans un instant.";
     if (/whole-revision|revision|chain/i.test(message)) return "Ce PDF ne peut pas être signé : sa structure est irrégulière. Réenregistrez-le depuis son logiciel d'origine.";
     if (/429|tentatives/i.test(message)) return 'Trop de tentatives de signature pour ce document.';
+    if (/locked|verrou|already signed|signed field/i.test(message)) return 'Cette zone est déjà signée.';
     return "La signature n'a pas pu être faite.";
 }

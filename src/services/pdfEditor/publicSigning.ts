@@ -1,22 +1,22 @@
 import { deriveSignKeys, extendsBase, fileUidOf, openSignMeta, parseSignLocation, sha256Hex, unwrapDekForSignature, type SignRequestMeta } from '@/assets/utils/signCrypto';
 import { FileSubstitutedError, openManifestV3, parseFileKeyV3, type FileManifest } from '@/assets/utils/fileKeyV3';
-import {
-    E2EE_V2_CHUNK_SIZE, GCM_TAG_LENGTH, NONCE_PREFIX_LENGTH, chunkCountForPlain, encryptChunk, encryptedSizeForPlain,
-    formatFileIv, parseFileIv, plainChunkRange, plainSizeForEncrypted,
-} from '@/assets/utils/chunkedCryptoCore';
-import { RangeDownload, cdnFetch, readError, type DownloadTicket } from '@/services/transfers/cdnHttp';
+import { parseFileIv, plainSizeForEncrypted } from '@/assets/utils/chunkedCryptoCore';
+import { RangeDownload, type DownloadTicket } from '@/services/transfers/cdnHttp';
 import { MemorySink, downloadChunks } from '@/services/transfers/chunkedDownloadCore';
 import type { SealCall, SealHash, SignatureRoutes } from './pdfSigning';
+import { startsWithBytes, uploadSameKey } from './sameKeyUpload';
 
 /**
  * Signature par lien, côté signataire (page share.synco.one/s/<id>#<S>, E_SIGNATURE_FEATURE.md §4).
  * Sans compte ni Keycloak : la preuve AUTH_sig voyage dans X-Signature-Auth, jamais dans l'URL.
  *
  *   1. S (fragment) → KEK_sig et AUTH_sig ; /open rend la DEK sous KEK_sig et le ticket du CDN ;
- *   2. le PDF est téléchargé, déchiffré et comparé à l'empreinte préparée par le demandeur ;
- *   3. après la signature, le PDF signé (qui doit prolonger la base octet pour octet) est rechiffré
- *      sous la même DEK, avec un nouveau préfixe de nonce, et son manifeste rescellé ;
- *   4. /upload ouvre le remplacement ; la finalisation du CDN remplace le fichier et clôt la demande.
+ *   2. le PDF est téléchargé, déchiffré et doit commencer par la base préparée par le demandeur
+ *      (d'autres signataires ont pu ajouter leurs révisions depuis : multisignature) ;
+ *   3. après la signature de SA zone, le PDF signé (qui doit prolonger la version ouverte octet pour
+ *      octet) est rechiffré sous la même DEK, avec un nouveau préfixe de nonce ;
+ *   4. /upload ouvre le remplacement sur la version ouverte (409 file_changed si quelqu'un a signé
+ *      entre-temps : on rouvre et on resigne) ; la finalisation du CDN clôt la demande.
  */
 
 const API_URL = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
@@ -55,22 +55,18 @@ interface OpenResponse {
     download: DownloadTicket;
 }
 
-interface UploadTicketResponse {
-    tid: string;
-    cdnUrl: string;
-    ticket: string;
-    partSize: number;
-    partCount: number;
-}
-
 export interface OpenedSignRequest {
     requestId: string;
     auth: string;
+    /** KEK_sig : de quoi rouvrir la demande sans le secret. */
+    kek: CryptoKey;
     meta: SignRequestMeta;
     organization: { name: string; logo: string | null };
     expiresAt: string;
-    /** Le PDF à signer, déchiffré. */
+    /** Le PDF à signer, déchiffré : la base, plus les signatures déjà apposées. */
     pdf: Uint8Array;
+    /** Version ouverte : l'envoi doit la prolonger. */
+    blobId: string;
     baseSha256: string;
     baseLength: number;
     seal: { algorithm: SealHash; maxCmsBytes: number };
@@ -118,6 +114,18 @@ export const readSignLocation = (location: Pick<Location, 'pathname' | 'hash'>) 
 /** Ouvre la demande et rend le PDF déchiffré, vérifié contre l'empreinte préparée par le demandeur. */
 export async function openSignRequest(requestId: string, secret: Uint8Array, onProgress?: (loaded: number, total: number) => void): Promise<OpenedSignRequest> {
     const { kek, auth } = await deriveSignKeys(requestId, secret);
+    return openWithKeys(requestId, kek, auth, onProgress);
+}
+
+/**
+ * Rouvre la demande sur la version courante (une autre personne a signé entre-temps) : le secret a
+ * quitté la mémoire, les clés qui en dérivent suffisent.
+ */
+export function reopenSignRequest(request: OpenedSignRequest, onProgress?: (loaded: number, total: number) => void): Promise<OpenedSignRequest> {
+    return openWithKeys(request.requestId, request.kek, request.auth, onProgress);
+}
+
+async function openWithKeys(requestId: string, kek: CryptoKey, auth: string, onProgress?: (loaded: number, total: number) => void): Promise<OpenedSignRequest> {
     const opened = await call<OpenResponse>(requestId, 'open', auth);
 
     const { fileUid } = parseFileKeyV3(opened.encryptedFileKey);
@@ -131,7 +139,7 @@ export async function openSignRequest(requestId: string, secret: Uint8Array, onP
     const format = parseFileIv(opened.iv);
     if (!format) throw new Error('Format de fichier non pris en charge.');
     const plainSize = plainSizeForEncrypted(opened.size, format.chunkSize);
-    if (manifest.size !== plainSize || plainSize !== opened.baseLength) throw new FileSubstitutedError(meta.fileName, manifest.name);
+    if (manifest.size !== plainSize || plainSize < opened.baseLength) throw new FileSubstitutedError(meta.fileName, manifest.name);
 
     const sink = new MemorySink(plainSize);
     const cdn = new RangeDownload(opened.download, opened.blobId, async () => {
@@ -144,10 +152,14 @@ export async function openSignRequest(requestId: string, secret: Uint8Array, onP
         onProgress: (loaded) => onProgress?.(loaded, plainSize),
     });
     const pdf = sink.bytes;
-    if ((await sha256Hex(pdf)) !== opened.baseSha256) throw new Error('Le document reçu ne correspond pas à celui qui a été préparé pour la signature.');
+    const intact = pdf.length === opened.baseLength
+        ? (await sha256Hex(pdf)) === opened.baseSha256
+        : await extendsBase(pdf, opened.baseSha256, opened.baseLength);
+    if (!intact) throw new Error('Le document reçu ne correspond pas à celui qui a été préparé pour la signature.');
 
     return {
-        requestId, auth, meta, pdf,
+        requestId, auth, kek, meta, pdf,
+        blobId: opened.blobId,
         organization: opened.organization,
         expiresAt: opened.expiresAt,
         baseSha256: opened.baseSha256,
@@ -174,71 +186,39 @@ export function publicSeal(request: Pick<OpenedSignRequest, 'requestId' | 'auth'
     };
 }
 
-async function sealManifest(dek: CryptoKey, fileUid: Uint8Array, manifest: FileManifest): Promise<Uint8Array> {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const additionalData = new TextEncoder().encode(`synco-manifest-v3|${toB64(fileUid)}`);
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, dek, new TextEncoder().encode(JSON.stringify(manifest))));
-    const out = new Uint8Array(iv.length + ct.length);
-    out.set(iv, 0);
-    out.set(ct, iv.length);
-    return out;
+/** Le PDF signé a été refusé : une autre signature est passée entre-temps. Rouvrir et resigner. */
+export class SignedVersionStaleError extends Error {
+    constructor() {
+        super('Une autre personne vient de signer ce document : il a été rechargé, signez à nouveau votre zone.');
+        this.name = 'SignedVersionStaleError';
+    }
 }
 
 /**
- * Rechiffre et envoie le PDF signé. Refuse un PDF qui ne prolonge pas exactement la base : la
- * signature PAdES n'ajoute que des révisions, tout autre changement serait une substitution.
+ * Rechiffre et envoie le PDF signé. Refuse un PDF qui ne prolonge pas exactement la version ouverte :
+ * la signature PAdES n'ajoute que des révisions, tout autre changement serait une substitution.
  */
 export async function uploadSignedPdf(request: OpenedSignRequest, signed: Uint8Array, onProgress?: (sent: number, total: number) => void): Promise<void> {
-    if (!(await extendsBase(signed, request.baseSha256, request.baseLength))) {
-        throw new Error("Le PDF signé ne prolonge pas le document préparé : il n'a pas été envoyé.");
+    if (signed.length <= request.pdf.length || !startsWithBytes(signed, request.pdf)
+        || !(await extendsBase(signed, request.baseSha256, request.baseLength))) {
+        throw new Error("Le PDF signé ne prolonge pas le document ouvert : il n'a pas été envoyé.");
     }
-    const { dek, fileUid, encryptedFileKey, manifest } = request.file;
-
-    // Même fileUid et même DEK emballée (le serveur le vérifie) ; seul le manifeste change (taille).
-    const sealed = await sealManifest(dek, fileUid, { ...manifest, size: signed.length });
-    const nextKey = `${encryptedFileKey.slice(0, encryptedFileKey.lastIndexOf(':') + 1)}${toB64(sealed)}`;
-
-    // Nouveau préfixe de nonce : jamais deux chiffrés sous la même DEK avec les mêmes nonces.
-    const chunkSize = E2EE_V2_CHUNK_SIZE;
-    const noncePrefix = crypto.getRandomValues(new Uint8Array(NONCE_PREFIX_LENGTH));
-    const size = encryptedSizeForPlain(signed.length, chunkSize);
-    const ticket = await call<UploadTicketResponse>(request.requestId, 'upload', request.auth, {
-        size,
-        partSize: chunkSize + GCM_TAG_LENGTH,
-        encryptedFileKey: nextKey,
-        iv: formatFileIv({ chunkSize, noncePrefix }),
-    });
-
-    const cdn = async (method: string, path: string, init: RequestInit = {}) => {
-        const headers = new Headers(init.headers);
-        headers.set('Authorization', `Bearer ${ticket.ticket}`);
-        const res = await cdnFetch(`${ticket.cdnUrl}${path}`, { ...init, method, headers });
-        if (!res.ok) throw readError(res.status, await res.text().catch(() => ''));
-        return res;
-    };
-
-    await cdn('POST', '/v1/uploads');
-    const count = chunkCountForPlain(signed.length, chunkSize);
-    let sent = 0;
-    for (let index = 0; index < count; index++) {
-        const { start, end } = plainChunkRange(index, signed.length, chunkSize);
-        const cipher = await encryptChunk(dek, noncePrefix, index, index === count - 1, signed.slice(start, end), fileUid);
-        await cdn('PUT', `/v1/uploads/${ticket.tid}/part`, {
-            headers: { 'X-Part-Index': String(index), 'Content-Type': 'application/octet-stream' },
-            body: cipher,
-        });
-        sent += cipher.byteLength;
-        onProgress?.(sent, size);
+    try {
+        await uploadSameKey(request.file, signed,
+            (body) => call(request.requestId, 'upload', request.auth, { expectedBlobId: request.blobId, ...body }),
+            onProgress);
+    } catch (error) {
+        if (error instanceof SignRequestApiError && error.status === 409 && error.message === 'file_changed') throw new SignedVersionStaleError();
+        throw error;
     }
-    await cdn('POST', `/v1/uploads/${ticket.tid}/complete`);
 }
 
 /** Message lisible pour une erreur du parcours de signature. */
 export function publicSigningErrorMessage(error: unknown, fallback: string): string {
-    if (error instanceof SignRequestUnavailableError) return error.message;
+    if (error instanceof SignRequestUnavailableError || error instanceof SignedVersionStaleError) return error.message;
     if (error instanceof SignRequestApiError) {
         if (error.status === 429) return 'Trop de tentatives de signature pour ce document.';
-        if (error.status === 409 && error.message === 'file_changed') return 'Le document a été modifié entre-temps : demandez un nouveau lien.';
+        if (error.status === 409 && error.message === 'file_changed') return 'Une autre personne vient de signer ce document : rechargez la page et signez à nouveau.';
         return error.message;
     }
     if (error instanceof FileSubstitutedError) return error.message;

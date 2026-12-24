@@ -9,14 +9,14 @@ mock.module("@/assets/utils/cryptoPool", () => ({
 
 const { openManifestV3, unwrapFileKeyV3, wrapFileKeyV3 } = await import("@/assets/utils/fileKeyV3");
 const { deriveSignKeys, fileUidOf, newSignRequestId, newSignSecret, sealSignMeta, sha256Hex, wrapDekForSignature } = await import("@/assets/utils/signCrypto");
-const { openSignRequest, uploadSignedPdf } = await import("./publicSigning");
+const { SignedVersionStaleError, openSignRequest, uploadSignedPdf } = await import("./publicSigning");
 
 const CHUNK = 1024;
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 /** Un PDF chiffré comme l'app l'enregistre (v3, morceaux de CHUNK octets), et la demande qui le vise. */
-async function fixture(plain: Uint8Array) {
+async function fixture(plain: Uint8Array, base: Uint8Array = plain) {
     const spaceKek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     const raw = crypto.getRandomValues(new Uint8Array(32));
     const fileUid = crypto.getRandomValues(new Uint8Array(16));
@@ -38,12 +38,12 @@ async function fixture(plain: Uint8Array) {
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
         organization: { name: "Org", logo: null },
         wrappedDek: await wrapDekForSignature(raw, kek, requestId, fileUidOf(encryptedFileKey)),
-        sealedMeta: await sealSignMeta({ fileName: "contrat.pdf", message: "Merci", from: "Alice" }, kek, requestId),
+        sealedMeta: await sealSignMeta({ fileName: "contrat.pdf", message: "Merci", from: "Alice", field: "Signature1" }, kek, requestId),
         encryptedFileKey,
         iv: formatFileIv({ chunkSize: CHUNK, noncePrefix }),
         size: blob.length,
-        baseSha256: await sha256Hex(plain),
-        baseLength: plain.length,
+        baseSha256: await sha256Hex(base),
+        baseLength: base.length,
         seal: { algorithm: "sha256", maxCmsBytes: 16384 },
         blobId: "blob-1",
         download: { url: "https://cdn.test/v1/files/blob-1", ticket: "t", expiresAt: Date.now() + 3_600_000 },
@@ -54,14 +54,15 @@ async function fixture(plain: Uint8Array) {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /** API et CDN simulés : rend ce que le signataire a envoyé. */
-function serve(f: Fixture) {
-    const sent = { upload: null as null | { size: number; partSize: number; encryptedFileKey: string; iv: string }, parts: new Map<number, Uint8Array>(), completed: false, auth: [] as string[] };
+function serve(f: Fixture, stale = false) {
+    const sent = { upload: null as null | { expectedBlobId: string; size: number; partSize: number; encryptedFileKey: string; iv: string }, parts: new Map<number, Uint8Array>(), completed: false, auth: [] as string[] };
     globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
         const url = String(input);
         const headers = new Headers(init.headers);
         if (url.includes("/api/public/signatures/")) sent.auth.push(headers.get("X-Signature-Auth") ?? "");
         if (url.endsWith("/open")) return Response.json(f.open);
         if (url.endsWith("/upload")) {
+            if (stale) return Response.json({ error: "file_changed" }, { status: 409 });
             sent.upload = JSON.parse(String(init.body));
             return Response.json({ tid: "tid-1", cdnUrl: "https://cdn.test", ticket: "up", partSize: sent.upload!.partSize, partCount: 1 });
         }
@@ -96,6 +97,7 @@ describe("publicSigning", () => {
         await uploadSignedPdf(opened, signed);
 
         expect(sent.completed).toBe(true);
+        expect(sent.upload!.expectedBlobId).toBe("blob-1");
         expect(new Set(sent.auth).size).toBe(1);
         const up = sent.upload!;
         // Même fileUid et même DEK emballée : seul le manifeste change (sameDataKey côté API).
@@ -135,5 +137,46 @@ describe("publicSigning", () => {
         const other = await fixture(base);
         serve({ ...other, open: { ...other.open, baseSha256: "0".repeat(64) } });
         await expect(openSignRequest(other.requestId, other.secret)).rejects.toThrow(/préparé/);
+    });
+
+    test("multisignature : ouvre une version déjà signée par un autre, et la prolonge", async () => {
+        const base = crypto.getRandomValues(new Uint8Array(2000));
+        const first = new Uint8Array(base.length + 700);
+        first.set(base, 0);
+        first.set(crypto.getRandomValues(new Uint8Array(700)), base.length);
+        const f = await fixture(first, base);
+        const sent = serve(f);
+
+        const opened = await openSignRequest(f.requestId, f.secret);
+        expect(opened.pdf).toEqual(first);
+
+        // Un PDF qui prolonge la base mais efface la signature précédente est refusé.
+        const dropped = new Uint8Array(base.length + 900);
+        dropped.set(base, 0);
+        await expect(uploadSignedPdf(opened, dropped)).rejects.toThrow(/prolonge/);
+        expect(sent.upload).toBeNull();
+
+        const second = new Uint8Array(first.length + 600);
+        second.set(first, 0);
+        await uploadSignedPdf(opened, second);
+        expect(sent.completed).toBe(true);
+    });
+
+    test("refuse à l'ouverture un contenu qui ne commence pas par la base", async () => {
+        const base = crypto.getRandomValues(new Uint8Array(1500));
+        const other = crypto.getRandomValues(new Uint8Array(2500));
+        const f = await fixture(other, base);
+        serve(f);
+        await expect(openSignRequest(f.requestId, f.secret)).rejects.toThrow(/préparé/);
+    });
+
+    test("409 file_changed : erreur dédiée, pour rouvrir et resigner", async () => {
+        const base = crypto.getRandomValues(new Uint8Array(1200));
+        const f = await fixture(base);
+        serve(f, true);
+        const opened = await openSignRequest(f.requestId, f.secret);
+        const signed = new Uint8Array(base.length + 300);
+        signed.set(base, 0);
+        await expect(uploadSignedPdf(opened, signed)).rejects.toBeInstanceOf(SignedVersionStaleError);
     });
 });

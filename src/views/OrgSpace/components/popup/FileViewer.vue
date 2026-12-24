@@ -247,7 +247,9 @@
                     :file-name="file.originalName"
                     :from-name="memberName(me)"
                     :prepare="prepareSignaturePdf"
+                    :zones="pdfZones"
                     @locked="onSignatureLock"
+                    @reservations="pdfReservedZones = $event"
                     @released="reloadPdf"
                   />
                   <PdfEditor
@@ -257,6 +259,9 @@
                     :bytes="pdfBytes"
                     :file-name="file.originalName"
                     :can-write="canEditPdf && !pdfSignatureLocked"
+                    :can-sign="canEditPdf"
+                    :reserved-zones="pdfReservedZones"
+                    :save-signed-pdf="saveSignedPdf"
                     :user-id="me"
                     :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
                     :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
@@ -269,6 +274,7 @@
                     @status="pdfStatus = $event"
                     @conflict="showBoardConflict = true"
                     @request-signature="signaturePanel?.openRequest()"
+                    @zones="pdfZones = $event"
                   />
                 </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
@@ -495,6 +501,8 @@ import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
+import type { WorkspaceZone } from '@/components/pdfEditor/signature/signatureZones';
+import { uploadSelfSignedPdf } from '@/services/pdfEditor/selfSignedUpload';
 import type { PreparedPdf } from '@/services/pdfEditor/signatureRequests';
 import DropDown from '@/components/DropDown.vue';
 import DropDownSubmenu from '@/components/DropDownSubmenu.vue';
@@ -1063,6 +1071,8 @@ const savePdf = async (bytes: Uint8Array): Promise<string | null> => {
     { expectedBlobId: meta.blobId },
   );
   loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  // Un éditeur remonté (verrou de signature posé ou levé) rouvre la version enregistrée, zones comprises.
+  pdfBytes.value = bytes;
   emit('updated', updatedMetadata);
   return loadedMeta.value?.blobId ?? null;
 };
@@ -1077,6 +1087,8 @@ const onPdfPeerSaved = (blobId: string) => {
 // Demande par lien : fichiers d'espace seulement (le secret du lien est gardé sous la clé d'espace).
 const signaturePanel = ref<InstanceType<typeof SignatureRequestPanel> | null>(null);
 const pdfSignatureLocked = ref(false);
+const pdfZones = ref<WorkspaceZone[]>([]);
+const pdfReservedZones = shallowRef<ReadonlyMap<string, string | null>>(new Map());
 const signatureContext = computed(() => {
   const orgId = openedOrg.value?.id;
   const workspaceId = loadedMeta.value?.workspaceId;
@@ -1098,6 +1110,22 @@ const prepareSignaturePdf = async (): Promise<PreparedPdf> => {
   const meta = await fetchFileMetadata(props.file.id);
   if (!loadedMeta.value || meta.blobId !== loadedMeta.value.blobId) throw new Error('Le PDF a changé entre-temps : rechargez-le.');
   return { bytes, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, keyVersion: meta.keyVersion, kek: await fileKekOf(meta) };
+};
+
+/**
+ * PDF que l'on vient de signer : même clé, il prolonge la version lue (permis sous verrou, les autres
+ * signataires prolongeront celle-ci). `file_changed` si quelqu'un a signé ou enregistré entre-temps.
+ */
+const saveSignedPdf = async (bytes: Uint8Array): Promise<string | null> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('PDF non chargé.');
+  await uploadSelfSignedPdf({ fileId: props.file.id, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, kek: await fileKekOf(meta) }, bytes);
+  loadedMeta.value = await fetchFileMetadata(props.file.id);
+  pdfBytes.value = bytes;
+  emit('updated', loadedMeta.value);
+  // Une signature peut clore une demande (dernière zone) : le bandeau se relit.
+  void signaturePanel.value?.refresh();
+  return loadedMeta.value.blobId;
 };
 
 const reloadPdf = () => {
