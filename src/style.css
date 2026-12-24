@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 
+/* Valeurs avant le chargement du thème (écrans de démarrage) : palette sombre par défaut. */
 :root {
 
   --primary: #16ac77;
@@ -14,9 +15,7 @@
   --black: #000;
   --white: #fff;
 
-
   --text: #eceeef;
-  /* --text: #BFC3C7; */
 
   --rounded-2xl: 1rem;
 
@@ -25,77 +24,222 @@
 
 }
 
+/* ===== Thèmes et palettes =====
+   Le thème (body.dark / body.light, posé par App.vue) porte ce qui ne dépend pas de la
+   palette : halos, noir/blanc absolus. Les couleurs de surface et de texte viennent de la
+   palette choisie dans Réglages > Apparence, posée sur <html> par assets/themePalettes.ts :
+     html[data-dark-palette="…"]  pour le thème sombre (défaut : graphite)
+     html[data-light-palette="…"] pour le thème clair (défaut : pierre)
+   Chaque palette sert aussi aux vignettes des réglages via [data-palette-preview="<thème>-<id>"].
+
+   Hiérarchie des surfaces, identique dans toutes les palettes :
+   - Sombre : cadre --bg (le plus clair) > cartes --bg2 > zone de travail --bg3 (la plus sombre).
+   - Clair  : cartes/panneaux --bg2 (les plus claires) > cadre --bg > zone de travail --bg3.
+   Chaque palette tient 4.5:1 pour --text2 sur --bg2 et --bg3 (texte secondaire opaque : une
+   opacité le rendait illisible sur fond gris ou sous un /60). En clair, --primary garde 5.3:1
+   au moins avec un libellé blanc ; en sombre, le libellé blanc sur #16ac77 reste à 2.9:1
+   (à traiter à part). */
+
 body.dark {
-
-  --primary: #16ac77;
-  --primary-dark: #0b3626;
-  --primary-hover: #128a60;
-  --primary-rgb: 22, 172, 119;
-
-  --bg: #1b1d1f;
-  --bg2: #16181a;
-  --bg3: #101213;
-
   --black: #000;
   --white: #fff;
-
-  --text: #eceeef;
-  --text2: #9da3a6;
-
-  --border-color: rgba(255, 255, 255, 0.09);
-
   --scrollbar-thumb: var(--primary-dark);
-
-  --surface-sunken: rgba(0, 0, 0, 0.25);
-  --shadow-elevated: rgba(0, 0, 0, 0.45);
   --glow-primary-strong: rgba(var(--primary-rgb), 0.5);
   --glow-primary-soft: rgba(var(--primary-rgb), 0.2);
   --glow-primary-faint: rgba(var(--primary-rgb), 0.1);
   --glow-warning-strong: rgba(245, 158, 11, 0.5);
   --glow-danger-strong: rgba(239, 68, 68, 0.8);
-
 }
 
-/* Thème clair « Pierre ». Ce n'est pas le négatif du sombre : la hiérarchie s'inverse.
-   Sombre : cadre --bg (le plus clair) > cartes --bg2 > zone de travail --bg3 (la plus sombre).
-   Clair  : cartes/panneaux --bg2 (les plus claires) > cadre --bg > zone de travail --bg3.
-   Fonds en gris neutres, sans blanc pur ni teinte verte : le vert Synco est la seule
-   couleur de l'interface et le blanc n'éblouit plus. Chaque niveau de texte tient
-   4.5:1 sur toutes les surfaces, --bg3 compris :
-   - --text2 est opaque (#474d4f, ~6.1:1 sur --bg3) : une opacité le rendait
-     illisible dès qu'il passait sur un fond gris ou recevait lui-même un /60.
-   - --primary #0b7a53 : 5.4:1 avec un libellé blanc.
-   - --primary-dark reste un vert pâle (lavis de surbrillance, ring, citation).
-   - les halos (--glow-*, --shadow-elevated) gardent des intensités réduites, une même
-     opacité étant bien plus voyante sur fond clair. */
+/* Halos réduits en clair : une même opacité y est bien plus voyante. */
 body.light {
-
-  --primary: #0b7a53;
-  --primary-dark: #bfe0cf;
-  --primary-hover: #08603f;
-  --primary-rgb: 11, 122, 83;
-
-  --bg: #e7e8e6;
-  --bg2: #f3f4f2;
-  --bg3: #d8dad7;
-
   --black: #000;
   --white: #fff;
-
-  --text: #16191a;
-  --text2: #474d4f;
-
-  --border-color: rgba(20, 25, 25, 0.15);
-  --scrollbar-thumb: rgba(20, 25, 25, 0.28);
-
-  --surface-sunken: #cdd0cc;
-  --shadow-elevated: rgba(20, 25, 25, 0.14);
   --glow-primary-strong: rgba(var(--primary-rgb), 0.22);
   --glow-primary-soft: rgba(var(--primary-rgb), 0.12);
   --glow-primary-faint: rgba(var(--primary-rgb), 0.08);
   --glow-warning-strong: rgba(245, 158, 11, 0.25);
   --glow-danger-strong: rgba(239, 68, 68, 0.35);
+}
 
+/* --- Palettes sombres --- */
+
+/* Graphite (défaut) : gris neutres, on quitte le noir pur. */
+body.dark,
+[data-palette-preview="dark-graphite"] {
+  --primary: #16ac77;
+  --primary-hover: #128a60;
+  --primary-dark: #0b3626;
+  --primary-rgb: 22, 172, 119;
+  --bg: #1b1d1f;
+  --bg2: #16181a;
+  --bg3: #101213;
+  --text: #eceeef;
+  --text2: #9da3a6;
+  --border-color: rgba(255, 255, 255, 0.09);
+  --surface-sunken: rgba(0, 0, 0, 0.25);
+  --shadow-elevated: rgba(0, 0, 0, 0.45);
+}
+
+/* Sapin : gris teintés du vert Synco, un cran plus clairs. */
+html[data-dark-palette="sapin"] body.dark,
+[data-palette-preview="dark-sapin"] {
+  --primary: #16ac77;
+  --primary-hover: #128a60;
+  --primary-dark: #0f3a2a;
+  --primary-rgb: 22, 172, 119;
+  --bg: #1e2723;
+  --bg2: #19211d;
+  --bg3: #141b18;
+  --text: #e8efeb;
+  --text2: #9db0a6;
+  --border-color: rgba(220, 255, 235, 0.09);
+  --surface-sunken: rgba(0, 0, 0, 0.22);
+  --shadow-elevated: rgba(0, 0, 0, 0.4);
+}
+
+/* Ardoise : bleu-gris plus lumineux. */
+html[data-dark-palette="ardoise"] body.dark,
+[data-palette-preview="dark-ardoise"] {
+  --primary: #16ac77;
+  --primary-hover: #128a60;
+  --primary-dark: #133a2e;
+  --primary-rgb: 22, 172, 119;
+  --bg: #262b30;
+  --bg2: #20252a;
+  --bg3: #1b1f23;
+  --text: #e9edf0;
+  --text2: #a5aeb6;
+  --border-color: rgba(230, 240, 255, 0.1);
+  --surface-sunken: rgba(0, 0, 0, 0.2);
+  --shadow-elevated: rgba(0, 0, 0, 0.38);
+}
+
+/* Brume : le plus clair des sombres, gris moyen doux. */
+html[data-dark-palette="brume"] body.dark,
+[data-palette-preview="dark-brume"] {
+  --primary: #16ac77;
+  --primary-hover: #128a60;
+  --primary-dark: #1b4a3a;
+  --primary-rgb: 22, 172, 119;
+  --bg: #30363a;
+  --bg2: #2a2f33;
+  --bg3: #24282c;
+  --text: #f0f3f4;
+  --text2: #b4bcc1;
+  --border-color: rgba(255, 255, 255, 0.11);
+  --surface-sunken: rgba(0, 0, 0, 0.18);
+  --shadow-elevated: rgba(0, 0, 0, 0.35);
+}
+
+/* Noir : la palette d'origine, zone de travail en noir pur (écrans OLED). */
+html[data-dark-palette="noir"] body.dark,
+[data-palette-preview="dark-noir"] {
+  --primary: #16ac77;
+  --primary-hover: #128a60;
+  --primary-dark: #062d1f;
+  --primary-rgb: 22, 172, 119;
+  --bg: #121214;
+  --bg2: #09090a;
+  --bg3: #000000;
+  --text: #ffffff;
+  --text2: rgba(255, 255, 255, 0.6);
+  --border-color: rgba(255, 255, 255, 0.1);
+  --surface-sunken: rgba(0, 0, 0, 0.3);
+  --shadow-elevated: rgba(0, 0, 0, 0.5);
+}
+
+/* --- Palettes claires --- */
+
+/* Pierre (défaut) : gris neutres, sans blanc pur ; le vert est la seule couleur.
+   Zone de travail (fils, barre des membres) volontairement peu foncée. */
+body.light,
+[data-palette-preview="light-pierre"] {
+  --primary: #0b7a53;
+  --primary-hover: #08603f;
+  --primary-dark: #bfe0cf;
+  --primary-rgb: 11, 122, 83;
+  --bg: #e7e8e6;
+  --bg2: #f3f4f2;
+  --bg3: #e0e2df;
+  --text: #16191a;
+  --text2: #474d4f;
+  --border-color: rgba(20, 25, 25, 0.15);
+  --scrollbar-thumb: rgba(20, 25, 25, 0.28);
+  --surface-sunken: #d6d9d5;
+  --shadow-elevated: rgba(20, 25, 25, 0.14);
+}
+
+/* Sauge : teinte sauge, cartes presque blanches. */
+html[data-light-palette="sauge"] body.light,
+[data-palette-preview="light-sauge"] {
+  --primary: #0b7a53;
+  --primary-hover: #08603f;
+  --primary-dark: #b3dcc7;
+  --primary-rgb: 11, 122, 83;
+  --bg: #ebf0ed;
+  --bg2: #f7f9f8;
+  --bg3: #dbe3de;
+  --text: #0f1b15;
+  --text2: #414f48;
+  --border-color: rgba(15, 40, 28, 0.16);
+  --scrollbar-thumb: rgba(15, 40, 28, 0.28);
+  --surface-sunken: #d0d9d3;
+  --shadow-elevated: rgba(15, 40, 28, 0.14);
+}
+
+/* Nuage : gris-bleu froid. */
+html[data-light-palette="nuage"] body.light,
+[data-palette-preview="light-nuage"] {
+  --primary: #0b7a53;
+  --primary-hover: #08603f;
+  --primary-dark: #bde3d3;
+  --primary-rgb: 11, 122, 83;
+  --bg: #e5eaed;
+  --bg2: #f2f5f7;
+  --bg3: #d5dce1;
+  --text: #121a20;
+  --text2: #44505a;
+  --border-color: rgba(18, 30, 45, 0.15);
+  --scrollbar-thumb: rgba(18, 30, 45, 0.28);
+  --surface-sunken: #c9d1d7;
+  --shadow-elevated: rgba(18, 30, 45, 0.14);
+}
+
+/* Lichen : le plus soutenu, cartes nettement grises. */
+html[data-light-palette="lichen"] body.light,
+[data-palette-preview="light-lichen"] {
+  --primary: #0a7350;
+  --primary-hover: #075c40;
+  --primary-dark: #a9d6bf;
+  --primary-rgb: 10, 115, 80;
+  --bg: #dce3df;
+  --bg2: #eaefec;
+  --bg3: #cbd5cf;
+  --text: #0c1712;
+  --text2: #36443c;
+  --border-color: rgba(12, 35, 24, 0.18);
+  --scrollbar-thumb: rgba(12, 35, 24, 0.3);
+  --surface-sunken: #bfcac3;
+  --shadow-elevated: rgba(12, 35, 24, 0.15);
+}
+
+/* Blanc : la palette d'origine, cartes blanc pur. */
+html[data-light-palette="blanc"] body.light,
+[data-palette-preview="light-blanc"] {
+  --primary: #0b7a53;
+  --primary-hover: #08603f;
+  --primary-dark: #b9e5cf;
+  --primary-rgb: 11, 122, 83;
+  --bg: #f5f8f6;
+  --bg2: #ffffff;
+  --bg3: #e6ece8;
+  --text: #0f1b15;
+  --text2: #46544d;
+  --border-color: rgba(15, 40, 28, 0.14);
+  --scrollbar-thumb: rgba(15, 40, 28, 0.28);
+  --surface-sunken: #dde5e0;
+  --shadow-elevated: rgba(15, 40, 28, 0.14);
 }
 
 html {

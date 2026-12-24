@@ -28,36 +28,13 @@
                     @click="theme = option.value"
                 >
                     <span class="theme-preview" :class="`preview-${option.value}`" aria-hidden="true">
-                        <span v-for="half in option.halves" :key="half" class="preview-half" :class="half">
-                            <span class="mini-rail">
-                                <span class="mini-org active" />
-                                <span class="mini-org" />
-                                <span class="mini-org" />
-                            </span>
-                            <span class="mini-side">
-                                <span class="mini-line w-3/4" />
-                                <span class="mini-line mini-line-active w-2/3" />
-                                <span class="mini-line w-1/2" />
-                                <span class="mini-line w-2/3" />
-                            </span>
-                            <span class="mini-chat">
-                                <span class="mini-msg">
-                                    <span class="mini-avatar" />
-                                    <span class="flex-1 space-y-1">
-                                        <span class="mini-line w-1/3 strong" />
-                                        <span class="mini-line w-5/6" />
-                                    </span>
-                                </span>
-                                <span class="mini-msg">
-                                    <span class="mini-avatar accent" />
-                                    <span class="flex-1 space-y-1">
-                                        <span class="mini-line w-1/4 strong" />
-                                        <span class="mini-line w-2/3" />
-                                    </span>
-                                </span>
-                                <span class="mini-input"><span class="mini-send" /></span>
-                            </span>
-                        </span>
+                        <ThemeMiniPreview
+                            v-for="half in option.halves"
+                            :key="half"
+                            class="preview-half"
+                            :class="half"
+                            :palette="half === 'dark' ? `dark-${darkPalette}` : `light-${lightPalette}`"
+                        />
                     </span>
 
                     <span class="flex items-center justify-between gap-2 w-full px-1">
@@ -70,6 +47,41 @@
                         </span>
                     </span>
                 </button>
+            </div>
+
+            <!-- PALETTES : une par thème, choisies indépendamment. -->
+            <div v-for="group in paletteGroups" :key="group.theme" class="space-y-3 pt-2">
+                <div class="flex items-baseline justify-between gap-4 flex-wrap">
+                    <h5 :id="`appearance-palette-${group.theme}`" class="text-sm font-bold text-(--text)">{{ group.title }}</h5>
+                    <p v-if="resolvedTheme === group.theme" class="text-xs text-(--text2)">Utilisée en ce moment</p>
+                </div>
+                <div role="radiogroup" :aria-labelledby="`appearance-palette-${group.theme}`" class="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-3">
+                    <button
+                        v-for="p in group.options"
+                        :key="p.id"
+                        type="button"
+                        role="radio"
+                        :aria-checked="group.current === p.id"
+                        class="palette-card"
+                        :class="{ selected: group.current === p.id }"
+                        @click="group.select(p.id)"
+                    >
+                        <span class="palette-preview">
+                            <ThemeMiniPreview :palette="`${group.theme}-${p.id}`" />
+                        </span>
+                        <span class="flex items-center justify-between gap-1 w-full px-0.5">
+                            <span class="text-left min-w-0">
+                                <span class="block text-sm font-bold text-(--text) truncate">
+                                    {{ p.label }}<span v-if="p.id === group.defaultId" class="font-normal text-(--text2)"> · par défaut</span>
+                                </span>
+                                <span class="block text-xs text-(--text2) truncate">{{ p.hint }}</span>
+                            </span>
+                            <span class="check small" aria-hidden="true">
+                                <i class="bi bi-check-lg" />
+                            </span>
+                        </span>
+                    </button>
+                </div>
             </div>
         </section>
 
@@ -151,8 +163,13 @@ import { discordPresenceAvailable, useDiscordPresenceSetting } from '@/composabl
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { user } from '@/assets/var';
 import SettingToggleRow from './SettingToggleRow.vue';
+import ThemeMiniPreview from './ThemeMiniPreview.vue';
+import {
+    DARK_PALETTES, LIGHT_PALETTES, DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE,
+    isDarkPalette, isLightPalette, type PaletteOption,
+} from '@/assets/themePalettes';
 
-const { theme, resolvedTheme } = useTheme();
+const { theme, resolvedTheme, darkPalette, lightPalette } = useTheme();
 const { animations, systemReduced } = useMotion();
 const { Item: devMode } = useSettingsItem('devMode', false);
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
@@ -160,9 +177,30 @@ const discordPresence = useDiscordPresenceSetting();
 
 const themeOptions: { value: ThemeSetting; label: string; hint: string; halves: string[] }[] = [
     { value: 'auto', label: 'Auto', hint: 'Suit le réglage du système', halves: ['dark', 'light'] },
-    { value: 'dark', label: 'Sombre', hint: 'Fond noir, vert Synco', halves: ['dark'] },
-    { value: 'light', label: 'Clair', hint: 'Fond blanc, lisible en plein jour', halves: ['light'] },
+    { value: 'dark', label: 'Sombre', hint: 'Pour le soir et les pièces sombres', halves: ['dark'] },
+    { value: 'light', label: 'Clair', hint: 'Lisible en plein jour', halves: ['light'] },
 ];
+
+interface PaletteGroup {
+    theme: 'dark' | 'light';
+    title: string;
+    options: readonly PaletteOption<string>[];
+    current: string;
+    defaultId: string;
+    select: (id: string) => void;
+}
+const paletteGroups = computed<PaletteGroup[]>(() => [
+    {
+        theme: 'dark', title: 'Palette du thème sombre', options: DARK_PALETTES,
+        current: darkPalette.value, defaultId: DEFAULT_DARK_PALETTE,
+        select: (id) => { if (isDarkPalette(id)) darkPalette.value = id; },
+    },
+    {
+        theme: 'light', title: 'Palette du thème clair', options: LIGHT_PALETTES,
+        current: lightPalette.value, defaultId: DEFAULT_LIGHT_PALETTE,
+        select: (id) => { if (isLightPalette(id)) lightPalette.value = id; },
+    },
+]);
 
 const displayName = computed(() => user.value?.name || `${user.value?.firstName ?? ''} ${user.value?.lastName ?? ''}`.trim() || 'Vous');
 const initialOf = (name: string) => name.charAt(0).toUpperCase();
@@ -230,97 +268,48 @@ const initialOf = (name: string) => name.charAt(0).toUpperCase();
     overflow: hidden;
     border: 1px solid var(--border-color);
 }
-.preview-half {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    background: var(--p-bg);
-}
 /* Auto : la diagonale coupe la même fenêtre en sombre et en clair. */
 .preview-auto .preview-half.light {
     clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
 }
 
-.preview-half.dark {
-    --p-bg: #1b1d1f; --p-bg2: #16181a; --p-bg3: #101213; --p-line: rgba(255,255,255,.16);
-    --p-strong: rgba(255,255,255,.55); --p-primary: #16ac77; --p-border: rgba(255,255,255,.08);
-}
-.preview-half.light {
-    --p-bg: #e7e8e6; --p-bg2: #f3f4f2; --p-bg3: #d8dad7; --p-line: rgba(15,27,21,.16);
-    --p-strong: rgba(15,27,21,.6); --p-primary: #0b7a53; --p-border: rgba(15,40,28,.12);
-}
-
-.mini-rail {
-    width: 13%;
-    background: var(--p-bg3);
+/* --- Palettes --- */
+.palette-card {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6%;
-    padding-top: 8%;
+    gap: 8px;
+    padding: 6px 6px 8px;
+    border-radius: .85rem;
+    border: 2px solid var(--border-color);
+    background: var(--bg2);
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color .2s ease, transform .2s ease;
 }
-.mini-org {
-    width: 58%;
-    aspect-ratio: 1;
-    border-radius: 30%;
-    background: var(--p-line);
+.palette-card:hover {
+    border-color: color-mix(in srgb, var(--text) 25%, transparent);
+    transform: translateY(-2px);
 }
-.mini-org.active { background: var(--p-primary); }
-
-.mini-side {
-    width: 27%;
-    background: var(--p-bg2);
-    border-right: 1px solid var(--p-border);
-    display: flex;
-    flex-direction: column;
-    gap: 9%;
-    padding: 10% 8%;
+.palette-card:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
-.mini-chat {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 10%;
-    padding: 9% 7% 7%;
+.palette-card.selected { border-color: var(--primary); }
+.palette-card.selected .check {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
 }
-.mini-msg {
-    display: flex;
-    gap: 8%;
-    align-items: flex-start;
-}
-.mini-avatar {
-    flex: none;
-    width: 14%;
-    aspect-ratio: 1;
-    border-radius: 999px;
-    background: var(--p-line);
-}
-.mini-avatar.accent { background: var(--p-primary); opacity: .85; }
-.mini-line {
+.palette-preview {
+    position: relative;
     display: block;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--p-line);
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: .5rem;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
 }
-.mini-line.strong { background: var(--p-strong); }
-.mini-line-active { background: var(--p-primary); opacity: .9; }
-.mini-input {
-    margin-top: auto;
-    height: 14%;
-    border-radius: 999px;
-    background: var(--p-bg2);
-    border: 1px solid var(--p-border);
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    padding-right: 3%;
-}
-.mini-send {
-    height: 60%;
-    aspect-ratio: 1;
-    border-radius: 999px;
-    background: var(--p-primary);
-}
+.check.small { width: 18px; height: 18px; font-size: 12px; }
 
 /* --- Aperçu du mode confidentialité --- */
 .privacy-preview {
@@ -341,10 +330,12 @@ const initialOf = (name: string) => name.charAt(0).toUpperCase();
 }
 
 :global(html.motion-off) .theme-card,
+:global(html.motion-off) .palette-card,
 :global(html.motion-off) .check {
     transition: none;
 }
-:global(html.motion-off) .theme-card:hover {
+:global(html.motion-off) .theme-card:hover,
+:global(html.motion-off) .palette-card:hover {
     transform: none;
 }
 
