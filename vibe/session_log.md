@@ -1904,3 +1904,14 @@ Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se 
 - Partie « Présents » du panneau des documents rendue commune : `components/collab/PresenceList.vue`, `composables/usePresencePeople.ts` (personnes, droits, réglage par le propriétaire, profil) ; `DocInfoPanel` / `DocEditor` s'en servent.
 - `PresencePanel.vue` (barre latérale) pour le tableau blanc (FileViewer) et le PDF (PdfWorkspace), ouverte par « En direct · N » ou un bouton de barre latérale ; « aller au curseur » : pointeur centré (tableau, `useBoardSession.locate`), page du curseur (PDF).
 - Commit : `c5105537`. Vérifié : vue-tsc 0 erreur, tests docEditor/whiteboard/pdfEditor/composables 144/0.
+
+### Thème — palettes Graphite (sombre) et Pierre (clair), 2026-12-24
+
+**Objectif** : le sombre était trop noir (zone de travail `#000`), le clair trop blanc (cartes `#fff`). Variantes comparées sur maquettes, retenues : Graphite et Pierre.
+
+- `src/style.css` : `:root` + `body.dark` → Graphite (`--bg #1b1d1f`, `--bg2 #16181a`, `--bg3 #101213`, `--text #eceeef`, `--text2 #9da3a6`, `--border-color` ajouté à `body.dark`) ; `body.light` → Pierre (`--bg #e7e8e6`, `--bg2 #f3f4f2`, `--bg3 #d8dad7`, `--text2 #474d4f`, gris neutres), commentaire du thème clair réécrit.
+- `index.html` (fond du boot loader) et `AppearanceSettings.vue` (aperçus) alignés.
+- Commit : `b5fddb1b`. Contrastes : texte secondaire 7,4:1 (sombre) / 6,1:1 (clair) sur `--bg3`.
+
+#### **Reste ouvert**
+Vérification visuelle dans l'app. Si le sombre paraît encore trop noir : variante « Graphite+ » (zone ~`#1a1c1e`, cadre ~`#25282a`). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1 (préexistant).
