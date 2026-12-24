@@ -1893,3 +1893,8 @@ vue-tsc 0 erreur ; `publicSigning.test.ts` + `signCrypto.test.ts` 10/0 (multisig
 
 #### **Reste ouvert**
 Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se placent avant le premier lien (verrou ensuite).
+
+### Tableau blanc — enregistrement automatique comme le PDF, 2026-12-24
+
+- `FileViewer.vue` : enregistrement 2 s après la dernière modification (10 s au plus en continu), seul ou par l'élu de la session ; bouton « Enregistrer » retiré au profit de l'état Modifié / Enregistrement… / Enregistré / Non enregistré ; nouvel essai après échec ; enregistrement immédiat à la fermeture ; Ctrl+S conservé.
+- Commit : `c47001af`. Vérifié : vue-tsc 0 erreur, rechargement à chaud sans erreur.
