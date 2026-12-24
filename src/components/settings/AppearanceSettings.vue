@@ -109,7 +109,7 @@
                     v-model="privacyMode"
                     icon="bi bi-incognito"
                     title="Mode confidentialité"
-                    description="Ne montre que l'initiale des noms, pratique pour partager son écran."
+                    description="Ne montre que l'initiale des noms et des fichiers, pratique pour partager son écran."
                 >
                     <template #extra>
                         <div class="privacy-preview" aria-live="polite">

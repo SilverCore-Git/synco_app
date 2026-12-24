@@ -3,7 +3,7 @@
         <div class="fixed inset-0 z-[3000] flex items-center justify-center p-4">
             <div class="absolute inset-0 bg-black/60" @click="emit('cancel')" />
             <div class="relative w-full max-w-md rounded-2xl bg-(--bg2) text-(--text) border border-(--text)/10 shadow-2xl p-5 flex flex-col gap-3" role="dialog" aria-label="Enregistrer dans un espace">
-                <h3 class="text-lg font-bold">Enregistrer « {{ fileName }} »</h3>
+                <h3 class="text-lg font-bold">Enregistrer « {{ $pf(fileName) }} »</h3>
                 <input v-model="q" type="search" class="rounded-lg border border-(--text)/15 bg-(--bg) px-3 py-2 text-sm" placeholder="Rechercher un espace ou un dossier" aria-label="Rechercher un espace ou un dossier" />
                 <ul class="max-h-72 overflow-auto flex flex-col gap-0.5" role="listbox">
                     <li v-for="o in options" :key="o.key">

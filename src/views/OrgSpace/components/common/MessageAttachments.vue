@@ -40,7 +40,7 @@
 
                 <div class="flex flex-col min-w-0 flex-1 pr-2 cursor-default" :class="open ? 'cursor-pointer' : ''" @click="open?.(file)">
                     <span class="text-xs font-medium text-(--text) truncate min-w-0">
-                        {{ file.originalName }}
+                        {{ $pf(file.originalName) }}
                     </span>
                     <span class="text-[10px] text-(--text2)">
                         {{ formatBytes(file.size) }}

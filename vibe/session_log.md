@@ -1955,3 +1955,13 @@ Essai manuel dans le navigateur (API non lancée pendant la session) : signets d
 - vue-tsc 0 erreur. Pas de vérification visuelle dans l'app.
 - Correctif : libellés des onglets toujours visibles (plus de mode « icônes seules » au-delà de 3 onglets ; les onglets passent à la ligne). Commit : `02da317b`.
 - Onglets sur une seule ligne, défilement horizontal (molette), fondu aux bords, onglet ouvert gardé en vue. Commit : `6da93dd5`.
+
+### Mode confidentialité — noms de fichiers masqués, 2026-12-24
+
+- `$pf` global (main.ts, typé dans `types/vue-shims.d.ts`) : en mode confidentialité, un nom de fichier devient sa première lettre + « … » (`assets/utils/privacyMask.ts`, test bun 3/0). `composables/usePrivacyMask.ts` pour les textes construits en script.
+- Appliqué : cartes de fichiers, panneau d'info et toast de création (SpaceFiles), visionneuse (titre, dialogues de conflit), pièces jointes et médias des messages (salons, MP), visionneuse d'images, sélecteur de fichiers, filigrane, pièces jointes des tâches, résultats fichiers de l'IA, enregistrement d'un artefact IA, liens de partage (liste, fenêtre, réglages Liens), réglages Stockage (liste, confirmation, toast), pièces jointes d'un ticket de support.
+- Libellé du réglage : « l'initiale des noms et des fichiers ».
+- vue-tsc 0 erreur. Pas de vérification visuelle.
+
+#### **Reste ouvert**
+Noms de dossiers non masqués (sauf dans les liens de partage, où la cible peut être un dossier).

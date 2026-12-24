@@ -66,11 +66,17 @@ app.config.errorHandler = (err, _instance, info) => {
 
 import useSettingsItem from './composables/useSettingsItem';
 import { installRt1AuthorVerifier } from './services/aiRuntime/rt1VerifierInstall';
+import { maskFileName } from './assets/utils/privacyMask';
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 app.config.globalProperties.$p = ((name: any) => {
     if (!name || typeof name !== 'string') return name;
     if (privacyMode.value) return name.charAt(0).toUpperCase();
     return name;
+}) as any;
+// Noms de fichiers en mode confidentialité : « R… » (assets/utils/privacyMask.ts).
+app.config.globalProperties.$pf = ((name: any) => {
+    if (!name || typeof name !== 'string') return name;
+    return privacyMode.value ? maskFileName(name) : name;
 }) as any;
 
 app.use(router);

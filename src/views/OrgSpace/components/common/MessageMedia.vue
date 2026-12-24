@@ -9,7 +9,7 @@
                 <div class="flex items-center gap-2 min-w-0">
                     <i class="bi text-lg shrink-0" :class="[ fileInfo.icon, fileInfo.color ]" />
                     <span class="text-xs font-medium text-(--text) truncate min-w-0 flex-1" :title="file.originalName">
-                        {{ file.originalName }}
+                        {{ $pf(file.originalName) }}
                     </span>
                     <span class="text-[10px] text-(--text2) uppercase tracking-wider shrink-0">{{ sizeLabel }}</span>
                     <button v-if="file.workspaceId" @click="reveal" class="p-1.5 rounded-md hover:bg-(--primary)/20 text-(--text2) hover:text-(--primary) transition-colors shrink-0" title="Afficher dans les fichiers">
@@ -84,7 +84,7 @@
             </div>
 
             <div class="flex flex-col min-w-0 flex-1 pr-2">
-                <span class="text-xs font-medium text-(--text) truncate min-w-0">{{ file.originalName }}</span>
+                <span class="text-xs font-medium text-(--text) truncate min-w-0">{{ $pf(file.originalName) }}</span>
                 <span v-if="state === 'error'" class="text-[10px] text-red-400 truncate">{{ errorMessage }}</span>
                 <span v-else class="text-[10px] text-(--text2) uppercase tracking-wider">{{ sizeLabel }}</span>
             </div>

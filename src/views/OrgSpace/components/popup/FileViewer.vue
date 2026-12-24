@@ -6,7 +6,7 @@
         <div class="flex items-center gap-3 min-w-0">
                 <i :class="[getFileInfo(file).icon, getFileInfo(file).color]" class="text-xl" />
                 <h3 class="text-lg font-semibold text-(--text) truncate" :title="file.originalName">
-                  {{ file.originalName }}
+                  {{ $pf(file.originalName) }}
                 </h3>
               </div>
 
@@ -439,7 +439,7 @@
   <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
     <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
     <p class="text-(--text) text-sm">
-      Quelqu'un a enregistré <strong>{{ file.originalName }}</strong> pendant que vous le modifiiez.
+      Quelqu'un a enregistré <strong>{{ $pf(file.originalName) }}</strong> pendant que vous le modifiiez.
       Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
     </p>
     <p v-if="isPdf" class="text-(--text2) text-sm mt-3">
@@ -471,7 +471,7 @@
   <!-- Partage du document (menu ⋯) : les mêmes fenêtres que le gestionnaire de fichiers, au-dessus de la visionneuse. -->
   <ShareToTargetModal
     :show="showDocShare"
-    :preview="{ icon: getFileInfo(file).icon + ' ' + getFileInfo(file).color, title: file.originalName }"
+    :preview="{ icon: getFileInfo(file).icon + ' ' + getFileInfo(file).color, title: $pf(file.originalName) }"
     :send="(target, note) => shareReference(target, { kind: 'file', id: file.id }, note)"
     @close="showDocShare = false"
   />
@@ -502,7 +502,7 @@
   <Popup :isOpen="showUnsavedConfirm" :z-index="2600" @close="showUnsavedConfirm = false">
     <template #title>Modifications non enregistrées</template>
     <p class="text-(--text) text-sm">
-      Vous avez des modifications non enregistrées sur <strong>{{ file.originalName }}</strong>.
+      Vous avez des modifications non enregistrées sur <strong>{{ $pf(file.originalName) }}</strong>.
       Si vous fermez maintenant, elles seront perdues.
     </p>
     <template #footer>

@@ -5,7 +5,7 @@
             <div v-if="visible" class="fixed inset-0 z-2500 flex flex-col bg-(--bg)/90 backdrop-blur-sm" @click.self="close">
 
                 <div class="px-6 py-4 flex items-center justify-between gap-4 shrink-0">
-                    <span class="text-sm font-semibold text-(--text) truncate min-w-0" :title="fileName">{{ fileName }}</span>
+                    <span class="text-sm font-semibold text-(--text) truncate min-w-0" :title="$pf(fileName)">{{ $pf(fileName) }}</span>
                     <div class="flex items-center gap-2 shrink-0">
                         <button
                             @click="saveObjectUrl(url, fileName)"
@@ -26,7 +26,7 @@
 
                 <div class="flex-1 min-h-0 flex items-center justify-center p-4" @click.self="close">
                     <Transition name="lightbox-zoom" appear>
-                        <img v-if="visible" :src="url" :alt="fileName" class="max-w-full max-h-full object-contain rounded-lg shadow-xl" />
+                        <img v-if="visible" :src="url" :alt="$pf(fileName)" class="max-w-full max-h-full object-contain rounded-lg shadow-xl" />
                     </Transition>
                 </div>
 
