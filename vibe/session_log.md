@@ -1927,3 +1927,21 @@ Vérification visuelle dans l'app. Si le sombre paraît encore trop noir : varia
 
 #### **Reste ouvert**
 Vérification visuelle dans l'app (réglages, fils, barre des membres en Pierre). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1.
+
+### Barres latérales par type de fichier, 2026-12-24
+
+**Objectif** : une barre latérale cohérente avec le type de fichier, au-delà du Markdown (spec : `vibe/features/FILE_SIDE_PANELS_FEATURE.md`).
+
+- `collab/SidePanel.vue` (onglets + emplacements nommés), `collab/PanelGroups.vue`, `collab/panelFormat.ts` (groupe « Fichier » commun). `PresencePanel.vue` supprimé.
+- Markdown : `DocInfoPanel` réécrit sur `SidePanel`, même comportement.
+- Tableau blanc : `BoardSidePanel.vue` — Cadres (`scrollToContent` sur le cadre), Statistiques, Présents ; `services/whiteboard/boardStats.ts` (+ tests).
+- PDF : `PdfSidePanel.vue` dans le contexte EmbedPDF — Signets (`outlinePlugin`), Annotations (`useCommentThreads`, filtres, résoudre via `comments.setStatus('completed' | 'none')`), Signatures (`signature/useSignatureRows.ts`, partagé avec `SignatureBanner`), Infos (`metadataPlugin`), Présents. Le bandeau des demandes en attente reste au-dessus du PDF.
+- Code : `CodeSidePanel.vue` — Symboles (`codeOutline.ts`, arbre Lezer), Infos ; `CodeEditor` prend `v-model:panel`.
+- `FileViewer` : un seul bouton de barre latérale, un état par type (dernier onglet retenu), « En direct · N » ouvre Présents.
+- Commit : `1cdf4b42`.
+
+#### **Vérifications**
+vue-tsc 0 erreur (lancé avec le Node de l'hôte : `flatpak-spawn --host node node_modules/.bin/vue-tsc -b` ; sous Bun, vue-tsc ne résout pas les `.vue`) ; tests pdfEditor/codeEditor/whiteboard/docEditor/composables 186/0 ; compilation Vite de chaque composant touché OK.
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (API non lancée pendant la session) : signets d'un PDF réel, résolution d'un fil à plusieurs, cadres d'un tableau, symboles d'un gros fichier.
