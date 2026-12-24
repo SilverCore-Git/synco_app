@@ -261,8 +261,8 @@ export default defineConfig({
       '@tiptap/extension-code', '@tiptap/extension-code-block-lowlight', 'lowlight',
       '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
       'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
-      // Éditeur Word (OfficeEditor.vue, module Office) : même passe que yjs, pour n'en avoir qu'une copie.
-      'docx-vue-viewer', 'ooxml-core/collab',
+      // Éditeurs Word et Excel (OfficeEditor.vue, module Office) : même passe que yjs, pour n'en avoir qu'une copie.
+      'docx-vue-viewer', 'xlsx-vue-viewer', 'ooxml-core/collab', 'ooxml-core/xlsx/collab',
       // Éditeur PDF (PdfEditor.vue), chargé à la demande : pré-optimisé pour éviter un rechargement en cours de session.
       '@embedpdf/engine', '@embedpdf/vue/runtime', '@embedpdf/vue/stage', '@embedpdf/vue/render', '@embedpdf/vue/interaction',
       '@embedpdf/vue/selection', '@embedpdf/vue/search', '@embedpdf/vue/annotation', '@embedpdf/vue/history',

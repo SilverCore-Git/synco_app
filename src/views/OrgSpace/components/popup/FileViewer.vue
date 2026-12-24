@@ -446,9 +446,10 @@
 
               <template v-else-if="isOffice">
                 <OfficeEditor
-                  v-if="officeBytes && loadedMeta && me"
+                  v-if="officeBytes && loadedMeta && me && officeKind"
                   ref="officeEditor"
                   :key="officeKey"
+                  :kind="officeKind"
                   :file-id="file.id"
                   :user-id="me"
                   :bytes="officeBytes"
@@ -458,7 +459,7 @@
                   :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
                   :key-version="() => loadedMeta!.keyVersion"
                   :display-name="memberName"
-                  :save-docx="saveOffice"
+                  :save-file="saveOffice"
                   :on-peer-saved="onPdfPeerSaved"
                   class="w-full h-full text-left"
                   @status="officeStatus = $event"
@@ -467,7 +468,7 @@
                   @error="onOfficeError"
                 />
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
-                  <i class="bi bi-file-earmark-word text-6xl text-(--text2)" />
+                  <i class="bi text-6xl text-(--text2)" :class="officeKind === 'xlsx' ? 'bi-file-earmark-excel' : 'bi-file-earmark-word'" />
                   <p class="text-(--text2)">{{ officeError || "Le document n'a pas pu être ouvert." }}</p>
                   <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
                     <i class="bi bi-download" />
@@ -649,6 +650,7 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
+import type { OfficeKind } from '@/components/officeEditor/OfficeEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
@@ -671,7 +673,7 @@ const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboar
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 // PDFium (WebAssembly) et EmbedPDF, à l'ouverture d'un PDF seulement.
 const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
-// Module Office (bêta) : chargé seulement à l'ouverture d'un document Word.
+// Module Office (bêta) : chargé seulement à l'ouverture d'un document Word ou Excel.
 const OfficeEditor = defineAsyncComponent(() => import('@/components/officeEditor/OfficeEditor.vue'));
 // CodeMirror et la grammaire du langage, à l'ouverture d'un fichier texte ou de code seulement.
 const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
@@ -780,8 +782,11 @@ const fileExtension = computed(() => {
 // fix peuvent avoir un mimeType incorrect (application/octet-stream) — on ne
 // veut pas dépendre de ça pour les reconnaître.
 const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.value));
-// Word (.docx) : module Office de l'organisation (bêta), sinon pas d'aperçu.
-const isOffice = computed(() => officeEnabled.value && fileExtension.value === 'docx');
+// Word (.docx) et Excel (.xlsx) : module Office de l'organisation (bêta), sinon pas d'aperçu.
+// Pas de .xlsm/.docm : l'éditeur ne garde pas les macros, il changerait le fichier.
+const OFFICE_KINDS: Record<string, OfficeKind> = { docx: 'docx', xlsx: 'xlsx' };
+const officeKind = computed<OfficeKind | null>(() => (officeEnabled.value ? OFFICE_KINDS[fileExtension.value] ?? null : null));
+const isOffice = computed(() => officeKind.value !== null);
 // Avant les fichiers texte : un .excalidraw importé peut avoir le MIME application/json.
 const isWhiteboard = computed(() => isWhiteboardFile(props.file.originalName, props.file.mimeType));
 
@@ -1332,7 +1337,10 @@ const officeStatus = ref<DocEditorStatus | null>(null);
 const officeError = ref('');
 const canEditOffice = ref(false);
 const officeEditor = ref<{ saveNow: () => Promise<void>; leave: () => Promise<boolean> } | null>(null);
-const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const OFFICE_MIME: Record<OfficeKind, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
 
 const loadOffice = async () => {
   isLoading.value = true;
@@ -1345,7 +1353,7 @@ const loadOffice = async () => {
     officeBytes.value = new Uint8Array(buffer);
     officeKey.value++;
   } catch (err) {
-    console.error('[FileViewer] lecture du document Word', err);
+    console.error('[FileViewer] lecture du document Office', err);
     hasError.value = true;
     officeBytes.value = null;
     toast.show(fileErrorMessage(err, 'Erreur lors du chargement du document.'), 'error');
@@ -1360,7 +1368,7 @@ const saveOffice = async (bytes: Uint8Array): Promise<string | null> => {
   if (!meta) throw new Error('Document non chargé.');
   const updatedMetadata = await replaceFileContent(
     props.file.id,
-    new Blob([bytes as BlobPart], { type: DOCX_MIME }),
+    new Blob([bytes as BlobPart], { type: OFFICE_MIME[officeKind.value ?? 'docx'] }),
     props.file.originalName,
     writeContext(meta),
     { expectedBlobId: meta.blobId },

@@ -1,6 +1,7 @@
 <template>
   <div class="office-editor relative h-full w-full overflow-hidden">
     <WordEditor
+      v-if="kind === 'docx'"
       ref="wordEditor"
       class="block h-full w-full"
       :read-only="!editable"
@@ -14,13 +15,28 @@
       @document-change="onDocumentChange"
       @document-error="onDocumentError"
     />
+    <SpreadsheetEditor
+      v-else
+      ref="sheetEditor"
+      class="block h-full w-full"
+      :read-only="!editable"
+      :file-name="fileName"
+      :author-name="displayName(userId)"
+      locale="fr"
+      :theme="resolvedTheme"
+      :theme-colors="SYNCO_THEME"
+      :storage="storage"
+      :customization="excelCustomization"
+      @workbook-change="onDocumentChange"
+      @workbook-error="onDocumentError"
+    />
     <div
       v-if="!opened"
       class="absolute inset-0 flex items-center justify-center bg-(--bg)"
       role="status"
     >
       <span class="flex items-center gap-2 text-sm text-(--text2)">
-        <i class="bi bi-arrow-repeat animate-spin" />Ouverture du document…
+        <i class="bi bi-arrow-repeat animate-spin" />{{ kind === 'docx' ? 'Ouverture du document…' : 'Ouverture du classeur…' }}
       </span>
     </div>
   </div>
@@ -28,21 +44,25 @@
 
 <script setup lang="ts">
 /**
- * Éditeur Word (.docx) natif, module Office (bêta) : composant WordEditor d'ooxml (Apache-2.0), rendu
- * dans la page, sans serveur ni service tiers.
+ * Éditeurs Word (.docx) et Excel (.xlsx) natifs, module Office (bêta) : composants WordEditor et
+ * SpreadsheetEditor d'ooxml (Apache-2.0), rendus dans la page, sans serveur ni service tiers.
  *
  * Collaboration : la session Synco du fichier (useDocSession, salle `board:<fileId>`, chiffrée de bout en
- * bout) sert de fournisseur Yjs à la session ooxml (docSessionProvider). Le premier arrivé, qui part du
- * fichier enregistré, initialise la salle ; les suivants reprennent son état. L'enregistreur élu écrit le
- * fichier, comme pour le Markdown et le PDF.
+ * bout) sert de fournisseur Yjs à la session ooxml (docSessionProvider). Word : le premier arrivé, qui part
+ * du fichier enregistré, initialise la salle ; les suivants reprennent son état. Excel : le modèle fusionne,
+ * l'éditeur amorce lui-même une salle vide et reprend sinon le classeur de la salle. L'enregistreur élu
+ * écrit le fichier, comme pour le Markdown et le PDF.
  *
  * Rien n'est gardé en clair sur le poste : la récupération automatique de l'éditeur passe par un
- * stockage qui ne garde rien (sinon une copie du document irait dans IndexedDB).
+ * stockage qui ne garde rien (sinon une copie du document irait dans IndexedDB). Les macros (VBA) des
+ * fichiers ne s'exécutent jamais (`disable-macros`).
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as Y from 'yjs';
-import { WordEditor, type EditorHandle, type EditorTheme, type WordCustomization } from 'docx-vue-viewer';
-import { createCollabSession, type CollabSession } from 'ooxml-core/collab';
+import { WordEditor, type EditorHandle as WordHandle, type EditorTheme, type WordCustomization } from 'docx-vue-viewer';
+import { SpreadsheetEditor, type EditorHandle as SheetHandle, type ExcelCustomization } from 'xlsx-vue-viewer';
+import { createCollabSession, type ProviderFactory, type SessionOptions } from 'ooxml-core/collab';
+import { sanitizeXlsxPresence, type XlsxPresence } from 'ooxml-core/xlsx/collab';
 import type { DocumentStorage } from 'ooxml-core/embedding';
 import { useDocSession, type DocSession } from '@/composables/useDocSession';
 import { docSessionProvider } from '@/services/officeEditor/docSessionProvider';
@@ -51,7 +71,10 @@ import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import useTheme from '@/composables/useTheme';
 
+export type OfficeKind = 'docx' | 'xlsx';
+
 const props = defineProps<{
+  kind: OfficeKind;
   fileId: string;
   userId: string;
   /** Contenu du fichier enregistré, déchiffré. */
@@ -67,7 +90,7 @@ const props = defineProps<{
    * Chiffre et remplace le fichier, rend l'identifiant de la version écrite ; rejette avec
    * `code: 'file_changed'` s'il a changé ailleurs.
    */
-  saveDocx: (bytes: Uint8Array) => Promise<string | null>;
+  saveFile: (bytes: Uint8Array) => Promise<string | null>;
   /** Un autre participant a enregistré cette version : c'est elle que le prochain enregistrement remplace. */
   onPeerSaved?: (blobId: string) => void;
 }>();
@@ -84,7 +107,9 @@ const emit = defineEmits<{
 const toast = useToast();
 const { resolvedTheme } = useTheme();
 
-const wordEditor = ref<EditorHandle | null>(null);
+const wordEditor = ref<WordHandle | null>(null);
+const sheetEditor = ref<SheetHandle | null>(null);
+const handle = (): WordHandle | SheetHandle | null => (props.kind === 'docx' ? wordEditor.value : sheetEditor.value);
 const opened = ref(false);
 const canWrite = ref(props.canWrite);
 const saving = ref(false);
@@ -96,7 +121,7 @@ const dirty = computed(() => changes.value !== savedAt.value);
 
 const doc = new Y.Doc();
 const session = shallowRef<DocSession | null>(null);
-let collab: CollabSession | null = null;
+let collab: { destroy: () => void } | null = null;
 /** Ce poste est parti du fichier enregistré : c'est lui qui initialise la salle. */
 let creator = false;
 let destroyed = false;
@@ -136,6 +161,7 @@ const SYNCO_THEME: Partial<EditorTheme> = {
 // Ouvrir, Partager : Synco s'en charge (fichiers des espaces, droits du dossier). Objet stable : l'éditeur
 // ne le réapplique que quand son identité change.
 const customization: WordCustomization = { capabilities: { open: false, share: false } };
+const excelCustomization: ExcelCustomization = { capabilities: { open: false, share: false } };
 
 const storage: DocumentStorage = {
   // Fichier > Enregistrer, Ctrl+S dans l'éditeur.
@@ -154,7 +180,7 @@ function onDocumentChange() {
 
 function onDocumentError(error: unknown) {
   console.error('[OfficeEditor] lecture du document', error instanceof Error ? error.name : 'erreur');
-  emit('error', "Ce document Word n'a pas pu être lu par l'éditeur.");
+  emit('error', props.kind === 'docx' ? "Ce document Word n'a pas pu être lu par l'éditeur." : "Ce classeur Excel n'a pas pu être lu par l'éditeur.");
 }
 
 /** Identifiant de version annoncé par un pair (message chiffré, mais vérifié quand même). */
@@ -193,7 +219,7 @@ function save(): Promise<boolean> {
 }
 
 async function writeFile(): Promise<boolean> {
-  const editor = wordEditor.value;
+  const editor = handle();
   if (!editor || !opened.value || !canWrite.value || blocked.value) return false;
   if (!dirty.value) return true;
   saving.value = true;
@@ -201,7 +227,7 @@ async function writeFile(): Promise<boolean> {
   try {
     const fp = session.value ? await fingerprint() : '';
     const bytes = await editor.element.saveBytes();
-    const blobId = await props.saveDocx(bytes);
+    const blobId = await props.saveFile(bytes);
     savedAt.value = at;
     dirtySince = 0;
     if (changes.value === at) editor.markClean();
@@ -232,9 +258,51 @@ function whenSynced(s: DocSession): Promise<void> {
   });
 }
 
-function startSession(): DocSession | null {
-  const made: { session: DocSession | null } = { session: null };
-  collab = createCollabSession({
+function docSessionFactory(made: { session: DocSession | null }, presence: (raw: Record<string, unknown>) => object): ProviderFactory {
+  return (ctx) => {
+    const docSession = useDocSession({
+      fileId: props.fileId,
+      userId: props.userId,
+      doc: ctx.doc,
+      awareness: ctx.awareness,
+      collaborative: true,
+      ooxmlPresence: presence,
+      // Le contenu vient de l'éditeur (paquet chargé) au démarrage de la collaboration.
+      seed: async () => {
+        creator = true;
+        return crypto.getRandomValues(new Uint32Array(1))[0]!;
+      },
+      kekAt: props.kekAt,
+      keyVersion: props.keyVersion,
+      displayName: props.displayName,
+      colorOf: (id) => avatarColor(props.displayName(id)),
+      // Le serveur fait foi pendant la session (rôle changé, accès au dossier retiré…).
+      onCanWrite: (v) => { canWrite.value = v; },
+      onEvicted: (reason) => {
+        canWrite.value = false;
+        toast.show(reason === 'deleted' ? 'Ce document a été supprimé.' : "Vous n'avez plus accès à ce document.", 'warning');
+      },
+      onFailure: (message) => toast.show(message, 'warning'),
+      onDiverged: () => emit('reload'),
+      save: async () => { await save(); },
+      isDirty: () => dirty.value,
+      onPeerSaved: (saved) => {
+        const [fp, blobId] = saved.split(':', 2);
+        if (blobId && BLOB_ID.test(blobId)) props.onPeerSaved?.(blobId);
+        void fingerprint().then((mine) => {
+          if (mine !== fp) return;
+          savedAt.value = changes.value;
+          handle()?.markClean();
+        });
+      },
+    });
+    made.session = docSession;
+    return docSessionProvider(docSession);
+  };
+}
+
+function sessionOptions(provider: ProviderFactory): SessionOptions {
+  return {
     roomId: props.fileId,
     doc,
     user: { name: props.displayName(props.userId), color: avatarColor(props.displayName(props.userId)), role: 'collaborator' },
@@ -243,75 +311,63 @@ function startSession(): DocSession | null {
     connectionTimeoutMs: 120_000,
     // Départ géré par Synco (leave : envoi des dernières modifications, enregistrement).
     teardown: false,
-    provider: (ctx) => {
-      const docSession = useDocSession({
-        fileId: props.fileId,
-        userId: props.userId,
-        doc: ctx.doc,
-        awareness: ctx.awareness,
-        collaborative: true,
-        ooxmlPresence: true,
-        // Le contenu vient de l'éditeur (paquet .docx chargé) au démarrage de la collaboration.
-        seed: async () => {
-          creator = true;
-          return crypto.getRandomValues(new Uint32Array(1))[0]!;
-        },
-        kekAt: props.kekAt,
-        keyVersion: props.keyVersion,
-        displayName: props.displayName,
-        colorOf: (id) => avatarColor(props.displayName(id)),
-        // Le serveur fait foi pendant la session (rôle changé, accès au dossier retiré…).
-        onCanWrite: (v) => { canWrite.value = v; },
-        onEvicted: (reason) => {
-          canWrite.value = false;
-          toast.show(reason === 'deleted' ? 'Ce document a été supprimé.' : "Vous n'avez plus accès à ce document.", 'warning');
-        },
-        onFailure: (message) => toast.show(message, 'warning'),
-        onDiverged: () => emit('reload'),
-        save: async () => { await save(); },
-        isDirty: () => dirty.value,
-        onPeerSaved: (saved) => {
-          const [fp, blobId] = saved.split(':', 2);
-          if (blobId && BLOB_ID.test(blobId)) props.onPeerSaved?.(blobId);
-          void fingerprint().then((mine) => {
-            if (mine !== fp) return;
-            savedAt.value = changes.value;
-            wordEditor.value?.markClean();
-          });
-        },
-      });
-      made.session = docSession;
-      return docSessionProvider(docSession);
-    },
-  });
-  return made.session;
+    provider,
+  };
+}
+
+/** Rejoint la salle chiffrée, puis y fait entrer l'éditeur une fois le document de base reçu. */
+async function startCollaboration(): Promise<void> {
+  const made: { session: DocSession | null } = { session: null };
+  if (props.kind === 'docx') {
+    const editor = wordEditor.value;
+    // Word ne publie que l'identité : aucune charge n'est retenue.
+    const s = createCollabSession(sessionOptions(docSessionFactory(made, () => ({}))));
+    collab = s;
+    if (!made.session) return;
+    session.value = made.session;
+    await whenSynced(made.session);
+    if (destroyed || !editor) return;
+    editor.element.startYjsCollaboration(s, { documentId: props.fileId, initializeIfEmpty: creator });
+  } else {
+    const editor = sheetEditor.value;
+    // Excel publie la sélection (feuille, plage) : validée par l'éditeur avant d'être retenue.
+    const s = createCollabSession<XlsxPresence>({
+      ...sessionOptions(docSessionFactory(made, sanitizeXlsxPresence)),
+      sanitizePayload: sanitizeXlsxPresence,
+    });
+    collab = s;
+    if (!made.session) return;
+    session.value = made.session;
+    await whenSynced(made.session);
+    if (destroyed || !editor) return;
+    await editor.element.startCollaboration({ session: s });
+  }
 }
 
 onMounted(async () => {
-  const editor = wordEditor.value;
+  const editor = handle();
   if (!editor) return;
+  // Avant tout chargement : aucune macro d'un fichier ne s'exécute dans Synco.
+  editor.element.setAttribute('disable-macros', '');
   try {
-    await editor.load(props.bytes);
+    await editor.load(props.bytes, props.fileName);
   } catch (err) {
     onDocumentError(err);
     return;
   }
   if (destroyed) return;
   if (props.collaborative) {
-    const s = startSession();
-    if (!s) return;
-    session.value = s;
-    await whenSynced(s);
-    if (destroyed || !collab) return;
     try {
-      editor.element.startYjsCollaboration(collab, { documentId: props.fileId, initializeIfEmpty: creator });
+      await startCollaboration();
     } catch (err) {
       console.error('[OfficeEditor] collaboration', err instanceof Error ? err.name : 'erreur');
       toast.show("La modification à plusieurs n'a pas pu démarrer : le document s'ouvre pour vous seul.", 'warning');
+      session.value?.stop();
       session.value = null;
-      collab.destroy();
+      collab?.destroy();
       collab = null;
     }
+    if (destroyed) return;
   }
   // Référence : le document tel que chargé (ou repris de la salle), pas encore modifié par ce poste.
   editor.markClean();
@@ -351,7 +407,7 @@ defineExpose({ leave, saveNow });
 onBeforeUnmount(() => {
   destroyed = true;
   if (saveTimer) clearTimeout(saveTimer);
-  try { wordEditor.value?.element.stopCollaboration(); } catch { /* déjà arrêtée */ }
+  try { handle()?.element.stopCollaboration(); } catch { /* déjà arrêtée */ }
   collab?.destroy();
   session.value?.stop();
   doc.destroy();
@@ -361,9 +417,10 @@ onBeforeUnmount(() => {
 <style scoped>
 /*
  * Jetons internes de l'éditeur, posés sur son :host : les styles de la page l'emportent. Les icônes du ruban
- * prennent le vert de Synco au lieu des bleus et violets de Word ; le rouge et l'orange gardent leur sens.
+ * prennent le vert de Synco au lieu des bleus et violets d'Office ; le rouge et l'orange gardent leur sens.
  */
-.office-editor :deep(docx-editor) {
+.office-editor :deep(docx-editor),
+.office-editor :deep(xlsx-editor) {
   --office-accent: var(--primary);
   --office-info: var(--primary);
 }

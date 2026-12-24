@@ -129,6 +129,8 @@ export function encodeAwareness(entries: AwarenessEntry[]): Uint8Array {
     return Uint8Array.from(out);
 }
 
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 /** Position relative Yjs telle que sérialisée par y-tiptap (`Y.relativePositionToJSON`). */
 function isRelativePosition(v: unknown): boolean {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
@@ -144,8 +146,9 @@ function isRelativePosition(v: unknown): boolean {
  * à annoncer sont acceptés (un pair ne peut pas déplacer le curseur d'un autre), l'état est réduit au curseur, et
  * le nom et la couleur viennent de l'expéditeur authentifié par le serveur, jamais du message.
  * Rend la mise à jour à appliquer (ou `null`) et les identifiants nouvellement attribués à la socket.
- * `withPresence` (éditeurs ooxml) ajoute le champ `presence` que leur session attend, construit de la même
- * façon : identité de l'expéditeur, horodatée à la réception ; rien du message n'y passe.
+ * `presence` (éditeurs ooxml) ajoute le champ `presence` que leur session attend : la charge du message passée
+ * au validateur de l'éditeur (sélection d'un classeur…), puis l'identité de l'expéditeur, horodatée à la
+ * réception, qui l'emporte toujours.
  */
 export function sanitizeAwareness(
     update: Uint8Array,
@@ -153,7 +156,7 @@ export function sanitizeAwareness(
     claims: Map<number, string>,
     ownClientId: number,
     maxPerSocket = 4,
-    withPresence = false,
+    presence?: (raw: Record<string, unknown>) => object,
 ): { update: Uint8Array | null; claimed: number[] } {
     let entries: AwarenessEntry[];
     try {
@@ -182,8 +185,11 @@ export function sanitizeAwareness(
         const c = e.state.cursor as Record<string, unknown> | null | undefined;
         const cursor = c && isRelativePosition(c.anchor) && isRelativePosition(c.head) ? { anchor: c.anchor, head: c.head } : null;
         const state: Record<string, unknown> = { user: { ...sender.user }, cursor };
-        if (withPresence) {
-            state.presence = { userName: sender.user.name, userColor: sender.user.color, lastUpdated: new Date().toISOString() };
+        if (presence) {
+            const p = e.state.presence;
+            let payload: object = {};
+            try { payload = presence(isPlainRecord(p) ? p : {}); } catch { payload = {}; }
+            state.presence = { ...payload, userName: sender.user.name, userColor: sender.user.color, lastUpdated: new Date().toISOString() };
         }
         kept.push({ ...e, state });
     }
