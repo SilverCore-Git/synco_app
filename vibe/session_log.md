@@ -1876,3 +1876,20 @@ vue-tsc 0 erreur ; `bun test` signCrypto 5/0, publicSigning 2/0 (aller-retour co
 
 #### **Reste ouvert**
 Essai manuel dans le navigateur (app + share + CDN) ; restauration de la version d'avant signature depuis le bandeau ; export du dossier de preuve.
+
+### Signature électronique — multisignature (app et share), 2026-12-24
+
+**Objectif** : chaque zone de signature se remplit indépendamment, une signature n'en remplit qu'une ; plusieurs signataires par document ; notification au demandeur à chaque signature (côté API, spec §13).
+
+- `signField` remplace `signFields` (une zone par signature). `signatureZones.ts` + `SignatureZoneControl.vue` (via `FormLayer :controls`) : zones numérotées, « Signer ici » / « Réservée à … ».
+- Éditeur : clic sur une zone libre → signature de cette zone ; signature permise sous verrou (`SIGN_ONLY_SYNC_SCOPE`, prop `canSign`) ; PDF signé enregistré sous la même DEK (`saveSignedPdf` → `selfSignedUpload.ts` → `/api/signatures/self/upload`).
+- `SignatureRequestPanel.vue` : toutes les demandes en attente (zone, signataire, copier, annuler), dialogue avec choix de la zone et nom du signataire ; relecture au retour sur l'onglet, PDF rechargé quand une demande se clôt.
+- Share : ne signe que `meta.field` ; ouverture d'une version déjà signée par d'autres (préfixe de la base) ; `409 file_changed` → `reopenSignRequest` puis nouvelle signature.
+- `sameKeyUpload.ts` partagé (rechiffrement même DEK + envoi CDN). FileViewer garde la dernière version enregistrée pour les remontages de l'éditeur.
+- Commit : `73503b63`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `publicSigning.test.ts` + `signCrypto.test.ts` 10/0 (multisignature, préfixe refusé, 409) ; suite complète 2089/1 (échec préexistant `AIService.syncSession`, présent sans ces changements) ; build share OK ; rendu des zones vérifié en capture Firefox (zone attribuée « Signer ici », autre « Réservée »).
+
+#### **Reste ouvert**
+Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se placent avant le premier lien (verrou ensuite).
