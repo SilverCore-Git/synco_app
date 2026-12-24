@@ -1915,3 +1915,15 @@ Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se 
 
 #### **Reste ouvert**
 Vérification visuelle dans l'app. Si le sombre paraît encore trop noir : variante « Graphite+ » (zone ~`#1a1c1e`, cadre ~`#25282a`). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1 (préexistant).
+
+### Thème — choix de palette dans Réglages > Apparence, 2026-12-24
+
+- Palettes sombres : Graphite (défaut), Sapin, Ardoise, Brume, Noir (palette d'origine) ; claires : Pierre (défaut), Sauge, Nuage, Lichen, Blanc (palette d'origine).
+- `style.css` : couleurs par palette dans `html[data-dark-palette="…"] body.dark` / `html[data-light-palette="…"] body.light` (+ `[data-palette-preview]` pour les vignettes) ; `body.dark` / `body.light` = Graphite / Pierre. Pierre : `--bg3` éclairci `#e0e2df` (fils, barre des membres), `--surface-sunken #d6d9d5`.
+- `assets/themePalettes.ts` : liste, pose sur `<html>`, copie localStorage (`synco.palettes`) lue au démarrage (`main.ts`) et suivie par les fenêtres annexes (`incomingCall`, `whiteboardWindow`) via l'événement `storage`.
+- `useTheme` : `darkPalette` / `lightPalette` (réglages compte `darkPalette` / `lightPalette`, défaut non persisté), appliqués par `App.vue` une fois chargés.
+- `AppearanceSettings.vue` : deux sélecteurs de palette ; `ThemeMiniPreview.vue` dessine les vignettes avec les vraies couleurs.
+- Commit : `228a90aa`. vue-tsc 0 erreur.
+
+#### **Reste ouvert**
+Vérification visuelle dans l'app (réglages, fils, barre des membres en Pierre). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1.
