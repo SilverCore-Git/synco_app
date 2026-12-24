@@ -5,7 +5,7 @@
  */
 import type { ApiPort } from '@/services/aiRuntime/ports';
 
-export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers', 'call_transcription', 'voice_note_transcription'] as const;
+export const POLICY_FEATURES = ['autonomous_mode', 'runtime_mode', 'tool_auto_accept', 'web_access', 'subagents', 'agent_memory', 'personal_ai_providers', 'call_transcription', 'voice_note_transcription', 'cloud_transcription'] as const;
 export type PolicyFeature = (typeof POLICY_FEATURES)[number];
 
 /** Politiques affichées, dans l'ordre, par l'écran « Sécurité de Synco AI » : toutes, chacune fermée par défaut (PC146). */
@@ -271,6 +271,7 @@ const CONSEQUENCE: Record<PolicyFeature, string> = {
     personal_ai_providers: 'Leurs fournisseurs privés sont retirés et leurs clés effacées.',
     call_transcription: 'Elles ne peuvent plus démarrer de transcription d\'appel ; une transcription en cours continue jusqu\'à son arrêt.',
     voice_note_transcription: 'Le bouton « Transcrire » disparaît de leurs messages vocaux.',
+    cloud_transcription: 'Leur voix n\'est plus envoyée aux fournisseurs cloud ; elles transcrivent avec un autre moteur permis.',
 };
 const CONSEQUENCE_ONE: Record<PolicyFeature, string> = {
     autonomous_mode: 'ses conversations reprennent en mode plan',
@@ -282,6 +283,7 @@ const CONSEQUENCE_ONE: Record<PolicyFeature, string> = {
     personal_ai_providers: 'ses fournisseurs privés sont retirés et ses clés effacées',
     call_transcription: 'elle ne peut plus démarrer de transcription d\'appel',
     voice_note_transcription: 'le bouton « Transcrire » disparaît de ses messages vocaux',
+    cloud_transcription: 'sa voix n\'est plus envoyée aux fournisseurs cloud',
 };
 const FEATURE_LABEL: Record<PolicyFeature, string> = {
     autonomous_mode: 'le mode autonome',
@@ -293,6 +295,7 @@ const FEATURE_LABEL: Record<PolicyFeature, string> = {
     personal_ai_providers: 'les fournisseurs IA privés',
     call_transcription: 'la transcription des appels',
     voice_note_transcription: 'la transcription des messages vocaux',
+    cloud_transcription: 'la transcription par un fournisseur cloud',
 };
 
 /**

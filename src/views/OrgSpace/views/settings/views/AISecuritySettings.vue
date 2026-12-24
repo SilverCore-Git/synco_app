@@ -102,7 +102,7 @@ const emit = defineEmits<{ dirty: [dirty: boolean, message: string | null]; load
 const FEATURES = props.features ?? SECURITY_SCREEN_FEATURES;
 /** Le journal peut couvrir plus de règles que celles réglées sur la page (Sécurité : toutes les règles de Synco AI). */
 const JOURNAL_FEATURES = props.journalFeatures ?? FEATURES;
-const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels', voice_note_transcription: 'Transcription des vocaux' };
+const LABELS: Record<PolicyFeature, string> = { autonomous_mode: 'Mode autonome', runtime_mode: 'Mode runtime', tool_auto_accept: 'Toujours accepter', web_access: 'Accès web', subagents: 'Sous-agents', agent_memory: 'Mémoire', personal_ai_providers: 'Fournisseurs privés', call_transcription: 'Transcription des appels', voice_note_transcription: 'Transcription des vocaux', cloud_transcription: 'Transcription dans le cloud' };
 
 /** Les règles de la page Sécurité, en deux groupes ; une règle inconnue d'eux va dans le dernier. */
 const GROUP_DEFS: Array<{ title: string; desc: string; features: readonly PolicyFeature[] }> = [
