@@ -8,9 +8,9 @@
 import type { EngineLocation } from './speechEngine';
 import { AUTO_MODEL, isLocalModelChoice, isLocalSttModelId, LOCAL_STT_MODEL_IDS, type LocalModelChoice, type LocalSttModelId } from './localModels';
 
-export const STT_PROVIDER_IDS = ['local', 'custom', 'gateway', 'mistral', 'scaleway', 'ovhcloud'] as const;
+export const STT_PROVIDER_IDS = ['local', 'custom', 'gateway', 'mistral', 'scaleway', 'ovhcloud', 'openai', 'gemini'] as const;
 export type SttProviderId = (typeof STT_PROVIDER_IDS)[number];
-export const STT_CLOUD_PROVIDER_IDS = ['mistral', 'scaleway', 'ovhcloud'] as const;
+export const STT_CLOUD_PROVIDER_IDS = ['mistral', 'scaleway', 'ovhcloud', 'openai', 'gemini'] as const;
 export type SttCloudProviderId = (typeof STT_CLOUD_PROVIDER_IDS)[number];
 
 export const isSttProviderId = (v: unknown): v is SttProviderId =>
@@ -28,6 +28,8 @@ export interface SttProviderMeta {
     location: EngineLocation;
     /** Pays et nature de l'entité, affichés à l'admin et dans la carte d'accord (règle des tiers européens). */
     origin?: string;
+    /** Hors de l'Union européenne : averti à l'admin et dans la carte d'accord (comme les fournisseurs Synco AI). */
+    outsideEu?: boolean;
     needsKey: boolean;
     defaultModel?: string;
     recommendedModels?: string[];
@@ -67,7 +69,22 @@ export const STT_PROVIDERS: Record<SttProviderId, SttProviderMeta> = {
         keyPage: { label: 'OVHcloud', url: 'https://endpoints.ai.cloud.ovh.net' },
         desc: 'Whisper large v3 et turbo hébergés en France. Facturé à la seconde d\'audio.',
     },
+    openai: {
+        id: 'openai', name: 'OpenAI', icon: 'bi-stars', location: 'cloud', needsKey: true, origin: 'États-Unis, entreprise', outsideEu: true,
+        defaultModel: 'gpt-4o-mini-transcribe', recommendedModels: ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1'],
+        keyPage: { label: 'OpenAI', url: 'https://platform.openai.com/api-keys' },
+        desc: 'Modèles de transcription d\'OpenAI (GPT-4o Transcribe, Whisper). Facturé à la minute d\'audio.',
+    },
+    gemini: {
+        id: 'gemini', name: 'Google Gemini', icon: 'bi-google', location: 'cloud', needsKey: true, origin: 'États-Unis, entreprise', outsideEu: true,
+        defaultModel: 'gemini-2.5-flash', recommendedModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+        keyPage: { label: 'Gemini', url: 'https://aistudio.google.com/apikey' },
+        desc: 'Un modèle Gemini à qui l\'on demande la transcription mot à mot de l\'audio. Avec une clé gratuite, Google peut se servir des données.',
+    },
 };
+
+/** Avertissement « hors UE », le même partout où le moteur est nommé. */
+export const OUTSIDE_EU_WARNING = 'Hors de l\'Union européenne : l\'audio est traité aux États-Unis et relève du droit américain (dont le CLOUD Act).';
 
 export interface SttProviderEntry {
     enabled: boolean;

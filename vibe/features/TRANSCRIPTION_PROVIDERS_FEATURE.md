@@ -330,6 +330,9 @@ Fait :
   quota en secondes par personne et par org, test de clé, usage ;
 - L5 choix de la personne dans la carte d'accord et « Ma voix », moteur annoncé avant l'accord.
 
+Ajouté ensuite : OpenAI (`/audio/transcriptions`) et Gemini (chat avec l'audio en `input_audio`, faute de route de
+transcription), hors UE, permis comme pour Synco AI avec un avertissement à l'admin et dans la carte d'accord.
+
 Écarté : fournisseurs personnels de transcription, seule l'org en définit.
 
 Reste :

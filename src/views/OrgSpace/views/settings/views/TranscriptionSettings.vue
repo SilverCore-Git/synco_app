@@ -28,6 +28,7 @@
                                     <p :id="`stt-${meta.id}`" class="text-sm font-medium text-(--text)">
                                         {{ meta.name }}
                                         <span class="ml-1.5 text-[11px] font-normal text-(--text2)">{{ LOCATION_LABEL[meta.location] }}{{ meta.origin ? ` · ${meta.origin}` : '' }}</span>
+                                        <span v-if="meta.outsideEu" class="ml-1.5 text-[11px] font-normal text-amber-500">· hors UE</span>
                                     </p>
                                     <p class="text-xs text-(--text2)">{{ meta.desc }}</p>
                                 </div>
@@ -86,6 +87,9 @@
                                         @replace="replacing[meta.id] = true" @remove="forms[meta.id].removeKey = true" @keep="forms[meta.id].removeKey = false" />
                                     <ProviderKeyConnect v-else v-model="forms[meta.id].apiKey" :org-id="orgId" :page="meta.keyPage" :stored-key="forms[meta.id].hasApiKey"
                                         :tester="(k: string) => testKey(meta.id, k)" placeholder="Collez votre clé" />
+                                    <p v-if="meta.outsideEu" class="flex items-start gap-1.5 text-xs text-amber-500">
+                                        <i class="bi bi-exclamation-triangle-fill mt-px" aria-hidden="true" />{{ OUTSIDE_EU_WARNING }}
+                                    </p>
                                     <label class="flex items-start gap-2.5 text-[13px] text-(--text)">
                                         <input v-model="forms[meta.id].acceptedCloud" type="checkbox" class="mt-0.5" />
                                         <span>J'accepte que la voix des membres qui choisissent ce moteur soit envoyée à {{ meta.name }}, par le serveur de Synco, hors du chiffrement de bout en bout. Synco n'en garde rien.</span>
@@ -139,7 +143,7 @@ import { runtimeDeps } from '@/services/aiRuntimeUi';
 import type { PolicySummary } from '@/services/aiFeaturePolicies';
 import { LOCAL_STT_MODELS, LOCAL_STT_MODEL_IDS, downloadBytes, type LocalSttModelId } from '@/services/transcription/localModels';
 import {
-    STT_PROVIDERS, STT_PROVIDER_IDS, defaultUses, isSttCloudProvider, readSttConfig, type SttProviderId, type SttProviderMeta,
+    OUTSIDE_EU_WARNING, STT_PROVIDERS, STT_PROVIDER_IDS, defaultUses, isSttCloudProvider, readSttConfig, type SttProviderId, type SttProviderMeta,
 } from '@/services/transcription/sttProviders';
 import { fetchSttUsage, formOf, sttPayload, testSttKey, validateSttForms, type SttProviderForm, type SttUsage } from '@/services/transcription/sttAdmin';
 import type { EngineLocation } from '@/services/transcription/speechEngine';

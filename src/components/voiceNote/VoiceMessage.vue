@@ -286,7 +286,7 @@ const transcribeTitle = computed(() => engineWhere.value === 'device'
     ? "Mettre ce vocal en texte, sur cet appareil : rien n'est envoyé"
     : engineWhere.value === 'org'
         ? "Mettre ce vocal en texte : l'audio est envoyé au serveur de transcription de votre organisation"
-        : `Mettre ce vocal en texte : l'audio est envoyé à ${STT_PROVIDERS[engineProvider.value].name} (${STT_PROVIDERS[engineProvider.value].origin ?? 'cloud'}) par le serveur de Synco`);
+        : `Mettre ce vocal en texte : l'audio est envoyé à ${STT_PROVIDERS[engineProvider.value].name} (${STT_PROVIDERS[engineProvider.value].origin ?? 'cloud'}) par le serveur de Synco${STT_PROVIDERS[engineProvider.value].outsideEu ? ', hors de l\'Union européenne' : ''}`);
 const transcribingLabel = computed(() => (engineWhere.value === 'device' ? 'Transcription sur cet appareil…' : `Transcription par ${STT_PROVIDERS[engineProvider.value].name}…`));
 
 const transcribe = async () => {

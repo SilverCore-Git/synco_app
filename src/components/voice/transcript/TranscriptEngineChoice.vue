@@ -27,7 +27,7 @@ import { computed, ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import { cloudTranscriptionAllowed, sttConfigOf, useSttPrefs } from '@/services/transcription/engineFactory';
 import { AUTO_MODEL, LOCAL_STT_MODELS, isLocalSttModelId } from '@/services/transcription/localModels';
-import { STT_PROVIDERS, sttModelsOf, usableSttProviders, type SttProviderId } from '@/services/transcription/sttProviders';
+import { OUTSIDE_EU_WARNING, STT_PROVIDERS, sttModelsOf, usableSttProviders, type SttProviderId } from '@/services/transcription/sttProviders';
 import type { EngineLocation } from '@/services/transcription/speechEngine';
 
 const { engineTarget: target, orgId, setEngineChoice, refreshEngineTarget } = useCallTranscription();
@@ -42,7 +42,7 @@ const whereText = computed(() => {
     if (t.location === 'device') return 'Votre voix est transcrite sur votre appareil : aucun audio ne le quitte.';
     if (t.location === 'org') return 'Votre voix est envoyée au serveur de transcription de votre organisation.';
     const m = STT_PROVIDERS[t.provider];
-    return `Votre voix est envoyée à ${m.name}${m.origin ? ` (${m.origin})` : ''} par le serveur de Synco, hors du chiffrement de bout en bout. Synco n'en garde rien.`;
+    return `Votre voix est envoyée à ${m.name}${m.origin ? ` (${m.origin})` : ''} par le serveur de Synco, hors du chiffrement de bout en bout. Synco n'en garde rien.${m.outsideEu ? ` ${OUTSIDE_EU_WARNING}` : ''}`;
 });
 
 const cloudAllowed = ref(false);

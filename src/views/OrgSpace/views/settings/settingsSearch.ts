@@ -46,7 +46,7 @@ const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]
     ['personal_ai_providers', 'Fournisseurs IA privés', ['clé personnelle', 'clé api', 'membres']],
     ['call_transcription', 'Transcription des appels', ['appel vocal', 'salon vocal', 'voix', 'retranscription', 'compte rendu']],
     ['voice_note_transcription', 'Transcription des messages vocaux', ['vocal', 'message vocal', 'voix', 'retranscription', 'transcrire']],
-    ['cloud_transcription', 'Transcription dans le cloud', ['cloud', 'mistral', 'voxtral', 'scaleway', 'ovh', 'whisper', 'voix']],
+    ['cloud_transcription', 'Transcription dans le cloud', ['cloud', 'mistral', 'voxtral', 'scaleway', 'ovh', 'openai', 'gemini', 'whisper', 'voix']],
 ];
 
 /** Règles réglées sur la page de leur sujet plutôt que dans Sécurité (voir AISettingsSection.vue). */
@@ -95,7 +95,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'webhooks-create', label: 'Créer un webhook', route: 'OrgSettingsWebhooks', keywords: ['nouveau webhook', 'brancher un outil', 'poster dans un salon'] },
 
     // Synco AI › Transcription
-    { id: 'ai-transcription-providers', label: 'Moteurs de transcription (appels et vocaux)', route: 'OrgSettingsAITranscription', keywords: ['whisper', 'voxtral', 'mistral', 'scaleway', 'ovh', 'speaches', 'faster-whisper', 'modèle vocal', 'webgpu', 'serveur de transcription', 'retranscription'] },
+    { id: 'ai-transcription-providers', label: 'Moteurs de transcription (appels et vocaux)', route: 'OrgSettingsAITranscription', keywords: ['whisper', 'voxtral', 'mistral', 'scaleway', 'ovh', 'openai', 'gpt-4o-transcribe', 'gemini', 'speaches', 'faster-whisper', 'modèle vocal', 'webgpu', 'serveur de transcription', 'retranscription'] },
     { id: 'ai-transcription-default', label: 'Moteur de transcription par défaut', route: 'OrgSettingsAITranscription', keywords: ['choix du membre', 'modèle vocal par défaut'] },
     { id: 'ai-transcription-cloud', label: 'Transcription par un fournisseur cloud', route: 'OrgSettingsAITranscription', keywords: ['cloud', 'audio envoyé', 'consommation', 'minutes'] },
 
