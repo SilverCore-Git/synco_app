@@ -52,6 +52,8 @@ export interface DocSessionOptions {
     save: (reason: 'interval' | 'leave') => Promise<void>;
     isDirty: () => boolean;
     onPeerSaved: (fingerprint: string) => void;
+    /** Ajoute à la présence reçue le champ `presence` des sessions ooxml (Word, Excel). */
+    ooxmlPresence?: boolean;
 }
 
 const OP_FLUSH_MS = 80;
@@ -438,7 +440,7 @@ export function useDocSession(opts: DocSessionOptions) {
             const { update } = sanitizeAwareness(raw, {
                 socketId: peer.socketId,
                 user: { id: peer.userId, name: opts.displayName(peer.userId), color: opts.colorOf(peer.userId) },
-            }, claims, doc.clientID);
+            }, claims, doc.clientID, undefined, opts.ooxmlPresence === true);
             if (update) applyAwarenessUpdate(awareness, update, REMOTE_ORIGIN);
         },
     };

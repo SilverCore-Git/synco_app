@@ -79,6 +79,18 @@ describe("présence", () => {
         expect(decodeAwareness(r.update!)[0]!.state).toEqual({ user: sender.user, cursor: null });
     });
 
+    test("présence ooxml reconstruite depuis l'expéditeur, jamais depuis le message", () => {
+        const raw = { user: { name: "Le patron" }, cursor: null, presence: { userName: "Le patron", userColor: "red", role: "owner", x: "<img>" } };
+        const plain = sanitizeAwareness(awarenessOf(9, raw), alice, new Map(), 1);
+        expect(decodeAwareness(plain.update!)[0]!.state).toEqual({ user: alice.user, cursor: null });
+        const r = sanitizeAwareness(awarenessOf(9, raw), alice, new Map(), 1, 4, true);
+        const state = decodeAwareness(r.update!)[0]!.state as Record<string, unknown>;
+        const presence = state.presence as Record<string, unknown>;
+        expect(Object.keys(presence).sort()).toEqual(["lastUpdated", "userColor", "userName"]);
+        expect(presence.userName).toBe("Alice");
+        expect(presence.userColor).toBe("#123456");
+    });
+
     test("un pair ne peut pas usurper l'identifiant d'un autre ni le nôtre", () => {
         const claims = new Map<number, string>([[7, "sb"]]);
         expect(sanitizeAwareness(awarenessOf(7, { cursor: null }), alice, claims, 1).update).toBeNull();

@@ -144,6 +144,8 @@ function isRelativePosition(v: unknown): boolean {
  * à annoncer sont acceptés (un pair ne peut pas déplacer le curseur d'un autre), l'état est réduit au curseur, et
  * le nom et la couleur viennent de l'expéditeur authentifié par le serveur, jamais du message.
  * Rend la mise à jour à appliquer (ou `null`) et les identifiants nouvellement attribués à la socket.
+ * `withPresence` (éditeurs ooxml) ajoute le champ `presence` que leur session attend, construit de la même
+ * façon : identité de l'expéditeur, horodatée à la réception ; rien du message n'y passe.
  */
 export function sanitizeAwareness(
     update: Uint8Array,
@@ -151,6 +153,7 @@ export function sanitizeAwareness(
     claims: Map<number, string>,
     ownClientId: number,
     maxPerSocket = 4,
+    withPresence = false,
 ): { update: Uint8Array | null; claimed: number[] } {
     let entries: AwarenessEntry[];
     try {
@@ -178,7 +181,11 @@ export function sanitizeAwareness(
         }
         const c = e.state.cursor as Record<string, unknown> | null | undefined;
         const cursor = c && isRelativePosition(c.anchor) && isRelativePosition(c.head) ? { anchor: c.anchor, head: c.head } : null;
-        kept.push({ ...e, state: { user: { ...sender.user }, cursor } });
+        const state: Record<string, unknown> = { user: { ...sender.user }, cursor };
+        if (withPresence) {
+            state.presence = { userName: sender.user.name, userColor: sender.user.color, lastUpdated: new Date().toISOString() };
+        }
+        kept.push({ ...e, state });
     }
     return { update: kept.length ? encodeAwareness(kept) : null, claimed };
 }

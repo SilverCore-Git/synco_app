@@ -105,6 +105,7 @@
     "livekit-client": "^2.18.1",
     "lowlight": "3.3.0",
     "marked": "^18.0.3",
+    "ooxml-core": "2.14.1",
     "papaparse": "5.7.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.3.289",
