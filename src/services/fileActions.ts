@@ -73,8 +73,8 @@ export const createTextFile = async (options: CreateTextFileOptions): Promise<St
 
     const fileName = buildFileName(options.name, format.ext);
 
-    // Le BOM n'est pas ajouté : l'UTF-8 sans BOM est ce qu'attendent Monaco et
-    // les outils en ligne de commande.
+    // Le BOM n'est pas ajouté : l'UTF-8 sans BOM est ce qu'attendent l'éditeur
+    // de code et les outils en ligne de commande.
     const file = new File([options.content ?? ''], fileName, { type: format.mimeType });
 
     const uploaded = await uploadFiles(

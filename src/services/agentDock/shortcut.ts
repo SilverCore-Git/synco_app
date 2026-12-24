@@ -19,7 +19,7 @@ export interface ShortcutEventLike {
 
 interface TargetLike { closest?(selector: string): unknown; isContentEditable?: boolean }
 
-const OWNED_BY_EDITOR = '.cm-editor, .monaco-editor, .ProseMirror, .excalidraw, [data-no-agent-shortcut]';
+const OWNED_BY_EDITOR = '.cm-editor, .ProseMirror, .excalidraw, [data-no-agent-shortcut]';
 
 export function agentShortcutAction(e: ShortcutEventLike, target: unknown): ShortcutAction {
     if (e.key.toLowerCase() !== 'j') return 'ignore';

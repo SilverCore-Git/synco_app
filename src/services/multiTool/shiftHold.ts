@@ -25,7 +25,7 @@ interface TargetLike {
 export const HOLD_MS = 300;
 
 /** Zones où Maj appartient à la saisie ou à l'outil sous le curseur. */
-const OWNED = '.cm-editor, .monaco-editor, .ProseMirror, .excalidraw, select, [data-no-agent-shortcut]';
+const OWNED = '.cm-editor, .ProseMirror, .excalidraw, select, [data-no-agent-shortcut]';
 /** Champs de type bouton : Maj n'y tape rien. */
 const NON_TEXT_INPUTS = new Set(['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset', 'image']);
 

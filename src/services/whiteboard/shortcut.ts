@@ -8,7 +8,7 @@ import type { ShortcutEventLike } from '@/services/agentDock/shortcut';
 
 interface TargetLike { closest?(selector: string): unknown; isContentEditable?: boolean }
 
-const OWNED_BY_EDITOR = '.cm-editor, .monaco-editor, .ProseMirror, [data-no-agent-shortcut]';
+const OWNED_BY_EDITOR = '.cm-editor, .ProseMirror, [data-no-agent-shortcut]';
 
 export function whiteboardShortcutAction(e: ShortcutEventLike, target: unknown): 'open' | 'ignore' {
     if (e.key.toLowerCase() !== 'b') return 'ignore';
