@@ -45,6 +45,14 @@
             </p>
         </div>
 
+        <!-- Mode développeur : le moteur réellement retenu (« Automatique » compris) et sa vitesse. -->
+        <dl v-if="devMode && engineDebug && myConsent === 'accepted'" class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 rounded-lg bg-(--text)/5 px-2.5 py-1.5 font-mono text-[11px] text-(--text2)" aria-label="Moteur de transcription (mode développeur)">
+            <dt>fournisseur</dt><dd class="text-(--text)">{{ engineDebug.provider }}</dd>
+            <dt>modèle</dt><dd class="text-(--text) break-all">{{ engineDebug.model }}<span v-if="engineDebug.requested !== engineDebug.model" class="text-(--text2)"> (choix : {{ engineDebug.requested }})</span></dd>
+            <template v-if="engineDebug.device"><dt>moteur</dt><dd class="text-(--text)">{{ engineDebug.device }} · {{ engineDebug.dtype }} · {{ engineDebug.revision }}</dd></template>
+            <dt>vitesse</dt><dd class="text-(--text)">{{ speedText }}</dd>
+            <dt>brouillons</dt><dd class="text-(--text)">{{ draftsOn ? 'oui' : 'non' }}</dd>
+        </dl>
         <p v-if="engineError && myConsent === 'accepted'" class="text-xs text-red-500" role="status">{{ engineError }}</p>
 
         <TranscriptEngineChoice />
@@ -61,11 +69,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
+import useSettingsItem from '@/composables/useSettingsItem';
 import useMotion from '@/composables/useMotion';
 import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
 import TranscriptEngineChoice from './TranscriptEngineChoice.vue';
 
-const { myConsent, engineStatus, engineProgress, engineLabel, engineLocation, engineError, voiceLang, answer, setLanguage, isPaused } = useCallTranscription();
+const { myConsent, engineStatus, engineProgress, engineLabel, engineDebug, draftsOn, engineLocation, engineError, voiceLang, answer, setLanguage, isPaused } = useCallTranscription();
+const { Item: devMode } = useSettingsItem('devMode', false);
+/** RTF : secondes de calcul par seconde d'audio (sous 1 : plus vite que la parole). */
+const speedText = computed(() => {
+    const d = engineDebug.value;
+    if (!d) return '';
+    const parts: string[] = [];
+    if (d.rtf !== null) parts.push(`test ${d.rtf.toFixed(2)}`);
+    if (d.lastRtf) parts.push(`dernier ${d.lastRtf.kind === 'draft' ? 'brouillon' : 'final'} ${d.lastRtf.value.toFixed(2)}`);
+    return parts.length ? `RTF ${parts.join(' · ')}` : '—';
+});
 const WHERE = { device: 'Sur cet appareil', org: 'Serveur de l\'organisation', cloud: 'Dans le cloud' } as const;
 const { animationsEnabled } = useMotion();
 

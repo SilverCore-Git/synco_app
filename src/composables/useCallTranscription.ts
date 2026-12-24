@@ -67,6 +67,20 @@ const engineLocation = computed<EngineLocation | null>(() => engineTarget.value?
 /** Message lisible de la dernière erreur d'un moteur distant (quota, refus, serveur injoignable). */
 const engineError = ref<string | null>(null);
 const draftsOn = ref(true);
+/** Mode développeur : moteur réellement retenu (fournisseur, modèle chargé, appareil, vitesse mesurée). */
+export interface EngineDebug {
+    provider: string;
+    /** Modèle demandé (`auto` compris) et modèle effectivement chargé. */
+    requested: string;
+    model: string;
+    device?: string;
+    dtype?: string;
+    revision?: string;
+    /** Secondes de calcul par seconde d'audio : au test de capacité, puis au dernier calcul. */
+    rtf: number | null;
+    lastRtf: { value: number; kind: 'draft' | 'final' } | null;
+}
+const engineDebug = ref<EngineDebug | null>(null);
 const finalizeStatus = ref<FinalizeStatus>('idle');
 const finalizedFolderId = ref<string | null>(null);
 const previous = ref<TranscriptListItem[]>([]);
@@ -261,6 +275,17 @@ async function startEngine() {
         // (Une pause pendant le chargement ne l'interrompt pas : le micro ne sera branché qu'à la reprise.)
         if (run !== engineRun || !gate.isOpen()) { stopEngine(); return; }
         engineLabel.value = cap.label;
+        const plan = 'plan' in cap ? (cap as { plan?: { device: string; model: string; dtype: string | Record<string, string>; revision: string } }).plan : undefined;
+        engineDebug.value = {
+            provider: target.provider,
+            requested: target.model,
+            model: plan?.model ?? target.model,
+            device: plan?.device,
+            dtype: plan ? (typeof plan.dtype === 'string' ? plan.dtype : Object.entries(plan.dtype).map(([k, v]) => `${k}:${v}`).join(' ')) : undefined,
+            revision: plan?.revision.slice(0, 7),
+            rtf: target.location === 'device' ? cap.rtf : null,
+            lastRtf: null,
+        };
         if (cap.verdict === 'unable') {
             engineStatus.value = 'unable';
             setParticipant(me(), { deviceUnable: true });
@@ -293,6 +318,7 @@ async function startEngine() {
             transcribe,
             emit: (u) => { void onUtterance(u); },
             onDraftsDisabled: () => { draftsOn.value = false; },
+            onRealtimeFactor: (rtf, kind) => { if (engineDebug.value && run === engineRun) engineDebug.value.lastRtf = { value: rtf, kind }; },
             onTiming: (t) => console.debug(
                 `[Transcription] phrase : ${Math.round(t.endToTextMs)} ms après la fin de la parole (attente ${Math.round(t.waitMs)} ms, calcul ${Math.round(t.computeMs)} ms, ${(t.audioMs / 1000).toFixed(1)} s d'audio)`,
             ),
@@ -648,7 +674,7 @@ async function loadPrevious() {
 export function useCallTranscription() {
     return {
         transcript, myConsent, participants, lines, drafts, policyAllowed, panelOpen, busy, previous, previousLoading,
-        engineStatus, engineProgress, engineLabel, engineTarget, engineLocation, engineError, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
+        engineStatus, engineProgress, engineLabel, engineDebug, engineTarget, engineLocation, engineError, draftsOn, finalizeStatus, finalizedFolderId, callEncrypted,
         isActive, isPaused, canStart, canStop, panelAvailable, nameOf,
         orgId, threadId, spaceId,
         voiceLang, onRoomConnected, onRoomLeft, start, stop, pause, resume, answer, loadPrevious, setLanguage,
