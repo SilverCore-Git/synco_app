@@ -1986,3 +1986,20 @@ vue-tsc 0 erreur ; tests bun `services/dataViewer` 19/0 ; `vite build` OK (worke
 
 #### **Reste ouvert**
 Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQLite réelle, export MySQL, thème clair. Suites : édition en tableau avec collaboration Yjs, pagination côté worker pour les très gros fichiers.
+
+### Éditeur Office (Word, Excel, PowerPoint) — étude et spec, 2026-12-24
+
+**Objectif** : choisir une solution libre et gratuite pour ouvrir, modifier et co-éditer les documents Office, compatible avec le chiffrement de bout en bout et intégrable dans Synco, qui est propriétaire (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`).
+
+- Retenu : **ooxml** (ChristopherVR/ooxml, Apache-2.0), composant Vue `WordEditor`, collaboration Yjs sur un transport fourni par l'hôte (→ relais chiffré `board:<fileId>`).
+- Écartés : OnlyOffice, Euro-Office, CryptPad, SuperDoc (AGPL) ; Collabora, Document Server (côté serveur) ; eigenpal `@docx-editor.dev` (collaboration payante, licence Pro piégeuse).
+- Copie privée `SilverCore-Git/synco_ooxml` (GitHub refuse un fork privé d'un dépôt public) : branches `upstream` (miroir) et `synco`. Clone local : `synco_project/synco_ooxml`.
+- Règle de délai portée à **15 jours** pour les paquets ooxml ; exception pour les correctifs de sécurité.
+- Fonctionnalité en **bêta**, derrière un module d'organisation `office` désactivable (modèle : `whiteboard`).
+- Audit : pas d'audit externe publié pour ooxml, seulement leur outillage (CodeQL, corpus de 90 cas de sécurité, provenance npm).
+
+#### **Commit**
+`docs(vibe): spec de l'éditeur Office (Word, Excel, PowerPoint) en bêta`
+
+#### **Reste ouvert**
+Module `office` (API + app), composant `OfficeEditor` et session Yjs chiffrée, CI de la copie synco_ooxml (compilation des `.tgz`), prototype Word et sa recette. Choix : module allumé ou éteint par défaut pendant la bêta.
