@@ -10,8 +10,11 @@ import type { SealHash, SignatureRoutes } from './pdfSigning';
 const API_URL = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 export class SignatureApiError extends Error {
-    constructor(public readonly status: number, message: string) {
+    readonly status: number;
+
+    constructor(status: number, message: string) {
         super(message);
+        this.status = status;
         this.name = 'SignatureApiError';
     }
 }

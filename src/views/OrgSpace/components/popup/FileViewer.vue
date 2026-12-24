@@ -237,25 +237,40 @@
               </template>
 
               <template v-else-if="isPdf">
-                <PdfEditor
-                  v-if="pdfBytes && me"
-                  ref="pdfEditor"
-                  :key="pdfKey"
-                  :file-id="file.id"
-                  :bytes="pdfBytes"
-                  :file-name="file.originalName"
-                  :can-write="canEditPdf"
-                  :user-id="me"
-                  :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
-                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
-                  :key-version="() => loadedMeta!.keyVersion"
-                  :display-name="memberName"
-                  :save-pdf="savePdf"
-                  :on-peer-saved="onPdfPeerSaved"
-                  class="w-full h-full text-left"
-                  @status="pdfStatus = $event"
-                  @conflict="showBoardConflict = true"
-                />
+                <div v-if="pdfBytes && me" class="w-full h-full flex flex-col text-left">
+                  <SignatureRequestPanel
+                    v-if="signatureContext"
+                    ref="signaturePanel"
+                    :org-id="signatureContext.orgId"
+                    :file-id="file.id"
+                    :workspace-id="signatureContext.workspaceId"
+                    :file-name="file.originalName"
+                    :from-name="memberName(me)"
+                    :prepare="prepareSignaturePdf"
+                    @locked="onSignatureLock"
+                    @released="reloadPdf"
+                  />
+                  <PdfEditor
+                    ref="pdfEditor"
+                    :key="pdfKey"
+                    :file-id="file.id"
+                    :bytes="pdfBytes"
+                    :file-name="file.originalName"
+                    :can-write="canEditPdf && !pdfSignatureLocked"
+                    :user-id="me"
+                    :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
+                    :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                    :key-version="() => loadedMeta!.keyVersion"
+                    :display-name="memberName"
+                    :save-pdf="savePdf"
+                    :on-peer-saved="onPdfPeerSaved"
+                    :can-request-signature="!!signatureContext"
+                    class="flex-1 min-h-0"
+                    @status="pdfStatus = $event"
+                    @conflict="showBoardConflict = true"
+                    @request-signature="signaturePanel?.openRequest()"
+                  />
+                </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
                   <i class="bi bi-file-earmark-pdf text-6xl text-(--text2)" />
                   <p class="text-(--text2)">Le PDF n'a pas pu être ouvert.</p>
@@ -479,6 +494,8 @@ import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
+import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
+import type { PreparedPdf } from '@/services/pdfEditor/signatureRequests';
 import DropDown from '@/components/DropDown.vue';
 import DropDownSubmenu from '@/components/DropDownSubmenu.vue';
 import { openedOrg } from '@/assets/var';
@@ -994,6 +1011,7 @@ const pdfKey = ref(0); // change => éditeur remonté (rechargement après confl
 const pdfStatus = ref<PdfEditorStatus | null>(null);
 const canEditPdf = ref(false);
 const pdfEditor = ref<{
+  prepareSignatureBase: () => Promise<Uint8Array>;
   saveNow: () => Promise<void>;
   leave: () => Promise<boolean>;
   isDirty: () => boolean;
@@ -1040,6 +1058,33 @@ const savePdf = async (bytes: Uint8Array): Promise<string | null> => {
 const onPdfPeerSaved = (blobId: string) => {
   const meta = loadedMeta.value;
   if (meta && blobId) loadedMeta.value = { ...meta, blobId };
+};
+
+// ── Signature ───────────────────────────────────────────────────────────────
+// Demande par lien : fichiers d'espace seulement (le secret du lien est gardé sous la clé d'espace).
+const signaturePanel = ref<InstanceType<typeof SignatureRequestPanel> | null>(null);
+const pdfSignatureLocked = ref(false);
+const signatureContext = computed(() => {
+  const orgId = openedOrg.value?.id;
+  const workspaceId = loadedMeta.value?.workspaceId;
+  return orgId && workspaceId ? { orgId, workspaceId } : null;
+});
+
+/** Verrouillé par une demande en attente : l'éditeur rouvre en lecture seule (et inversement). */
+const onSignatureLock = (locked: boolean) => {
+  if (pdfSignatureLocked.value === locked) return;
+  pdfSignatureLocked.value = locked;
+  pdfKey.value++;
+};
+
+/** La version que le signataire prolongera : enregistrée, puis ses métadonnées exactes et sa clé. */
+const prepareSignaturePdf = async (): Promise<PreparedPdf> => {
+  const editor = pdfEditor.value;
+  if (!editor) throw new Error('PDF non chargé.');
+  const bytes = await editor.prepareSignatureBase();
+  const meta = await fetchFileMetadata(props.file.id);
+  if (!loadedMeta.value || meta.blobId !== loadedMeta.value.blobId) throw new Error('Le PDF a changé entre-temps : rechargez-le.');
+  return { bytes, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, keyVersion: meta.keyVersion, kek: await fileKekOf(meta) };
 };
 
 const reloadPdf = () => {

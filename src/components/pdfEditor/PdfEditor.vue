@@ -35,8 +35,14 @@
                 <PdfWorkspace
                     ref="workspace"
                     :can-write="writable"
+                    :file-id="fileId"
+                    :signer-name="displayName(userId)"
+                    :sign-blocked="signBlocked"
+                    :can-request-signature="canRequestSignature"
                     @change="onChange"
                     @ready="onWorkspaceReady"
+                    @signed="onSigned"
+                    @request-signature="emit('requestSignature')"
                 />
             </DocumentGate>
         </Viewer>
@@ -63,6 +69,9 @@ import { selectionPlugin } from '@embedpdf/vue/selection';
 import { searchPlugin } from '@embedpdf/vue/search';
 import { annotationPlugin } from '@embedpdf/vue/annotation';
 import { historyPlugin } from '@embedpdf/vue/history';
+import { formPlugin } from '@embedpdf/vue/form';
+import { appSignatureRoutes } from '@/services/pdfEditor/signatureApi';
+import { syncoSignaturePlugin } from '@/services/pdfEditor/pdfSigning';
 import { avatarColor } from '@/assets/utils/defaultAvatar';
 import { useToast } from '@/composables/useToast';
 import { usePdfSession } from '@/composables/usePdfSession';
@@ -105,11 +114,15 @@ const props = defineProps<{
     savePdf: (bytes: Uint8Array) => Promise<string | null>;
     /** Un autre participant a enregistré la version `blobId`. */
     onPeerSaved?: (blobId: string) => void;
+    /** Le fichier peut recevoir une demande de signature par lien (fichier d'espace). */
+    canRequestSignature: boolean;
 }>();
 
 const emit = defineEmits<{
     status: [status: PdfEditorStatus];
     conflict: [];
+    /** « Demander une signature » : le parent prépare la demande (prepareSignatureBase). */
+    requestSignature: [];
 }>();
 
 const toast = useToast();
@@ -139,6 +152,9 @@ const plugins = [
     searchPlugin(),
     annotationPlugin({ tools: PDF_TOOL_DEFAULTS }),
     historyPlugin(),
+    // Zones de signature (champs de formulaire) et signature PAdES par le cachet Synco.
+    formPlugin(),
+    syncoSignaturePlugin(appSignatureRoutes()),
     pdfSyncPlugin,
 ];
 
@@ -147,7 +163,8 @@ const plugins = [
 const baseBytes = shallowRef<Uint8Array | null>(null);
 const baseKey = ref(0);
 const sessionCanWrite = ref<boolean | null>(null);
-const writable = computed(() => sessionCanWrite.value ?? props.canWrite);
+// Le parent peut retirer l'écriture (PDF verrouillé par une demande de signature) même si la session la permet.
+const writable = computed(() => props.canWrite && (sessionCanWrite.value ?? true));
 
 // Copie : le moteur prend possession des octets qu'on lui donne. Synchronisation en mode client, noms
 // d'annotations préfixés par auteur (un pair ne peut créer que sous son propre préfixe).
@@ -171,6 +188,8 @@ const session = usePdfSession({
         // moteur rouvre ces octets-là, l'état des autres est appliqué par-dessus.
         baseBytes.value = bytes;
         baseKey.value++;
+        // Une autre base que le fichier lu : ses octets exacts tels qu'enregistrés ne sont plus connus ici.
+        knownBytes = bytes === props.bytes ? props.bytes : null;
         changeSeq.value = savedSeq.value = 0;
         report();
     },
@@ -187,6 +206,7 @@ const session = usePdfSession({
     onPeerSaved: (blobId) => {
         // Même état chez l'enregistreur (à ce qui est encore en route près) : plus rien à enregistrer ici.
         savedSeq.value = changeSeq.value;
+        knownBytes = null;
         report();
         props.onPeerSaved?.(blobId);
     },
@@ -218,6 +238,8 @@ const savedSeq = ref(0);
 const saving = ref(false);
 const blocked = ref(false);
 const dirty = computed(() => changeSeq.value !== savedSeq.value);
+// Les octets de la version enregistrée, s'ils sont connus ici (lus, ou enregistrés par ce poste).
+let knownBytes: Uint8Array | null = props.bytes;
 const canSave = computed(() => writable.value && session.isSaver.value && !blocked.value);
 
 const report = () => emit('status', {
@@ -251,10 +273,10 @@ watch([changeSeq, canSave], () => {
 });
 
 /** Enregistre le PDF avec toutes ses annotations (sauvegarde incrémentale : signatures existantes conservées). */
-async function save(): Promise<boolean> {
+async function save(force = false): Promise<boolean> {
     if (!canSave.value || saving.value || !workspace.value) return false;
     const pending = await workspace.value.flushPending();
-    if (!dirty.value && !pending) return true;
+    if (!dirty.value && !pending && !force) return true;
     saving.value = true;
     report();
     try {
@@ -262,6 +284,7 @@ async function save(): Promise<boolean> {
         const bytes = await workspace.value.download();
         const seq = changeSeq.value;
         const blobId = await props.savePdf(bytes);
+        knownBytes = bytes;
         savedSeq.value = seq;
         dirtySince = 0;
         if (blobId) void session.announceSaved(blobId);
@@ -304,7 +327,39 @@ async function leave(): Promise<boolean> {
     return save();
 }
 
+// ── Signature ────────────────────────────────────────────────────────────────
+
+// Une signature scelle une révision précise : personne d'autre ne doit écrire en même temps.
+const signBlocked = computed<string | null>(() => {
+    if (!writable.value) return "Vous n'avez pas le droit de modifier ce PDF.";
+    if (session.peers.value.size > 0) return "Pas de signature pendant une modification à plusieurs : attendez d'être seul sur ce PDF.";
+    if (blocked.value) return 'Le PDF a été modifié entre-temps : rechargez-le avant de signer.';
+    return null;
+});
+
+/** Après une signature : enregistrée tout de suite, la signature n'existe qu'une fois dans le fichier. */
+async function onSigned(): Promise<void> {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (await save(true)) toast.show('PDF signé et enregistré', 'success');
+    else toast.show("Le PDF signé n'a pas pu être enregistré : ne fermez pas la fenêtre et réessayez (Ctrl+S).", 'error');
+}
+
+/**
+ * Demande de signature : enregistre ce qui ne l'est pas encore et rend les octets exacts de la version
+ * enregistrée (le signataire doit les prolonger octet pour octet). Rejette avec un message lisible.
+ */
+async function prepareSignatureBase(): Promise<Uint8Array> {
+    if (signBlocked.value) throw new Error(signBlocked.value);
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    const pending = await workspace.value?.flushPending();
+    if (dirty.value || pending || !knownBytes) {
+        if (!(await save(true)) || !knownBytes) throw new Error("Le PDF n'a pas pu être enregistré avant la demande.");
+    }
+    return knownBytes;
+}
+
 defineExpose({
+    prepareSignatureBase,
     saveNow,
     leave,
     isDirty: () => dirty.value,

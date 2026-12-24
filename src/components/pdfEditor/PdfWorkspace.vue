@@ -14,7 +14,7 @@
                 <i class="bi bi-layout-sidebar" aria-hidden="true" />
             </button>
 
-            <template v-if="canWrite">
+            <template v-if="canAnnotate">
                 <div class="pdf-sep" />
                 <button
                     v-for="tool in PDF_TOOLS"
@@ -57,6 +57,42 @@
                 </button>
             </template>
 
+            <!-- Signature : zones (avant toute signature), signer soi-même, demander à quelqu'un. -->
+            <template v-if="canWrite">
+                <div class="pdf-sep" />
+                <button
+                    v-if="!isSigned"
+                    type="button"
+                    class="pdf-tool"
+                    :class="{ 'pdf-tool-on': activeToolId === SIGNATURE_ZONE_TOOL }"
+                    title="Placer une zone de signature"
+                    aria-label="Placer une zone de signature"
+                    :aria-pressed="activeToolId === SIGNATURE_ZONE_TOOL"
+                    @click="toggleZoneTool"
+                >
+                    <i class="bi bi-bounding-box-circles" aria-hidden="true" />
+                </button>
+                <button
+                    type="button"
+                    class="pdf-text-tool"
+                    :disabled="signBusy"
+                    :title="unsignedFields.length ? 'Signer les zones de signature' : 'Placez d’abord une zone de signature'"
+                    @click="openSelfSign"
+                >
+                    <i class="bi bi-pen" aria-hidden="true" />Signer
+                </button>
+                <button
+                    v-if="canRequestSignature"
+                    type="button"
+                    class="pdf-text-tool"
+                    :disabled="signBusy"
+                    title="Envoyer un lien de signature à quelqu’un"
+                    @click="requestSignature"
+                >
+                    <i class="bi bi-send" aria-hidden="true" /><span class="max-md:hidden">Demander une signature</span>
+                </button>
+            </template>
+
             <div class="flex-1 min-w-2" />
             <!-- Les autres personnes sur ce PDF : un clic emmène à leur page. -->
             <PdfPeerAvatars class="mr-2" @go="(i) => stage.goToPage(i)" />
@@ -95,6 +131,8 @@
                 <span class="whitespace-nowrap pr-1">/ {{ pageCount }}</span>
             </form>
         </div>
+
+        <SignatureBanner />
 
         <div class="flex-1 min-h-0 flex">
             <!-- Miniatures : une seconde vue du document, qui ne monte que les pages visibles. -->
@@ -154,6 +192,7 @@
                         <SearchLayer />
                         <SelectionLayer />
                         <AnnotationLayer />
+                        <FormLayer />
                         <PdfCursors :page-index="page.pageIndex" />
                     </template>
                     <template #overlay>
@@ -162,7 +201,7 @@
                                 <button type="button" class="pdf-menu-item" @click="copyText">
                                     <i class="bi bi-clipboard" aria-hidden="true" />Copier
                                 </button>
-                                <template v-if="canWrite">
+                                <template v-if="canAnnotate">
                                     <button type="button" class="pdf-menu-item" @click="markSelection('highlight')">
                                         <i class="bi bi-highlighter" aria-hidden="true" />Surligner
                                     </button>
@@ -176,8 +215,8 @@
                             </div>
                         </SelectionMenu>
                         <AnnotationMenu placement="bottom">
-                            <div v-if="canWrite || threadTarget" class="pdf-floating flex flex-col">
-                                <div v-if="canWrite" class="flex items-center gap-1 p-1">
+                            <div v-if="canAnnotate || threadTarget" class="pdf-floating flex flex-col">
+                                <div v-if="canAnnotate" class="flex items-center gap-1 p-1">
                                     <template v-if="selectionColorField">
                                         <button
                                             v-for="c in PDF_COLORS"
@@ -211,9 +250,9 @@
                                     v-if="threadTarget"
                                     ref="threadPanel"
                                     :key="threadKey"
-                                    :class="{ 'pdf-thread-split': canWrite }"
+                                    :class="{ 'pdf-thread-split': canAnnotate }"
                                     :target="threadTarget"
-                                    :can-write="canWrite"
+                                    :can-write="canAnnotate"
                                     :autofocus="isNoteSelected && !threadTarget.contents"
                                 />
                             </div>
@@ -223,6 +262,18 @@
                 <SelectionClipboard />
             </div>
         </div>
+
+        <SignDialog
+            v-if="signOpen"
+            title="Signer ce PDF"
+            :zone-count="unsignedFields.length"
+            :default-name="signerName"
+            name-locked
+            :busy="signBusy"
+            :error="signError"
+            @submit="selfSign"
+            @cancel="signOpen = false"
+        />
     </div>
 </template>
 
@@ -238,6 +289,12 @@ import { useInteraction, useInteractionState } from '@embedpdf/vue/interaction';
 import { useHistory, useHistoryEvent, useHistoryState } from '@embedpdf/vue/history';
 import { useCapability } from '@embedpdf/vue/runtime';
 import type { ClientDocumentSync } from '@embedpdf/engine';
+import { FormLayer, useFormEvent, useFormState } from '@embedpdf/vue/form';
+import { useSignature, useSignatureState } from '@embedpdf/vue/signature';
+import { signatureApi } from '@/services/pdfEditor/signatureApi';
+import { sealSigner, signFields, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
+import SignatureBanner from './signature/SignatureBanner.vue';
+import SignDialog from './signature/SignDialog.vue';
 import { useToast } from '@/composables/useToast';
 import PdfCommentThread from './PdfCommentThread.vue';
 import PdfCursors from './PdfCursors.vue';
@@ -247,9 +304,20 @@ import PdfThumbLabel from './PdfThumbLabel.vue';
 import { ThumbsToken } from './pdfThumbsToken';
 import { PDF_COLORS, PDF_TOOLS, formatZoom, parsePageInput, toolById, type PdfToolId } from './pdfTools';
 
-const props = defineProps<{ canWrite: boolean }>();
+const props = defineProps<{
+    canWrite: boolean;
+    fileId: string;
+    /** Nom du compte : celui que porte une signature faite ici. */
+    signerName: string;
+    /** Pourquoi signer est impossible maintenant (session à plusieurs…), ou null. */
+    signBlocked: string | null;
+    canRequestSignature: boolean;
+}>();
 const emit = defineEmits<{
     change: [];
+    /** Une signature vient d'entrer dans le document : à enregistrer tout de suite. */
+    signed: [];
+    requestSignature: [];
     /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
     ready: [sync: ClientDocumentSync | null];
 }>();
@@ -406,6 +474,80 @@ const closeSearch = () => {
     search.clear();
 };
 
+// ── Signature ───────────────────────────────────────────────────────────────
+const SIGNATURE_ZONE_TOOL = 'form-signature';
+const signature = useSignature();
+const { signatures, busy: engineBusy } = useSignatureState();
+const { fields } = useFormState();
+
+// Signé : plus aucune annotation (elle invaliderait la signature) ; signer les zones restantes reste permis.
+const isSigned = computed(() => signatures.value.some((s) => s.signed && s.kind === 'signature'));
+const canAnnotate = computed(() => props.canWrite && !isSigned.value);
+const unsignedFields = computed(() => {
+    void fields.value;
+    void signatures.value;
+    return signature.listUnsignedFields();
+});
+
+const toggleZoneTool = () => {
+    if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
+    else interaction.activateTool(SIGNATURE_ZONE_TOOL);
+};
+// Une zone se pose une fois, puis l'outil revient à la sélection (on la déplace, on la redimensionne).
+useFormEvent((f) => f.onFieldCreated, () => {
+    if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
+    emit('change');
+});
+useFormEvent((f) => f.onFieldDeleted, () => emit('change'));
+useFormEvent((f) => f.onFieldUpdated, () => emit('change'));
+
+const signOpen = ref(false);
+const signing = ref(false);
+const signError = ref<string | null>(null);
+const signBusy = computed(() => signing.value || engineBusy.value);
+
+const openSelfSign = () => {
+    if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
+    if (!unsignedFields.value.length) return void toast.show('Placez d’abord une zone de signature sur la page.', 'info');
+    signError.value = null;
+    signOpen.value = true;
+};
+
+let sealInfo: Promise<{ maxCmsBytes: number }> | null = null;
+
+async function selfSign({ name, png }: { name: string; png: Uint8Array }): Promise<void> {
+    if (props.signBlocked) { signError.value = props.signBlocked; return; }
+    signing.value = true;
+    signError.value = null;
+    try {
+        await flushPending();
+        sealInfo ??= signatureApi.seal();
+        const { maxCmsBytes } = await sealInfo.catch((err: unknown) => { sealInfo = null; throw err; });
+        const result = await signFields(signature, {
+            fields: unsignedFields.value,
+            mark: png,
+            signerName: name,
+            reason: 'Signé dans Synco',
+            signingKey: sealSigner((digest, algorithm) => signatureApi.selfSign(props.fileId, digest, algorithm), maxCmsBytes),
+            certify: !isSigned.value,
+        });
+        signOpen.value = false;
+        if (result.validationInfoError) toast.show('Signature faite ; les données de validation à long terme n’ont pas pu être ajoutées.', 'warning');
+        emit('signed');
+    } catch (err) {
+        console.error('[PdfWorkspace] signature', err instanceof Error ? err.message : 'erreur');
+        signError.value = signingErrorMessage(err);
+    } finally {
+        signing.value = false;
+    }
+}
+
+const requestSignature = () => {
+    if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
+    if (!unsignedFields.value.length) return void toast.show('Placez d’abord la zone où la personne signera.', 'info');
+    emit('requestSignature');
+};
+
 // ── Clavier ─────────────────────────────────────────────────────────────────
 const typing = (target: EventTarget | null) => {
     const el = target as HTMLElement | null;
@@ -419,7 +561,7 @@ const onKeydown = (e: KeyboardEvent) => {
     if (mod && key === '-') { e.preventDefault(); stage.zoomOut(); return; }
     if (mod && key === '0') { e.preventDefault(); stage.fitWidth(); return; }
     if (typing(e.target) || editing.value) return;
-    if (!props.canWrite) return;
+    if (!canAnnotate.value) return;
     if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); return; }
     if (mod && key === 'y') { e.preventDefault(); history.redo(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && selected.value.length) { e.preventDefault(); void annotation.selection.delete(); }
@@ -530,6 +672,23 @@ defineExpose({ download, flushPending, openSearch, consumeEscape });
 }
 .pdf-menu-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .pdf-menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.pdf-text-tool {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2rem;
+    padding: 0 0.6rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--text2);
+    white-space: nowrap;
+    transition: background-color 0.15s, color 0.15s;
+}
+.pdf-text-tool:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.pdf-text-tool:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.pdf-text-tool:disabled { opacity: 0.4; pointer-events: none; }
 
 .pdf-thread-split { border-top: 1px solid var(--border-color); }
 
