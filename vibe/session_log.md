@@ -1898,3 +1898,9 @@ Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se 
 
 - `FileViewer.vue` : enregistrement 2 s après la dernière modification (10 s au plus en continu), seul ou par l'élu de la session ; bouton « Enregistrer » retiré au profit de l'état Modifié / Enregistrement… / Enregistré / Non enregistré ; nouvel essai après échec ; enregistrement immédiat à la fermeture ; Ctrl+S conservé.
 - Commit : `c47001af`. Vérifié : vue-tsc 0 erreur, rechargement à chaud sans erreur.
+
+### Barre « Présents » pour le tableau blanc et le PDF, 2026-12-24
+
+- Partie « Présents » du panneau des documents rendue commune : `components/collab/PresenceList.vue`, `composables/usePresencePeople.ts` (personnes, droits, réglage par le propriétaire, profil) ; `DocInfoPanel` / `DocEditor` s'en servent.
+- `PresencePanel.vue` (barre latérale) pour le tableau blanc (FileViewer) et le PDF (PdfWorkspace), ouverte par « En direct · N » ou un bouton de barre latérale ; « aller au curseur » : pointeur centré (tableau, `useBoardSession.locate`), page du curseur (PDF).
+- Commit : `c5105537`. Vérifié : vue-tsc 0 erreur, tests docEditor/whiteboard/pdfEditor/composables 144/0.
