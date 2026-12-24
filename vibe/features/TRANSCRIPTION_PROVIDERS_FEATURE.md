@@ -313,3 +313,28 @@ L1 apporte déjà le « choix du modèle » sans toucher au modèle de confiance
 
 À vérifier avant L4 : identifiants exacts des modèles Voxtral en vigueur, jetons éphémères chez chaque
 fournisseur (option B), limites de taille et de durée par requête, prix.
+
+## 13. État de réalisation (2026-12-24)
+
+Branche `feat/transcription-providers` dans `synco_app-transcription` et `synco_api-transcription`.
+Choix retenus pour les questions ouvertes : cloud relayé par l'API Synco (option A), cloud coupé par
+défaut pour les notes vocales, brouillons coupés pour les moteurs distants.
+
+Fait :
+- L1 moteur local choisi par modèle (tiny, base, small, large-v3-turbo en WebGPU seul), « auto » qui
+  descend au modèle que l'appareil tient en temps réel ;
+- L2 configuration d'org (`aiConfig.transcription`, clés dans `Organization.transcriptionKeys`
+  chiffré), page d'admin Réglages › IA › Transcription, politique `cloud_transcription` ;
+- L3 serveur de l'org (navigateur → URL OpenAI-compatible) et passerelle Synco (ticket sgt1
+  `purpose: transcription`) côté app et API ;
+- L4 relais cloud `POST /ai/transcription/transcribe` (Mistral, Scaleway, OVHcloud), contrôle WAV,
+  quota en secondes par personne et par org, test de clé, usage ;
+- L5 choix de la personne dans la carte d'accord et « Ma voix », moteur annoncé avant l'accord.
+
+Reste :
+- passerelle Rust : route `/v1/audio/transcriptions` et vérification des tickets sgt1 (absentes de
+  `Synco_AI_Gateway` main, y compris pour le chat) ;
+- `prisma db push` pour la colonne `transcriptionKeys` ;
+- L6 temps réel Mistral (WebSocket) avec brouillons distants ;
+- L7 fournisseurs personnels ;
+- build Vite complet et essai manuel sur recipe.
