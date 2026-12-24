@@ -12,7 +12,7 @@ if (typeof (Promise as any).withResolvers !== 'function') {
 
 import { createApp } from 'vue'
 import './style.css'
-import { followStoredPalettes } from './assets/themePalettes';
+import { followStoredPalette } from './assets/themePalettes';
 import 'drag-drop-touch';
 import App from './App.vue'
 import router from './router';
@@ -51,8 +51,8 @@ if ('serviceWorker' in navigator && isFirebaseConfigured()) {
   navigator.serviceWorker.register(`/firebase-messaging-sw.js?${swConfig.toString()}`);
 }
 
-// Dernières palettes connues, avant la lecture des réglages du compte (themePalettes.ts).
-followStoredPalettes();
+// Dernier thème de couleur connu, avant la lecture des réglages du compte (themePalettes.ts).
+followStoredPalette();
 
 const app = createApp(App);
 

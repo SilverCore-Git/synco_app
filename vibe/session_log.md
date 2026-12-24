@@ -1945,3 +1945,11 @@ vue-tsc 0 erreur (lancé avec le Node de l'hôte : `flatpak-spawn --host node no
 
 #### **Reste ouvert**
 Essai manuel dans le navigateur (API non lancée pendant la session) : signets d'un PDF réel, résolution d'un fil à plusieurs, cadres d'un tableau, symboles d'un gros fichier.
+
+### Thème — thèmes de couleur combinés sombre + clair, 2026-12-24
+
+- Un seul choix au lieu de deux : chaque thème a une version sombre et une version claire. Pierre (Graphite + Pierre, défaut), Sauge (Sapin + Sauge), Ardoise (Ardoise + Nuage), Brume (Brume + Lichen), Classique (Noir + Blanc, palettes d'origine).
+- `style.css` : sélecteurs `html[data-palette="…"] body.dark|light` et `[data-palette-preview="<mode>-<id>"]`.
+- `themePalettes.ts` : `Palette`, `PALETTES`, `applyPalette`, `followStoredPalette` (localStorage `synco.palette`). `useTheme` : `palette` (réglage compte `palette`, défaut non persisté). Les réglages `darkPalette` / `lightPalette` de la version précédente ne sont plus lus.
+- `AppearanceSettings.vue` : section « Thème » (5 cartes, vignette coupée sombre/clair) puis « Mode » (Auto / Sombre / Clair, aperçu dans le thème choisi).
+- vue-tsc 0 erreur. Pas de vérification visuelle dans l'app.

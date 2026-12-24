@@ -2,9 +2,9 @@
 // routeur ni session. Mêmes styles que l'app pour reprendre ses jetons de thème et ses boutons.
 import { createApp } from 'vue';
 import '../style.css';
-import { followStoredPalettes } from '../assets/themePalettes';
+import { followStoredPalette } from '../assets/themePalettes';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import IncomingCallPopup from './IncomingCallPopup.vue';
 
-followStoredPalettes();
+followStoredPalette();
 createApp(IncomingCallPopup).mount('#app');

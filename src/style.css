@@ -25,12 +25,12 @@
 }
 
 /* ===== Thèmes et palettes =====
-   Le thème (body.dark / body.light, posé par App.vue) porte ce qui ne dépend pas de la
-   palette : halos, noir/blanc absolus. Les couleurs de surface et de texte viennent de la
-   palette choisie dans Réglages > Apparence, posée sur <html> par assets/themePalettes.ts :
-     html[data-dark-palette="…"]  pour le thème sombre (défaut : graphite)
-     html[data-light-palette="…"] pour le thème clair (défaut : pierre)
-   Chaque palette sert aussi aux vignettes des réglages via [data-palette-preview="<thème>-<id>"].
+   Le mode (body.dark / body.light, posé par App.vue) porte ce qui ne dépend pas de la
+   palette : halos, noir/blanc absolus. Les couleurs de surface et de texte viennent du
+   thème choisi dans Réglages > Apparence, posé sur <html> par assets/themePalettes.ts
+   (html[data-palette="…"]). Chaque thème a une version sombre et une version claire ;
+   sans attribut (ou « pierre »), ce sont les blocs body.dark / body.light par défaut.
+   Les vignettes des réglages lisent les mêmes blocs via [data-palette-preview="<mode>-<id>"].
 
    Hiérarchie des surfaces, identique dans toutes les palettes :
    - Sombre : cadre --bg (le plus clair) > cartes --bg2 > zone de travail --bg3 (la plus sombre).
@@ -62,11 +62,11 @@ body.light {
   --glow-danger-strong: rgba(239, 68, 68, 0.35);
 }
 
-/* --- Palettes sombres --- */
+/* --- Thèmes, version sombre --- */
 
-/* Graphite (défaut) : gris neutres, on quitte le noir pur. */
+/* Pierre, sombre (défaut) : gris neutres, on quitte le noir pur. */
 body.dark,
-[data-palette-preview="dark-graphite"] {
+[data-palette-preview="dark-pierre"] {
   --primary: #16ac77;
   --primary-hover: #128a60;
   --primary-dark: #0b3626;
@@ -81,9 +81,9 @@ body.dark,
   --shadow-elevated: rgba(0, 0, 0, 0.45);
 }
 
-/* Sapin : gris teintés du vert Synco, un cran plus clairs. */
-html[data-dark-palette="sapin"] body.dark,
-[data-palette-preview="dark-sapin"] {
+/* Sauge, sombre : gris teintés du vert Synco, un cran plus clairs. */
+html[data-palette="sauge"] body.dark,
+[data-palette-preview="dark-sauge"] {
   --primary: #16ac77;
   --primary-hover: #128a60;
   --primary-dark: #0f3a2a;
@@ -98,8 +98,8 @@ html[data-dark-palette="sapin"] body.dark,
   --shadow-elevated: rgba(0, 0, 0, 0.4);
 }
 
-/* Ardoise : bleu-gris plus lumineux. */
-html[data-dark-palette="ardoise"] body.dark,
+/* Ardoise, sombre : bleu-gris plus lumineux. */
+html[data-palette="ardoise"] body.dark,
 [data-palette-preview="dark-ardoise"] {
   --primary: #16ac77;
   --primary-hover: #128a60;
@@ -115,8 +115,8 @@ html[data-dark-palette="ardoise"] body.dark,
   --shadow-elevated: rgba(0, 0, 0, 0.38);
 }
 
-/* Brume : le plus clair des sombres, gris moyen doux. */
-html[data-dark-palette="brume"] body.dark,
+/* Brume, sombre : le plus clair des sombres, gris moyen doux. */
+html[data-palette="brume"] body.dark,
 [data-palette-preview="dark-brume"] {
   --primary: #16ac77;
   --primary-hover: #128a60;
@@ -132,9 +132,9 @@ html[data-dark-palette="brume"] body.dark,
   --shadow-elevated: rgba(0, 0, 0, 0.35);
 }
 
-/* Noir : la palette d'origine, zone de travail en noir pur (écrans OLED). */
-html[data-dark-palette="noir"] body.dark,
-[data-palette-preview="dark-noir"] {
+/* Classique, sombre : la palette d'origine, zone de travail en noir pur (écrans OLED). */
+html[data-palette="classique"] body.dark,
+[data-palette-preview="dark-classique"] {
   --primary: #16ac77;
   --primary-hover: #128a60;
   --primary-dark: #062d1f;
@@ -149,9 +149,9 @@ html[data-dark-palette="noir"] body.dark,
   --shadow-elevated: rgba(0, 0, 0, 0.5);
 }
 
-/* --- Palettes claires --- */
+/* --- Thèmes, version claire --- */
 
-/* Pierre (défaut) : gris neutres, sans blanc pur ; le vert est la seule couleur.
+/* Pierre, clair (défaut) : gris neutres, sans blanc pur ; le vert est la seule couleur.
    Zone de travail (fils, barre des membres) volontairement peu foncée. */
 body.light,
 [data-palette-preview="light-pierre"] {
@@ -170,8 +170,8 @@ body.light,
   --shadow-elevated: rgba(20, 25, 25, 0.14);
 }
 
-/* Sauge : teinte sauge, cartes presque blanches. */
-html[data-light-palette="sauge"] body.light,
+/* Sauge, clair : teinte sauge, cartes presque blanches. */
+html[data-palette="sauge"] body.light,
 [data-palette-preview="light-sauge"] {
   --primary: #0b7a53;
   --primary-hover: #08603f;
@@ -188,9 +188,9 @@ html[data-light-palette="sauge"] body.light,
   --shadow-elevated: rgba(15, 40, 28, 0.14);
 }
 
-/* Nuage : gris-bleu froid. */
-html[data-light-palette="nuage"] body.light,
-[data-palette-preview="light-nuage"] {
+/* Ardoise, clair : gris-bleu froid. */
+html[data-palette="ardoise"] body.light,
+[data-palette-preview="light-ardoise"] {
   --primary: #0b7a53;
   --primary-hover: #08603f;
   --primary-dark: #bde3d3;
@@ -206,9 +206,9 @@ html[data-light-palette="nuage"] body.light,
   --shadow-elevated: rgba(18, 30, 45, 0.14);
 }
 
-/* Lichen : le plus soutenu, cartes nettement grises. */
-html[data-light-palette="lichen"] body.light,
-[data-palette-preview="light-lichen"] {
+/* Brume, clair : le plus soutenu, cartes nettement grises (thème le plus doux des deux côtés). */
+html[data-palette="brume"] body.light,
+[data-palette-preview="light-brume"] {
   --primary: #0a7350;
   --primary-hover: #075c40;
   --primary-dark: #a9d6bf;
@@ -224,9 +224,9 @@ html[data-light-palette="lichen"] body.light,
   --shadow-elevated: rgba(12, 35, 24, 0.15);
 }
 
-/* Blanc : la palette d'origine, cartes blanc pur. */
-html[data-light-palette="blanc"] body.light,
-[data-palette-preview="light-blanc"] {
+/* Classique, clair : la palette d'origine, cartes blanc pur. */
+html[data-palette="classique"] body.light,
+[data-palette-preview="light-classique"] {
   --primary: #0b7a53;
   --primary-hover: #08603f;
   --primary-dark: #b9e5cf;

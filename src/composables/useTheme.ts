@@ -1,9 +1,6 @@
 import { computed, ref } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
-import {
-    DEFAULT_DARK_PALETTE, DEFAULT_LIGHT_PALETTE, isDarkPalette, isLightPalette,
-    type DarkPalette, type LightPalette,
-} from '@/assets/themePalettes';
+import { DEFAULT_PALETTE, isPalette, type Palette } from '@/assets/themePalettes';
 
 export type ThemeSetting = 'auto' | 'light' | 'dark';
 
@@ -18,9 +15,9 @@ mql?.addEventListener('change', (e) => { systemDark.value = e.matches; });
 /**
  * `theme`         : réglage choisi par l'utilisateur ('auto' | 'light' | 'dark'), persisté.
  * `resolvedTheme` : thème réellement appliqué ('light' | 'dark'), 'auto' suivant l'OS.
- * `darkPalette` / `lightPalette` : palette de chaque thème (Graphite / Pierre par défaut).
+ * `palette`       : thème de couleur (Pierre par défaut), décliné en sombre et en clair.
  *   Sans défaut persisté : tant que l'utilisateur n'a rien choisi, il suit le défaut du moment.
- * `palettesLoaded` : vrai une fois les deux réglages lus sur le compte.
+ * `paletteLoaded` : vrai une fois le réglage lu sur le compte.
  */
 export default function useTheme() {
     const { Item: theme } = useSettingsItem('theme', 'dark');
@@ -30,16 +27,10 @@ export default function useTheme() {
         // Sombre par défaut, y compris tant que le réglage n'est pas encore chargé (avant connexion).
         return t === 'light' ? 'light' : 'dark';
     });
-    const { Item: darkRaw, isLoaded: darkLoaded } = useSettingsItem('darkPalette', undefined);
-    const { Item: lightRaw, isLoaded: lightLoaded } = useSettingsItem('lightPalette', undefined);
-    const darkPalette = computed<DarkPalette>({
-        get: () => isDarkPalette(darkRaw.value) ? darkRaw.value : DEFAULT_DARK_PALETTE,
-        set: (v) => { darkRaw.value = v; },
+    const { Item: paletteRaw, isLoaded: paletteLoaded } = useSettingsItem('palette', undefined);
+    const palette = computed<Palette>({
+        get: () => isPalette(paletteRaw.value) ? paletteRaw.value : DEFAULT_PALETTE,
+        set: (v) => { paletteRaw.value = v; },
     });
-    const lightPalette = computed<LightPalette>({
-        get: () => isLightPalette(lightRaw.value) ? lightRaw.value : DEFAULT_LIGHT_PALETTE,
-        set: (v) => { lightRaw.value = v; },
-    });
-    const palettesLoaded = computed(() => darkLoaded.value && lightLoaded.value);
-    return { theme, resolvedTheme, darkPalette, lightPalette, palettesLoaded };
+    return { theme, resolvedTheme, palette, paletteLoaded };
 }
