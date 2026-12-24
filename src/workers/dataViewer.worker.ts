@@ -2,7 +2,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import sqlWasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
 import {
     DataViewerError, messageOf, openDatabase, readTable, runQuery,
-    type DataResult, type DataSource, type OpenReport, type QueryResult,
+    type DataResult, type DataSource, type OpenProgress, type OpenReport, type QueryResult,
 } from '@/services/dataViewer/dataEngine';
 
 /**
@@ -20,13 +20,15 @@ export type DataWorkerResponse =
     | { id: number; ok: true; op: 'open'; value: OpenReport }
     | { id: number; ok: true; op: 'table'; value: DataResult }
     | { id: number; ok: true; op: 'query'; value: QueryResult }
-    /** expected : message destiné à l'utilisateur ; sinon erreur interne, à journaliser sans contenu. */
-    | { id: number; ok: false; error: string; expected: boolean };
+    | { id: number; ok: false; error: string };
+
+/** Avancement d'une ouverture en cours (la réponse finale suit). */
+export type DataWorkerProgress = { id: number; progress: OpenProgress };
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 let db: Database | null = null;
 
-const post = (res: DataWorkerResponse) => (self as unknown as Worker).postMessage(res);
+const post = (res: DataWorkerResponse | DataWorkerProgress) => (self as unknown as Worker).postMessage(res);
 
 const requireDb = (): Database => {
     if (!db) throw new DataViewerError('Aucune base ouverte.');
@@ -40,7 +42,7 @@ self.onmessage = async (event: MessageEvent<DataWorkerRequest>) => {
             case 'open': {
                 sqlPromise ??= initSqlJs({ locateFile: () => sqlWasmUrl });
                 const SQL = await sqlPromise;
-                const opened = openDatabase(SQL, req.source, req.filename);
+                const opened = openDatabase(SQL, req.source, req.filename, (progress) => post({ id: req.id, progress }));
                 db?.close();
                 db = opened.db;
                 post({ id: req.id, ok: true, op: 'open', value: opened.report });
@@ -54,6 +56,6 @@ self.onmessage = async (event: MessageEvent<DataWorkerRequest>) => {
                 break;
         }
     } catch (err) {
-        post({ id: req.id, ok: false, error: messageOf(err), expected: err instanceof DataViewerError });
+        post({ id: req.id, ok: false, error: err instanceof DataViewerError ? err.message : `Erreur SQLite : ${messageOf(err)}` });
     }
 };

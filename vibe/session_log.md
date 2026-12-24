@@ -1986,3 +1986,10 @@ vue-tsc 0 erreur ; tests bun `services/dataViewer` 19/0 ; `vite build` OK (worke
 
 #### **Reste ouvert**
 Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQLite réelle, export MySQL, thème clair. Suites : édition en tableau avec collaboration Yjs, pagination côté worker pour les très gros fichiers.
+
+### Visionneuse de données — correctif grille vide et chargement, 2026-12-24
+
+- Grille vide (« self.table.modules.edit is undefined ») : les filtres d'en-tête de Tabulator passent par EditModule, non enregistré. Ajouté (cellules toujours en lecture). Reproduit puis vérifié sous happy-dom.
+- Chargement : la fenêtre affiche « Chargement du fichier… » pendant le déchiffrement ; DataViewer couvre la grille d'un indicateur par étape (démarrage du moteur, lecture, import des lignes x/y, exécution du script SQL x instructions sur ~y, recensement des tables, affichage de la table), avec barre de progression.
+- Worker → client : messages `{ id, progress }` ; le délai d'ouverture devient un délai d'inactivité (60 s, relancé à chaque signal).
+- vue-tsc 0 erreur ; tests `services/dataViewer` 19/0.

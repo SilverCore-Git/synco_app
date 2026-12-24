@@ -258,8 +258,9 @@
                 </div>
               </Transition>
               
-              <div v-if="isLoading" class="absolute inset-0 flex items-center justify-center bg-(--bg)/50 z-10">
+              <div v-if="isLoading" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-(--bg)/50 z-10" role="status">
                 <div class="w-8 h-8 rounded-full border-2 border-(--primary) border-t-transparent animate-spin"></div>
+                <p v-if="dataFormat" class="text-sm text-(--text)">Chargement du fichier…</p>
               </div>
 
               <template v-if="isImage">
