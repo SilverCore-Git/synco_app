@@ -95,6 +95,16 @@ export const READ_ONLY_SYNC_SCOPE: readonly string[] = [
   'annotations:*:group=synco-none',
 ];
 
+/**
+ * Lecture seule, sauf signer une zone : PDF verrouillé par une demande de signature (on ne
+ * l'annote plus, mais un membre peut encore signer sa propre zone).
+ */
+export const SIGN_ONLY_SYNC_SCOPE: readonly string[] = [
+  ...READ_ONLY_SYNC_SCOPE,
+  'doc.sign',
+  'doc.sign.certify',
+];
+
 /** Paliers du zoom affiché : « 125 % ». */
 export const formatZoom = (level: number): string => `${Math.round(level * 100)} %`;
 
