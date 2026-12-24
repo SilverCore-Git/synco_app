@@ -327,6 +327,12 @@ export default defineConfig({
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';
             if (id.includes('peerjs')) return 'vendor-rtc';
+            // Éditeur de code (CodeMirror), chargé à l'ouverture d'un fichier texte seulement : le cœur dans
+            // `vendor-code`, chaque grammaire laissée à Rollup derrière son import paresseux (codeLanguages.ts).
+            // Avant la règle « vue », que @codemirror/lang-vue remplirait sinon. w3c-keyname reste dans `vendor` :
+            // ProseMirror le partage.
+            if (/\/node_modules\/(@codemirror\/(lang-|legacy-modes)|@lezer\/(?!(common|highlight|lr)\/))/.test(id)) return undefined;
+            if (/\/node_modules\/(@codemirror|@lezer|@marijn\/find-cluster-break|crelt|style-mod)\//.test(id)) return 'vendor-code';
             if (id.includes('vue') || id.includes('@vue')) return 'vendor-vue';
             
             // Tout le reste des bibliothèques externes dans un gros chunk "vendor"

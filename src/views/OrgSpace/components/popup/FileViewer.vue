@@ -331,18 +331,11 @@
               </template>
 
               <template v-else-if="isTextFile">
-                <VueMonacoEditor
-                  v-model:value="fileContent"
-                  :language="getMonacoLanguage(file.mimeType, file.originalName)"
-                  theme="vs-dark"
-                  :options="{
-                    automaticLayout: true,
-                    readOnly: isSaving,
-                    minimap: { enabled: false },
-                    wordWrap: 'on',
-                    fontSize: 14,
-                    padding: { top: 16, bottom: 16 }
-                  }"
+                <CodeEditor
+                  v-model="fileContent"
+                  :filename="file.originalName"
+                  :mime-type="file.mimeType"
+                  :read-only="isSaving"
                   class="w-full h-full text-left"
                 />
               </template>
@@ -467,7 +460,6 @@ import sfetch from '@/assets/utils/sfetch';
 import Window from '@/components/windows/Window.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import Popup from '@/components/Popup.vue';
-import { VueMonacoEditor, loader } from '@guolao/vue-monaco-editor';
 import { keycloak } from '@/assets/keycloak';
 import { usePermissions } from '@/composables/usePermissions';
 import { loadExcalidraw, type ExcalidrawRuntime } from '@/components/whiteboard/excalidrawLoader';
@@ -489,8 +481,9 @@ const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboar
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 // PDFium (WebAssembly) et EmbedPDF, à l'ouverture d'un PDF seulement.
 const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
+// CodeMirror et la grammaire du langage, à l'ouverture d'un fichier texte ou de code seulement.
+const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
 
-import * as monaco from 'monaco-editor';
 import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
 import useMotion from '@/composables/useMotion';
@@ -499,56 +492,6 @@ import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
 import { shareReference } from '@/composables/useShareReference';
 import { useShareLinkAction } from '@/composables/useShareLinkAction';
-import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
-import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
-import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
-import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
-import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
-
-(self as any).MonacoEnvironment = {
-  getWorker(_: any, label: string) {
-    if (label === 'json') {
-      return new jsonWorker();
-    }
-    if (label === 'css' || label === 'scss' || label === 'less') {
-      return new cssWorker();
-    }
-    if (label === 'html' || label === 'handlebars' || label === 'razor') {
-      return new htmlWorker();
-    }
-    if (label === 'typescript' || label === 'javascript') {
-      return new tsWorker();
-    }
-    return new editorWorker();
-  }
-};
-
-loader.config({ monaco });
-
-const getMonacoLanguage = (mimeType: string, filename: string) => {
-  const ext = filename.split('.').pop()?.toLowerCase();
-  
-  if (mimeType === 'application/json' || ext === 'json') return 'json';
-  if (mimeType === 'application/xml' || ext === 'xml') return 'xml';
-  if (mimeType === 'application/javascript' || ext === 'js') return 'javascript';
-  if (ext === 'ts') return 'typescript';
-  if (ext === 'vue' || ext === 'html') return 'html';
-  if (ext === 'css') return 'css';
-  if (ext === 'scss') return 'scss';
-  if (ext === 'py') return 'python';
-  if (ext === 'java') return 'java';
-  if (ext === 'c' || ext === 'cpp' || ext === 'h') return 'cpp';
-  if (ext === 'cs') return 'csharp';
-  if (ext === 'php') return 'php';
-  if (ext === 'go') return 'go';
-  if (ext === 'rs') return 'rust';
-  if (ext === 'rb') return 'ruby';
-  if (ext === 'sh' || mimeType === 'application/x-sh') return 'shell';
-  if (ext === 'sql' || mimeType.includes('sql')) return 'sql';
-  if (ext === 'md' || ext === 'markdown') return 'markdown';
-  
-  return 'plaintext';
-};
 
 const props = defineProps<{
   file: StoredFile;
@@ -1228,6 +1171,9 @@ const handleKeydown = (e: KeyboardEvent) => {
     if (isMarkdown.value && (e.target as Element | null)?.closest?.('.doc-editor, .doc-floating')) return;
     // Dans un PDF : fermeture de la recherche, fin d'une saisie, désélection, outil reposé.
     if (isPdf.value && pdfEditor.value?.consumeEscape()) return;
+    // Dans l'éditeur de code : Échap déjà consommé (fermeture de la recherche, retour à un seul curseur). Pas de test
+    // sur la cible : le panneau de recherche a déjà quitté le DOM quand l'événement arrive ici.
+    if (isTextFile.value && e.defaultPrevented) return;
     closeViewer();
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
