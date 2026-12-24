@@ -224,8 +224,9 @@ function shareLinkDevRedirectPlugin(): Plugin {
   };
 }
 
-// Modules propres au tableau blanc : hors du chunk `vendor` chargé au démarrage (vite/excalidraw.ts).
-const isWhiteboardModule = createWhiteboardModuleTest();
+// Modules propres au tableau blanc ou à la carte JSON (markmap) : hors du chunk `vendor` chargé au démarrage
+// (vite/excalidraw.ts).
+const isWhiteboardModule = createWhiteboardModuleTest(/[\\/]src[\\/]components[\\/]jsonMap[\\/]/);
 
 export default defineConfig({
   define: {
@@ -318,7 +319,7 @@ export default defineConfig({
       output: {
         manualChunks(id, { getModuleInfo }) {
           if (id.includes('node_modules')) {
-            // Tableau blanc : découpage laissé à Rollup, derrière l'import paresseux.
+            // Tableau blanc et carte JSON : découpage laissé à Rollup, derrière l'import paresseux.
             if (isWhiteboardModule(id, getModuleInfo)) return undefined;
 
             // Séparation des grosses bibliothèques dans leurs propres chunks
