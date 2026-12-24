@@ -37,6 +37,12 @@
                     :can-write="writable"
                     :can-sign="signable"
                     :reserved-zones="reservedZones ?? NO_RESERVED_ZONES"
+                    :user-id="userId"
+                    :collaborative="collaborative"
+                    :presence-open="!!presenceOpen"
+                    :can-manage-access="!!canManageAccess"
+                    :display-name="displayName"
+                    @close-presence="emit('closePresence')"
                     :file-id="fileId"
                     :signer-name="displayName(userId)"
                     :sign-blocked="signBlocked"
@@ -129,6 +135,10 @@ const props = defineProps<{
      * (permis même sous verrou) ; rend la nouvelle version. Absent : enregistrement ordinaire.
      */
     saveSignedPdf?: (bytes: Uint8Array) => Promise<string | null>;
+    /** Barre « Présents » ouverte (pilotée par la fenêtre). */
+    presenceOpen?: boolean;
+    /** Le lecteur peut régler les droits des présents (propriétaire). */
+    canManageAccess?: boolean;
 }>();
 const NO_RESERVED_ZONES: ReadonlyMap<string, string | null> = new Map();
 
@@ -139,6 +149,7 @@ const emit = defineEmits<{
     requestSignature: [];
     /** Les zones de signature du document (pour attribuer une zone à une demande). */
     zones: [zones: WorkspaceZone[]];
+    closePresence: [];
 }>();
 
 const toast = useToast();

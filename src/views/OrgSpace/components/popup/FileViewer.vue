@@ -11,14 +11,18 @@
               </div>
 
               <div class="flex items-center gap-2">
-                <span
+                <button
                   v-if="boardLive"
-                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
-                  :title="boardIsSaver ? 'Modification à plusieurs : ce poste enregistre le tableau automatiquement' : 'Modification à plusieurs : le tableau est enregistré automatiquement'"
+                  type="button"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
+                  :class="presenceOpen ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                  :title="`Voir qui est sur le tableau. ${boardIsSaver ? 'Ce poste enregistre le tableau automatiquement.' : 'Le tableau est enregistré automatiquement.'}`"
+                  :aria-pressed="presenceOpen"
+                  @click="presenceOpen = !presenceOpen"
                 >
                   <i class="bi bi-broadcast" />
                   En direct · {{ boardPeerCount + 1 }}
-                </span>
+                </button>
                 <span
                   v-if="isWhiteboard && boardReady && !canEditBoard"
                   class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
@@ -39,14 +43,18 @@
                   <template v-else><i class="bi bi-check2" />Enregistré</template>
                 </span>
                 <template v-if="isPdf && pdfStatus?.synced">
-                  <span
+                  <button
                     v-if="pdfStatus.live"
-                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
-                    :title="pdfStatus.isSaver ? 'Modification à plusieurs : ce poste enregistre le PDF automatiquement' : 'Modification à plusieurs : le PDF est enregistré automatiquement'"
+                    type="button"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
+                    :class="presenceOpen ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                    :title="`Voir qui est sur le PDF. ${pdfStatus.isSaver ? 'Ce poste enregistre le PDF automatiquement.' : 'Le PDF est enregistré automatiquement.'}`"
+                    :aria-pressed="presenceOpen"
+                    @click="presenceOpen = !presenceOpen"
                   >
                     <i class="bi bi-broadcast" />
                     En direct · {{ pdfStatus.peerCount + 1 }}
-                  </span>
+                  </button>
                   <span
                     v-if="!pdfStatus.canWrite"
                     class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
@@ -115,6 +123,19 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
+                <!-- Présents (tableau blanc, PDF en collaboration) : même barre latérale que celle des documents. -->
+                <button
+                  v-if="presenceAvailable"
+                  type="button"
+                  class="p-2 ml-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
+                  :class="{ 'bg-(--text)/5 text-(--text)': presenceOpen }"
+                  :title="presenceOpen ? 'Fermer le panneau' : 'Présents'"
+                  :aria-label="presenceOpen ? 'Fermer le panneau latéral' : 'Ouvrir le panneau des présents'"
+                  :aria-pressed="presenceOpen"
+                  @click="presenceOpen = !presenceOpen"
+                >
+                  <i class="bi bi-layout-sidebar-reverse text-lg" />
+                </button>
                 <!-- Panneau latéral du document (plan, statistiques, présents) : ouvert directement, sans passer par ⋯. -->
                 <button
                   v-if="isMarkdown && docStatus?.synced"
@@ -175,7 +196,7 @@
                     <button v-if="canShareLink" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocLink = true">
                       <i class="bi bi-link-45deg" />Lien de téléchargement
                     </button>
-                    <button v-if="canManageDocAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
+                    <button v-if="canManageFileAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
                       <i class="bi bi-shield-lock" />Gérer les accès
                     </button>
                     <DropDownSubmenu label="Exporter" icon="bi-box-arrow-up">
@@ -281,6 +302,9 @@
                     :save-pdf="savePdf"
                     :on-peer-saved="onPdfPeerSaved"
                     :can-request-signature="!!signatureContext"
+                    :presence-open="presenceOpen"
+                    :can-manage-access="canManageFileAccess"
+                    @close-presence="presenceOpen = false"
                     class="flex-1 min-h-0"
                     @status="pdfStatus = $event"
                     @conflict="showBoardConflict = true"
@@ -299,22 +323,36 @@
               </template>
 
               <template v-else-if="isWhiteboard">
-                <div
-                  v-if="boardInitial"
-                  class="w-full h-full"
-                  @pointerdown.capture="boardTouched = true"
-                  @keydown.capture="boardTouched = true"
-                >
-                  <ExcalidrawHost
-                    :key="boardKey"
-                    :initial-data="boardInitial"
-                    :read-only="!canEditBoard"
-                    :name="boardName"
-                    :collaborating="boardLive"
-                    @ready="onBoardReady"
-                    @change="onBoardChange"
-                    @pointer="onBoardPointer"
-                  />
+                <div v-if="boardInitial" class="w-full h-full flex text-left">
+                  <div
+                    class="flex-1 min-w-0 h-full"
+                    @pointerdown.capture="boardTouched = true"
+                    @keydown.capture="boardTouched = true"
+                  >
+                    <ExcalidrawHost
+                      :key="boardKey"
+                      :initial-data="boardInitial"
+                      :read-only="!canEditBoard"
+                      :name="boardName"
+                      :collaborating="boardLive"
+                      @ready="onBoardReady"
+                      @change="onBoardChange"
+                      @pointer="onBoardPointer"
+                    />
+                  </div>
+                  <Transition name="presence-slide" :css="animationsEnabled">
+                    <PresencePanel
+                      v-if="presenceOpen && boardReady"
+                      :people="boardPresence.people.value"
+                      :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
+                      subject="ce tableau"
+                      locate-icon="bi-cursor"
+                      @close="presenceOpen = false"
+                      @profile="boardPresence.openPeerProfile"
+                      @locate="locateBoardPeer"
+                      @set-access="boardPresence.setAccess"
+                    />
+                  </Transition>
                 </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
                   <i class="bi bi-easel2 text-6xl text-(--text2)" />
@@ -343,7 +381,7 @@
                   :upload-image="uploadDocImage"
                   v-model:panel="docPanel"
                   :page-view="!!docPageView"
-                  :can-manage-access="canManageDocAccess"
+                  :can-manage-access="canManageFileAccess"
                   :info="{ size: file.size, createdAt: file.createdAt, updatedAt: file.updatedAt }"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
@@ -512,6 +550,8 @@ import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
+import PresencePanel from '@/components/collab/PresencePanel.vue';
+import { usePresencePeople } from '@/composables/usePresencePeople';
 import type { WorkspaceZone } from '@/components/pdfEditor/signature/signatureZones';
 import { uploadSelfSignedPdf } from '@/services/pdfEditor/selfSignedUpload';
 import type { PreparedPdf } from '@/services/pdfEditor/signatureRequests';
@@ -844,7 +884,26 @@ const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
   attachment: !!(props.file.messageId || props.file.dmMessageId || (props.file as { taskId?: string }).taskId),
 }));
 /** Gérer les accès : réservé au propriétaire, sur un fichier d'espace (comme dans le gestionnaire de fichiers). */
-const canManageDocAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
+const canManageFileAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
+
+// ── Présents (tableau blanc, PDF) ───────────────────────────────────────────
+// Même barre latérale que les documents, partie « Présents » seulement.
+const presenceOpen = ref(false);
+const presenceAvailable = computed(() => !!loadedMeta.value && isCollaborative(loadedMeta.value)
+  && ((isWhiteboard.value && boardReady.value) || (isPdf.value && !!pdfStatus.value?.synced)));
+const boardPresence = usePresencePeople({
+  fileId: () => props.file.id,
+  userId: () => me ?? '',
+  canWrite: () => canEditBoard.value,
+  peers: () => boardSession.value?.peers.value.values() ?? [],
+  displayName: memberName,
+  canManageAccess: () => canManageFileAccess.value,
+  active: () => presenceOpen.value && isWhiteboard.value,
+  hasCursor: (userId) => boardSession.value?.pointerOwners.value.has(userId) ?? false,
+});
+const locateBoardPeer = (userId: string) => {
+  if (!boardSession.value?.locate(userId)) toast.show("Son curseur n'est plus sur le tableau.", 'info');
+};
 /** Affichage des documents en pages A4 (aperçu de l'export PDF), retenu d'une ouverture à l'autre. */
 const { Item: docPageView } = useSettingsItem('docPageView', false);
 /** Panneau latéral du document (plan, statistiques, présents), fermé par défaut ; rouvert sur le dernier onglet. */
@@ -1386,3 +1445,11 @@ onUnmounted(() => {
   stopCollaboration();
 });
 </script>
+
+<style scoped>
+/* Barre « Présents » : glisse depuis la droite comme le panneau des documents (sans fondu). */
+.presence-slide-enter-active,
+.presence-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.presence-slide-enter-from,
+.presence-slide-leave-to { width: 0 !important; }
+</style>

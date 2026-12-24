@@ -261,6 +261,21 @@
                 </Stage>
                 <SelectionClipboard />
             </div>
+
+            <!-- Présents : même barre latérale que les documents. -->
+            <Transition name="presence-slide">
+                <PresencePanel
+                    v-if="presenceOpen"
+                    :people="presencePeople.people.value"
+                    :collaborative="collaborative"
+                    subject="ce PDF"
+                    locate-icon="bi-cursor"
+                    @close="emit('closePresence')"
+                    @profile="presencePeople.openPeerProfile"
+                    @locate="locatePeer"
+                    @set-access="presencePeople.setAccess"
+                />
+            </Transition>
         </div>
 
         <SignDialog
@@ -295,6 +310,9 @@ import { signatureApi } from '@/services/pdfEditor/signatureApi';
 import { sealSigner, signField, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
 import SignatureBanner from './signature/SignatureBanner.vue';
 import SignatureZoneControl from './signature/SignatureZoneControl.vue';
+import PresencePanel from '@/components/collab/PresencePanel.vue';
+import { usePresencePeople } from '@/composables/usePresencePeople';
+import { usePdfPresence } from './pdfPresence';
 import { SignatureZoneKey, sameFieldRef, signatureZonesOf, type WorkspaceZone, type ZoneAction } from './signature/signatureZones';
 import SignDialog from './signature/SignDialog.vue';
 import { useToast } from '@/composables/useToast';
@@ -312,6 +330,12 @@ const props = defineProps<{
     canSign: boolean;
     /** Zones réservées à une demande en attente : nom de champ → pour qui. */
     reservedZones: ReadonlyMap<string, string | null>;
+    userId: string;
+    /** Session en direct possible pour ce fichier. */
+    collaborative: boolean;
+    presenceOpen: boolean;
+    canManageAccess: boolean;
+    displayName: (userId: string) => string;
     fileId: string;
     /** Nom du compte : celui que porte une signature faite ici. */
     signerName: string;
@@ -326,6 +350,7 @@ const emit = defineEmits<{
     requestSignature: [];
     /** Les zones de signature du document, à chaque changement. */
     zones: [zones: WorkspaceZone[]];
+    closePresence: [];
     /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
     ready: [sync: ClientDocumentSync | null];
 }>();
@@ -597,6 +622,33 @@ const requestSignature = () => {
     emit('requestSignature');
 };
 
+// ── Présents ────────────────────────────────────────────────────────────────
+const presence = usePdfPresence();
+/** Page où se trouve le curseur d'un participant (sa première fenêtre qui en a un). */
+const pageOf = (userId: string): number | null => {
+    if (!presence) return null;
+    for (const [socketId, peer] of presence.peers.value) {
+        const page = presence.cursors.value.get(socketId)?.pg;
+        if (peer.userId === userId && page !== undefined) return page;
+    }
+    return null;
+};
+const presencePeople = usePresencePeople({
+    fileId: () => props.fileId,
+    userId: () => props.userId,
+    canWrite: () => props.canWrite,
+    peers: () => presence?.peers.value.values() ?? [],
+    displayName: props.displayName,
+    canManageAccess: () => props.canManageAccess,
+    active: () => props.presenceOpen,
+    hasCursor: (userId) => pageOf(userId) !== null,
+});
+const locatePeer = (userId: string) => {
+    const page = pageOf(userId);
+    if (page === null) return void toast.show("Son curseur n'est plus sur le PDF.", 'info');
+    stage.goToPage(page);
+};
+
 // ── Clavier ─────────────────────────────────────────────────────────────────
 const typing = (target: EventTarget | null) => {
     const el = target as HTMLElement | null;
@@ -753,4 +805,10 @@ defineExpose({ download, flushPending, openSearch, consumeEscape });
 .pdf-thumb:hover { outline-color: color-mix(in srgb, var(--text) 25%, transparent); }
 .pdf-thumb-on, .pdf-thumb-on:hover { outline-color: var(--primary); }
 .pdf-thumb:focus-visible { outline-color: var(--primary); }
+
+/* Barre « Présents » : glisse depuis la droite comme le panneau des documents. */
+.presence-slide-enter-active,
+.presence-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.presence-slide-enter-from,
+.presence-slide-leave-to { width: 0 !important; }
 </style>
