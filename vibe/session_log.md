@@ -2076,3 +2076,17 @@ vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 13/0. Capt
 
 #### **Reste ouvert**
 Recette navigateur à deux postes (Word et Excel). ODT : non pris en charge (choix utilisateur). Blocage serveur du relais module éteint. PowerPoint.
+
+### Build de production : workers en modules ES, 2026-12-25
+
+**Objectif** : la CI de la PR #106 (recipe/main → main) échouait sur `vite build`. Branche `fix/vite-worker-format`.
+
+| Fichier | Modification |
+|---|---|
+| `vite.config.ts` | `worker.format: 'es'` : ooxml-ui crée un worker découpé en morceaux (`xlsx-open-worker.js`), refusé par le format `iife` par défaut |
+
+#### **Vérifications**
+`npm run build` complet (Node hôte) : vue-tsc + vite build OK en 1 min 33 s. Dans `dist/`, tous les workers `?worker` (crypto, E2EE LiveKit, transcription, semantic) et frameCrypto sont créés avec `{ type: "module" }`, comme en dev.
+
+#### **Reste ouvert**
+Recette navigateur du build de production (appels E2EE, transcription, Excel), en particulier sur l'app de bureau (WebKitGTK) et Android.
