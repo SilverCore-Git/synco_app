@@ -308,6 +308,12 @@ export default defineConfig({
       }
     }
   },
+  // Workers en modules ES au build, comme Vite le fait déjà en dev pour les imports ?worker. Le format par défaut
+  // (iife) refuse les workers découpés en plusieurs morceaux : ooxml-ui (éditeur Excel) en crée un
+  // (xlsx-open-worker.js) et faisait échouer `vite build`. Les new Worker(...) explicites passent déjà type: 'module'.
+  worker: {
+    format: 'es',
+  },
   build: {
     chunkSizeWarningLimit: 1500, // Augmente la limite pour éviter les faux positifs (utile pour les app IA)
     rollupOptions: {
