@@ -96,6 +96,7 @@
     "@types/canvas-confetti": "^1.9.0",
     "bootstrap-icons": "^1.13.1",
     "canvas-confetti": "^1.9.4",
+    "docx-vue-viewer": "2.4.1",
     "dompurify": "^3.5.1",
     "drag-drop-touch": "^1.3.1",
     "floating-vue": "^5.2.2",
@@ -107,6 +108,7 @@
     "livekit-client": "^2.18.1",
     "lowlight": "3.3.0",
     "marked": "^18.0.3",
+    "ooxml-core": "2.14.1",
     "papaparse": "5.7.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.3.289",
@@ -124,6 +126,7 @@
     "vue-router": "^4.6.3",
     "vue-starport": "^0.4.0",
     "vuedraggable": "^4.1.0",
+    "xlsx-vue-viewer": "2.3.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
@@ -159,6 +162,12 @@
     "dompurify": "$dompurify",
     "katex": "0.19.1",
     "lodash-es": "4.18.1",
-    "nanoid": "3.3.20"
+    "nanoid": "3.3.20",
+    "ooxml-core": "2.14.1",
+    "ooxml-ui": "2.13.1",
+    "docx-core": "2.2.0",
+    "yjs": "$yjs",
+    "prosemirror-view": "1.43.1",
+    "@christophervr/xlsx-core": "2.1.0"
   }
 }

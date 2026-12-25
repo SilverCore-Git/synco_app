@@ -104,6 +104,37 @@
                     <template v-else><i class="bi bi-check2" />Enregistré</template>
                   </span>
                 </template>
+                <template v-if="isOffice && officeStatus?.synced">
+                  <span
+                    v-if="officeStatus.live"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                    :title="officeStatus.isSaver ? 'Ce poste enregistre le document automatiquement.' : 'Le document est enregistré automatiquement.'"
+                  >
+                    <i class="bi bi-broadcast" />
+                    En direct · {{ officeStatus.peerCount + 1 }}
+                  </span>
+                  <span
+                    v-if="!officeStatus.canWrite"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                    title="Vous n'avez pas le droit de modifier ce document"
+                  >
+                    <i class="bi bi-eye" />
+                    Lecture seule
+                  </span>
+                  <span
+                    v-else-if="officeStatus.isSaver || !officeStatus.live"
+                    class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                    role="status"
+                  >
+                    <template v-if="officeStatus.saving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                    <template v-else-if="officeStatus.dirty"><i class="bi bi-pencil" />Modifié</template>
+                    <template v-else><i class="bi bi-check2" />Enregistré</template>
+                  </span>
+                  <span
+                    class="flex items-center px-2 py-1 mr-1 text-[10px] font-bold uppercase tracking-wider rounded-md bg-(--primary)/10 text-(--primary)"
+                    :title="BETA_NOTICE"
+                  >Bêta</span>
+                </template>
                 <!-- CSV, TSV, SQL : tableau (lecture, filtres, requêtes) ou texte (modification). -->
                 <div
                   v-if="dataFormat && !isSqliteFile && isTextFile"
@@ -433,6 +464,39 @@
                 </div>
               </template>
 
+              <template v-else-if="isOffice">
+                <OfficeEditor
+                  v-if="officeBytes && loadedMeta && me && officeKind"
+                  ref="officeEditor"
+                  :key="officeKey"
+                  :kind="officeKind"
+                  :file-id="file.id"
+                  :user-id="me"
+                  :bytes="officeBytes"
+                  :file-name="file.originalName"
+                  :can-write="canEditOffice"
+                  :collaborative="isCollaborative(loadedMeta)"
+                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :key-version="() => loadedMeta!.keyVersion"
+                  :display-name="memberName"
+                  :save-file="saveOffice"
+                  :on-peer-saved="onPdfPeerSaved"
+                  class="w-full h-full text-left"
+                  @status="officeStatus = $event"
+                  @conflict="showBoardConflict = true"
+                  @reload="reloadOffice"
+                  @error="onOfficeError"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi text-6xl text-(--text2)" :class="officeKind === 'xlsx' ? 'bi-file-earmark-excel' : 'bi-file-earmark-word'" />
+                  <p class="text-(--text2)">{{ officeError || "Le document n'a pas pu être ouvert." }}</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
+              </template>
+
               <template v-else-if="isSqliteFile">
                 <DataViewer
                   v-if="dataBytes"
@@ -514,7 +578,7 @@
   />
 
   <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
-    <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
+    <template #title>{{ isMarkdown || isOffice ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
     <p class="text-(--text) text-sm">
       Quelqu'un a enregistré <strong>{{ $pf(file.originalName) }}</strong> pendant que vous le modifiiez.
       Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
@@ -522,6 +586,10 @@
     <p v-if="isPdf" class="text-(--text2) text-sm mt-3">
       Recharger le PDF affiche sa dernière version et abandonne les modifications que vous n'avez pas
       enregistrées : il faudra les refaire sur cette version.
+    </p>
+    <p v-else-if="isOffice" class="text-(--text2) text-sm mt-3">
+      Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
+      téléchargez d'abord une copie (Fichier › Enregistrer une copie).
     </p>
     <p v-else-if="isMarkdown" class="text-(--text2) text-sm mt-3">
       Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
@@ -533,7 +601,7 @@
     </p>
     <template #footer>
       <button @click="showBoardConflict = false" class="default">Continuer sans enregistrer</button>
-      <button @click="isMarkdown ? reloadDoc() : isPdf ? reloadPdf() : reloadBoard()" class="danger">{{ isMarkdown ? 'Recharger le document' : isPdf ? 'Recharger le PDF' : 'Recharger le tableau' }}</button>
+      <button @click="isOffice ? reloadOffice() : isMarkdown ? reloadDoc() : isPdf ? reloadPdf() : reloadBoard()" class="danger">{{ isMarkdown || isOffice ? 'Recharger le document' : isPdf ? 'Recharger le PDF' : 'Recharger le tableau' }}</button>
     </template>
   </Popup>
 
@@ -612,6 +680,7 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
+import type { OfficeKind } from '@/components/officeEditor/OfficeEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
 import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
@@ -625,7 +694,8 @@ import { uploadSelfSignedPdf } from '@/services/pdfEditor/selfSignedUpload';
 import type { PreparedPdf } from '@/services/pdfEditor/signatureRequests';
 import DropDown from '@/components/DropDown.vue';
 import DropDownSubmenu from '@/components/DropDownSubmenu.vue';
-import { openedOrg } from '@/assets/var';
+import { officeEnabled, openedOrg } from '@/assets/var';
+import { BETA_NOTICE } from '@/views/OrgSpace/views/settings/orgModules';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
@@ -633,6 +703,8 @@ const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboar
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 // PDFium (WebAssembly) et EmbedPDF, à l'ouverture d'un PDF seulement.
 const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
+// Module Office (bêta) : chargé seulement à l'ouverture d'un document Word ou Excel.
+const OfficeEditor = defineAsyncComponent(() => import('@/components/officeEditor/OfficeEditor.vue'));
 // CodeMirror et la grammaire du langage, à l'ouverture d'un fichier texte ou de code seulement.
 const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
 // sql.js (WebAssembly) et Tabulator, à l'ouverture d'un fichier de données (CSV, TSV, SQL, SQLite) seulement.
@@ -743,6 +815,11 @@ const fileExtension = computed(() => {
 // fix peuvent avoir un mimeType incorrect (application/octet-stream) — on ne
 // veut pas dépendre de ça pour les reconnaître.
 const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.value));
+// Word (.docx) et Excel (.xlsx) : module Office de l'organisation (bêta), sinon pas d'aperçu.
+// Pas de .xlsm/.docm : l'éditeur ne garde pas les macros, il changerait le fichier.
+const OFFICE_KINDS: Record<string, OfficeKind> = { docx: 'docx', xlsx: 'xlsx' };
+const officeKind = computed<OfficeKind | null>(() => (officeEnabled.value ? OFFICE_KINDS[fileExtension.value] ?? null : null));
+const isOffice = computed(() => officeKind.value !== null);
 
 // ── JSON ────────────────────────────────────────────────────────────────────
 // Carte mentale par défaut (lecture), bascule vers le texte (CodeEditor) pour modifier. Pas pour un tableau blanc
@@ -784,7 +861,7 @@ const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && 
 // À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
 const isDirty = computed(() => {
   if (isWhiteboard.value) return isBoardDirty.value && (!boardLive.value || boardIsSaver.value);
-  if (isPdf.value) return false; // enregistrement automatique (PdfEditor)
+  if (isPdf.value || isOffice.value) return false; // enregistrement automatique (PdfEditor, OfficeEditor)
   return isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value;
 });
 
@@ -1297,6 +1374,68 @@ const onPdfPeerSaved = (blobId: string) => {
   if (meta && blobId) loadedMeta.value = { ...meta, blobId };
 };
 
+// ── Word (module Office, bêta) ──────────────────────────────────────────────
+const officeBytes = shallowRef<Uint8Array | null>(null);
+const officeKey = ref(0); // change => éditeur remonté (rechargement après conflit)
+const officeStatus = ref<DocEditorStatus | null>(null);
+const officeError = ref('');
+const canEditOffice = ref(false);
+const officeEditor = ref<{ saveNow: () => Promise<void>; leave: () => Promise<boolean> } | null>(null);
+const OFFICE_MIME: Record<OfficeKind, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+const loadOffice = async () => {
+  isLoading.value = true;
+  officeStatus.value = null;
+  officeError.value = '';
+  try {
+    const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+    openFrom(metadata);
+    canEditOffice.value = await resolveCanWrite(metadata);
+    officeBytes.value = new Uint8Array(buffer);
+    officeKey.value++;
+  } catch (err) {
+    console.error('[FileViewer] lecture du document Office', err);
+    hasError.value = true;
+    officeBytes.value = null;
+    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du document.'), 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+/** Rechiffre et remplace le document ; refusé (`file_changed`) si quelqu'un l'a enregistré depuis notre lecture. */
+const saveOffice = async (bytes: Uint8Array): Promise<string | null> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('Document non chargé.');
+  const updatedMetadata = await replaceFileContent(
+    props.file.id,
+    new Blob([bytes as BlobPart], { type: OFFICE_MIME[officeKind.value ?? 'docx'] }),
+    props.file.originalName,
+    writeContext(meta),
+    { expectedBlobId: meta.blobId },
+  );
+  loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  officeBytes.value = bytes;
+  emit('updated', updatedMetadata);
+  return loadedMeta.value?.blobId ?? null;
+};
+
+const onOfficeError = (message: string) => {
+  officeError.value = message;
+  officeBytes.value = null;
+  hasError.value = true;
+};
+
+/** Dernière version du fichier, éditeur remonté (conflit, session qui suit une autre version). */
+const reloadOffice = async () => {
+  showBoardConflict.value = false;
+  hasError.value = false;
+  await loadOffice();
+};
+
 // ── Signature ───────────────────────────────────────────────────────────────
 // Demande par lien : fichiers d'espace seulement (le secret du lien est gardé sous la clé d'espace).
 const signaturePanel = ref<InstanceType<typeof SignatureRequestPanel> | null>(null);
@@ -1422,6 +1561,7 @@ const saveContent = async () => {
     return saveBoard();
   }
   if (isMarkdown.value) return docEditor.value?.saveNow();
+  if (isOffice.value) return officeEditor.value?.saveNow();
   if (isPdf.value) {
     // Pas de test de isDirty ici : l'éditeur valide d'abord un trait ou une saisie en cours.
     // Ctrl+S : l'éditeur enregistre tout de suite (ou indique qui s'en charge dans la session).
@@ -1480,6 +1620,8 @@ const load = () => {
     loadDataBytes();
   } else if (isTextFile.value || isMarkdown.value) {
     fetchTextContent();
+  } else if (isOffice.value) {
+    loadOffice();
   } else if (isPdf.value) {
     loadPdf();
   } else if (isImage.value || isVideo.value || isAudio.value) {
@@ -1491,6 +1633,7 @@ const load = () => {
 
 const releasePreview = () => {
   pdfBytes.value = null;
+  officeBytes.value = null;
   dataBytes.value = null;
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value);
@@ -1512,6 +1655,12 @@ const closeViewer = async () => {
   if (isPdf.value && pdfEditor.value) {
     // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
     if (await pdfEditor.value.leave()) return emit('close');
+    showUnsavedConfirm.value = true;
+    return;
+  }
+  if (isOffice.value && officeEditor.value) {
+    // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
+    if (await officeEditor.value.leave()) return emit('close');
     showUnsavedConfirm.value = true;
     return;
   }
@@ -1554,6 +1703,8 @@ const handleKeydown = (e: KeyboardEvent) => {
     if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;
     // Idem dans un document (fermeture du menu « / », de la saisie d'un lien).
     if (isMarkdown.value && (e.target as Element | null)?.closest?.('.doc-editor, .doc-floating')) return;
+    // Dans Word : Échap sert à l'éditeur (menus, boîtes de dialogue, sélection).
+    if (isOffice.value && (e.target as Element | null)?.closest?.('.office-editor')) return;
     // Dans un PDF : fermeture de la recherche, fin d'une saisie, désélection, outil reposé.
     if (isPdf.value && pdfEditor.value?.consumeEscape()) return;
     // Dans l'éditeur de code : Échap déjà consommé (fermeture de la recherche, retour à un seul curseur). Pas de test
@@ -1563,6 +1714,8 @@ const handleKeydown = (e: KeyboardEvent) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
+    // Dans Word, Ctrl+S est celui de l'éditeur (Fichier › Enregistrer, même enregistrement).
+    if (isOffice.value && (e.target as Element | null)?.closest?.('.office-editor')) return;
     saveContent();
   }
 };

@@ -54,5 +54,14 @@ export const isWhiteboardModuleOn = (org: Pick<Org, 'features' | 'activeModules'
 
 const whiteboardEnabled = computed(() => isWhiteboardModuleOn(openedOrg.value));
 
+// Module « Office » (bêta) : ouverture et co-édition des documents Word, Excel et PowerPoint dans la visionneuse.
+// Disponible (features), allumé explicitement (activeModules.office === true) et module Fichiers actif, comme
+// isOfficeModuleOn côté API (synco_api/src/middleware/officeModule.ts). Éteint, ces documents se téléchargent.
+export const isOfficeModuleOn = (org: Pick<Org, 'features' | 'activeModules'> | null | undefined): boolean =>
+    !!org?.features?.includes('office') && org.activeModules?.office === true
+    && !!org.features.includes('files') && org.activeModules?.files !== false;
 
-export { organizations, openedOrg, isLoaded, user, member, isLittleScreen, todoEnabled, filesEnabled, aiEnabled, agendaEnabled, whiteboardEnabled, userCardHeight };
+const officeEnabled = computed(() => isOfficeModuleOn(openedOrg.value));
+
+
+export { organizations, openedOrg, isLoaded, user, member, isLittleScreen, todoEnabled, filesEnabled, aiEnabled, agendaEnabled, whiteboardEnabled, officeEnabled, userCardHeight };

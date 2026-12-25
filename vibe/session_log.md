@@ -2006,3 +2006,73 @@ Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQ
 - markmap 1.1.2 (MIT) : dispositions carte mentale, arbre, organigramme ; libellés en texte SVG (pas d'HTML) ; repli de départ selon la taille ; limites 200 enfants / 5 000 nœuds ; erreur de syntaxe avec ligne et colonne.
 - Découpage : markmap dans le chunk paresseux `JsonMapViewer` ; `createWhiteboardModuleTest` accepte d'autres sources paresseuses, ce qui sort aussi du démarrage les modules d3 partagés avec Mermaid (`vendor` −170 Ko environ).
 - Vérifications : vue-tsc 0 erreur ; tests bun `services/jsonMap` 18/0 ; `vite build` OK ; captures Firefox headless sur une page de test (petit JSON en clair et sombre, les trois dispositions, `sample_files/donnees.json` de 1 Mo, JSON invalide). Pas d'essai dans l'application complète (API non lancée).
+
+### Éditeur Office (Word, Excel, PowerPoint) — étude et spec, 2026-12-24
+
+**Objectif** : choisir une solution libre et gratuite pour ouvrir, modifier et co-éditer les documents Office, compatible avec le chiffrement de bout en bout et intégrable dans Synco, qui est propriétaire (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`).
+
+- Retenu : **ooxml** (ChristopherVR/ooxml, Apache-2.0), composant Vue `WordEditor`, collaboration Yjs sur un transport fourni par l'hôte (→ relais chiffré `board:<fileId>`).
+- Écartés : OnlyOffice, Euro-Office, CryptPad, SuperDoc (AGPL) ; Collabora, Document Server (côté serveur) ; eigenpal `@docx-editor.dev` (collaboration payante, licence Pro piégeuse).
+- Copie privée `SilverCore-Git/synco_ooxml` (GitHub refuse un fork privé d'un dépôt public) : branches `upstream` (miroir) et `synco`. Clone local : `synco_project/synco_ooxml`.
+- Règle de délai portée à **15 jours** pour les paquets ooxml ; exception pour les correctifs de sécurité.
+- Fonctionnalité en **bêta**, derrière un module d'organisation `office` désactivable (modèle : `whiteboard`).
+- Audit : pas d'audit externe publié pour ooxml, seulement leur outillage (CodeQL, corpus de 90 cas de sécurité, provenance npm).
+
+#### **Commit**
+`docs(vibe): spec de l'éditeur Office (Word, Excel, PowerPoint) en bêta`
+
+#### **Reste ouvert**
+Module `office` (API + app), composant `OfficeEditor` et session Yjs chiffrée, CI de la copie synco_ooxml (compilation des `.tgz`), prototype Word et sa recette. Choix : module allumé ou éteint par défaut pendant la bêta.
+
+### Module d'organisation Office (bêta), 2026-12-24
+
+**Objectif** : rendre l'éditeur Office (à venir) désactivable par organisation, en bêta (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`). Branche `feat/office-editor`, worktree `synco_app-office` ; côté API, même branche dans `synco_api-office`.
+
+| Fichier | Modification |
+|---|---|
+| `src/assets/var.ts` | `isOfficeModuleOn` / `officeEnabled` : disponible, allumé (`true`), module Fichiers actif |
+| `settings/orgModules.ts` | Module `office` (icône, description, `beta`, `requires: 'files'`), `stats` et `purge` facultatifs, `BETA_NOTICE` |
+| `settings/views/ModulesSettings.vue` | Badge Bêta, interrupteur bloqué sans Fichiers (et éteint avec lui), pas de statistiques, retrait sans suppression de données |
+| `settings/views/GeneralSettings.vue`, `settings/settingsSearch.ts` | Résumé des modules, entrée de recherche |
+| `views/admin/OrgsQuota.vue` | Case Office (bêta) dans le panel admin |
+
+#### **Vérifications**
+`vue-tsc --noEmit -p tsconfig.app.json` sous Node (hôte) : 0 erreur. Sous `bun x`, vue-tsc ne charge pas le greffon Vue (faux « Cannot find module '*.vue' »). Tests `settingsSearch` 12/0. `node_modules` du worktree : lien vers celui de `synco_app` (même `package.json`).
+
+#### **Reste ouvert**
+Essai dans le navigateur non fait. Éditeur (`OfficeEditor`, session Yjs chiffrée, branchement `FileViewer`) à venir.
+
+### Éditeur Word (.docx) natif et collaboratif (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.docx` dans Synco quand le module Office est actif, à plusieurs, chiffré de bout en bout. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | WordEditor d'ooxml (fr, thème), session ooxml sur la session Synco, enregistrement automatique (élu), conflits, `leave`/`saveNow` |
+| `services/officeEditor/docSessionProvider.ts` (+ test) | `useDocSession` présenté comme `SyncProvider` ooxml |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | Option `withPresence` / `ooxmlPresence` : champ `presence` reconstruit depuis l'expéditeur |
+| `popup/FileViewer.vue` | Branche `.docx` : chargement, statut + badge Bêta, Ctrl+S, Échap, fermeture, conflit |
+| `package.json`, `vite.config.ts` | `ooxml-core` 2.14.1 en direct ; pré-optimisation Vite avec yjs (une seule copie) |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 12/0. Serveur de dev : modules servis, Yjs dans un seul chunk pré-optimisé.
+
+#### **Reste ouvert**
+Recette navigateur (deux postes, enregistrement, ouverture dans Word/LibreOffice). Gros documents (images) : taille des états Yjs sur le relais à mesurer. Blocage côté serveur du relais quand le module est éteint. Excel puis PowerPoint.
+
+### Éditeur Excel (.xlsx), couleurs Synco, macros coupées (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.xlsx` comme les `.docx` ; éditeurs aux couleurs de Synco. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | Générique Word/Excel (`kind`), `themeColors` Synco, `disable-macros`, présence Excel validée |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | `presence` / `ooxmlPresence` : validateur de charge, identité imposée |
+| `popup/FileViewer.vue` | `.xlsx` (MIME, icône) ; `.docm`/`.xlsm` exclus |
+| `package.json`, `vite.config.ts` | xlsx-vue-viewer 2.3.1, @christophervr/xlsx-core 2.1.0 épinglé ; pré-optimisation |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 13/0. Captures Firefox sans interface d'une page d'aperçu locale (`.office-preview/`, hors git) : Word et Excel, palettes classique et sauge, clair et sombre.
+
+#### **Reste ouvert**
+Recette navigateur à deux postes (Word et Excel). ODT : non pris en charge (choix utilisateur). Blocage serveur du relais module éteint. PowerPoint.

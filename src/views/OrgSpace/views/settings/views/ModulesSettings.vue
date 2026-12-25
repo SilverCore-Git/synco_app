@@ -24,10 +24,10 @@
                             <div v-for="m in included" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row">
                                 <i class="bi md-icon" :class="m.icon" />
                                 <div class="min-w-0">
-                                    <p :id="`module-${m.key}-name`" class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<DevId :id="m.key" full /></p>
-                                    <p class="mt-0.5 text-[13px] text-(--text2) truncate tabular-nums">{{ contentOf(m.key) ?? m.short }}</p>
+                                    <p :id="`module-${m.key}-name`" class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<span v-if="m.beta" class="md-beta" :title="BETA_NOTICE">Bêta</span><DevId :id="m.key" full /></p>
+                                    <p class="mt-0.5 text-[13px] text-(--text2) truncate tabular-nums">{{ blockedBy(m) ? `Nécessite le module ${blockedBy(m)}` : (contentOf(m.key) ?? m.short) }}</p>
                                 </div>
-                                <ToggleSwitch v-model="draft[m.key]" :aria-labelledby="`module-${m.key}-name`" />
+                                <ToggleSwitch v-model="draft[m.key]" :disabled="!!blockedBy(m)" :aria-labelledby="`module-${m.key}-name`" />
                                 <DropDown align="right" content-iner-t-w="min-w-[220px]">
                                     <template #trigger>
                                         <button type="button" class="md-kebab" :aria-label="`Actions pour ${m.name}`"><i class="bi bi-three-dots" /></button>
@@ -36,14 +36,14 @@
                                         <RouterLink v-if="m.link && canSeeRoute(m.link.route)" :to="{ name: m.link.route }" class="dropdown-item-style gap-2.5">
                                             <i class="bi bi-arrow-right-circle text-(--text2)" />{{ m.link.label }}
                                         </RouterLink>
-                                        <RouterLink v-if="canSeeRoute(m.stats)" :to="{ name: m.stats }" class="dropdown-item-style gap-2.5">
+                                        <RouterLink v-if="m.stats && canSeeRoute(m.stats)" :to="{ name: m.stats }" class="dropdown-item-style gap-2.5">
                                             <i class="bi bi-bar-chart-line text-(--text2)" />Statistiques
                                         </RouterLink>
                                         <!-- Le parcours de la configuration guidée de ce module, s'il en a un. -->
                                         <RouterLink v-if="parcoursOf(m.key) && canSeeRoute('OrgSettingsSetup')" :to="{ name: 'OrgSettingsSetup', query: { p: m.key } }" class="dropdown-item-style gap-2.5">
                                             <i class="bi bi-signpost-2 text-(--text2)" />Configurer…
                                         </RouterLink>
-                                        <div v-if="(m.link && canSeeRoute(m.link.route)) || canSeeRoute(m.stats) || (parcoursOf(m.key) && canSeeRoute('OrgSettingsSetup'))" class="h-px bg-(--border-color) my-1 mx-1" />
+                                        <div v-if="(m.link && canSeeRoute(m.link.route)) || (m.stats && canSeeRoute(m.stats)) || (parcoursOf(m.key) && canSeeRoute('OrgSettingsSetup'))" class="h-px bg-(--border-color) my-1 mx-1" />
                                         <button
                                             type="button"
                                             class="dropdown-item-style gap-2.5"
@@ -75,7 +75,7 @@
                             <div v-for="m in missing" :key="m.key" :data-setting="`general-module-${m.key}`" class="md-row md-row-add">
                                 <i class="bi md-icon" :class="m.icon" />
                                 <div class="min-w-0">
-                                    <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<DevId :id="m.key" full /></p>
+                                    <p class="flex items-center gap-2 text-sm font-semibold text-(--text)">{{ m.name }}<span v-if="m.beta" class="md-beta" :title="BETA_NOTICE">Bêta</span><DevId :id="m.key" full /></p>
                                     <p class="mt-0.5 text-[13px] text-(--text2) truncate">{{ m.short }}</p>
                                 </div>
                                 <button v-if="isOwner" type="button" class="default md-add" @click="adding = m">
@@ -97,7 +97,7 @@
             :show="!!removing"
             :item-name="removing?.name ?? ''"
             :title="removing ? `Retirer ${removing.name} du forfait ?` : ''"
-            :message="removing ? `Il disparaît pour les ${fmt(memberCount)} membres et n'est plus facturé. Seront supprimés : ${removing.purge}.` : ''"
+            :message="removing ? `Il disparaît pour les ${fmt(memberCount)} membres et n'est plus facturé. ${removing.purge ? `Seront supprimés : ${removing.purge}.` : 'Aucune donnée n\'est supprimée.'}` : ''"
             button-text="Retirer"
             checktext
             @cancel="removing = null"
@@ -135,7 +135,7 @@ import sfetch from '@/assets/utils/sfetch';
 import type { Org } from '@/types/types';
 import { formatBytes } from '../../../components/SpaceStats/statsFormat';
 import { parcoursOf } from '../setup/setupModel';
-import { ORG_MODULES as MODULES, type OrgModuleDef as ModuleDef, type OrgModuleKey as ModuleKey } from '../orgModules';
+import { ORG_MODULES as MODULES, BETA_NOTICE, type OrgModuleDef as ModuleDef, type OrgModuleKey as ModuleKey } from '../orgModules';
 
 const toast = useToast();
 const { canSeeRoute, statsScopes, refreshStatsScopes } = useSettingsNav(computed(() => openedOrg.value?.id));
@@ -144,12 +144,12 @@ const fmt = (n: number) => n.toLocaleString('fr-FR');
 
 const isIncluded = (org: Org | null | undefined, key: ModuleKey) => !!org?.features?.includes(key);
 
-/** État enregistré, avec les mêmes règles que var.ts (Fichiers actif par défaut, Synco AI seulement si `true`). */
+/** État enregistré, avec les mêmes règles que var.ts (Fichiers actif par défaut, Synco AI et Office seulement si `true`). */
 const savedOf = (org: Org | null | undefined, key: ModuleKey): boolean => {
     if (!isIncluded(org, key)) return false;
     const v = org?.activeModules?.[key];
     if (key === 'files') return v !== false;
-    if (key === 'ai') return v === true;
+    if (key === 'ai' || key === 'office') return v === true;
     return !!v;
 };
 const savedState = (org: Org | null | undefined) =>
@@ -166,6 +166,16 @@ watch(() => savedState(openedOrg.value), (next, prev) => {
 });
 
 const included = computed(() => MODULES.filter(m => isIncluded(openedOrg.value, m.key)));
+
+/** Nom du module requis par `m` s'il est éteint (ou retiré) dans le brouillon, sinon null. */
+const blockedBy = (m: ModuleDef): string | null => {
+    if (!m.requires || draft.value[m.requires]) return null;
+    return MODULES.find(r => r.key === m.requires)?.name ?? m.requires;
+};
+// Éteindre un module requis éteint ceux qui en dépendent (le serveur les force aussi à false).
+watch(draft, (d) => {
+    for (const m of MODULES) if (m.requires && !d[m.requires] && d[m.key]) d[m.key] = false;
+}, { deep: true });
 const missing = computed(() => MODULES.filter(m => !isIncluded(openedOrg.value, m.key)));
 const memberCount = computed(() => openedOrg.value?.stats?.memberCount ?? openedOrg.value?.members?.length ?? 0);
 
@@ -186,7 +196,7 @@ const contentOf = (key: ModuleKey) => contents.value[key] ?? null;
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n > 1 ? many : one}`;
-const READ: Record<ModuleKey, { endpoint: string; text: (d: any) => string }> = {
+const READ: Partial<Record<ModuleKey, { endpoint: string; text: (d: any) => string }>> = {
     todo: { endpoint: 'tasks', text: d => plural(d.kpis.todo + d.kpis.inProgress, 'tâche ouverte', 'tâches ouvertes') },
     files: { endpoint: 'files', text: d => `${plural(d.kpis.files, 'fichier', 'fichiers')} · ${formatBytes(d.kpis.bytes)}` },
     agenda: { endpoint: 'agenda', text: d => `${plural(d.kpis.events, 'événement', 'événements')} sur 30 jours` },
@@ -201,9 +211,11 @@ async function loadContents() {
     const to = new Date();
     const params = new URLSearchParams({ from: new Date(to.getTime() - 30 * 86_400_000).toISOString(), to: to.toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     await Promise.all(included.value.filter(m => savedOf(org, m.key)).map(async m => {
+        const read = READ[m.key];
+        if (!read) return;
         try {
-            const res = await sfetch(`/api/orgs/${org.id}/stats/${READ[m.key].endpoint}?${params}`);
-            if (res.ok) contents.value[m.key] = READ[m.key].text(await res.json());
+            const res = await sfetch(`/api/orgs/${org.id}/stats/${read.endpoint}?${params}`);
+            if (res.ok) contents.value[m.key] = read.text(await res.json());
         } catch { /* la description courte reste */ }
     }));
 }
@@ -279,5 +291,6 @@ const unsaved = useUnsavedChanges(hasChanges);
 .md-kebab { width: 2rem; height: 2rem; border-radius: 0.625rem; display: grid; place-items: center; color: var(--text2); cursor: pointer; }
 .md-kebab:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .md-add { gap: 0.5rem; height: 2.125rem; padding: 0 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; }
+.md-beta { display: inline-flex; align-items: center; height: 1.125rem; padding: 0 0.4375rem; border-radius: 0.375rem; font-size: 0.625rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .md-lock { display: inline-flex; align-items: center; gap: 0.375rem; height: 1.875rem; padding: 0 0.75rem; border-radius: 0.75rem; font-size: 0.75rem; font-weight: 500; white-space: nowrap; color: var(--text2); border: 1px solid var(--border-color); background: color-mix(in srgb, var(--text) 5%, transparent); }
 </style>
