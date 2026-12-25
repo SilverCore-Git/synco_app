@@ -224,8 +224,9 @@ function shareLinkDevRedirectPlugin(): Plugin {
   };
 }
 
-// Modules propres au tableau blanc : hors du chunk `vendor` chargé au démarrage (vite/excalidraw.ts).
-const isWhiteboardModule = createWhiteboardModuleTest();
+// Modules propres au tableau blanc ou à la carte JSON (markmap) : hors du chunk `vendor` chargé au démarrage
+// (vite/excalidraw.ts).
+const isWhiteboardModule = createWhiteboardModuleTest(/[\\/]src[\\/]components[\\/]jsonMap[\\/]/);
 
 export default defineConfig({
   define: {
@@ -261,9 +262,12 @@ export default defineConfig({
       '@tiptap/extension-code', '@tiptap/extension-code-block-lowlight', 'lowlight',
       '@tiptap/y-tiptap', 'yjs', 'y-protocols/awareness',
       'pdfmake/build/pdfmake', 'pdfmake/build/vfs_fonts', 'pdfmake/build/standard-fonts/Courier',
+      // Éditeurs Word et Excel (OfficeEditor.vue, module Office) : même passe que yjs, pour n'en avoir qu'une copie.
+      'docx-vue-viewer', 'xlsx-vue-viewer', 'ooxml-core/collab', 'ooxml-core/xlsx/collab',
       // Éditeur PDF (PdfEditor.vue), chargé à la demande : pré-optimisé pour éviter un rechargement en cours de session.
       '@embedpdf/engine', '@embedpdf/vue/runtime', '@embedpdf/vue/stage', '@embedpdf/vue/render', '@embedpdf/vue/interaction',
       '@embedpdf/vue/selection', '@embedpdf/vue/search', '@embedpdf/vue/annotation', '@embedpdf/vue/history',
+      '@embedpdf/vue/form', '@embedpdf/vue/signature',
     ],
   },
   server: {
@@ -304,6 +308,12 @@ export default defineConfig({
       }
     }
   },
+  // Workers en modules ES au build, comme Vite le fait déjà en dev pour les imports ?worker. Le format par défaut
+  // (iife) refuse les workers découpés en plusieurs morceaux : ooxml-ui (éditeur Excel) en crée un
+  // (xlsx-open-worker.js) et faisait échouer `vite build`. Les new Worker(...) explicites passent déjà type: 'module'.
+  worker: {
+    format: 'es',
+  },
   build: {
     chunkSizeWarningLimit: 1500, // Augmente la limite pour éviter les faux positifs (utile pour les app IA)
     rollupOptions: {
@@ -317,7 +327,7 @@ export default defineConfig({
       output: {
         manualChunks(id, { getModuleInfo }) {
           if (id.includes('node_modules')) {
-            // Tableau blanc : découpage laissé à Rollup, derrière l'import paresseux.
+            // Tableau blanc et carte JSON : découpage laissé à Rollup, derrière l'import paresseux.
             if (isWhiteboardModule(id, getModuleInfo)) return undefined;
 
             // Séparation des grosses bibliothèques dans leurs propres chunks
@@ -327,6 +337,15 @@ export default defineConfig({
             if (id.includes('onnxruntime-web')) return 'vendor-ai';
             if (id.includes('livekit')) return 'vendor-livekit';
             if (id.includes('peerjs')) return 'vendor-rtc';
+            // Éditeur de code (CodeMirror), chargé à l'ouverture d'un fichier texte seulement : le cœur dans
+            // `vendor-code`, chaque grammaire laissée à Rollup derrière son import paresseux (codeLanguages.ts).
+            // Avant la règle « vue », que @codemirror/lang-vue remplirait sinon. w3c-keyname reste dans `vendor` :
+            // ProseMirror le partage.
+            if (/\/node_modules\/(@codemirror\/(lang-|legacy-modes)|@lezer\/(?!(common|highlight|lr)\/))/.test(id)) return undefined;
+            if (/\/node_modules\/(@codemirror|@lezer|@marijn\/find-cluster-break|crelt|style-mod)\//.test(id)) return 'vendor-code';
+            // Visionneuse de données (Tabulator, PapaParse), chargée à l'ouverture d'un CSV, TSV, SQL ou SQLite
+            // seulement. sql.js vit dans son worker (dataViewer.worker.ts), hors de ce découpage.
+            if (/\/node_modules\/(tabulator-tables|papaparse)\//.test(id)) return 'vendor-data';
             if (id.includes('vue') || id.includes('@vue')) return 'vendor-vue';
             
             // Tout le reste des bibliothèques externes dans un gros chunk "vendor"

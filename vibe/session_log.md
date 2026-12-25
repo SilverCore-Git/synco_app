@@ -1859,3 +1859,234 @@ vue-tsc 0 erreur, gabarits compilés ; `bun test src/composables/polls.test.ts` 
 
 #### **Reste ouvert**
 « Lier une note » : aucune notion de note sur `recipe/main`, à préciser avec l'utilisateur.
+
+### Signature électronique des PDF — app et share (`feat/e-signature`), 2026-12-24
+
+**Objectif** : signer un PDF dans l'éditeur, demander une signature par lien public, signer sur share.synco.one (spec : `synco_api/vibe/features/E_SIGNATURE_FEATURE.md`, §12 pour les écarts).
+
+- `signCrypto.ts` : clés de demande (HKDF `synco-sign-v1`), DEK `s1:`, secret sous la clé d'espace `ss1:`, méta scellées, URL `/s/<id>#<S>`, contrôle de préfixe.
+- `pdfSigning.ts` (plugin de signature, ancres TSA épinglées, `sealSigner`, `signFields`), `signatureApi.ts`, `signatureRequests.ts`, `publicSigning.ts` (parcours sans compte : ouverture, vérification SHA-256, rechiffrement sous la même DEK, envoi CDN).
+- Éditeur : `formPlugin` + plugin de signature, `FormLayer`, outils « Zone de signature », « Signer » (cachet via `/self/sign`, enregistrement immédiat), « Demander une signature » ; annotations en lecture seule une fois signé ; `SignatureBanner.vue` (verdicts) ; signature refusée en session à plusieurs.
+- FileViewer : `SignatureRequestPanel.vue` (bandeau de la demande en attente, copier le lien, annuler, création), éditeur remonté sans écriture tant que le PDF est verrouillé.
+- Share : `SignPage.vue` / `SignWorkspace.vue` sur `/s/<id>` (chargés à la demande), CSP avec `'wasm-unsafe-eval'`, `connect-src 'self'`, `img-src blob:`.
+- Commits : `51630f43`, `427631e6`, `6c93bee0`, `d4c7eab9`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `bun test` signCrypto 5/0, publicSigning 2/0 (aller-retour complet, refus des substitutions), tests pdfEditor existants verts ; `vite build --config vite.share.config.ts` OK. Signature réelle de bout en bout en headless (cachet de dev + jeton ACCV) : verdict `valid`.
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (app + share + CDN) ; restauration de la version d'avant signature depuis le bandeau ; export du dossier de preuve.
+
+### Signature électronique — multisignature (app et share), 2026-12-24
+
+**Objectif** : chaque zone de signature se remplit indépendamment, une signature n'en remplit qu'une ; plusieurs signataires par document ; notification au demandeur à chaque signature (côté API, spec §13).
+
+- `signField` remplace `signFields` (une zone par signature). `signatureZones.ts` + `SignatureZoneControl.vue` (via `FormLayer :controls`) : zones numérotées, « Signer ici » / « Réservée à … ».
+- Éditeur : clic sur une zone libre → signature de cette zone ; signature permise sous verrou (`SIGN_ONLY_SYNC_SCOPE`, prop `canSign`) ; PDF signé enregistré sous la même DEK (`saveSignedPdf` → `selfSignedUpload.ts` → `/api/signatures/self/upload`).
+- `SignatureRequestPanel.vue` : toutes les demandes en attente (zone, signataire, copier, annuler), dialogue avec choix de la zone et nom du signataire ; relecture au retour sur l'onglet, PDF rechargé quand une demande se clôt.
+- Share : ne signe que `meta.field` ; ouverture d'une version déjà signée par d'autres (préfixe de la base) ; `409 file_changed` → `reopenSignRequest` puis nouvelle signature.
+- `sameKeyUpload.ts` partagé (rechiffrement même DEK + envoi CDN). FileViewer garde la dernière version enregistrée pour les remontages de l'éditeur.
+- Commit : `73503b63`.
+
+#### **Vérifications**
+vue-tsc 0 erreur ; `publicSigning.test.ts` + `signCrypto.test.ts` 10/0 (multisignature, préfixe refusé, 409) ; suite complète 2089/1 (échec préexistant `AIService.syncSession`, présent sans ces changements) ; build share OK ; rendu des zones vérifié en capture Firefox (zone attribuée « Signer ici », autre « Réservée »).
+
+#### **Reste ouvert**
+Essai manuel complet à plusieurs signataires dans le navigateur ; les zones se placent avant le premier lien (verrou ensuite).
+
+### Tableau blanc — enregistrement automatique comme le PDF, 2026-12-24
+
+- `FileViewer.vue` : enregistrement 2 s après la dernière modification (10 s au plus en continu), seul ou par l'élu de la session ; bouton « Enregistrer » retiré au profit de l'état Modifié / Enregistrement… / Enregistré / Non enregistré ; nouvel essai après échec ; enregistrement immédiat à la fermeture ; Ctrl+S conservé.
+- Commit : `c47001af`. Vérifié : vue-tsc 0 erreur, rechargement à chaud sans erreur.
+
+### Barre « Présents » pour le tableau blanc et le PDF, 2026-12-24
+
+- Partie « Présents » du panneau des documents rendue commune : `components/collab/PresenceList.vue`, `composables/usePresencePeople.ts` (personnes, droits, réglage par le propriétaire, profil) ; `DocInfoPanel` / `DocEditor` s'en servent.
+- `PresencePanel.vue` (barre latérale) pour le tableau blanc (FileViewer) et le PDF (PdfWorkspace), ouverte par « En direct · N » ou un bouton de barre latérale ; « aller au curseur » : pointeur centré (tableau, `useBoardSession.locate`), page du curseur (PDF).
+- Commit : `c5105537`. Vérifié : vue-tsc 0 erreur, tests docEditor/whiteboard/pdfEditor/composables 144/0.
+
+### Thème — palettes Graphite (sombre) et Pierre (clair), 2026-12-24
+
+**Objectif** : le sombre était trop noir (zone de travail `#000`), le clair trop blanc (cartes `#fff`). Variantes comparées sur maquettes, retenues : Graphite et Pierre.
+
+- `src/style.css` : `:root` + `body.dark` → Graphite (`--bg #1b1d1f`, `--bg2 #16181a`, `--bg3 #101213`, `--text #eceeef`, `--text2 #9da3a6`, `--border-color` ajouté à `body.dark`) ; `body.light` → Pierre (`--bg #e7e8e6`, `--bg2 #f3f4f2`, `--bg3 #d8dad7`, `--text2 #474d4f`, gris neutres), commentaire du thème clair réécrit.
+- `index.html` (fond du boot loader) et `AppearanceSettings.vue` (aperçus) alignés.
+- Commit : `b5fddb1b`. Contrastes : texte secondaire 7,4:1 (sombre) / 6,1:1 (clair) sur `--bg3`.
+
+#### **Reste ouvert**
+Vérification visuelle dans l'app. Si le sombre paraît encore trop noir : variante « Graphite+ » (zone ~`#1a1c1e`, cadre ~`#25282a`). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1 (préexistant).
+
+### Thème — choix de palette dans Réglages > Apparence, 2026-12-24
+
+- Palettes sombres : Graphite (défaut), Sapin, Ardoise, Brume, Noir (palette d'origine) ; claires : Pierre (défaut), Sauge, Nuage, Lichen, Blanc (palette d'origine).
+- `style.css` : couleurs par palette dans `html[data-dark-palette="…"] body.dark` / `html[data-light-palette="…"] body.light` (+ `[data-palette-preview]` pour les vignettes) ; `body.dark` / `body.light` = Graphite / Pierre. Pierre : `--bg3` éclairci `#e0e2df` (fils, barre des membres), `--surface-sunken #d6d9d5`.
+- `assets/themePalettes.ts` : liste, pose sur `<html>`, copie localStorage (`synco.palettes`) lue au démarrage (`main.ts`) et suivie par les fenêtres annexes (`incomingCall`, `whiteboardWindow`) via l'événement `storage`.
+- `useTheme` : `darkPalette` / `lightPalette` (réglages compte `darkPalette` / `lightPalette`, défaut non persisté), appliqués par `App.vue` une fois chargés.
+- `AppearanceSettings.vue` : deux sélecteurs de palette ; `ThemeMiniPreview.vue` dessine les vignettes avec les vraies couleurs.
+- Commit : `228a90aa`. vue-tsc 0 erreur.
+
+#### **Reste ouvert**
+Vérification visuelle dans l'app (réglages, fils, barre des membres en Pierre). Libellé blanc sur `#16ac77` en sombre toujours sous 4,5:1.
+
+### Barres latérales par type de fichier, 2026-12-24
+
+**Objectif** : une barre latérale cohérente avec le type de fichier, au-delà du Markdown (spec : `vibe/features/FILE_SIDE_PANELS_FEATURE.md`).
+
+- `collab/SidePanel.vue` (onglets + emplacements nommés), `collab/PanelGroups.vue`, `collab/panelFormat.ts` (groupe « Fichier » commun). `PresencePanel.vue` supprimé.
+- Markdown : `DocInfoPanel` réécrit sur `SidePanel`, même comportement.
+- Tableau blanc : `BoardSidePanel.vue` — Cadres (`scrollToContent` sur le cadre), Statistiques, Présents ; `services/whiteboard/boardStats.ts` (+ tests).
+- PDF : `PdfSidePanel.vue` dans le contexte EmbedPDF — Signets (`outlinePlugin`), Annotations (`useCommentThreads`, filtres, résoudre via `comments.setStatus('completed' | 'none')`), Signatures (`signature/useSignatureRows.ts`, partagé avec `SignatureBanner`), Infos (`metadataPlugin`), Présents. Le bandeau des demandes en attente reste au-dessus du PDF.
+- Code : `CodeSidePanel.vue` — Symboles (`codeOutline.ts`, arbre Lezer), Infos ; `CodeEditor` prend `v-model:panel`.
+- `FileViewer` : un seul bouton de barre latérale, un état par type (dernier onglet retenu), « En direct · N » ouvre Présents.
+- Commit : `1cdf4b42`.
+
+#### **Vérifications**
+vue-tsc 0 erreur (lancé avec le Node de l'hôte : `flatpak-spawn --host node node_modules/.bin/vue-tsc -b` ; sous Bun, vue-tsc ne résout pas les `.vue`) ; tests pdfEditor/codeEditor/whiteboard/docEditor/composables 186/0 ; compilation Vite de chaque composant touché OK.
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (API non lancée pendant la session) : signets d'un PDF réel, résolution d'un fil à plusieurs, cadres d'un tableau, symboles d'un gros fichier.
+
+### Thème — thèmes de couleur combinés sombre + clair, 2026-12-24
+
+- Un seul choix au lieu de deux : chaque thème a une version sombre et une version claire. Pierre (Graphite + Pierre, défaut), Sauge (Sapin + Sauge), Ardoise (Ardoise + Nuage), Brume (Brume + Lichen), Classique (Noir + Blanc, palettes d'origine).
+- `style.css` : sélecteurs `html[data-palette="…"] body.dark|light` et `[data-palette-preview="<mode>-<id>"]`.
+- `themePalettes.ts` : `Palette`, `PALETTES`, `applyPalette`, `followStoredPalette` (localStorage `synco.palette`). `useTheme` : `palette` (réglage compte `palette`, défaut non persisté). Les réglages `darkPalette` / `lightPalette` de la version précédente ne sont plus lus.
+- `AppearanceSettings.vue` : section « Thème » (5 cartes, vignette coupée sombre/clair) puis « Mode » (Auto / Sombre / Clair, aperçu dans le thème choisi).
+- vue-tsc 0 erreur. Pas de vérification visuelle dans l'app.
+- Correctif : libellés des onglets toujours visibles (plus de mode « icônes seules » au-delà de 3 onglets ; les onglets passent à la ligne). Commit : `02da317b`.
+- Onglets sur une seule ligne, défilement horizontal (molette), fondu aux bords, onglet ouvert gardé en vue. Commit : `6da93dd5`.
+
+### Mode confidentialité — noms de fichiers masqués, 2026-12-24
+
+- `$pf` global (main.ts, typé dans `types/vue-shims.d.ts`) : en mode confidentialité, un nom de fichier devient sa première lettre + « … » (`assets/utils/privacyMask.ts`, test bun 3/0). `composables/usePrivacyMask.ts` pour les textes construits en script.
+- Appliqué : cartes de fichiers, panneau d'info et toast de création (SpaceFiles), visionneuse (titre, dialogues de conflit), pièces jointes et médias des messages (salons, MP), visionneuse d'images, sélecteur de fichiers, filigrane, pièces jointes des tâches, résultats fichiers de l'IA, enregistrement d'un artefact IA, liens de partage (liste, fenêtre, réglages Liens), réglages Stockage (liste, confirmation, toast), pièces jointes d'un ticket de support.
+- Libellé du réglage : « l'initiale des noms et des fichiers ».
+- vue-tsc 0 erreur. Pas de vérification visuelle.
+
+#### **Reste ouvert**
+Noms de dossiers non masqués (sauf dans les liens de partage, où la cible peut être un dossier).
+
+### Visionneuse de données — CSV, TSV, SQL, SQLite, 2026-12-24
+
+**Objectif** : ouvrir les fichiers de données en tableau dans FileViewer, avec filtres, tri, regroupement, recherche et console SQL (spec : `vibe/features/DATA_VIEWER_FEATURE.md`). Excel hors périmètre.
+
+| Fichier | Description |
+|---------|-------------|
+| `src/components/dataViewer/DataViewer.vue` | Grille Tabulator (filtre par colonne, `>100` / `10..20` pour les nombres), tables et vues, recherche, regroupement, copie CSV, console SQL |
+| `src/services/dataViewer/dataFormats.ts` (+ test) | Formats par extension, typage des colonnes CSV, filtres d'en-tête, adaptation des exports MySQL |
+| `src/services/dataViewer/dataEngine.ts` (+ test) | Import CSV/TSV/SQL dans SQLite en mémoire (sql.js), lecture des tables, requêtes |
+| `src/services/dataViewer/dataViewerClient.ts` | Dialogue avec le worker, délais, arrêt et réouverture |
+| `src/workers/dataViewer.worker.ts` | sql.js + wasm hors du thread principal |
+| `src/views/OrgSpace/components/popup/FileViewer.vue` | `.csv/.tsv/.sql` : bascule Tableau / Texte (défaut Tableau) ; `.sqlite/.db…` : tableau en lecture ; un SQLite n'est plus pris pour du texte (MIME contenant « sql ») |
+| `vite.config.ts` | Chunk `vendor-data` (Tabulator, PapaParse), hors du `vendor` chargé au démarrage |
+| `package.json` | `tabulator-tables` 6.7.1, `sql.js` 1.17.0, `papaparse` 5.7.1 (MIT) + types |
+
+#### **Vérifications**
+vue-tsc 0 erreur ; tests bun `services/dataViewer` 19/0 ; `vite build` OK (worker 81 Ko + wasm 688 Ko, `vendor-data` 219 Ko, rien au démarrage).
+
+#### **Reste ouvert**
+Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQLite réelle, export MySQL, thème clair. Suites : édition en tableau avec collaboration Yjs, pagination côté worker pour les très gros fichiers.
+
+### Visionneuse de données — correctif grille vide et chargement, 2026-12-24
+
+- Grille vide (« self.table.modules.edit is undefined ») : les filtres d'en-tête de Tabulator passent par EditModule, non enregistré. Ajouté (cellules toujours en lecture). Reproduit puis vérifié sous happy-dom.
+- Chargement : la fenêtre affiche « Chargement du fichier… » pendant le déchiffrement ; DataViewer couvre la grille d'un indicateur par étape (démarrage du moteur, lecture, import des lignes x/y, exécution du script SQL x instructions sur ~y, recensement des tables, affichage de la table), avec barre de progression.
+- Worker → client : messages `{ id, progress }` ; le délai d'ouverture devient un délai d'inactivité (60 s, relancé à chaque signal).
+- vue-tsc 0 erreur ; tests `services/dataViewer` 19/0.
+
+### Visionneuse de données — colonnes sur toute la largeur, 2026-12-24
+
+- `maxWidth: 420` empêchait l'étirement (`fitDataStretch` n'étire que la dernière colonne, plafonnée) : vide à droite avec peu de colonnes.
+- Désormais `fitData` + `maxInitialWidth: 420` (plafond à l'ouverture seulement), puis `stretchColumns` répartit l'espace libre au prorata des largeurs (au build et quand la zone change de taille, ResizeObserver). Plus de colonnes que de place : défilement horizontal inchangé.
+- vue-tsc 0 erreur. Pas de vérification visuelle.
+
+### Carte mentale des fichiers JSON, 2026-12-25
+
+- FileViewer : bascule Carte / Texte pour `.json`, `.geojson`, `.jsonld`, `.webmanifest` (défaut Carte, comme le Tableau des CSV). Détails : `vibe/features/JSON_MAP_FEATURE.md`.
+- markmap 1.1.2 (MIT) : dispositions carte mentale, arbre, organigramme ; libellés en texte SVG (pas d'HTML) ; repli de départ selon la taille ; limites 200 enfants / 5 000 nœuds ; erreur de syntaxe avec ligne et colonne.
+- Découpage : markmap dans le chunk paresseux `JsonMapViewer` ; `createWhiteboardModuleTest` accepte d'autres sources paresseuses, ce qui sort aussi du démarrage les modules d3 partagés avec Mermaid (`vendor` −170 Ko environ).
+- Vérifications : vue-tsc 0 erreur ; tests bun `services/jsonMap` 18/0 ; `vite build` OK ; captures Firefox headless sur une page de test (petit JSON en clair et sombre, les trois dispositions, `sample_files/donnees.json` de 1 Mo, JSON invalide). Pas d'essai dans l'application complète (API non lancée).
+
+### Éditeur Office (Word, Excel, PowerPoint) — étude et spec, 2026-12-24
+
+**Objectif** : choisir une solution libre et gratuite pour ouvrir, modifier et co-éditer les documents Office, compatible avec le chiffrement de bout en bout et intégrable dans Synco, qui est propriétaire (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`).
+
+- Retenu : **ooxml** (ChristopherVR/ooxml, Apache-2.0), composant Vue `WordEditor`, collaboration Yjs sur un transport fourni par l'hôte (→ relais chiffré `board:<fileId>`).
+- Écartés : OnlyOffice, Euro-Office, CryptPad, SuperDoc (AGPL) ; Collabora, Document Server (côté serveur) ; eigenpal `@docx-editor.dev` (collaboration payante, licence Pro piégeuse).
+- Copie privée `SilverCore-Git/synco_ooxml` (GitHub refuse un fork privé d'un dépôt public) : branches `upstream` (miroir) et `synco`. Clone local : `synco_project/synco_ooxml`.
+- Règle de délai portée à **15 jours** pour les paquets ooxml ; exception pour les correctifs de sécurité.
+- Fonctionnalité en **bêta**, derrière un module d'organisation `office` désactivable (modèle : `whiteboard`).
+- Audit : pas d'audit externe publié pour ooxml, seulement leur outillage (CodeQL, corpus de 90 cas de sécurité, provenance npm).
+
+#### **Commit**
+`docs(vibe): spec de l'éditeur Office (Word, Excel, PowerPoint) en bêta`
+
+#### **Reste ouvert**
+Module `office` (API + app), composant `OfficeEditor` et session Yjs chiffrée, CI de la copie synco_ooxml (compilation des `.tgz`), prototype Word et sa recette. Choix : module allumé ou éteint par défaut pendant la bêta.
+
+### Module d'organisation Office (bêta), 2026-12-24
+
+**Objectif** : rendre l'éditeur Office (à venir) désactivable par organisation, en bêta (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`). Branche `feat/office-editor`, worktree `synco_app-office` ; côté API, même branche dans `synco_api-office`.
+
+| Fichier | Modification |
+|---|---|
+| `src/assets/var.ts` | `isOfficeModuleOn` / `officeEnabled` : disponible, allumé (`true`), module Fichiers actif |
+| `settings/orgModules.ts` | Module `office` (icône, description, `beta`, `requires: 'files'`), `stats` et `purge` facultatifs, `BETA_NOTICE` |
+| `settings/views/ModulesSettings.vue` | Badge Bêta, interrupteur bloqué sans Fichiers (et éteint avec lui), pas de statistiques, retrait sans suppression de données |
+| `settings/views/GeneralSettings.vue`, `settings/settingsSearch.ts` | Résumé des modules, entrée de recherche |
+| `views/admin/OrgsQuota.vue` | Case Office (bêta) dans le panel admin |
+
+#### **Vérifications**
+`vue-tsc --noEmit -p tsconfig.app.json` sous Node (hôte) : 0 erreur. Sous `bun x`, vue-tsc ne charge pas le greffon Vue (faux « Cannot find module '*.vue' »). Tests `settingsSearch` 12/0. `node_modules` du worktree : lien vers celui de `synco_app` (même `package.json`).
+
+#### **Reste ouvert**
+Essai dans le navigateur non fait. Éditeur (`OfficeEditor`, session Yjs chiffrée, branchement `FileViewer`) à venir.
+
+### Éditeur Word (.docx) natif et collaboratif (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.docx` dans Synco quand le module Office est actif, à plusieurs, chiffré de bout en bout. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | WordEditor d'ooxml (fr, thème), session ooxml sur la session Synco, enregistrement automatique (élu), conflits, `leave`/`saveNow` |
+| `services/officeEditor/docSessionProvider.ts` (+ test) | `useDocSession` présenté comme `SyncProvider` ooxml |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | Option `withPresence` / `ooxmlPresence` : champ `presence` reconstruit depuis l'expéditeur |
+| `popup/FileViewer.vue` | Branche `.docx` : chargement, statut + badge Bêta, Ctrl+S, Échap, fermeture, conflit |
+| `package.json`, `vite.config.ts` | `ooxml-core` 2.14.1 en direct ; pré-optimisation Vite avec yjs (une seule copie) |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 12/0. Serveur de dev : modules servis, Yjs dans un seul chunk pré-optimisé.
+
+#### **Reste ouvert**
+Recette navigateur (deux postes, enregistrement, ouverture dans Word/LibreOffice). Gros documents (images) : taille des états Yjs sur le relais à mesurer. Blocage côté serveur du relais quand le module est éteint. Excel puis PowerPoint.
+
+### Éditeur Excel (.xlsx), couleurs Synco, macros coupées (bêta), 2026-12-25
+
+**Objectif** : ouvrir et modifier les `.xlsx` comme les `.docx` ; éditeurs aux couleurs de Synco. Branche `feat/office-editor`.
+
+| Fichier | Modification |
+|---|---|
+| `components/officeEditor/OfficeEditor.vue` | Générique Word/Excel (`kind`), `themeColors` Synco, `disable-macros`, présence Excel validée |
+| `services/docEditor/docSync.ts` (+ test), `composables/useDocSession.ts` | `presence` / `ooxmlPresence` : validateur de charge, identité imposée |
+| `popup/FileViewer.vue` | `.xlsx` (MIME, icône) ; `.docm`/`.xlsm` exclus |
+| `package.json`, `vite.config.ts` | xlsx-vue-viewer 2.3.1, @christophervr/xlsx-core 2.1.0 épinglé ; pré-optimisation |
+
+#### **Vérifications**
+vue-tsc (Node hôte) : 0 erreur. Tests docSync + docSessionProvider : 13/0. Captures Firefox sans interface d'une page d'aperçu locale (`.office-preview/`, hors git) : Word et Excel, palettes classique et sauge, clair et sombre.
+
+#### **Reste ouvert**
+Recette navigateur à deux postes (Word et Excel). ODT : non pris en charge (choix utilisateur). Blocage serveur du relais module éteint. PowerPoint.
+
+### Build de production : workers en modules ES, 2026-12-25
+
+**Objectif** : la CI de la PR #106 (recipe/main → main) échouait sur `vite build`. Branche `fix/vite-worker-format`.
+
+| Fichier | Modification |
+|---|---|
+| `vite.config.ts` | `worker.format: 'es'` : ooxml-ui crée un worker découpé en morceaux (`xlsx-open-worker.js`), refusé par le format `iife` par défaut |
+
+#### **Vérifications**
+`npm run build` complet (Node hôte) : vue-tsc + vite build OK en 1 min 33 s. Dans `dist/`, tous les workers `?worker` (crypto, E2EE LiveKit, transcription, semantic) et frameCrypto sont créés avec `{ type: "module" }`, comme en dev.
+
+#### **Reste ouvert**
+Recette navigateur du build de production (appels E2EE, transcription, Excel), en particulier sur l'app de bureau (WebKitGTK) et Android.

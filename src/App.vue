@@ -25,6 +25,7 @@ import RateLimitOverlay from './components/overlay/RateLimitOverlay.vue';
 import AiGatewayConsent from './components/common/AiGatewayConsent.vue';
 import UserProfile from './components/overlay/UserProfile.vue';
 import useTheme from './composables/useTheme';
+import { applyPalette } from './assets/themePalettes';
 import useMotion from './composables/useMotion';
 import { initKC, isTauriPlatform, loginWithSystemBrowser } from './assets/keycloak';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
@@ -84,7 +85,7 @@ function onNativeCallAction({ action, kind, callerId }: NativeCallAction) {
   if (kind === 'meet') void answerMeetFromNotification(callerId, autoAccept);
   else void answerCallFromNotification(callerId, autoAccept);
 }
-const { resolvedTheme: theme } = useTheme();
+const { resolvedTheme: theme, palette, paletteLoaded } = useTheme();
 
 // Animations (Paramètres › Apparence) : reflétées sur <html> pour que le CSS
 // puisse les couper partout (classe motion-off).
@@ -110,6 +111,11 @@ const handleSendMessageFromProfile = (targetUser: User) => {
     router.push(dmRouteForUser(targetUser.id));
   }
 };
+
+// Thème de couleur : avant la lecture du compte, main.ts a déjà posé le dernier choix connu (localStorage).
+watch([palette, paletteLoaded], ([p, loaded]) => {
+  if (loaded) applyPalette(p);
+}, { immediate: true });
 
 watch(() => theme.value, () => {
   document.body.className = theme.value;

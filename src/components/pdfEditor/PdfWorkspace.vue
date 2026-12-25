@@ -14,7 +14,7 @@
                 <i class="bi bi-layout-sidebar" aria-hidden="true" />
             </button>
 
-            <template v-if="canWrite">
+            <template v-if="canAnnotate">
                 <div class="pdf-sep" />
                 <button
                     v-for="tool in PDF_TOOLS"
@@ -57,6 +57,42 @@
                 </button>
             </template>
 
+            <!-- Signature : zones (avant toute signature), signer soi-même, demander à quelqu'un. -->
+            <template v-if="canSign">
+                <div class="pdf-sep" />
+                <button
+                    v-if="canWrite && !isSigned"
+                    type="button"
+                    class="pdf-tool"
+                    :class="{ 'pdf-tool-on': activeToolId === SIGNATURE_ZONE_TOOL }"
+                    title="Placer une zone de signature"
+                    aria-label="Placer une zone de signature"
+                    :aria-pressed="activeToolId === SIGNATURE_ZONE_TOOL"
+                    @click="toggleZoneTool"
+                >
+                    <i class="bi bi-bounding-box-circles" aria-hidden="true" />
+                </button>
+                <button
+                    type="button"
+                    class="pdf-text-tool"
+                    :disabled="signBusy"
+                    :title="freeZones.length ? 'Signer une zone : cliquez ensuite sur « Signer ici »' : 'Placez d’abord une zone de signature'"
+                    @click="openSelfSign()"
+                >
+                    <i class="bi bi-pen" aria-hidden="true" />Signer
+                </button>
+                <button
+                    v-if="canRequestSignature"
+                    type="button"
+                    class="pdf-text-tool"
+                    :disabled="signBusy"
+                    title="Envoyer un lien de signature à quelqu’un"
+                    @click="requestSignature"
+                >
+                    <i class="bi bi-send" aria-hidden="true" /><span class="max-md:hidden">Demander une signature</span>
+                </button>
+            </template>
+
             <div class="flex-1 min-w-2" />
             <!-- Les autres personnes sur ce PDF : un clic emmène à leur page. -->
             <PdfPeerAvatars class="mr-2" @go="(i) => stage.goToPage(i)" />
@@ -95,6 +131,8 @@
                 <span class="whitespace-nowrap pr-1">/ {{ pageCount }}</span>
             </form>
         </div>
+
+        <SignatureBanner />
 
         <div class="flex-1 min-h-0 flex">
             <!-- Miniatures : une seconde vue du document, qui ne monte que les pages visibles. -->
@@ -154,6 +192,7 @@
                         <SearchLayer />
                         <SelectionLayer />
                         <AnnotationLayer />
+                        <FormLayer :controls="zoneControls" />
                         <PdfCursors :page-index="page.pageIndex" />
                     </template>
                     <template #overlay>
@@ -162,7 +201,7 @@
                                 <button type="button" class="pdf-menu-item" @click="copyText">
                                     <i class="bi bi-clipboard" aria-hidden="true" />Copier
                                 </button>
-                                <template v-if="canWrite">
+                                <template v-if="canAnnotate">
                                     <button type="button" class="pdf-menu-item" @click="markSelection('highlight')">
                                         <i class="bi bi-highlighter" aria-hidden="true" />Surligner
                                     </button>
@@ -176,8 +215,8 @@
                             </div>
                         </SelectionMenu>
                         <AnnotationMenu placement="bottom">
-                            <div v-if="canWrite || threadTarget" class="pdf-floating flex flex-col">
-                                <div v-if="canWrite" class="flex items-center gap-1 p-1">
+                            <div v-if="canAnnotate || threadTarget" class="pdf-floating flex flex-col">
+                                <div v-if="canAnnotate" class="flex items-center gap-1 p-1">
                                     <template v-if="selectionColorField">
                                         <button
                                             v-for="c in PDF_COLORS"
@@ -211,9 +250,9 @@
                                     v-if="threadTarget"
                                     ref="threadPanel"
                                     :key="threadKey"
-                                    :class="{ 'pdf-thread-split': canWrite }"
+                                    :class="{ 'pdf-thread-split': canAnnotate }"
                                     :target="threadTarget"
-                                    :can-write="canWrite"
+                                    :can-write="canAnnotate"
                                     :autofocus="isNoteSelected && !threadTarget.contents"
                                 />
                             </div>
@@ -222,12 +261,52 @@
                 </Stage>
                 <SelectionClipboard />
             </div>
+
+            <!-- Barre latérale : signets, annotations, signatures, infos, présents. -->
+            <Transition name="presence-slide">
+                <PdfSidePanel
+                    v-if="panel"
+                    :mode="panel"
+                    :people="presencePeople.people.value"
+                    :collaborative="collaborative"
+                    :can-write="canWrite"
+                    :can-annotate="canAnnotate"
+                    :can-sign="canSign"
+                    :can-place-zone="canWrite && !isSigned"
+                    :can-request-signature="canRequestSignature"
+                    :sign-blocked="signBlocked"
+                    :sign-busy="signBusy"
+                    :zones="panelZones"
+                    :live="liveCount"
+                    :info="fileInfo"
+                    @update:mode="emit('update:panel', $event)"
+                    @close="emit('update:panel', null)"
+                    @sign="openSelfSign"
+                    @place-zone="placeZone"
+                    @request-signature="requestSignature"
+                    @profile="presencePeople.openPeerProfile"
+                    @locate="locatePeer"
+                    @set-access="presencePeople.setAccess"
+                />
+            </Transition>
         </div>
+
+        <SignDialog
+            v-if="signOpen"
+            :title="signTarget ? `Signer la zone ${signTarget.number}` : 'Signer ce PDF'"
+            :zone-count="1"
+            :default-name="signerName"
+            name-locked
+            :busy="signBusy"
+            :error="signError"
+            @submit="selfSign"
+            @cancel="signOpen = false"
+        />
     </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useDocuments, useDocumentsEvent } from '@embedpdf/vue/runtime';
 import { Stage, useStage, useStageState } from '@embedpdf/vue/stage';
 import { RenderLayer } from '@embedpdf/vue/render';
@@ -238,6 +317,18 @@ import { useInteraction, useInteractionState } from '@embedpdf/vue/interaction';
 import { useHistory, useHistoryEvent, useHistoryState } from '@embedpdf/vue/history';
 import { useCapability } from '@embedpdf/vue/runtime';
 import type { ClientDocumentSync } from '@embedpdf/engine';
+import { FormLayer, useFormEvent, useFormState, type FieldControl } from '@embedpdf/vue/form';
+import { useSignature, useSignatureState } from '@embedpdf/vue/signature';
+import { signatureApi } from '@/services/pdfEditor/signatureApi';
+import { sealSigner, signField, signingErrorMessage } from '@/services/pdfEditor/pdfSigning';
+import SignatureBanner from './signature/SignatureBanner.vue';
+import SignatureZoneControl from './signature/SignatureZoneControl.vue';
+import PdfSidePanel, { type PanelZone, type PdfPanelMode } from './PdfSidePanel.vue';
+import type { PanelFileInfo } from '@/components/collab/panelFormat';
+import { usePresencePeople } from '@/composables/usePresencePeople';
+import { usePdfPresence } from './pdfPresence';
+import { SignatureZoneKey, sameFieldRef, signatureZonesOf, type WorkspaceZone, type ZoneAction } from './signature/signatureZones';
+import SignDialog from './signature/SignDialog.vue';
 import { useToast } from '@/composables/useToast';
 import PdfCommentThread from './PdfCommentThread.vue';
 import PdfCursors from './PdfCursors.vue';
@@ -247,9 +338,36 @@ import PdfThumbLabel from './PdfThumbLabel.vue';
 import { ThumbsToken } from './pdfThumbsToken';
 import { PDF_COLORS, PDF_TOOLS, formatZoom, parsePageInput, toolById, type PdfToolId } from './pdfTools';
 
-const props = defineProps<{ canWrite: boolean }>();
+const props = defineProps<{
+    canWrite: boolean;
+    /** Peut signer (et demander une signature) même quand le PDF est verrouillé par une demande. */
+    canSign: boolean;
+    /** Zones réservées à une demande en attente : nom de champ → pour qui. */
+    reservedZones: ReadonlyMap<string, string | null>;
+    userId: string;
+    /** Session en direct possible pour ce fichier. */
+    collaborative: boolean;
+    /** Barre latérale ouverte, sur cet onglet (pilotée par la fenêtre), ou null. */
+    panel: PdfPanelMode | null;
+    canManageAccess: boolean;
+    /** Ce que la fenêtre sait du fichier : taille, dates. */
+    fileInfo?: PanelFileInfo;
+    displayName: (userId: string) => string;
+    fileId: string;
+    /** Nom du compte : celui que porte une signature faite ici. */
+    signerName: string;
+    /** Pourquoi signer est impossible maintenant (session à plusieurs…), ou null. */
+    signBlocked: string | null;
+    canRequestSignature: boolean;
+}>();
 const emit = defineEmits<{
     change: [];
+    /** Une signature vient d'entrer dans le document : à enregistrer tout de suite. */
+    signed: [];
+    requestSignature: [];
+    /** Les zones de signature du document, à chaque changement. */
+    zones: [zones: WorkspaceZone[]];
+    'update:panel': [panel: PdfPanelMode | null];
     /** Le document est ouvert : sa synchronisation (mode client) pour la session en direct. */
     ready: [sync: ClientDocumentSync | null];
 }>();
@@ -406,6 +524,171 @@ const closeSearch = () => {
     search.clear();
 };
 
+// ── Signature ───────────────────────────────────────────────────────────────
+const SIGNATURE_ZONE_TOOL = 'form-signature';
+const signature = useSignature();
+const { signatures, busy: engineBusy } = useSignatureState();
+const { fields } = useFormState();
+
+// Signé : plus aucune annotation (elle invaliderait la signature) ; signer les zones restantes reste permis.
+const isSigned = computed(() => signatures.value.some((s) => s.signed && s.kind === 'signature'));
+const canAnnotate = computed(() => props.canWrite && !isSigned.value);
+const unsignedFields = computed(() => {
+    void fields.value;
+    void signatures.value;
+    return signature.listUnsignedFields();
+});
+
+// ── Zones : une zone = un signataire ────────────────────────────────────────
+const zones = computed(() => signatureZonesOf(fields.value).map((z) => ({
+    ...z,
+    signed: !unsignedFields.value.some((ref) => sameFieldRef(ref, z.ref)),
+})));
+/** Zones encore vides et réservées à personne : celles que l'on peut signer ici ou attribuer. */
+const freeZones = computed(() => zones.value.filter((z) => !z.signed && !props.reservedZones.has(z.name)));
+watch(zones, (list) => emit('zones', list.map(({ name, number, signed }) => ({ name, number, signed }))), { immediate: true });
+
+const zoneAction = (name: string): ZoneAction => {
+    if (props.reservedZones.has(name)) return { kind: 'reserved', label: props.reservedZones.get(name) ?? null };
+    return props.canSign ? { kind: 'sign' } : { kind: 'idle' };
+};
+provide(SignatureZoneKey, {
+    zoneOf: (ref) => {
+        const zone = zones.value.find((z) => sameFieldRef(z.ref, ref));
+        return zone ? { name: zone.name, number: zone.number, action: zoneAction(zone.name) } : null;
+    },
+    activate: (name) => openSelfSign(name),
+});
+// Liste fixe (une liste écrite dans le gabarit serait neuve à chaque rendu).
+const zoneControls: FieldControl[] = [
+    { for: (w) => w.control === 'signature' && !w.signed, component: SignatureZoneControl },
+];
+
+/** Les zones telles que les montre la barre latérale : état, demande en attente, page. */
+const panelZones = computed<PanelZone[]>(() => zones.value.map((z) => {
+    const field = fields.value.find((f) => sameFieldRef(f.ref, z.ref));
+    return {
+        name: z.name,
+        number: z.number,
+        signed: z.signed,
+        reserved: props.reservedZones.has(z.name),
+        reservedFor: props.reservedZones.get(z.name) ?? null,
+        page: field?.widgets[0]?.page ?? null,
+    };
+}));
+/** Depuis la barre latérale : l'outil de zone, prêt à poser. */
+const placeZone = () => {
+    if (activeToolId.value !== SIGNATURE_ZONE_TOOL) interaction.activateTool(SIGNATURE_ZONE_TOOL);
+    toast.show('Tracez la zone de signature sur la page.', 'info');
+};
+
+const toggleZoneTool = () => {
+    if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
+    else interaction.activateTool(SIGNATURE_ZONE_TOOL);
+};
+// Une zone se pose une fois, puis l'outil revient à la sélection (on la déplace, on la redimensionne).
+useFormEvent((f) => f.onFieldCreated, () => {
+    if (activeToolId.value === SIGNATURE_ZONE_TOOL) interaction.activateDefaultTool();
+    emit('change');
+});
+useFormEvent((f) => f.onFieldDeleted, () => emit('change'));
+useFormEvent((f) => f.onFieldUpdated, () => emit('change'));
+
+const signOpen = ref(false);
+const signing = ref(false);
+const signError = ref<string | null>(null);
+const signBusy = computed(() => signing.value || engineBusy.value);
+
+/** La zone que l'on signe : une seule à la fois, jamais toutes d'un coup. */
+const signTarget = ref<{ name: string; number: number } | null>(null);
+
+const openSelfSign = (name?: string) => {
+    if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
+    if (!zones.value.length) return void toast.show('Placez d’abord une zone de signature sur la page.', 'info');
+    const target = name ? freeZones.value.find((z) => z.name === name) : freeZones.value[0];
+    if (!target) {
+        const reserved = name && props.reservedZones.has(name);
+        return void toast.show(reserved ? 'Cette zone est réservée à un autre signataire.' : 'Toutes les zones sont signées ou réservées.', 'info');
+    }
+    // Plusieurs zones libres, depuis la barre : on désigne celle que l'on signe sur la page.
+    if (!name && freeZones.value.length > 1) {
+        return void toast.show('Cliquez sur « Signer ici » dans la zone que vous signez.', 'info');
+    }
+    signTarget.value = { name: target.name, number: target.number };
+    signError.value = null;
+    signOpen.value = true;
+};
+
+let sealInfo: Promise<{ maxCmsBytes: number }> | null = null;
+
+async function selfSign({ name, png }: { name: string; png: Uint8Array }): Promise<void> {
+    if (props.signBlocked) { signError.value = props.signBlocked; return; }
+    signing.value = true;
+    signError.value = null;
+    try {
+        await flushPending();
+        sealInfo ??= signatureApi.seal();
+        const { maxCmsBytes } = await sealInfo.catch((err: unknown) => { sealInfo = null; throw err; });
+        const target = zones.value.find((z) => z.name === signTarget.value?.name && !z.signed);
+        if (!target) throw new Error('Cette zone est déjà signée.');
+        const result = await signField(signature, {
+            field: target.ref,
+            mark: png,
+            signerName: name,
+            reason: 'Signé dans Synco',
+            signingKey: sealSigner((digest, algorithm) => signatureApi.selfSign(props.fileId, digest, algorithm), maxCmsBytes),
+            certify: !isSigned.value,
+        });
+        signOpen.value = false;
+        if (result.validationInfoError) toast.show('Signature faite ; les données de validation à long terme n’ont pas pu être ajoutées.', 'warning');
+        emit('signed');
+    } catch (err) {
+        console.error('[PdfWorkspace] signature', err instanceof Error ? err.message : 'erreur');
+        signError.value = signingErrorMessage(err);
+    } finally {
+        signing.value = false;
+    }
+}
+
+const requestSignature = () => {
+    if (props.signBlocked) return void toast.show(props.signBlocked, 'warning');
+    if (!zones.value.length) return void toast.show('Placez d’abord la zone où la personne signera.', 'info');
+    if (!freeZones.value.length) return void toast.show('Toutes les zones sont déjà signées ou réservées : placez-en une autre.', 'info');
+    emit('requestSignature');
+};
+
+// ── Présents ────────────────────────────────────────────────────────────────
+const presence = usePdfPresence();
+/** Page où se trouve le curseur d'un participant (sa première fenêtre qui en a un). */
+const pageOf = (userId: string): number | null => {
+    if (!presence) return null;
+    for (const [socketId, peer] of presence.peers.value) {
+        const page = presence.cursors.value.get(socketId)?.pg;
+        if (peer.userId === userId && page !== undefined) return page;
+    }
+    return null;
+};
+const presencePeople = usePresencePeople({
+    fileId: () => props.fileId,
+    userId: () => props.userId,
+    canWrite: () => props.canWrite,
+    peers: () => presence?.peers.value.values() ?? [],
+    displayName: props.displayName,
+    canManageAccess: () => props.canManageAccess,
+    active: () => props.panel === 'people',
+    hasCursor: (userId) => pageOf(userId) !== null,
+});
+/** Personnes en direct, soi compris (0 sans autre participant). */
+const liveCount = computed(() => {
+    const n = presence?.peers.value.size ?? 0;
+    return n ? n + 1 : 0;
+});
+const locatePeer = (userId: string) => {
+    const page = pageOf(userId);
+    if (page === null) return void toast.show("Son curseur n'est plus sur le PDF.", 'info');
+    stage.goToPage(page);
+};
+
 // ── Clavier ─────────────────────────────────────────────────────────────────
 const typing = (target: EventTarget | null) => {
     const el = target as HTMLElement | null;
@@ -419,7 +702,7 @@ const onKeydown = (e: KeyboardEvent) => {
     if (mod && key === '-') { e.preventDefault(); stage.zoomOut(); return; }
     if (mod && key === '0') { e.preventDefault(); stage.fitWidth(); return; }
     if (typing(e.target) || editing.value) return;
-    if (!props.canWrite) return;
+    if (!canAnnotate.value) return;
     if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); return; }
     if (mod && key === 'y') { e.preventDefault(); history.redo(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && selected.value.length) { e.preventDefault(); void annotation.selection.delete(); }
@@ -531,6 +814,23 @@ defineExpose({ download, flushPending, openSearch, consumeEscape });
 .pdf-menu-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .pdf-menu-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
+.pdf-text-tool {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2rem;
+    padding: 0 0.6rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--text2);
+    white-space: nowrap;
+    transition: background-color 0.15s, color 0.15s;
+}
+.pdf-text-tool:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.pdf-text-tool:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.pdf-text-tool:disabled { opacity: 0.4; pointer-events: none; }
+
 .pdf-thread-split { border-top: 1px solid var(--border-color); }
 
 .pdf-thumb {
@@ -545,4 +845,10 @@ defineExpose({ download, flushPending, openSearch, consumeEscape });
 .pdf-thumb:hover { outline-color: color-mix(in srgb, var(--text) 25%, transparent); }
 .pdf-thumb-on, .pdf-thumb-on:hover { outline-color: var(--primary); }
 .pdf-thumb:focus-visible { outline-color: var(--primary); }
+
+/* Barre « Présents » : glisse depuis la droite comme le panneau des documents. */
+.presence-slide-enter-active,
+.presence-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.presence-slide-enter-from,
+.presence-slide-leave-to { width: 0 !important; }
 </style>

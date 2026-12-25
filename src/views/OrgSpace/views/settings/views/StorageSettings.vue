@@ -110,7 +110,7 @@
                                 <li v-for="file in shownFiles" :key="file.id" class="file-row">
                                     <i class="bi text-lg text-center" :class="[getFileIconFor(file.originalName, file.mimeType).icon, getFileIconFor(file.originalName, file.mimeType).color]" />
                                     <span class="min-w-0">
-                                        <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium text-(--text) truncate" :title="file.originalName">{{ file.originalName }}</span><DevId :id="file.id" /></span>
+                                        <span class="flex items-center gap-2 min-w-0"><span class="text-sm font-medium text-(--text) truncate" :title="$pf(file.originalName)">{{ $pf(file.originalName) }}</span><DevId :id="file.id" /></span>
                                         <span class="set-sub">
                                             {{ file.place === 'dm' ? 'Message privé' : getSpaceName(file.workspaceId) }} · {{ formatDate(file.createdAt) }}<template v-if="ownerName(file)"> · {{ ownerName(file) }}</template>
                                         </span>
@@ -119,7 +119,7 @@
                                     <span v-if="deleteLock(file)" class="w-8 h-8 grid place-items-center text-xs text-(--text2)" :title="deleteLock(file)">
                                         <i class="bi bi-lock-fill" /><span class="sr-only">{{ deleteLock(file) }}</span>
                                     </span>
-                                    <button v-else type="button" class="del-btn" :aria-label="`Supprimer ${file.originalName}`" title="Supprimer ce fichier" @click="fileToDelete = file">
+                                    <button v-else type="button" class="del-btn" :aria-label="`Supprimer ${$pf(file.originalName)}`" title="Supprimer ce fichier" @click="fileToDelete = file">
                                         <i class="bi bi-trash" />
                                     </button>
                                 </li>
@@ -136,7 +136,7 @@
             :show="!!fileToDelete"
             item-type="le fichier"
             :item-name="fileToDelete?.originalName || ''"
-            :message="fileToDelete ? `${fileToDelete.originalName} sera supprimé pour tout le monde, là où il est partagé. Cela libère ${bytes(Number(fileToDelete.size))}.` : ''"
+            :message="fileToDelete ? `${$pf(fileToDelete.originalName)} sera supprimé pour tout le monde, là où il est partagé. Cela libère ${bytes(Number(fileToDelete.size))}.` : ''"
             @cancel="fileToDelete = null"
             @confirm="deleteFile"
         />
@@ -145,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import usePrivacyMask from '@/composables/usePrivacyMask';
 import DevId from '@/components/common/DevId.vue';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { openedOrg, user } from '@/assets/var';
@@ -171,6 +172,7 @@ const SPACES_FOLDED = 4;
 // Même règle que $p (main.ts), utilisée hors gabarit.
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 const $p = (name: string) => (privacyMode.value ? name.charAt(0).toUpperCase() : name);
+const { pf } = usePrivacyMask();
 
 /** Unités françaises, base 1024 comme le quota. */
 const bytes = (n: number) => {
@@ -407,7 +409,7 @@ const deleteFile = async () => {
     try {
         const res = await sfetch(`/api/cdn/${file.id}`, { method: 'DELETE' });
         if (res.ok) {
-            toast.show(`${file.originalName} supprimé.`, 'success');
+            toast.show(`${pf(file.originalName)} supprimé.`, 'success');
             files.value = files.value.filter(f => f.id !== file.id);
             if (total.value !== null) total.value -= 1;
             const stats = openedOrg.value?.stats as { totalStorageUsed?: number } | undefined;

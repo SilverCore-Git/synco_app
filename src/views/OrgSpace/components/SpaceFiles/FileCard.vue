@@ -46,7 +46,7 @@
 
         <div class="flex-1 min-w-0" @click.stop="onOpenClick">
             <div class="flex items-center gap-1.5">
-                <p class="text-sm font-semibold text-(--text) truncate hover:text-(--primary) transition-colors">{{ file.originalName }}</p>
+                <p class="text-sm font-semibold text-(--text) truncate hover:text-(--primary) transition-colors">{{ $pf(file.originalName) }}</p>
                 <i v-if="file._count?.filePermissions" class="bi bi-shield-lock-fill text-xs text-(--primary)" title="Permissions spécifiques" />
             </div>
             <div class="flex items-center gap-2 text-[9px] font-bold text-(--text2) uppercase tracking-tighter mt-1">

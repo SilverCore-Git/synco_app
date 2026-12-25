@@ -79,6 +79,32 @@ describe("présence", () => {
         expect(decodeAwareness(r.update!)[0]!.state).toEqual({ user: sender.user, cursor: null });
     });
 
+    test("présence ooxml reconstruite depuis l'expéditeur, jamais depuis le message", () => {
+        const raw = { user: { name: "Le patron" }, cursor: null, presence: { userName: "Le patron", userColor: "red", role: "owner", x: "<img>" } };
+        const plain = sanitizeAwareness(awarenessOf(9, raw), alice, new Map(), 1);
+        expect(decodeAwareness(plain.update!)[0]!.state).toEqual({ user: alice.user, cursor: null });
+        const r = sanitizeAwareness(awarenessOf(9, raw), alice, new Map(), 1, 4, () => ({}));
+        const state = decodeAwareness(r.update!)[0]!.state as Record<string, unknown>;
+        const presence = state.presence as Record<string, unknown>;
+        expect(Object.keys(presence).sort()).toEqual(["lastUpdated", "userColor", "userName"]);
+        expect(presence.userName).toBe("Alice");
+        expect(presence.userColor).toBe("#123456");
+    });
+
+    test("charge de présence filtrée par le validateur de l'éditeur, identité toujours imposée", () => {
+        const raw = { cursor: null, presence: { range: "B2:C4", sheet: "s1", userName: "Le patron", evil: "<img>" } };
+        const keepRange = (p: Record<string, unknown>) => (typeof p.range === "string" ? { range: p.range, userName: "x" } : {});
+        const r = sanitizeAwareness(awarenessOf(9, raw), alice, new Map(), 1, 4, keepRange);
+        const presence = (decodeAwareness(r.update!)[0]!.state as Record<string, unknown>).presence as Record<string, unknown>;
+        expect(presence.range).toBe("B2:C4");
+        expect(presence.userName).toBe("Alice");
+        expect(presence.evil).toBeUndefined();
+        expect(presence.sheet).toBeUndefined();
+        const throws = sanitizeAwareness(awarenessOf(10, raw), alice, new Map(), 1, 4, () => { throw new Error("x"); });
+        const p2 = (decodeAwareness(throws.update!)[0]!.state as Record<string, unknown>).presence as Record<string, unknown>;
+        expect(Object.keys(p2).sort()).toEqual(["lastUpdated", "userColor", "userName"]);
+    });
+
     test("un pair ne peut pas usurper l'identifiant d'un autre ni le nôtre", () => {
         const claims = new Map<number, string>([[7, "sb"]]);
         expect(sanitizeAwareness(awarenessOf(7, { cursor: null }), alice, claims, 1).update).toBeNull();

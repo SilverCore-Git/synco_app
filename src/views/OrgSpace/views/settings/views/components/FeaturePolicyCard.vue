@@ -98,13 +98,18 @@ const METAS: Record<PolicyFeature, Meta> = {
     },
     call_transcription: {
         title: 'Transcription des appels', short: "Sur l'appareil, chiffrée, avec l'accord de chacun", showUsage: false,
-        risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. La transcription se fait sur son appareil ; le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est envoyé ni conservé.",
+        risk: "Dans un salon vocal chiffré, chaque personne peut faire transcrire sa propre voix, après son accord pour chaque appel. Par défaut la transcription se fait sur son appareil ; si vous permettez un autre moteur (page Transcription), sa carte d'accord dit où part sa voix. Le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes. Aucun audio n'est conservé.",
         all: 'Chaque membre peut démarrer une transcription', none: 'Aucune transcription possible',
     },
     voice_note_transcription: {
         title: 'Transcription des messages vocaux', short: "Sur l'appareil de la personne qui écoute", showUsage: false,
-        risk: "Sous chaque message vocal reçu, un bouton « Transcrire » met la voix en texte. La transcription se fait sur l'appareil de la personne qui l'a demandée et reste affichée chez elle seule : ni l'audio ni le texte ne sont envoyés.",
+        risk: "Sous chaque message vocal reçu, un bouton « Transcrire » met la voix en texte. Par défaut la transcription se fait sur l'appareil de la personne qui l'a demandée (sinon par le moteur permis pour les vocaux, page Transcription) ; le texte reste affiché chez elle seule.",
         all: 'Chaque membre peut transcrire les vocaux reçus', none: 'Aucun bouton « Transcrire »',
+    },
+    cloud_transcription: {
+        title: 'Transcription dans le cloud', short: "La voix part chez un fournisseur cloud", showUsage: false,
+        risk: "Avec un fournisseur cloud activé (page Transcription), la voix de la personne est envoyée, par le serveur de Synco, à ce fournisseur, hors du chiffrement de bout en bout. Rien n'est conservé par Synco ; le fournisseur la traite selon sa politique. Chaque appel demande encore l'accord de la personne, qui voit le nom du fournisseur.",
+        all: 'Chaque membre peut transcrire dans le cloud', none: 'Valeur conseillée : seuls les moteurs sur l\'appareil ou de l\'organisation',
     },
 };
 

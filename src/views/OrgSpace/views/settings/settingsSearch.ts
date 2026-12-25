@@ -46,6 +46,7 @@ const POLICY_ENTRIES: Array<[feature: string, label: string, keywords: string[]]
     ['personal_ai_providers', 'Fournisseurs IA privés', ['clé personnelle', 'clé api', 'membres']],
     ['call_transcription', 'Transcription des appels', ['appel vocal', 'salon vocal', 'voix', 'retranscription', 'compte rendu']],
     ['voice_note_transcription', 'Transcription des messages vocaux', ['vocal', 'message vocal', 'voix', 'retranscription', 'transcrire']],
+    ['cloud_transcription', 'Transcription dans le cloud', ['cloud', 'mistral', 'voxtral', 'scaleway', 'ovh', 'openai', 'gemini', 'whisper', 'voix']],
 ];
 
 /** Règles réglées sur la page de leur sujet plutôt que dans Sécurité (voir AISettingsSection.vue). */
@@ -53,6 +54,7 @@ const POLICY_PAGE: Record<string, string> = {
     web_access: 'OrgSettingsAIWebSearch',
     personal_ai_providers: 'OrgSettingsAIMemberKeys',
     runtime_mode: 'OrgSettingsAIRuntime',
+    cloud_transcription: 'OrgSettingsAITranscription',
 };
 
 const settingEntries: SettingsSearchEntry[] = [
@@ -66,6 +68,7 @@ const settingEntries: SettingsSearchEntry[] = [
     { id: 'general-module-ai', label: 'Module Synco AI', route: 'OrgSettingsModules', keywords: ['ia', 'assistant'] },
     { id: 'general-module-agenda', label: 'Module Agenda', route: 'OrgSettingsModules', keywords: ['calendrier', 'événements', 'réunions'] },
     { id: 'general-module-whiteboard', label: 'Module Tableau blanc', route: 'OrgSettingsModules', keywords: ['excalidraw', 'dessin', 'schéma', 'whiteboard'] },
+    { id: 'general-module-office', label: 'Module Office (bêta)', route: 'OrgSettingsModules', keywords: ['word', 'excel', 'powerpoint', 'docx', 'xlsx', 'pptx', 'traitement de texte', 'tableur', 'présentation', 'beta'] },
     { id: 'modules-add', label: 'Ajouter un module au forfait', route: 'OrgSettingsModules', keywords: ['acheter', 'offre', 'forfait', 'facturation'] },
     { id: 'general-delete', label: "Supprimer l'organisation", route: 'OrgSettingsProfile', keywords: ['zone de danger', 'effacer', 'fermer'] },
 
@@ -91,6 +94,11 @@ const settingEntries: SettingsSearchEntry[] = [
     // Intégrations › Webhooks
     { id: 'webhooks-list', label: 'Webhooks de l’organisation', route: 'OrgSettingsWebhooks', keywords: ['intégration', 'github', 'grafana', 'adresse', 'url', 'signature', 'secret', 'refusé', 'pause', 'tester'] },
     { id: 'webhooks-create', label: 'Créer un webhook', route: 'OrgSettingsWebhooks', keywords: ['nouveau webhook', 'brancher un outil', 'poster dans un salon'] },
+
+    // Synco AI › Transcription
+    { id: 'ai-transcription-providers', label: 'Moteurs de transcription (appels et vocaux)', route: 'OrgSettingsAITranscription', keywords: ['whisper', 'voxtral', 'mistral', 'scaleway', 'ovh', 'openai', 'gpt-4o-transcribe', 'gemini', 'speaches', 'faster-whisper', 'modèle vocal', 'webgpu', 'serveur de transcription', 'retranscription'] },
+    { id: 'ai-transcription-default', label: 'Moteur de transcription par défaut', route: 'OrgSettingsAITranscription', keywords: ['choix du membre', 'modèle vocal par défaut'] },
+    { id: 'ai-transcription-cloud', label: 'Transcription par un fournisseur cloud', route: 'OrgSettingsAITranscription', keywords: ['cloud', 'audio envoyé', 'consommation', 'minutes'] },
 
     // Synco AI › Fournisseurs
     { id: 'ai-providers', label: 'Fournisseurs activés et à activer', route: 'OrgSettingsAIProviders', keywords: ['local', 'webgpu', 'passerelle', 'gateway', 'clé api', 'cloud', 'consommation', 'compte', 'limites'] },

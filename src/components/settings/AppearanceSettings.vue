@@ -7,16 +7,50 @@
             <p class="text-sm text-(--text2)">Le thème, les animations et ce que Synco montre de vous à l'écran.</p>
         </div>
 
-        <!-- THÈME : chaque carte dessine Synco dans ce thème, avec ses vraies couleurs. -->
-        <section class="space-y-4" aria-labelledby="appearance-theme">
+        <!-- THÈME DE COULEUR : chaque thème a une version sombre et une version claire,
+             la vignette montre les deux (coupe en diagonale). -->
+        <section class="space-y-4" aria-labelledby="appearance-palette">
+            <h4 id="appearance-palette" class="text-base font-bold text-(--text)">Thème</h4>
+
+            <div role="radiogroup" aria-labelledby="appearance-palette" class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
+                <button
+                    v-for="p in PALETTES"
+                    :key="p.id"
+                    type="button"
+                    role="radio"
+                    :aria-checked="palette === p.id"
+                    class="theme-card compact"
+                    :class="{ selected: palette === p.id }"
+                    @click="palette = p.id"
+                >
+                    <span class="theme-preview preview-auto" aria-hidden="true">
+                        <ThemeMiniPreview class="preview-half dark" :palette="`dark-${p.id}`" />
+                        <ThemeMiniPreview class="preview-half light" :palette="`light-${p.id}`" />
+                    </span>
+
+                    <span class="flex items-center justify-between gap-1 w-full px-0.5">
+                        <span class="text-left min-w-0">
+                            <span class="block text-sm font-bold text-(--text) truncate">{{ p.label }}</span>
+                            <span class="block text-xs text-(--text2) truncate">{{ p.id === DEFAULT_PALETTE ? 'Par défaut · ' : '' }}{{ p.hint }}</span>
+                        </span>
+                        <span class="check small" aria-hidden="true">
+                            <i class="bi bi-check-lg" />
+                        </span>
+                    </span>
+                </button>
+            </div>
+        </section>
+
+        <!-- MODE : sombre, clair ou celui du système, dans le thème choisi au-dessus. -->
+        <section class="space-y-4" aria-labelledby="appearance-mode">
             <div class="flex items-baseline justify-between gap-4 flex-wrap">
-                <h4 id="appearance-theme" class="text-base font-bold text-(--text)">Thème</h4>
+                <h4 id="appearance-mode" class="text-base font-bold text-(--text)">Mode</h4>
                 <p class="text-sm text-(--text2)">
                     Affiché en ce moment : <span class="text-(--text) font-semibold">{{ resolvedTheme === 'dark' ? 'sombre' : 'clair' }}</span>
                 </p>
             </div>
 
-            <div role="radiogroup" aria-labelledby="appearance-theme" class="grid grid-cols-3 gap-2 sm:gap-4">
+            <div role="radiogroup" aria-labelledby="appearance-mode" class="grid grid-cols-3 gap-2 sm:gap-4">
                 <button
                     v-for="option in themeOptions"
                     :key="option.value"
@@ -28,36 +62,13 @@
                     @click="theme = option.value"
                 >
                     <span class="theme-preview" :class="`preview-${option.value}`" aria-hidden="true">
-                        <span v-for="half in option.halves" :key="half" class="preview-half" :class="half">
-                            <span class="mini-rail">
-                                <span class="mini-org active" />
-                                <span class="mini-org" />
-                                <span class="mini-org" />
-                            </span>
-                            <span class="mini-side">
-                                <span class="mini-line w-3/4" />
-                                <span class="mini-line mini-line-active w-2/3" />
-                                <span class="mini-line w-1/2" />
-                                <span class="mini-line w-2/3" />
-                            </span>
-                            <span class="mini-chat">
-                                <span class="mini-msg">
-                                    <span class="mini-avatar" />
-                                    <span class="flex-1 space-y-1">
-                                        <span class="mini-line w-1/3 strong" />
-                                        <span class="mini-line w-5/6" />
-                                    </span>
-                                </span>
-                                <span class="mini-msg">
-                                    <span class="mini-avatar accent" />
-                                    <span class="flex-1 space-y-1">
-                                        <span class="mini-line w-1/4 strong" />
-                                        <span class="mini-line w-2/3" />
-                                    </span>
-                                </span>
-                                <span class="mini-input"><span class="mini-send" /></span>
-                            </span>
-                        </span>
+                        <ThemeMiniPreview
+                            v-for="half in option.halves"
+                            :key="half"
+                            class="preview-half"
+                            :class="half"
+                            :palette="`${half}-${palette}`"
+                        />
                     </span>
 
                     <span class="flex items-center justify-between gap-2 w-full px-1">
@@ -98,7 +109,7 @@
                     v-model="privacyMode"
                     icon="bi bi-incognito"
                     title="Mode confidentialité"
-                    description="Ne montre que l'initiale des noms, pratique pour partager son écran."
+                    description="Ne montre que l'initiale des noms et des fichiers, pratique pour partager son écran."
                 >
                     <template #extra>
                         <div class="privacy-preview" aria-live="polite">
@@ -151,8 +162,10 @@ import { discordPresenceAvailable, useDiscordPresenceSetting } from '@/composabl
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { user } from '@/assets/var';
 import SettingToggleRow from './SettingToggleRow.vue';
+import ThemeMiniPreview from './ThemeMiniPreview.vue';
+import { PALETTES, DEFAULT_PALETTE } from '@/assets/themePalettes';
 
-const { theme, resolvedTheme } = useTheme();
+const { theme, resolvedTheme, palette } = useTheme();
 const { animations, systemReduced } = useMotion();
 const { Item: devMode } = useSettingsItem('devMode', false);
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
@@ -160,9 +173,10 @@ const discordPresence = useDiscordPresenceSetting();
 
 const themeOptions: { value: ThemeSetting; label: string; hint: string; halves: string[] }[] = [
     { value: 'auto', label: 'Auto', hint: 'Suit le réglage du système', halves: ['dark', 'light'] },
-    { value: 'dark', label: 'Sombre', hint: 'Fond noir, vert Synco', halves: ['dark'] },
-    { value: 'light', label: 'Clair', hint: 'Fond blanc, lisible en plein jour', halves: ['light'] },
+    { value: 'dark', label: 'Sombre', hint: 'Pour le soir et les pièces sombres', halves: ['dark'] },
+    { value: 'light', label: 'Clair', hint: 'Lisible en plein jour', halves: ['light'] },
 ];
+
 
 const displayName = computed(() => user.value?.name || `${user.value?.firstName ?? ''} ${user.value?.lastName ?? ''}`.trim() || 'Vous');
 const initialOf = (name: string) => name.charAt(0).toUpperCase();
@@ -230,97 +244,20 @@ const initialOf = (name: string) => name.charAt(0).toUpperCase();
     overflow: hidden;
     border: 1px solid var(--border-color);
 }
-.preview-half {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    background: var(--p-bg);
-}
 /* Auto : la diagonale coupe la même fenêtre en sombre et en clair. */
 .preview-auto .preview-half.light {
     clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
 }
 
-.preview-half.dark {
-    --p-bg: #121214; --p-bg2: #09090a; --p-bg3: #000; --p-line: rgba(255,255,255,.16);
-    --p-strong: rgba(255,255,255,.55); --p-primary: #16ac77; --p-border: rgba(255,255,255,.08);
+/* --- Thèmes de couleur : cartes plus serrées --- */
+.theme-card.compact {
+    gap: 8px;
+    padding: 6px 6px 8px;
+    border-radius: .85rem;
+    min-width: 0;
 }
-.preview-half.light {
-    --p-bg: #f5f8f6; --p-bg2: #ffffff; --p-bg3: #e6ece8; --p-line: rgba(15,27,21,.16);
-    --p-strong: rgba(15,27,21,.6); --p-primary: #0b7a53; --p-border: rgba(15,40,28,.12);
-}
-
-.mini-rail {
-    width: 13%;
-    background: var(--p-bg3);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6%;
-    padding-top: 8%;
-}
-.mini-org {
-    width: 58%;
-    aspect-ratio: 1;
-    border-radius: 30%;
-    background: var(--p-line);
-}
-.mini-org.active { background: var(--p-primary); }
-
-.mini-side {
-    width: 27%;
-    background: var(--p-bg2);
-    border-right: 1px solid var(--p-border);
-    display: flex;
-    flex-direction: column;
-    gap: 9%;
-    padding: 10% 8%;
-}
-.mini-chat {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 10%;
-    padding: 9% 7% 7%;
-}
-.mini-msg {
-    display: flex;
-    gap: 8%;
-    align-items: flex-start;
-}
-.mini-avatar {
-    flex: none;
-    width: 14%;
-    aspect-ratio: 1;
-    border-radius: 999px;
-    background: var(--p-line);
-}
-.mini-avatar.accent { background: var(--p-primary); opacity: .85; }
-.mini-line {
-    display: block;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--p-line);
-}
-.mini-line.strong { background: var(--p-strong); }
-.mini-line-active { background: var(--p-primary); opacity: .9; }
-.mini-input {
-    margin-top: auto;
-    height: 14%;
-    border-radius: 999px;
-    background: var(--p-bg2);
-    border: 1px solid var(--p-border);
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    padding-right: 3%;
-}
-.mini-send {
-    height: 60%;
-    aspect-ratio: 1;
-    border-radius: 999px;
-    background: var(--p-primary);
-}
+.theme-card.compact .theme-preview { border-radius: .5rem; }
+.check.small { width: 18px; height: 18px; font-size: 12px; }
 
 /* --- Aperçu du mode confidentialité --- */
 .privacy-preview {

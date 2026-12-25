@@ -6,19 +6,23 @@
         <div class="flex items-center gap-3 min-w-0">
                 <i :class="[getFileInfo(file).icon, getFileInfo(file).color]" class="text-xl" />
                 <h3 class="text-lg font-semibold text-(--text) truncate" :title="file.originalName">
-                  {{ file.originalName }}
+                  {{ $pf(file.originalName) }}
                 </h3>
               </div>
 
               <div class="flex items-center gap-2">
-                <span
+                <button
                   v-if="boardLive"
-                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
-                  :title="boardIsSaver ? 'Modification à plusieurs : ce poste enregistre le tableau automatiquement' : 'Modification à plusieurs : le tableau est enregistré automatiquement'"
+                  type="button"
+                  class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
+                  :class="boardPanel === 'people' ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                  :title="`Voir qui est sur le tableau. ${boardIsSaver ? 'Ce poste enregistre le tableau automatiquement.' : 'Le tableau est enregistré automatiquement.'}`"
+                  :aria-pressed="boardPanel === 'people'"
+                  @click="boardPanel = boardPanel === 'people' ? null : 'people'"
                 >
                   <i class="bi bi-broadcast" />
                   En direct · {{ boardPeerCount + 1 }}
-                </span>
+                </button>
                 <span
                   v-if="isWhiteboard && boardReady && !canEditBoard"
                   class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
@@ -27,15 +31,30 @@
                   <i class="bi bi-eye" />
                   Lecture seule
                 </span>
+                <!-- Enregistrement automatique, comme le PDF : seul l'enregistreur (ou le poste seul) l'affiche. -->
+                <span
+                  v-else-if="isWhiteboard && boardReady && (boardIsSaver || !boardLive)"
+                  class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                  role="status"
+                >
+                  <template v-if="isSaving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                  <template v-else-if="boardSaveFailed"><i class="bi bi-exclamation-triangle" />Non enregistré</template>
+                  <template v-else-if="isBoardDirty"><i class="bi bi-pencil" />Modifié</template>
+                  <template v-else><i class="bi bi-check2" />Enregistré</template>
+                </span>
                 <template v-if="isPdf && pdfStatus?.synced">
-                  <span
+                  <button
                     v-if="pdfStatus.live"
-                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
-                    :title="pdfStatus.isSaver ? 'Modification à plusieurs : ce poste enregistre le PDF automatiquement' : 'Modification à plusieurs : le PDF est enregistré automatiquement'"
+                    type="button"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg text-(--primary) transition-colors active:scale-95"
+                    :class="pdfPanel === 'people' ? 'bg-(--primary)/20' : 'bg-(--primary)/10 hover:bg-(--primary)/20'"
+                    :title="`Voir qui est sur le PDF. ${pdfStatus.isSaver ? 'Ce poste enregistre le PDF automatiquement.' : 'Le PDF est enregistré automatiquement.'}`"
+                    :aria-pressed="pdfPanel === 'people'"
+                    @click="pdfPanel = pdfPanel === 'people' ? null : 'people'"
                   >
                     <i class="bi bi-broadcast" />
                     En direct · {{ pdfStatus.peerCount + 1 }}
-                  </span>
+                  </button>
                   <span
                     v-if="!pdfStatus.canWrite"
                     class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
@@ -85,8 +104,77 @@
                     <template v-else><i class="bi bi-check2" />Enregistré</template>
                   </span>
                 </template>
+                <template v-if="isOffice && officeStatus?.synced">
+                  <span
+                    v-if="officeStatus.live"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--primary)/10 text-(--primary)"
+                    :title="officeStatus.isSaver ? 'Ce poste enregistre le document automatiquement.' : 'Le document est enregistré automatiquement.'"
+                  >
+                    <i class="bi bi-broadcast" />
+                    En direct · {{ officeStatus.peerCount + 1 }}
+                  </span>
+                  <span
+                    v-if="!officeStatus.canWrite"
+                    class="flex items-center gap-1.5 px-3 py-1.5 mr-1 text-xs font-semibold rounded-lg bg-(--bg2)/50 text-(--text2)"
+                    title="Vous n'avez pas le droit de modifier ce document"
+                  >
+                    <i class="bi bi-eye" />
+                    Lecture seule
+                  </span>
+                  <span
+                    v-else-if="officeStatus.isSaver || !officeStatus.live"
+                    class="flex items-center gap-1.5 px-2 py-1.5 mr-1 text-xs text-(--text2)"
+                    role="status"
+                  >
+                    <template v-if="officeStatus.saving"><i class="bi bi-arrow-repeat animate-spin" />Enregistrement…</template>
+                    <template v-else-if="officeStatus.dirty"><i class="bi bi-pencil" />Modifié</template>
+                    <template v-else><i class="bi bi-check2" />Enregistré</template>
+                  </span>
+                  <span
+                    class="flex items-center px-2 py-1 mr-1 text-[10px] font-bold uppercase tracking-wider rounded-md bg-(--primary)/10 text-(--primary)"
+                    :title="BETA_NOTICE"
+                  >Bêta</span>
+                </template>
+                <!-- CSV, TSV, SQL : tableau (lecture, filtres, requêtes) ou texte (modification). -->
+                <div
+                  v-if="dataFormat && !isSqliteFile && isTextFile"
+                  class="flex items-center rounded-lg border border-(--border-color) p-0.5 text-sm"
+                  role="group"
+                  aria-label="Affichage du fichier"
+                >
+                  <button
+                    v-for="v in DATA_VIEWS"
+                    :key="v.id"
+                    type="button"
+                    class="flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+                    :class="dataView === v.id ? 'bg-(--text)/10 text-(--text)' : 'text-(--text2) hover:text-(--text)'"
+                    :aria-pressed="dataView === v.id"
+                    @click="dataView = v.id"
+                  >
+                    <i :class="v.icon" />{{ v.label }}
+                  </button>
+                </div>
+                <!-- JSON : carte mentale (lecture) ou texte (modification). -->
+                <div
+                  v-if="isJsonMap"
+                  class="flex items-center rounded-lg border border-(--border-color) p-0.5 text-sm"
+                  role="group"
+                  aria-label="Affichage du fichier"
+                >
+                  <button
+                    v-for="v in JSON_VIEWS"
+                    :key="v.id"
+                    type="button"
+                    class="flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+                    :class="jsonView === v.id ? 'bg-(--text)/10 text-(--text)' : 'text-(--text2) hover:text-(--text)'"
+                    :aria-pressed="jsonView === v.id"
+                    @click="jsonView = v.id"
+                  >
+                    <i :class="v.icon" />{{ v.label }}
+                  </button>
+                </div>
                 <button
-                  v-if="isDirty"
+                  v-if="isDirty && !isWhiteboard"
                   @click="saveContent"
                   class="primary !px-4 !py-2 text-sm gap-2"
                   :class="{ 'loader': isSaving }"
@@ -104,16 +192,16 @@
                 >
                   <i class="bi bi-folder2-open text-lg" />
                 </button>
-                <!-- Panneau latéral du document (plan, statistiques, présents) : ouvert directement, sans passer par ⋯. -->
+                <!-- Barre latérale du fichier : ses onglets dépendent du type (plan, cadres, annotations, symboles…, présents). -->
                 <button
-                  v-if="isMarkdown && docStatus?.synced"
+                  v-if="sidePanelAvailable"
                   type="button"
                   class="p-2 ml-2 rounded-lg hover:bg-(--text)/5 text-(--text2) hover:text-(--text) active:scale-90 transition-all duration-200"
-                  :class="{ 'bg-(--text)/5 text-(--text)': docPanel }"
-                  :title="docPanel ? 'Fermer le panneau' : 'Plan, statistiques et présents'"
-                  :aria-label="docPanel ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral'"
-                  :aria-pressed="!!docPanel"
-                  @click="toggleDocPanel"
+                  :class="{ 'bg-(--text)/5 text-(--text)': sidePanelOpen }"
+                  :title="sidePanelOpen ? 'Fermer le panneau' : sidePanelTitle"
+                  :aria-label="sidePanelOpen ? 'Fermer le panneau latéral' : 'Ouvrir le panneau latéral'"
+                  :aria-pressed="sidePanelOpen"
+                  @click="toggleSidePanel"
                 >
                   <i class="bi bi-layout-sidebar-reverse text-lg" />
                 </button>
@@ -164,7 +252,7 @@
                     <button v-if="canShareLink" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocLink = true">
                       <i class="bi bi-link-45deg" />Lien de téléchargement
                     </button>
-                    <button v-if="canManageDocAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
+                    <button v-if="canManageFileAccess" type="button" class="dropdown-item-annimate dropdown-item-style gap-2" @click="showDocAccess = true">
                       <i class="bi bi-shield-lock" />Gérer les accès
                     </button>
                     <DropDownSubmenu label="Exporter" icon="bi-box-arrow-up">
@@ -220,8 +308,9 @@
                 </div>
               </Transition>
               
-              <div v-if="isLoading" class="absolute inset-0 flex items-center justify-center bg-(--bg)/50 z-10">
+              <div v-if="isLoading" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-(--bg)/50 z-10" role="status">
                 <div class="w-8 h-8 rounded-full border-2 border-(--primary) border-t-transparent animate-spin"></div>
+                <p v-if="dataFormat" class="text-sm text-(--text)">Chargement du fichier…</p>
               </div>
 
               <template v-if="isImage">
@@ -237,25 +326,50 @@
               </template>
 
               <template v-else-if="isPdf">
-                <PdfEditor
-                  v-if="pdfBytes && me"
-                  ref="pdfEditor"
-                  :key="pdfKey"
-                  :file-id="file.id"
-                  :bytes="pdfBytes"
-                  :file-name="file.originalName"
-                  :can-write="canEditPdf"
-                  :user-id="me"
-                  :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
-                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
-                  :key-version="() => loadedMeta!.keyVersion"
-                  :display-name="memberName"
-                  :save-pdf="savePdf"
-                  :on-peer-saved="onPdfPeerSaved"
-                  class="w-full h-full text-left"
-                  @status="pdfStatus = $event"
-                  @conflict="showBoardConflict = true"
-                />
+                <div v-if="pdfBytes && me" class="w-full h-full flex flex-col text-left">
+                  <SignatureRequestPanel
+                    v-if="signatureContext"
+                    ref="signaturePanel"
+                    :org-id="signatureContext.orgId"
+                    :file-id="file.id"
+                    :workspace-id="signatureContext.workspaceId"
+                    :file-name="file.originalName"
+                    :from-name="memberName(me)"
+                    :prepare="prepareSignaturePdf"
+                    :zones="pdfZones"
+                    @locked="onSignatureLock"
+                    @reservations="pdfReservedZones = $event"
+                    @released="reloadPdf"
+                  />
+                  <PdfEditor
+                    ref="pdfEditor"
+                    :key="pdfKey"
+                    :file-id="file.id"
+                    :bytes="pdfBytes"
+                    :file-name="file.originalName"
+                    :can-write="canEditPdf && !pdfSignatureLocked"
+                    :can-sign="canEditPdf"
+                    :reserved-zones="pdfReservedZones"
+                    :save-signed-pdf="saveSignedPdf"
+                    :user-id="me"
+                    :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
+                    :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                    :key-version="() => loadedMeta!.keyVersion"
+                    :display-name="memberName"
+                    :save-pdf="savePdf"
+                    :on-peer-saved="onPdfPeerSaved"
+                    :can-request-signature="!!signatureContext"
+                    :panel="pdfPanel"
+                    :file-info="fileInfo"
+                    :can-manage-access="canManageFileAccess"
+                    @update:panel="pdfPanel = $event"
+                    class="flex-1 min-h-0"
+                    @status="pdfStatus = $event"
+                    @conflict="showBoardConflict = true"
+                    @request-signature="signaturePanel?.openRequest()"
+                    @zones="pdfZones = $event"
+                  />
+                </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
                   <i class="bi bi-file-earmark-pdf text-6xl text-(--text2)" />
                   <p class="text-(--text2)">Le PDF n'a pas pu être ouvert.</p>
@@ -267,22 +381,42 @@
               </template>
 
               <template v-else-if="isWhiteboard">
-                <div
-                  v-if="boardInitial"
-                  class="w-full h-full"
-                  @pointerdown.capture="boardTouched = true"
-                  @keydown.capture="boardTouched = true"
-                >
-                  <ExcalidrawHost
-                    :key="boardKey"
-                    :initial-data="boardInitial"
-                    :read-only="!canEditBoard"
-                    :name="boardName"
-                    :collaborating="boardLive"
-                    @ready="onBoardReady"
-                    @change="onBoardChange"
-                    @pointer="onBoardPointer"
-                  />
+                <div v-if="boardInitial" class="w-full h-full flex text-left">
+                  <div
+                    class="flex-1 min-w-0 h-full"
+                    @pointerdown.capture="boardTouched = true"
+                    @keydown.capture="boardTouched = true"
+                  >
+                    <ExcalidrawHost
+                      :key="boardKey"
+                      :initial-data="boardInitial"
+                      :read-only="!canEditBoard"
+                      :name="boardName"
+                      :collaborating="boardLive"
+                      @ready="onBoardReady"
+                      @change="onBoardChange"
+                      @pointer="onBoardPointer"
+                    />
+                  </div>
+                  <Transition name="presence-slide" :css="animationsEnabled">
+                    <BoardSidePanel
+                      v-if="boardPanel && boardReady"
+                      :mode="boardPanel"
+                      :frames="boardFrameList"
+                      :stats="boardStatsData"
+                      :people="boardPresence.people.value"
+                      :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
+                      :can-write="canEditBoard"
+                      :live="boardLive ? boardPeerCount + 1 : 0"
+                      :info="fileInfo"
+                      @update:mode="boardPanel = $event"
+                      @close="boardPanel = null"
+                      @go="goToBoardFrame"
+                      @profile="boardPresence.openPeerProfile"
+                      @locate="locateBoardPeer"
+                      @set-access="boardPresence.setAccess"
+                    />
+                  </Transition>
                 </div>
                 <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
                   <i class="bi bi-easel2 text-6xl text-(--text2)" />
@@ -311,7 +445,7 @@
                   :upload-image="uploadDocImage"
                   v-model:panel="docPanel"
                   :page-view="!!docPageView"
-                  :can-manage-access="canManageDocAccess"
+                  :can-manage-access="canManageFileAccess"
                   :info="{ size: file.size, createdAt: file.createdAt, updatedAt: file.updatedAt }"
                   class="w-full h-full text-left"
                   @status="docStatus = $event"
@@ -330,19 +464,85 @@
                 </div>
               </template>
 
+              <template v-else-if="isOffice">
+                <OfficeEditor
+                  v-if="officeBytes && loadedMeta && me && officeKind"
+                  ref="officeEditor"
+                  :key="officeKey"
+                  :kind="officeKind"
+                  :file-id="file.id"
+                  :user-id="me"
+                  :bytes="officeBytes"
+                  :file-name="file.originalName"
+                  :can-write="canEditOffice"
+                  :collaborative="isCollaborative(loadedMeta)"
+                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :key-version="() => loadedMeta!.keyVersion"
+                  :display-name="memberName"
+                  :save-file="saveOffice"
+                  :on-peer-saved="onPdfPeerSaved"
+                  class="w-full h-full text-left"
+                  @status="officeStatus = $event"
+                  @conflict="showBoardConflict = true"
+                  @reload="reloadOffice"
+                  @error="onOfficeError"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi text-6xl text-(--text2)" :class="officeKind === 'xlsx' ? 'bi-file-earmark-excel' : 'bi-file-earmark-word'" />
+                  <p class="text-(--text2)">{{ officeError || "Le document n'a pas pu être ouvert." }}</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="isSqliteFile">
+                <DataViewer
+                  v-if="dataBytes"
+                  format="sqlite"
+                  :filename="file.originalName"
+                  :bytes="dataBytes"
+                  class="w-full h-full"
+                />
+                <div v-else-if="hasError" class="flex flex-col items-center gap-4 p-8 text-center">
+                  <i class="bi bi-database-x text-6xl text-(--text2)" />
+                  <p class="text-(--text2)">La base de données n'a pas pu être ouverte.</p>
+                  <button @click="downloadFile(file.id)" class="default mt-4 gap-2">
+                    <i class="bi bi-download" />
+                    Télécharger le fichier
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="isTextFile && dataFormat && dataView === 'table'">
+                <DataViewer
+                  v-if="!isLoading && !hasError"
+                  :format="dataFormat"
+                  :filename="file.originalName"
+                  :text="fileContent"
+                  class="w-full h-full"
+                />
+              </template>
+
+              <template v-else-if="isJsonMap && jsonView === 'map'">
+                <JsonMapViewer
+                  v-if="!isLoading && !hasError"
+                  :text="fileContent"
+                  :filename="file.originalName"
+                  class="w-full h-full"
+                  @show-text="jsonView = 'text'"
+                />
+              </template>
+
               <template v-else-if="isTextFile">
-                <VueMonacoEditor
-                  v-model:value="fileContent"
-                  :language="getMonacoLanguage(file.mimeType, file.originalName)"
-                  theme="vs-dark"
-                  :options="{
-                    automaticLayout: true,
-                    readOnly: isSaving,
-                    minimap: { enabled: false },
-                    wordWrap: 'on',
-                    fontSize: 14,
-                    padding: { top: 16, bottom: 16 }
-                  }"
+                <CodeEditor
+                  v-model="fileContent"
+                  v-model:panel="codePanel"
+                  :filename="file.originalName"
+                  :mime-type="file.mimeType"
+                  :read-only="isSaving"
+                  :info="fileInfo"
                   class="w-full h-full text-left"
                 />
               </template>
@@ -378,14 +578,18 @@
   />
 
   <Popup :isOpen="showBoardConflict" :z-index="2600" @close="showBoardConflict = false">
-    <template #title>{{ isMarkdown ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
+    <template #title>{{ isMarkdown || isOffice ? 'Document modifié entre-temps' : isPdf ? 'PDF modifié entre-temps' : 'Tableau modifié entre-temps' }}</template>
     <p class="text-(--text) text-sm">
-      Quelqu'un a enregistré <strong>{{ file.originalName }}</strong> pendant que vous le modifiiez.
+      Quelqu'un a enregistré <strong>{{ $pf(file.originalName) }}</strong> pendant que vous le modifiiez.
       Vos modifications n'ont pas été enregistrées, pour ne pas écraser les siennes.
     </p>
     <p v-if="isPdf" class="text-(--text2) text-sm mt-3">
       Recharger le PDF affiche sa dernière version et abandonne les modifications que vous n'avez pas
       enregistrées : il faudra les refaire sur cette version.
+    </p>
+    <p v-else-if="isOffice" class="text-(--text2) text-sm mt-3">
+      Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
+      téléchargez d'abord une copie (Fichier › Enregistrer une copie).
     </p>
     <p v-else-if="isMarkdown" class="text-(--text2) text-sm mt-3">
       Recharger le document affiche sa dernière version et abandonne vos modifications. Pour les garder,
@@ -397,7 +601,7 @@
     </p>
     <template #footer>
       <button @click="showBoardConflict = false" class="default">Continuer sans enregistrer</button>
-      <button @click="isMarkdown ? reloadDoc() : isPdf ? reloadPdf() : reloadBoard()" class="danger">{{ isMarkdown ? 'Recharger le document' : isPdf ? 'Recharger le PDF' : 'Recharger le tableau' }}</button>
+      <button @click="isOffice ? reloadOffice() : isMarkdown ? reloadDoc() : isPdf ? reloadPdf() : reloadBoard()" class="danger">{{ isMarkdown || isOffice ? 'Recharger le document' : isPdf ? 'Recharger le PDF' : 'Recharger le tableau' }}</button>
     </template>
   </Popup>
 
@@ -412,7 +616,7 @@
   <!-- Partage du document (menu ⋯) : les mêmes fenêtres que le gestionnaire de fichiers, au-dessus de la visionneuse. -->
   <ShareToTargetModal
     :show="showDocShare"
-    :preview="{ icon: getFileInfo(file).icon + ' ' + getFileInfo(file).color, title: file.originalName }"
+    :preview="{ icon: getFileInfo(file).icon + ' ' + getFileInfo(file).color, title: $pf(file.originalName) }"
     :send="(target, note) => shareReference(target, { kind: 'file', id: file.id }, note)"
     @close="showDocShare = false"
   />
@@ -443,7 +647,7 @@
   <Popup :isOpen="showUnsavedConfirm" :z-index="2600" @close="showUnsavedConfirm = false">
     <template #title>Modifications non enregistrées</template>
     <p class="text-(--text) text-sm">
-      Vous avez des modifications non enregistrées sur <strong>{{ file.originalName }}</strong>.
+      Vous avez des modifications non enregistrées sur <strong>{{ $pf(file.originalName) }}</strong>.
       Si vous fermez maintenant, elles seront perdues.
     </p>
     <template #footer>
@@ -467,7 +671,6 @@ import sfetch from '@/assets/utils/sfetch';
 import Window from '@/components/windows/Window.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import Popup from '@/components/Popup.vue';
-import { VueMonacoEditor, loader } from '@guolao/vue-monaco-editor';
 import { keycloak } from '@/assets/keycloak';
 import { usePermissions } from '@/composables/usePermissions';
 import { loadExcalidraw, type ExcalidrawRuntime } from '@/components/whiteboard/excalidrawLoader';
@@ -477,11 +680,22 @@ import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/ty
 import type { RemoteExcalidrawElement } from '@excalidraw/excalidraw/data/reconcile';
 import type { BoardSession } from '@/composables/useBoardSession';
 import type { DocEditorStatus } from '@/components/docEditor/DocEditor.vue';
+import type { OfficeKind } from '@/components/officeEditor/OfficeEditor.vue';
 import type { DocPanelMode } from '@/components/docEditor/DocInfoPanel.vue';
 import type { PdfEditorStatus } from '@/components/pdfEditor/PdfEditor.vue';
+import SignatureRequestPanel from '@/components/pdfEditor/signature/SignatureRequestPanel.vue';
+import BoardSidePanel, { type BoardPanelMode } from '@/components/whiteboard/BoardSidePanel.vue';
+import type { PdfPanelMode } from '@/components/pdfEditor/PdfSidePanel.vue';
+import type { CodePanelMode } from '@/components/codeEditor/CodeSidePanel.vue';
+import { boardFrames, boardStats, type BoardElementLike, type BoardFileLike } from '@/services/whiteboard/boardStats';
+import { usePresencePeople } from '@/composables/usePresencePeople';
+import type { WorkspaceZone } from '@/components/pdfEditor/signature/signatureZones';
+import { uploadSelfSignedPdf } from '@/services/pdfEditor/selfSignedUpload';
+import type { PreparedPdf } from '@/services/pdfEditor/signatureRequests';
 import DropDown from '@/components/DropDown.vue';
 import DropDownSubmenu from '@/components/DropDownSubmenu.vue';
-import { openedOrg } from '@/assets/var';
+import { officeEnabled, openedOrg } from '@/assets/var';
+import { BETA_NOTICE } from '@/views/OrgSpace/views/settings/orgModules';
 
 // Excalidraw et React ne sont chargés qu'à l'ouverture d'un tableau.
 const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboard/ExcalidrawHost.vue'));
@@ -489,66 +703,26 @@ const ExcalidrawHost = defineAsyncComponent(() => import('@/components/whiteboar
 const DocEditor = defineAsyncComponent(() => import('@/components/docEditor/DocEditor.vue'));
 // PDFium (WebAssembly) et EmbedPDF, à l'ouverture d'un PDF seulement.
 const PdfEditor = defineAsyncComponent(() => import('@/components/pdfEditor/PdfEditor.vue'));
+// Module Office (bêta) : chargé seulement à l'ouverture d'un document Word ou Excel.
+const OfficeEditor = defineAsyncComponent(() => import('@/components/officeEditor/OfficeEditor.vue'));
+// CodeMirror et la grammaire du langage, à l'ouverture d'un fichier texte ou de code seulement.
+const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
+// sql.js (WebAssembly) et Tabulator, à l'ouverture d'un fichier de données (CSV, TSV, SQL, SQLite) seulement.
+const DataViewer = defineAsyncComponent(() => import('@/components/dataViewer/DataViewer.vue'));
+// markmap (carte mentale), à l'ouverture d'un fichier JSON seulement.
+const JsonMapViewer = defineAsyncComponent(() => import('@/components/jsonMap/JsonMapViewer.vue'));
 
-import * as monaco from 'monaco-editor';
 import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
 import useMotion from '@/composables/useMotion';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
+import { extensionOf, findTextFormat } from '@/assets/utils/textFileFormats';
+import { dataFormatOf } from '@/services/dataViewer/dataFormats';
+import { isJsonMapFile } from '@/services/jsonMap/jsonTree';
 import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
 import { shareReference } from '@/composables/useShareReference';
 import { useShareLinkAction } from '@/composables/useShareLinkAction';
-import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
-import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
-import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
-import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
-import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
-
-(self as any).MonacoEnvironment = {
-  getWorker(_: any, label: string) {
-    if (label === 'json') {
-      return new jsonWorker();
-    }
-    if (label === 'css' || label === 'scss' || label === 'less') {
-      return new cssWorker();
-    }
-    if (label === 'html' || label === 'handlebars' || label === 'razor') {
-      return new htmlWorker();
-    }
-    if (label === 'typescript' || label === 'javascript') {
-      return new tsWorker();
-    }
-    return new editorWorker();
-  }
-};
-
-loader.config({ monaco });
-
-const getMonacoLanguage = (mimeType: string, filename: string) => {
-  const ext = filename.split('.').pop()?.toLowerCase();
-  
-  if (mimeType === 'application/json' || ext === 'json') return 'json';
-  if (mimeType === 'application/xml' || ext === 'xml') return 'xml';
-  if (mimeType === 'application/javascript' || ext === 'js') return 'javascript';
-  if (ext === 'ts') return 'typescript';
-  if (ext === 'vue' || ext === 'html') return 'html';
-  if (ext === 'css') return 'css';
-  if (ext === 'scss') return 'scss';
-  if (ext === 'py') return 'python';
-  if (ext === 'java') return 'java';
-  if (ext === 'c' || ext === 'cpp' || ext === 'h') return 'cpp';
-  if (ext === 'cs') return 'csharp';
-  if (ext === 'php') return 'php';
-  if (ext === 'go') return 'go';
-  if (ext === 'rs') return 'rust';
-  if (ext === 'rb') return 'ruby';
-  if (ext === 'sh' || mimeType === 'application/x-sh') return 'shell';
-  if (ext === 'sql' || mimeType.includes('sql')) return 'sql';
-  if (ext === 'md' || ext === 'markdown') return 'markdown';
-  
-  return 'plaintext';
-};
 
 const props = defineProps<{
   file: StoredFile;
@@ -596,13 +770,36 @@ const openFrom = (metadata: FileMetadata) => {
   openedScope = keyScopeOf(keyContextOf(metadata));
 };
 
+// ── Fichiers de données ─────────────────────────────────────────────────────
+// CSV, TSV et SQL s'ouvrent en tableau (DataViewer), avec une bascule vers le texte (CodeEditor) pour les modifier.
+// Une base SQLite est binaire : tableau seulement, en lecture. Détection par extension (le MIME d'un .db varie).
+const dataFormat = computed(() => dataFormatOf(props.file.originalName));
+const isSqliteFile = computed(() => dataFormat.value === 'sqlite');
+const dataView = ref<'table' | 'text'>('table');
+const dataBytes = shallowRef<Uint8Array | null>(null);
+const DATA_VIEWS = [
+  { id: 'table', label: 'Tableau', icon: 'bi bi-table' },
+  { id: 'text', label: 'Texte', icon: 'bi bi-code-slash' },
+] as const;
+const showDataTable = computed(() => isSqliteFile.value || (!!dataFormat.value && dataView.value === 'table'));
+
 const isImage = computed(() => props.file.mimeType.startsWith('image/'));
 const isPdf = computed(() => props.file.mimeType === 'application/pdf');
-const isVideo = computed(() => props.file.mimeType.startsWith('video/'));
-const isAudio = computed(() => props.file.mimeType.startsWith('audio/'));
+// Extension de code/texte connue : prime sur le mimeType, que le navigateur
+// donne mal à l'envoi (.js en application/x-javascript ou vide, .ts en
+// video/mp2t). Les fichiers déjà en base gardent ce mauvais mimeType.
+const isTextByExtension = computed(() =>
+  !!findTextFormat(extensionOf(props.file.originalName)) ||
+  ['mjs', 'cjs', 'jsx', 'tsx', 'h', 'hpp', 'yaml', 'toml', 'markdown'].includes(extensionOf(props.file.originalName)));
+const isVideo = computed(() => props.file.mimeType.startsWith('video/') && !isTextByExtension.value);
+const isAudio = computed(() => props.file.mimeType.startsWith('audio/') && !isTextByExtension.value);
 const isTextFile = computed(() => {
   const mime = props.file.mimeType;
-  return mime.startsWith('text/') ||
+  if (isSqliteFile.value) return false; // application/x-sqlite3 contient « sql » : ce n'est pas du texte
+  return isTextByExtension.value ||
+         mime.startsWith('text/') ||
+         mime === 'application/x-javascript' ||
+         mime === 'application/ecmascript' ||
          mime === 'application/json' ||
          mime === 'application/xml' ||
          mime === 'application/javascript' ||
@@ -618,6 +815,22 @@ const fileExtension = computed(() => {
 // fix peuvent avoir un mimeType incorrect (application/octet-stream) — on ne
 // veut pas dépendre de ça pour les reconnaître.
 const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.value));
+// Word (.docx) et Excel (.xlsx) : module Office de l'organisation (bêta), sinon pas d'aperçu.
+// Pas de .xlsm/.docm : l'éditeur ne garde pas les macros, il changerait le fichier.
+const OFFICE_KINDS: Record<string, OfficeKind> = { docx: 'docx', xlsx: 'xlsx' };
+const officeKind = computed<OfficeKind | null>(() => (officeEnabled.value ? OFFICE_KINDS[fileExtension.value] ?? null : null));
+const isOffice = computed(() => officeKind.value !== null);
+
+// ── JSON ────────────────────────────────────────────────────────────────────
+// Carte mentale par défaut (lecture), bascule vers le texte (CodeEditor) pour modifier. Pas pour un tableau blanc
+// Excalidraw enregistré en .json.
+const isJsonMap = computed(() => isTextFile.value && isJsonMapFile(props.file.originalName) && !isWhiteboard.value);
+const jsonView = ref<'map' | 'text'>('map');
+const JSON_VIEWS = [
+  { id: 'map', label: 'Carte', icon: 'bi bi-diagram-3' },
+  { id: 'text', label: 'Texte', icon: 'bi bi-code-slash' },
+] as const;
+const showJsonMap = computed(() => isJsonMap.value && jsonView.value === 'map');
 // Avant les fichiers texte : un .excalidraw importé peut avoir le MIME application/json.
 const isWhiteboard = computed(() => isWhiteboardFile(props.file.originalName, props.file.mimeType));
 
@@ -648,7 +861,7 @@ const isBoardDirty = computed(() => isWhiteboard.value && canEditBoard.value && 
 // À plusieurs, seul l'enregistreur élu a quelque chose « à enregistrer » : les autres modifications lui parviennent.
 const isDirty = computed(() => {
   if (isWhiteboard.value) return isBoardDirty.value && (!boardLive.value || boardIsSaver.value);
-  if (isPdf.value) return false; // enregistrement automatique (PdfEditor)
+  if (isPdf.value || isOffice.value) return false; // enregistrement automatique (PdfEditor, OfficeEditor)
   return isTextFile.value && !isMarkdown.value && fileContent.value !== originalFileContent.value;
 });
 
@@ -676,6 +889,8 @@ const loadBoard = async () => {
   boardError.value = '';
   boardApi = null;
   boardTouched.value = false;
+  boardSaveFailed.value = false;
+  boardDirtySince = 0;
   try {
     const [{ buffer, metadata }, rt] = await Promise.all([fetchDecryptedFile(props.file.id), loadExcalidraw()]);
     excalidrawRt = rt;
@@ -793,7 +1008,83 @@ const { canShareLink, checkShareLink } = useShareLinkAction(() => ({
   attachment: !!(props.file.messageId || props.file.dmMessageId || (props.file as { taskId?: string }).taskId),
 }));
 /** Gérer les accès : réservé au propriétaire, sur un fichier d'espace (comme dans le gestionnaire de fichiers). */
-const canManageDocAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
+const canManageFileAccess = computed(() => !!props.file.workspaceId && !!me && props.file.ownerId === me);
+
+// ── Barre latérale (tous les types) ─────────────────────────────────────────
+// Un état par type de fichier, rouvert sur le dernier onglet utilisé ; « En direct · N » ouvre Présents.
+const boardPanel = ref<BoardPanelMode | null>(null);
+const pdfPanel = ref<PdfPanelMode | null>(null);
+const codePanel = ref<CodePanelMode | null>(null);
+const lastBoardPanel = ref<BoardPanelMode>('frames');
+const lastPdfPanel = ref<PdfPanelMode>('annotations');
+const lastCodePanel = ref<CodePanelMode>('symbols');
+watch(boardPanel, (mode) => { if (mode) lastBoardPanel.value = mode; });
+watch(pdfPanel, (mode) => { if (mode) lastPdfPanel.value = mode; });
+watch(codePanel, (mode) => { if (mode) lastCodePanel.value = mode; });
+/** Fichier texte ou code ouvert dans CodeEditor (ni document, ni tableau, ni PDF, ni média). */
+const isCodeFile = computed(() => isTextFile.value && !isMarkdown.value && !isWhiteboard.value && !isPdf.value
+  && !isImage.value && !isVideo.value && !isAudio.value && !showDataTable.value && !showJsonMap.value);
+const sidePanelAvailable = computed(() => {
+  if (isWhiteboard.value) return boardReady.value;
+  if (isPdf.value) return !!pdfStatus.value?.synced;
+  if (isMarkdown.value) return !!docStatus.value?.synced;
+  return isCodeFile.value && !isLoading.value && !hasError.value;
+});
+const sidePanelOpen = computed(() => {
+  if (isWhiteboard.value) return !!boardPanel.value;
+  if (isPdf.value) return !!pdfPanel.value;
+  if (isMarkdown.value) return !!docPanel.value;
+  return !!codePanel.value;
+});
+const sidePanelTitle = computed(() => {
+  if (isWhiteboard.value) return 'Cadres, statistiques et présents';
+  if (isPdf.value) return 'Annotations, signatures, infos et présents';
+  if (isMarkdown.value) return 'Plan, statistiques et présents';
+  return 'Symboles et infos';
+});
+const toggleSidePanel = () => {
+  if (isWhiteboard.value) boardPanel.value = boardPanel.value ? null : lastBoardPanel.value;
+  else if (isPdf.value) pdfPanel.value = pdfPanel.value ? null : lastPdfPanel.value;
+  else if (isMarkdown.value) toggleDocPanel();
+  else codePanel.value = codePanel.value ? null : lastCodePanel.value;
+};
+/** Ce que la fenêtre sait du fichier, pour l'onglet d'informations de chaque éditeur. */
+const fileInfo = computed(() => ({ size: props.file.size, createdAt: props.file.createdAt, updatedAt: props.file.updatedAt }));
+
+// Tableau : la scène relue à l'ouverture de la barre, puis au fil des changements (au plus toutes les 250 ms).
+const boardScene = shallowRef<{ elements: readonly BoardElementLike[]; files: Readonly<Record<string, BoardFileLike | undefined>> }>({ elements: [], files: {} });
+let boardSceneTimer: ReturnType<typeof setTimeout> | null = null;
+const readBoardScene = () => {
+  boardSceneTimer = null;
+  if (!boardApi || !boardPanel.value) return;
+  boardScene.value = { elements: boardApi.getSceneElements(), files: boardApi.getFiles() };
+};
+const scheduleBoardScene = () => {
+  if (boardPanel.value && !boardSceneTimer) boardSceneTimer = setTimeout(readBoardScene, 250);
+};
+watch([boardPanel, boardReady], ([mode, ready]) => { if (mode && ready) readBoardScene(); });
+const boardFrameList = computed(() => boardFrames(boardScene.value.elements));
+const boardStatsData = computed(() => boardStats(boardScene.value.elements, boardScene.value.files));
+/** Un cadre cliqué : la vue se cadre dessus. */
+const goToBoardFrame = (frameId: string) => {
+  const frame = boardApi?.getSceneElements().find((e) => e.id === frameId);
+  if (!boardApi || !frame) return void toast.show("Ce cadre n'existe plus.", 'info');
+  boardApi.scrollToContent(frame, { fitToContent: true, animate: true });
+};
+
+const boardPresence = usePresencePeople({
+  fileId: () => props.file.id,
+  userId: () => me ?? '',
+  canWrite: () => canEditBoard.value,
+  peers: () => boardSession.value?.peers.value.values() ?? [],
+  displayName: memberName,
+  canManageAccess: () => canManageFileAccess.value,
+  active: () => boardPanel.value === 'people' && isWhiteboard.value,
+  hasCursor: (userId) => boardSession.value?.pointerOwners.value.has(userId) ?? false,
+});
+const locateBoardPeer = (userId: string) => {
+  if (!boardSession.value?.locate(userId)) toast.show("Son curseur n'est plus sur le tableau.", 'info');
+};
 /** Affichage des documents en pages A4 (aperçu de l'export PDF), retenu d'une ouverture à l'autre. */
 const { Item: docPageView } = useSettingsItem('docPageView', false);
 /** Panneau latéral du document (plan, statistiques, présents), fermé par défaut ; rouvert sur le dernier onglet. */
@@ -908,12 +1199,40 @@ const mergeLatestBoard = async (api: ExcalidrawImperativeAPI) => {
 
 const onBoardChange = (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
   if (!excalidrawRt) return;
+  scheduleBoardScene();
   boardSession.value?.onLocalChange(elements, appState, files);
   const fingerprint = fingerprintOf(elements, appState, files);
   if (fingerprint === boardFingerprint.value) return;
   boardFingerprint.value = fingerprint;
   if (!boardTouched.value) savedBoardFingerprint.value = fingerprint;
 };
+
+// Enregistrement automatique (comme le PDF) : peu après la dernière modification, au plus tard
+// BOARD_SAVE_MAX_MS après la première ; à plusieurs, seul l'élu enregistre.
+const BOARD_SAVE_IDLE_MS = 2000;
+const BOARD_SAVE_MAX_MS = 10_000;
+let boardSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let boardDirtySince = 0;
+const boardSaveFailed = ref(false);
+const boardCanSave = computed(() => canEditBoard.value && boardReady.value && (!boardLive.value || boardIsSaver.value) && !showBoardConflict.value);
+
+const clearBoardSaveTimer = () => {
+  if (boardSaveTimer) clearTimeout(boardSaveTimer);
+  boardSaveTimer = null;
+};
+
+function scheduleBoardSave(): void {
+  if (!isBoardDirty.value || !boardCanSave.value) {
+    if (!isBoardDirty.value) boardDirtySince = 0;
+    clearBoardSaveTimer();
+    return;
+  }
+  boardDirtySince ||= Date.now();
+  clearBoardSaveTimer();
+  const wait = Math.max(0, Math.min(BOARD_SAVE_IDLE_MS, boardDirtySince + BOARD_SAVE_MAX_MS - Date.now()));
+  boardSaveTimer = setTimeout(() => { boardSaveTimer = null; void saveBoard({ silent: true }); }, wait);
+}
+watch([boardFingerprint, savedBoardFingerprint, boardCanSave], scheduleBoardSave);
 
 const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}): Promise<void> => {
   const meta = loadedMeta.value;
@@ -948,6 +1267,8 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
     );
     loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
     savedBoardFingerprint.value = fingerprint;
+    boardSaveFailed.value = false;
+    boardDirtySince = 0;
     if (!options.silent) toast.show('Tableau enregistré', 'success');
     emit('updated', updatedMetadata);
     void boardSession.value?.announceSaved(fingerprint);
@@ -968,15 +1289,23 @@ const saveBoard = async (options: { silent?: boolean; retried?: boolean } = {}):
       }
       showBoardConflict.value = true;
     } else {
-      console.error('[FileViewer] sauvegarde du tableau', err);
-      toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+      console.error('[FileViewer] sauvegarde du tableau', err instanceof Error ? err.message : 'erreur');
+      // Une seule alerte par série d'échecs ; nouvel essai automatique un peu plus tard.
+      if (!boardSaveFailed.value || !options.silent) toast.show(err instanceof Error && err.message ? err.message : 'Erreur lors de la sauvegarde.', 'error');
+      boardSaveFailed.value = true;
+      clearBoardSaveTimer();
+      boardSaveTimer = setTimeout(() => { boardSaveTimer = null; void saveBoard({ silent: true }); }, BOARD_SAVE_MAX_MS);
+      return;
     }
   } finally {
     isSaving.value = false;
   }
+  // Modifié pendant l'envoi : l'enregistrement suivant est programmé.
+  if (!boardSaveTimer) scheduleBoardSave();
 };
 
 const stopCollaboration = () => {
+  clearBoardSaveTimer();
   boardSession.value?.stop();
   boardSession.value = null;
 };
@@ -994,6 +1323,7 @@ const pdfKey = ref(0); // change => éditeur remonté (rechargement après confl
 const pdfStatus = ref<PdfEditorStatus | null>(null);
 const canEditPdf = ref(false);
 const pdfEditor = ref<{
+  prepareSignatureBase: () => Promise<Uint8Array>;
   saveNow: () => Promise<void>;
   leave: () => Promise<boolean>;
   isDirty: () => boolean;
@@ -1032,6 +1362,8 @@ const savePdf = async (bytes: Uint8Array): Promise<string | null> => {
     { expectedBlobId: meta.blobId },
   );
   loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  // Un éditeur remonté (verrou de signature posé ou levé) rouvre la version enregistrée, zones comprises.
+  pdfBytes.value = bytes;
   emit('updated', updatedMetadata);
   return loadedMeta.value?.blobId ?? null;
 };
@@ -1040,6 +1372,113 @@ const savePdf = async (bytes: Uint8Array): Promise<string | null> => {
 const onPdfPeerSaved = (blobId: string) => {
   const meta = loadedMeta.value;
   if (meta && blobId) loadedMeta.value = { ...meta, blobId };
+};
+
+// ── Word (module Office, bêta) ──────────────────────────────────────────────
+const officeBytes = shallowRef<Uint8Array | null>(null);
+const officeKey = ref(0); // change => éditeur remonté (rechargement après conflit)
+const officeStatus = ref<DocEditorStatus | null>(null);
+const officeError = ref('');
+const canEditOffice = ref(false);
+const officeEditor = ref<{ saveNow: () => Promise<void>; leave: () => Promise<boolean> } | null>(null);
+const OFFICE_MIME: Record<OfficeKind, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+const loadOffice = async () => {
+  isLoading.value = true;
+  officeStatus.value = null;
+  officeError.value = '';
+  try {
+    const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+    openFrom(metadata);
+    canEditOffice.value = await resolveCanWrite(metadata);
+    officeBytes.value = new Uint8Array(buffer);
+    officeKey.value++;
+  } catch (err) {
+    console.error('[FileViewer] lecture du document Office', err);
+    hasError.value = true;
+    officeBytes.value = null;
+    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du document.'), 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+/** Rechiffre et remplace le document ; refusé (`file_changed`) si quelqu'un l'a enregistré depuis notre lecture. */
+const saveOffice = async (bytes: Uint8Array): Promise<string | null> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('Document non chargé.');
+  const updatedMetadata = await replaceFileContent(
+    props.file.id,
+    new Blob([bytes as BlobPart], { type: OFFICE_MIME[officeKind.value ?? 'docx'] }),
+    props.file.originalName,
+    writeContext(meta),
+    { expectedBlobId: meta.blobId },
+  );
+  loadedMeta.value = updatedMetadata?.blobId ? { ...meta, ...updatedMetadata } : await fetchFileMetadata(props.file.id);
+  officeBytes.value = bytes;
+  emit('updated', updatedMetadata);
+  return loadedMeta.value?.blobId ?? null;
+};
+
+const onOfficeError = (message: string) => {
+  officeError.value = message;
+  officeBytes.value = null;
+  hasError.value = true;
+};
+
+/** Dernière version du fichier, éditeur remonté (conflit, session qui suit une autre version). */
+const reloadOffice = async () => {
+  showBoardConflict.value = false;
+  hasError.value = false;
+  await loadOffice();
+};
+
+// ── Signature ───────────────────────────────────────────────────────────────
+// Demande par lien : fichiers d'espace seulement (le secret du lien est gardé sous la clé d'espace).
+const signaturePanel = ref<InstanceType<typeof SignatureRequestPanel> | null>(null);
+const pdfSignatureLocked = ref(false);
+const pdfZones = ref<WorkspaceZone[]>([]);
+const pdfReservedZones = shallowRef<ReadonlyMap<string, string | null>>(new Map());
+const signatureContext = computed(() => {
+  const orgId = openedOrg.value?.id;
+  const workspaceId = loadedMeta.value?.workspaceId;
+  return orgId && workspaceId ? { orgId, workspaceId } : null;
+});
+
+/** Verrouillé par une demande en attente : l'éditeur rouvre en lecture seule (et inversement). */
+const onSignatureLock = (locked: boolean) => {
+  if (pdfSignatureLocked.value === locked) return;
+  pdfSignatureLocked.value = locked;
+  pdfKey.value++;
+};
+
+/** La version que le signataire prolongera : enregistrée, puis ses métadonnées exactes et sa clé. */
+const prepareSignaturePdf = async (): Promise<PreparedPdf> => {
+  const editor = pdfEditor.value;
+  if (!editor) throw new Error('PDF non chargé.');
+  const bytes = await editor.prepareSignatureBase();
+  const meta = await fetchFileMetadata(props.file.id);
+  if (!loadedMeta.value || meta.blobId !== loadedMeta.value.blobId) throw new Error('Le PDF a changé entre-temps : rechargez-le.');
+  return { bytes, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, keyVersion: meta.keyVersion, kek: await fileKekOf(meta) };
+};
+
+/**
+ * PDF que l'on vient de signer : même clé, il prolonge la version lue (permis sous verrou, les autres
+ * signataires prolongeront celle-ci). `file_changed` si quelqu'un a signé ou enregistré entre-temps.
+ */
+const saveSignedPdf = async (bytes: Uint8Array): Promise<string | null> => {
+  const meta = loadedMeta.value;
+  if (!meta) throw new Error('PDF non chargé.');
+  await uploadSelfSignedPdf({ fileId: props.file.id, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, kek: await fileKekOf(meta) }, bytes);
+  loadedMeta.value = await fetchFileMetadata(props.file.id);
+  pdfBytes.value = bytes;
+  emit('updated', loadedMeta.value);
+  // Une signature peut clore une demande (dernière zone) : le bandeau se relit.
+  void signaturePanel.value?.refresh();
+  return loadedMeta.value.blobId;
 };
 
 const reloadPdf = () => {
@@ -1084,6 +1523,23 @@ const fetchTextContent = async () => {
   }
 };
 
+/** Base SQLite : octets déchiffrés passés tels quels à DataViewer (copie en mémoire, jamais réenregistrée). */
+const loadDataBytes = async () => {
+  isLoading.value = true;
+  try {
+    const { buffer, metadata } = await fetchDecryptedFile(props.file.id);
+    openFrom(metadata);
+    dataBytes.value = new Uint8Array(buffer);
+  } catch (err) {
+    console.error('[FileViewer] lecture de la base de données', err);
+    hasError.value = true;
+    dataBytes.value = null;
+    toast.show(fileErrorMessage(err, 'Erreur lors du chargement de la base de données.'), 'error');
+  } finally {
+    isLoading.value = false;
+  }
+};
+
 const loadPreview = async () => {
   isLoading.value = true;
   try {
@@ -1100,8 +1556,12 @@ const loadPreview = async () => {
 };
 
 const saveContent = async () => {
-  if (isWhiteboard.value) return saveBoard();
+  if (isWhiteboard.value) {
+    clearBoardSaveTimer();
+    return saveBoard();
+  }
   if (isMarkdown.value) return docEditor.value?.saveNow();
+  if (isOffice.value) return officeEditor.value?.saveNow();
   if (isPdf.value) {
     // Pas de test de isDirty ici : l'éditeur valide d'abord un trait ou une saisie en cours.
     // Ctrl+S : l'éditeur enregistre tout de suite (ou indique qui s'en charge dans la session).
@@ -1156,8 +1616,12 @@ const load = () => {
   hasError.value = false;
   if (isWhiteboard.value) {
     loadBoard();
+  } else if (isSqliteFile.value) {
+    loadDataBytes();
   } else if (isTextFile.value || isMarkdown.value) {
     fetchTextContent();
+  } else if (isOffice.value) {
+    loadOffice();
   } else if (isPdf.value) {
     loadPdf();
   } else if (isImage.value || isVideo.value || isAudio.value) {
@@ -1169,6 +1633,8 @@ const load = () => {
 
 const releasePreview = () => {
   pdfBytes.value = null;
+  officeBytes.value = null;
+  dataBytes.value = null;
   if (previewUrl.value) {
     URL.revokeObjectURL(previewUrl.value);
     previewUrl.value = null;
@@ -1192,6 +1658,12 @@ const closeViewer = async () => {
     showUnsavedConfirm.value = true;
     return;
   }
+  if (isOffice.value && officeEditor.value) {
+    // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
+    if (await officeEditor.value.leave()) return emit('close');
+    showUnsavedConfirm.value = true;
+    return;
+  }
   if (isMarkdown.value && docEditor.value) {
     // Les dernières modifications partent aux autres et sont enregistrées avant de fermer.
     if (await docEditor.value.leave()) return emit('close');
@@ -1205,6 +1677,11 @@ const closeViewer = async () => {
     await session.leave();
     boardSession.value = null;
     if (othersWillSave || !isDirty.value) return emit('close');
+  }
+  if (isWhiteboard.value && isDirty.value) {
+    // Les dernières modifications sont enregistrées avant de fermer (sans attendre le délai).
+    clearBoardSaveTimer();
+    await saveBoard({ silent: true });
   }
   if (isDirty.value) {
     showUnsavedConfirm.value = true;
@@ -1226,12 +1703,19 @@ const handleKeydown = (e: KeyboardEvent) => {
     if (isWhiteboard.value && (e.target as Element | null)?.closest?.('.excalidraw')) return;
     // Idem dans un document (fermeture du menu « / », de la saisie d'un lien).
     if (isMarkdown.value && (e.target as Element | null)?.closest?.('.doc-editor, .doc-floating')) return;
+    // Dans Word : Échap sert à l'éditeur (menus, boîtes de dialogue, sélection).
+    if (isOffice.value && (e.target as Element | null)?.closest?.('.office-editor')) return;
     // Dans un PDF : fermeture de la recherche, fin d'une saisie, désélection, outil reposé.
     if (isPdf.value && pdfEditor.value?.consumeEscape()) return;
+    // Dans l'éditeur de code : Échap déjà consommé (fermeture de la recherche, retour à un seul curseur). Pas de test
+    // sur la cible : le panneau de recherche a déjà quitté le DOM quand l'événement arrive ici.
+    if (isTextFile.value && e.defaultPrevented) return;
     closeViewer();
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') {
     e.preventDefault();
+    // Dans Word, Ctrl+S est celui de l'éditeur (Fichier › Enregistrer, même enregistrement).
+    if (isOffice.value && (e.target as Element | null)?.closest?.('.office-editor')) return;
     saveContent();
   }
 };
@@ -1242,3 +1726,11 @@ onUnmounted(() => {
   stopCollaboration();
 });
 </script>
+
+<style scoped>
+/* Barre « Présents » : glisse depuis la droite comme le panneau des documents (sans fondu). */
+.presence-slide-enter-active,
+.presence-slide-leave-active { transition: width 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+.presence-slide-enter-from,
+.presence-slide-leave-to { width: 0 !important; }
+</style>

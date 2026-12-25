@@ -351,10 +351,32 @@ export function useBoardSession(opts: BoardSessionOptions) {
         });
     }
 
+    /** Membres dont le pointeur est sur le tableau (Présents : « aller au curseur »). */
+    const pointerOwners = shallowRef<ReadonlySet<string>>(new Set());
+    function refreshPointerOwners() {
+        const next = new Set<string>();
+        for (const c of collaborators.values()) if (c.pointer && c.id) next.add(c.id);
+        const prev = pointerOwners.value;
+        if (next.size !== prev.size || [...next].some((id) => !prev.has(id))) pointerOwners.value = next;
+    }
+
     function upsertCollaborator(peer: BoardPeer, patch: Partial<Collaborator> = {}) {
         const id = peer.socketId as SocketId;
         collaborators.set(id, { ...collaborators.get(id), id: peer.userId, socketId: id, username: opts.displayName(peer.userId), ...patch });
+        if (patch.pointer) refreshPointerOwners();
         renderCollaborators();
+    }
+
+    /** Centre la vue sur le pointeur d'un participant ; faux s'il n'est pas sur le tableau. */
+    function locate(userId: string): boolean {
+        const pointer = [...collaborators.values()].find((c) => c.id === userId && c.pointer)?.pointer;
+        if (!pointer) return false;
+        const { width, height, zoom } = api.getAppState();
+        api.updateScene({
+            appState: { scrollX: width / 2 / zoom.value - pointer.x, scrollY: height / 2 / zoom.value - pointer.y },
+            captureUpdate: excalidraw.CaptureUpdateAction.NEVER,
+        });
+        return true;
     }
 
     function setPeers(list: BoardPeer[]) {
@@ -367,6 +389,7 @@ export function useBoardSession(opts: BoardSessionOptions) {
             next.set(p.socketId, p);
         }
         for (const id of collaborators.keys()) if (!next.has(id)) collaborators.delete(id);
+        refreshPointerOwners();
         peers.value = next;
         for (const p of next.values()) upsertCollaborator(p);
         renderCollaborators();
@@ -534,7 +557,7 @@ export function useBoardSession(opts: BoardSessionOptions) {
         if (ctx && canWrite.value) scheduleFlush();
     }
 
-    return { start, leave, stop, onLocalChange, onPointer, announceSaved, live, isSaver, peers, canWrite, ready };
+    return { start, leave, stop, onLocalChange, onPointer, announceSaved, locate, live, isSaver, peers, pointerOwners, canWrite, ready };
 }
 
 export type BoardSession = ReturnType<typeof useBoardSession>;

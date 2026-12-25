@@ -20,7 +20,7 @@
                 <div v-for="s in suspended" :key="s.id" class="lk-alert" role="alert">
                     <span class="lk-alert-ic"><i class="bi bi-shield-exclamation" /></span>
                     <p class="flex-1 min-w-0 text-[13px] leading-relaxed text-(--text)">
-                        <b class="font-semibold">{{ s.targetName ?? 'Un fichier' }}</b> est suspendu : trop de mots de passe faux ont été essayés.
+                        <b class="font-semibold">{{ $pf(s.targetName) ?? 'Un fichier' }}</b> est suspendu : trop de mots de passe faux ont été essayés.
                         <span class="text-(--text2)">Lien de {{ s.createdById === user?.id ? 'vous' : $p(s.createdBy.name) }}, bloqué {{ formatRelativeTime(s.suspendedAt!) }}.</span>
                     </p>
                     <div class="flex gap-2 shrink-0">
@@ -106,7 +106,7 @@
 
         <Popup :is-open="!!journalOf" @close="journalOf = null">
             <template #title>Journal des accès</template>
-            <p class="text-sm text-(--text2) mb-3">{{ journalOf?.targetName ?? 'Lien' }}</p>
+            <p class="text-sm text-(--text2) mb-3">{{ $pf(journalOf?.targetName) ?? 'Lien' }}</p>
             <p v-if="!journal" class="text-sm text-(--text2)">Chargement…</p>
             <p v-else-if="!journal.length" class="text-sm text-(--text2)">Aucun accès pour l'instant.</p>
             <ul v-else class="space-y-2 max-h-80 overflow-y-auto">

@@ -283,14 +283,14 @@
                         role="button"
                         tabindex="0"
                         class="file-tile group"
-                        :title="tile.name"
+                        :title="$pf(tile.name)"
                         @click="openFile(tile)"
                         @keydown.enter.prevent="openFile(tile)"
                     >
-                        <img v-if="previews[tile.fileId]" :src="previews[tile.fileId]" :alt="tile.name" class="absolute inset-0 w-full h-full object-cover" />
+                        <img v-if="previews[tile.fileId]" :src="previews[tile.fileId]" :alt="$pf(tile.name)" class="absolute inset-0 w-full h-full object-cover" />
                         <div v-else class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2">
                             <i :class="[tileIcon(tile).icon, tileIcon(tile).color]" class="text-xl"></i>
-                            <span class="text-[10px] text-(--text2) truncate max-w-full">{{ tile.name }}</span>
+                            <span class="text-[10px] text-(--text2) truncate max-w-full">{{ $pf(tile.name) }}</span>
                         </div>
                         <span v-if="isVideo(tile)" class="absolute inset-0 flex items-center justify-center pointer-events-none">
                             <span class="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center"><i class="bi bi-play-fill text-lg"></i></span>

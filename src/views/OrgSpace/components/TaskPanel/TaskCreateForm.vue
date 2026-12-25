@@ -181,7 +181,7 @@
                         <img v-if="f.previewUrl" :src="f.previewUrl" :alt="f.file.name" class="absolute inset-0 w-full h-full object-cover" />
                         <div v-else class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2">
                             <i :class="[fileIcon(f.file).icon, fileIcon(f.file).color]" class="text-xl"></i>
-                            <span class="text-[10px] text-(--text2) truncate max-w-full">{{ f.file.name }}</span>
+                            <span class="text-[10px] text-(--text2) truncate max-w-full">{{ $pf(f.file.name) }}</span>
                         </div>
                         <button
                             type="button"
