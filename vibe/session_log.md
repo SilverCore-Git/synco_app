@@ -1987,6 +1987,26 @@ vue-tsc 0 erreur ; tests bun `services/dataViewer` 19/0 ; `vite build` OK (worke
 #### **Reste ouvert**
 Essai manuel dans le navigateur (non fait : API non lancée) : gros CSV, base SQLite réelle, export MySQL, thème clair. Suites : édition en tableau avec collaboration Yjs, pagination côté worker pour les très gros fichiers.
 
+### Visionneuse de données — correctif grille vide et chargement, 2026-12-24
+
+- Grille vide (« self.table.modules.edit is undefined ») : les filtres d'en-tête de Tabulator passent par EditModule, non enregistré. Ajouté (cellules toujours en lecture). Reproduit puis vérifié sous happy-dom.
+- Chargement : la fenêtre affiche « Chargement du fichier… » pendant le déchiffrement ; DataViewer couvre la grille d'un indicateur par étape (démarrage du moteur, lecture, import des lignes x/y, exécution du script SQL x instructions sur ~y, recensement des tables, affichage de la table), avec barre de progression.
+- Worker → client : messages `{ id, progress }` ; le délai d'ouverture devient un délai d'inactivité (60 s, relancé à chaque signal).
+- vue-tsc 0 erreur ; tests `services/dataViewer` 19/0.
+
+### Visionneuse de données — colonnes sur toute la largeur, 2026-12-24
+
+- `maxWidth: 420` empêchait l'étirement (`fitDataStretch` n'étire que la dernière colonne, plafonnée) : vide à droite avec peu de colonnes.
+- Désormais `fitData` + `maxInitialWidth: 420` (plafond à l'ouverture seulement), puis `stretchColumns` répartit l'espace libre au prorata des largeurs (au build et quand la zone change de taille, ResizeObserver). Plus de colonnes que de place : défilement horizontal inchangé.
+- vue-tsc 0 erreur. Pas de vérification visuelle.
+
+### Carte mentale des fichiers JSON, 2026-12-25
+
+- FileViewer : bascule Carte / Texte pour `.json`, `.geojson`, `.jsonld`, `.webmanifest` (défaut Carte, comme le Tableau des CSV). Détails : `vibe/features/JSON_MAP_FEATURE.md`.
+- markmap 1.1.2 (MIT) : dispositions carte mentale, arbre, organigramme ; libellés en texte SVG (pas d'HTML) ; repli de départ selon la taille ; limites 200 enfants / 5 000 nœuds ; erreur de syntaxe avec ligne et colonne.
+- Découpage : markmap dans le chunk paresseux `JsonMapViewer` ; `createWhiteboardModuleTest` accepte d'autres sources paresseuses, ce qui sort aussi du démarrage les modules d3 partagés avec Mermaid (`vendor` −170 Ko environ).
+- Vérifications : vue-tsc 0 erreur ; tests bun `services/jsonMap` 18/0 ; `vite build` OK ; captures Firefox headless sur une page de test (petit JSON en clair et sombre, les trois dispositions, `sample_files/donnees.json` de 1 Mo, JSON invalide). Pas d'essai dans l'application complète (API non lancée).
+
 ### Éditeur Office (Word, Excel, PowerPoint) — étude et spec, 2026-12-24
 
 **Objectif** : choisir une solution libre et gratuite pour ouvrir, modifier et co-éditer les documents Office, compatible avec le chiffrement de bout en bout et intégrable dans Synco, qui est propriétaire (spec : `vibe/features/OFFICE_EDITOR_FEATURE.md`).

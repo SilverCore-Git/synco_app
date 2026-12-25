@@ -108,11 +108,13 @@ const WHITEBOARD_SRC = /[\\/]src[\\/]components[\\/]whiteboard[\\/]/;
  * Test « module de node_modules utilisé seulement par le tableau blanc », d'après le graphe de Rollup :
  * tous ses importeurs (statiques ou dynamiques) sont eux-mêmes propres au tableau blanc. Un paquet qu'une
  * autre partie de l'app importe aussi reste dans `vendor` (déjà chargé au démarrage). Un test par build.
+ * `alsoLazy` : sources d'autres vues chargées à la demande, comptées comme le tableau blanc (un paquet qu'elles
+ * partagent avec lui, comme d3 pour Mermaid et markmap, reste ainsi hors du démarrage).
  */
-export function createWhiteboardModuleTest(): (id: string, getModuleInfo: ModuleInfoLookup) => boolean {
+export function createWhiteboardModuleTest(alsoLazy?: RegExp): (id: string, getModuleInfo: ModuleInfoLookup) => boolean {
     const memo = new Map<string, boolean>();
     const test = (id: string, getModuleInfo: ModuleInfoLookup): boolean => {
-        if (WHITEBOARD_SRC.test(id)) return true;
+        if (WHITEBOARD_SRC.test(id) || alsoLazy?.test(id)) return true;
         if (!id.includes('node_modules')) return false; // reste de l'app
         const known = memo.get(id);
         if (known !== undefined) return known;

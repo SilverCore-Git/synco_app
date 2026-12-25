@@ -79,8 +79,7 @@
 
       <!-- État -->
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 text-xs text-(--text2) min-h-7">
-        <span v-if="busy"><i class="bi bi-arrow-repeat animate-spin" /> {{ busy }}</span>
-        <span v-else-if="result" class="tabular-nums">
+        <span v-if="result" class="tabular-nums">
           <template v-if="shownRows === totalRows">{{ formatCount(totalRows) }} ligne{{ totalRows > 1 ? 's' : '' }}</template>
           <template v-else>{{ formatCount(shownRows) }} sur {{ formatCount(totalRows) }} lignes après filtres</template>
           · {{ result.columns.length }} colonne{{ result.columns.length > 1 ? 's' : '' }}
@@ -97,6 +96,20 @@
       <!-- Grille -->
       <div class="relative flex-1 min-h-0 border-t border-(--border-color)">
         <div ref="gridHost" class="absolute inset-0" />
+        <div
+          v-if="busy"
+          class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-8 text-center"
+          :class="result ? 'bg-(--bg)/70' : 'bg-(--bg)'"
+          role="status"
+          aria-live="polite"
+        >
+          <i class="bi bi-arrow-repeat animate-spin text-3xl text-(--primary)" />
+          <p class="text-sm text-(--text)">{{ busy }}</p>
+          <div class="w-64 max-w-full h-1.5 rounded-full bg-(--bg3) overflow-hidden">
+            <div v-if="progress !== null" class="h-full bg-(--primary) transition-[width] duration-200" :style="{ width: `${progress}%` }" />
+            <div v-else class="dv-indeterminate h-full w-1/3 bg-(--primary)" />
+          </div>
+        </div>
         <div v-if="error" class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-8 text-center bg-(--bg)">
           <i class="bi bi-database-exclamation text-5xl text-(--text2)" />
           <p class="text-(--text2) max-w-md">{{ error }}</p>
@@ -143,17 +156,19 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import Papa from 'papaparse';
 import {
-  FilterModule, FormatModule, GroupRowsModule, MoveColumnsModule, ResizeColumnsModule, ResizeTableModule, SortModule, Tabulator,
-  TooltipModule,
+  EditModule, FilterModule, FormatModule, GroupRowsModule, MoveColumnsModule, ResizeColumnsModule, ResizeTableModule, SortModule,
+  Tabulator, TooltipModule,
   type CellComponent, type ColumnDefinition, type GroupArg,
 } from 'tabulator-tables';
 import 'tabulator-tables/dist/css/tabulator_simple.min.css';
 import { DataViewerClient } from '@/services/dataViewer/dataViewerClient';
-import { MAX_ROWS, type DataResult, type DataSource, type TableInfo } from '@/services/dataViewer/dataEngine';
+import { MAX_ROWS, type DataResult, type DataSource, type OpenProgress, type TableInfo } from '@/services/dataViewer/dataEngine';
 import { matchesNumberFilter, matchesTextFilter, type CellValue, type DataFormat } from '@/services/dataViewer/dataFormats';
 
+// EditModule : les filtres d'en-tête (headerFilter: 'input') utilisent ses éditeurs. Les cellules restent en lecture
+// (aucune colonne n'a d'editor).
 Tabulator.registerModule([
-  FilterModule, FormatModule, GroupRowsModule, MoveColumnsModule, ResizeColumnsModule, ResizeTableModule, SortModule, TooltipModule,
+  EditModule, FilterModule, FormatModule, GroupRowsModule, MoveColumnsModule, ResizeColumnsModule, ResizeTableModule, SortModule, TooltipModule,
 ]);
 
 const props = defineProps<{
@@ -175,7 +190,9 @@ const grid = shallowRef<Tabulator | null>(null);
 const tables = ref<TableInfo[]>([]);
 const current = ref<string | null>(null);
 const result = shallowRef<DataResult | null>(null);
-const busy = ref<string | null>('Ouverture…');
+const busy = ref<string | null>('Chargement du fichier…');
+/** Avancement en % de l'étape en cours, ou null s'il est inconnu (barre indéterminée). */
+const progress = ref<number | null>(null);
 const error = ref<string | null>(null);
 const skipped = ref(0);
 const skippedError = ref<string | null>(null);
@@ -228,6 +245,41 @@ const rowsOf = (r: DataResult): Row[] => r.rows.map((values) => {
   return row;
 });
 
+// Largeur à l'ouverture : ajustée au contenu, plafonnée pour qu'une colonne de texte long n'occupe pas tout l'écran.
+// Plafond initial seulement (maxInitialWidth, absent des types) : l'utilisateur peut ensuite élargir à volonté.
+const COLUMN_DEFAULTS: Partial<ColumnDefinition> & { maxInitialWidth: number } = { resizable: true, maxInitialWidth: 420 };
+
+/**
+ * Si les colonnes n'occupent pas toute la largeur, l'espace libre est réparti entre elles au prorata de leur
+ * largeur (la dernière absorbe l'arrondi). Plus large que la zone : rien ne change, la grille défile.
+ */
+const stretchColumns = () => {
+  const table = grid.value;
+  const host = gridHost.value;
+  if (!table || !host) return;
+  const holder = host.querySelector<HTMLElement>('.tabulator-tableholder');
+  const available = (holder?.clientWidth ?? host.clientWidth) - 1;
+  const columns = table.getColumns().filter((c) => c.isVisible());
+  const widths = columns.map((c) => c.getWidth());
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (!columns.length || total <= 0 || total >= available) return;
+  const factor = available / total;
+  let used = 0;
+  columns.forEach((c, i) => {
+    const w = i === columns.length - 1 ? available - used : Math.floor((widths[i] ?? 0) * factor);
+    used += w;
+    c.setWidth(w);
+  });
+};
+
+let stretchFrame = 0;
+const scheduleStretch = () => {
+  cancelAnimationFrame(stretchFrame);
+  stretchFrame = requestAnimationFrame(stretchColumns);
+};
+// Fenêtre agrandie ou panneau SQL ouvert : on comble de nouveau l'espace.
+const hostObserver = new ResizeObserver(scheduleStretch);
+
 const show = (r: DataResult) => {
   grid.value?.destroy();
   grid.value = null;
@@ -240,12 +292,13 @@ const show = (r: DataResult) => {
     data: rowsOf(r),
     columns: columnsOf(r),
     height: '100%',
-    layout: 'fitDataStretch',
+    layout: 'fitData',
     movableColumns: true,
     placeholder: r.columns.length ? 'Aucune ligne ne correspond.' : 'Aucune colonne.',
-    columnDefaults: { maxWidth: 420, resizable: true },
+    columnDefaults: COLUMN_DEFAULTS,
   });
   table.on('dataFiltered', (_filters, rows) => { shownRows.value = rows.length; });
+  table.on('tableBuilt', scheduleStretch);
   grid.value = table;
 };
 
@@ -295,7 +348,8 @@ const copyCsv = async () => {
 
 const openTable = async (name: string) => {
   if (!name) return;
-  busy.value = `Lecture de ${name}…`;
+  busy.value = `Affichage de la table ${name}…`;
+  progress.value = null;
   try {
     const r = await client.table(name);
     current.value = name;
@@ -311,7 +365,8 @@ const openTable = async (name: string) => {
 const runSql = async () => {
   const text = sql.value.trim();
   if (!text || busy.value) return;
-  busy.value = 'Exécution…';
+  busy.value = 'Exécution de la requête…';
+  progress.value = null;
   sqlError.value = null;
   sqlMessage.value = null;
   const started = performance.now();
@@ -356,6 +411,29 @@ const sourceOf = (): DataSource | null => {
   return { format: props.format, text: props.text ?? '' };
 };
 
+const describe = (p: OpenProgress) => {
+  switch (p.step) {
+    case 'parse':
+      busy.value = 'Lecture du fichier…';
+      progress.value = null;
+      break;
+    case 'import':
+      busy.value = `Import des lignes… ${formatCount(p.done)} sur ${formatCount(p.total)}`;
+      progress.value = p.total ? Math.round((p.done / p.total) * 100) : null;
+      break;
+    case 'script':
+      busy.value = p.total
+        ? `Exécution du script SQL… ${formatCount(p.done)} instructions sur ${formatCount(p.total)} environ`
+        : `Exécution du script SQL… ${formatCount(p.done)} instructions`;
+      progress.value = p.total ? Math.min(99, Math.round((p.done / p.total) * 100)) : null;
+      break;
+    case 'tables':
+      busy.value = 'Recensement des tables…';
+      progress.value = null;
+      break;
+  }
+};
+
 onMounted(async () => {
   const source = sourceOf();
   if (!source) {
@@ -363,14 +441,16 @@ onMounted(async () => {
     error.value = 'Le fichier n\'a pas pu être lu.';
     return;
   }
+  busy.value = 'Démarrage du moteur SQLite…';
   try {
-    const report = await client.open(source, props.filename);
+    const report = await client.open(source, props.filename, describe);
     tables.value = report.tables;
     skipped.value = report.skipped;
     skippedError.value = report.firstError ? `Première erreur : ${report.firstError}` : null;
     const first = report.tables.find((t) => t.kind === 'table') ?? report.tables[0];
     sql.value = first ? `SELECT *\nFROM ${quoteIdent(first.name)}\nLIMIT 100;` : 'SELECT sqlite_version();';
     busy.value = null;
+    progress.value = null;
     if (first) await openTable(first.name);
     else if (props.format === 'sql') sqlOpen.value = true;
   } catch (err) {
@@ -380,7 +460,11 @@ onMounted(async () => {
   }
 });
 
+onMounted(() => { if (gridHost.value) hostObserver.observe(gridHost.value); });
+
 onBeforeUnmount(() => {
+  hostObserver.disconnect();
+  cancelAnimationFrame(stretchFrame);
   clearTimeout(copiedTimer);
   grid.value?.destroy();
   grid.value = null;
@@ -435,6 +519,14 @@ onBeforeUnmount(() => {
 .data-viewer .tabulator-row.tabulator-group span { color: var(--primary); }
 .data-viewer .tabulator .tabulator-placeholder .tabulator-placeholder-contents { color: var(--text2); font-size: 13px; }
 .data-viewer .tabulator .tabulator-col-sorter-element .tabulator-arrow { border-bottom-color: var(--text2); }
+.data-viewer .dv-indeterminate { animation: dv-slide 1.1s ease-in-out infinite; }
+@keyframes dv-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .data-viewer .dv-indeterminate { animation: none; width: 100%; opacity: 0.4; }
+}
 .data-viewer .dv-null { color: var(--text2); font-style: italic; }
 .data-viewer .dv-table:hover { background: rgba(var(--primary-rgb), 0.06); }
 .data-viewer .dv-table.active {

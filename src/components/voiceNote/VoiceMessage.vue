@@ -83,14 +83,14 @@
                     <template v-if="transcribing">
                         <span class="w-3 h-3 shrink-0 rounded-full border-2 border-(--primary) border-t-transparent animate-spin" />
                         <span class="text-xs text-(--text2) truncate">
-                            {{ voiceModelProgress !== null ? `Téléchargement du modèle de transcription… ${Math.round(voiceModelProgress)} %` : 'Transcription sur cet appareil…' }}
+                            {{ voiceModelProgress !== null && engineWhere === 'device' ? `Téléchargement du modèle de transcription… ${Math.round(voiceModelProgress)} %` : transcribingLabel }}
                         </span>
                     </template>
                     <template v-else>
                         <button
                             type="button"
                             class="flex items-center gap-1.5 text-xs font-medium text-(--text2) hover:text-(--primary) transition-colors"
-                            title="Mettre ce vocal en texte, sur cet appareil : rien n'est envoyé"
+                            :title="transcribeTitle"
                             @click="transcribe"
                         >
                             <i class="bi bi-text-paragraph" />
@@ -131,7 +131,10 @@ import { MediaPreviewError } from '@/assets/utils/mediaPreview';
 import { formatVoiceDuration, type VoiceMeta } from '@/services/voice/voiceFormat';
 import { readVoiceMeta, voiceMediaCache } from '@/services/voice/voiceNotes';
 import { claimVoicePlayback, releaseVoicePlayback } from '@/services/voice/voicePlayback';
-import { cachedTranscript, onVoiceTranscriptPartial, transcribeVoiceNote, voiceModelProgress, voiceTranscriptionAllowed } from '@/services/voice/voiceTranscription';
+import { cachedTranscript, onVoiceTranscriptPartial, transcribeVoiceNote, voiceEngineTarget, voiceModelProgress, voiceTranscriptionAllowed } from '@/services/voice/voiceTranscription';
+import { STT_PROVIDERS, type SttProviderId } from '@/services/transcription/sttProviders';
+import { engineErrorMessage, type EngineLocation } from '@/services/transcription/speechEngine';
+import { SttEngineError } from '@/services/transcription/remoteEngines';
 import { openedOrg } from '@/assets/var';
 import VoiceWaveform from './VoiceWaveform.vue';
 
@@ -276,6 +279,16 @@ const transcriptError = ref('');
 const partialTranscript = ref('');
 let stopPartial: (() => void) | null = null;
 
+/** Où part la voix avec le moteur des vocaux : annoncé sur le bouton, avant de cliquer. */
+const engineWhere = ref<EngineLocation>('device');
+const engineProvider = ref<SttProviderId>('local');
+const transcribeTitle = computed(() => engineWhere.value === 'device'
+    ? "Mettre ce vocal en texte, sur cet appareil : rien n'est envoyé"
+    : engineWhere.value === 'org'
+        ? "Mettre ce vocal en texte : l'audio est envoyé au serveur de transcription de votre organisation"
+        : `Mettre ce vocal en texte : l'audio est envoyé à ${STT_PROVIDERS[engineProvider.value].name} (${STT_PROVIDERS[engineProvider.value].origin ?? 'cloud'}) par le serveur de Synco${STT_PROVIDERS[engineProvider.value].outsideEu ? ', hors de l\'Union européenne' : ''}`);
+const transcribingLabel = computed(() => (engineWhere.value === 'device' ? 'Transcription sur cet appareil…' : `Transcription par ${STT_PROVIDERS[engineProvider.value].name}…`));
+
 const transcribe = async () => {
     if (transcribing.value) return;
     transcribing.value = true;
@@ -286,12 +299,13 @@ const transcribe = async () => {
         const text = await transcribeVoiceNote(props.file.id, async () => {
             const blobUrl = await loadAudioBlob();
             return (await fetch(blobUrl)).blob();
-        });
+        }, openedOrg.value?.id ?? '');
         if (!disposed) transcript.value = text;
     } catch (e) {
         if (disposed) return;
         console.error('[VoiceMessage] transcription impossible', e);
-        transcriptError.value = 'Transcription impossible sur cet appareil.';
+        transcriptError.value = e instanceof SttEngineError ? engineErrorMessage(e.code)
+            : engineWhere.value === 'device' ? 'Transcription impossible sur cet appareil.' : 'Transcription impossible pour le moment.';
     } finally {
         stopPartial?.();
         stopPartial = null;
@@ -314,9 +328,10 @@ onMounted(async () => {
         if (disposed) return;
         meta.value = voice;
         if (!voice) { emit('not-voice'); return; }
-        const [allowed, known] = await Promise.all([voiceTranscriptionAllowed(openedOrg.value?.id), cachedTranscript(props.file.id)]);
+        const [allowed, known, target] = await Promise.all([voiceTranscriptionAllowed(openedOrg.value?.id), cachedTranscript(props.file.id), voiceEngineTarget(openedOrg.value?.id)]);
         if (disposed) return;
         canTranscribe.value = allowed;
+        if (target) { engineWhere.value = target.location; engineProvider.value = target.provider; }
         if (known !== undefined) transcript.value = known;
     } catch (e) {
         if (disposed) return;

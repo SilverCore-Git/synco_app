@@ -154,6 +154,25 @@
                     <i :class="v.icon" />{{ v.label }}
                   </button>
                 </div>
+                <!-- JSON : carte mentale (lecture) ou texte (modification). -->
+                <div
+                  v-if="isJsonMap"
+                  class="flex items-center rounded-lg border border-(--border-color) p-0.5 text-sm"
+                  role="group"
+                  aria-label="Affichage du fichier"
+                >
+                  <button
+                    v-for="v in JSON_VIEWS"
+                    :key="v.id"
+                    type="button"
+                    class="flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+                    :class="jsonView === v.id ? 'bg-(--text)/10 text-(--text)' : 'text-(--text2) hover:text-(--text)'"
+                    :aria-pressed="jsonView === v.id"
+                    @click="jsonView = v.id"
+                  >
+                    <i :class="v.icon" />{{ v.label }}
+                  </button>
+                </div>
                 <button
                   v-if="isDirty && !isWhiteboard"
                   @click="saveContent"
@@ -289,8 +308,9 @@
                 </div>
               </Transition>
               
-              <div v-if="isLoading" class="absolute inset-0 flex items-center justify-center bg-(--bg)/50 z-10">
+              <div v-if="isLoading" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-(--bg)/50 z-10" role="status">
                 <div class="w-8 h-8 rounded-full border-2 border-(--primary) border-t-transparent animate-spin"></div>
+                <p v-if="dataFormat" class="text-sm text-(--text)">Chargement du fichier…</p>
               </div>
 
               <template v-if="isImage">
@@ -505,6 +525,16 @@
                 />
               </template>
 
+              <template v-else-if="isJsonMap && jsonView === 'map'">
+                <JsonMapViewer
+                  v-if="!isLoading && !hasError"
+                  :text="fileContent"
+                  :filename="file.originalName"
+                  class="w-full h-full"
+                  @show-text="jsonView = 'text'"
+                />
+              </template>
+
               <template v-else-if="isTextFile">
                 <CodeEditor
                   v-model="fileContent"
@@ -679,6 +709,8 @@ const OfficeEditor = defineAsyncComponent(() => import('@/components/officeEdito
 const CodeEditor = defineAsyncComponent(() => import('@/components/codeEditor/CodeEditor.vue'));
 // sql.js (WebAssembly) et Tabulator, à l'ouverture d'un fichier de données (CSV, TSV, SQL, SQLite) seulement.
 const DataViewer = defineAsyncComponent(() => import('@/components/dataViewer/DataViewer.vue'));
+// markmap (carte mentale), à l'ouverture d'un fichier JSON seulement.
+const JsonMapViewer = defineAsyncComponent(() => import('@/components/jsonMap/JsonMapViewer.vue'));
 
 import { ensureRefCard } from '@/composables/useReferenceCards';
 import useSettingsItem from '@/composables/useSettingsItem';
@@ -686,6 +718,7 @@ import useMotion from '@/composables/useMotion';
 import ShareToTargetModal from '@/components/common/ShareToTargetModal.vue';
 import { extensionOf, findTextFormat } from '@/assets/utils/textFileFormats';
 import { dataFormatOf } from '@/services/dataViewer/dataFormats';
+import { isJsonMapFile } from '@/services/jsonMap/jsonTree';
 import ShareLinkModal from '@/components/shareLinks/ShareLinkModal.vue';
 import ManageAccessModal from '@/components/permissions/ManageAccessModal.vue';
 import { shareReference } from '@/composables/useShareReference';
@@ -787,6 +820,17 @@ const isMarkdown = computed(() => ['md', 'markdown'].includes(fileExtension.valu
 const OFFICE_KINDS: Record<string, OfficeKind> = { docx: 'docx', xlsx: 'xlsx' };
 const officeKind = computed<OfficeKind | null>(() => (officeEnabled.value ? OFFICE_KINDS[fileExtension.value] ?? null : null));
 const isOffice = computed(() => officeKind.value !== null);
+
+// ── JSON ────────────────────────────────────────────────────────────────────
+// Carte mentale par défaut (lecture), bascule vers le texte (CodeEditor) pour modifier. Pas pour un tableau blanc
+// Excalidraw enregistré en .json.
+const isJsonMap = computed(() => isTextFile.value && isJsonMapFile(props.file.originalName) && !isWhiteboard.value);
+const jsonView = ref<'map' | 'text'>('map');
+const JSON_VIEWS = [
+  { id: 'map', label: 'Carte', icon: 'bi bi-diagram-3' },
+  { id: 'text', label: 'Texte', icon: 'bi bi-code-slash' },
+] as const;
+const showJsonMap = computed(() => isJsonMap.value && jsonView.value === 'map');
 // Avant les fichiers texte : un .excalidraw importé peut avoir le MIME application/json.
 const isWhiteboard = computed(() => isWhiteboardFile(props.file.originalName, props.file.mimeType));
 
@@ -979,7 +1023,7 @@ watch(pdfPanel, (mode) => { if (mode) lastPdfPanel.value = mode; });
 watch(codePanel, (mode) => { if (mode) lastCodePanel.value = mode; });
 /** Fichier texte ou code ouvert dans CodeEditor (ni document, ni tableau, ni PDF, ni média). */
 const isCodeFile = computed(() => isTextFile.value && !isMarkdown.value && !isWhiteboard.value && !isPdf.value
-  && !isImage.value && !isVideo.value && !isAudio.value && !showDataTable.value);
+  && !isImage.value && !isVideo.value && !isAudio.value && !showDataTable.value && !showJsonMap.value);
 const sidePanelAvailable = computed(() => {
   if (isWhiteboard.value) return boardReady.value;
   if (isPdf.value) return !!pdfStatus.value?.synced;

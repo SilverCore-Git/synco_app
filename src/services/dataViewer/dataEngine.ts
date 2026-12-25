@@ -50,6 +50,16 @@ export interface QueryResult {
     tables: TableInfo[];
 }
 
+/** Avancement de l'ouverture, pour l'interface (total inconnu : null). */
+export type OpenProgress =
+    | { step: 'parse' }
+    | { step: 'import'; done: number; total: number }
+    | { step: 'script'; done: number; total: number | null }
+    | { step: 'tables' };
+
+type ProgressFn = (p: OpenProgress) => void;
+const noProgress: ProgressFn = () => {};
+
 /** Erreur à montrer telle quelle à l'utilisateur. */
 export class DataViewerError extends Error {}
 
@@ -59,11 +69,14 @@ const toCell = (v: SqlValue): CellValue => v instanceof Uint8Array ? `[BLOB ${v.
 
 // ── Ouverture ──────────────────────────────────────────────────────────────
 
-export function openDatabase(SQL: SqlJsStatic, source: DataSource, filename: string): { db: Database; report: OpenReport } {
+export function openDatabase(
+    SQL: SqlJsStatic, source: DataSource, filename: string, onProgress: ProgressFn = noProgress,
+): { db: Database; report: OpenReport } {
     if (source.format === 'sqlite') {
         if (!isSqliteHeader(source.bytes)) throw new DataViewerError('Ce fichier n\'est pas une base SQLite.');
         const db = new SQL.Database(source.bytes);
         // Lecture du schéma tout de suite : une base corrompue échoue ici, pas plus tard.
+        onProgress({ step: 'tables' });
         try {
             return { db, report: { tables: listTables(db), skipped: 0, firstError: null } };
         } catch (err) {
@@ -74,10 +87,12 @@ export function openDatabase(SQL: SqlJsStatic, source: DataSource, filename: str
     const db = new SQL.Database();
     try {
         if (source.format === 'sql') {
-            const { skipped, firstError } = runScript(db, source.text);
+            const { skipped, firstError } = runScript(db, source.text, onProgress);
+            onProgress({ step: 'tables' });
             return { db, report: { tables: listTables(db), skipped, firstError } };
         }
-        importDelimited(db, source.text, source.format === 'tsv' ? '\t' : '', tableNameOf(filename));
+        importDelimited(db, source.text, source.format === 'tsv' ? '\t' : '', tableNameOf(filename), onProgress);
+        onProgress({ step: 'tables' });
         return { db, report: { tables: listTables(db), skipped: 0, firstError: null } };
     } catch (err) {
         db.close();
@@ -85,7 +100,11 @@ export function openDatabase(SQL: SqlJsStatic, source: DataSource, filename: str
     }
 }
 
-function importDelimited(db: Database, text: string, delimiter: string, table: string): void {
+/** Lignes ou instructions entre deux signaux d'avancement. */
+const PROGRESS_EVERY = 2000;
+
+function importDelimited(db: Database, text: string, delimiter: string, table: string, onProgress: ProgressFn): void {
+    onProgress({ step: 'parse' });
     const parsed = Papa.parse<string[]>(text.replace(/^\uFEFF/, ''), { delimiter, skipEmptyLines: 'greedy' });
     const [header, ...rows] = parsed.data;
     if (!header || header.length === 0) throw new DataViewerError('Le fichier est vide.');
@@ -98,7 +117,8 @@ function importDelimited(db: Database, text: string, delimiter: string, table: s
     const insert = db.prepare(`INSERT INTO ${quoteIdent(table)} VALUES (${names.map(() => '?').join(', ')})`);
     db.run('BEGIN');
     try {
-        for (const r of rows) {
+        for (const [n, r] of rows.entries()) {
+            if (n % PROGRESS_EVERY === 0) onProgress({ step: 'import', done: n, total: rows.length });
             insert.run(names.map((_, i) => {
                 const raw = r[i] ?? '';
                 if (types[i] === 'REAL') return raw.trim() === '' ? null : parseCsvNumber(raw);
@@ -115,10 +135,14 @@ function importDelimited(db: Database, text: string, delimiter: string, table: s
  * Exécute un script SQL instruction par instruction. Une instruction refusée (dialecte MySQL ou PostgreSQL non
  * couvert par adaptSqlDialect) est sautée jusqu'au prochain « ; » de fin de ligne, et comptée.
  */
-function runScript(db: Database, sql: string): { skipped: number; firstError: string | null } {
+function runScript(db: Database, sql: string, onProgress: ProgressFn): { skipped: number; firstError: string | null } {
     let rest = adaptSqlDialect(sql);
+    // Estimation : une instruction par « ; » de fin de ligne.
+    const total = rest.match(/;[ \t]*\r?$/gm)?.length ?? null;
+    let done = 0;
     let skipped = 0;
     let firstError: string | null = null;
+    onProgress({ step: 'script', done: 0, total });
     const fail = (err: unknown) => {
         skipped++;
         firstError ??= messageOf(err);
@@ -142,6 +166,7 @@ function runScript(db: Database, sql: string): { skipped: number; firstError: st
             } catch (err) {
                 fail(err);
             }
+            if (++done % PROGRESS_EVERY === 0) onProgress({ step: 'script', done, total });
         }
         if (!parseFailed) break;
         const remaining = it.getRemainingSQL();

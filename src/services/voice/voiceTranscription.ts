@@ -1,12 +1,17 @@
 /**
- * Bouton « Transcrire » des messages vocaux (spéc synco_messages_vocaux §7) : le destinataire transcrit, à la demande, sur
- * son appareil, avec le Whisper local des appels. Le texte reste dans la mémoire de l'onglet : rien n'est envoyé.
+ * Bouton « Transcrire » des messages vocaux (spéc synco_messages_vocaux §7) : le destinataire transcrit, à la demande,
+ * avec le moteur permis pour les vocaux (TRANSCRIPTION_PROVIDERS_FEATURE.md) : par défaut le Whisper local des appels,
+ * sinon le serveur de l'org ou, si l'admin l'a permis pour les vocaux, un fournisseur cloud. Le texte reste dans la
+ * mémoire de l'onglet.
  *
  * Le moteur est chargé à la première demande (le modèle est téléchargé une fois, puis servi par le cache du navigateur)
  * et libéré après IDLE_MS sans transcription, pour ne pas garder un modèle en mémoire GPU.
  */
 import { ref } from 'vue';
-import { TranscriptionEngine } from '@/services/callTranscript/transcriptionEngine';
+import { user } from '@/assets/var';
+import { createSpeechEngine, resolveSttTargetFor, useSttPrefs } from '@/services/transcription/engineFactory';
+import type { SpeechEngine } from '@/services/transcription/speechEngine';
+import type { SttTarget } from '@/services/transcription/sttProviders';
 import { SAMPLE_RATE, cleanText } from '@/services/callTranscript/pipeline';
 import { fetchMyFeatures } from '@/services/aiFeaturePolicies';
 import { runtimeDeps } from '@/services/aiRuntimeUi';
@@ -18,15 +23,31 @@ const IDLE_MS = 2 * 60 * 1000;
 /** Progression du téléchargement du modèle (0 à 100), null hors téléchargement : partagée par tous les lecteurs. */
 export const voiceModelProgress = ref<number | null>(null);
 
-let engine: TranscriptionEngine | null = null;
+/** Moteur LOCAL partagé par tous les lecteurs (un seul modèle en mémoire), et le choix pour lequel il a été créé. */
+let engine: SpeechEngine | null = null;
+let engineKey = '';
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let active = 0;
 
-function acquireEngine(): TranscriptionEngine {
+/**
+ * Moteur pour un vocal. Local : partagé et libéré après IDLE_MS sans usage. Distant : un moteur par vocal (le relais
+ * cloud est rattaché au fichier, que l'API vérifie), libéré à la fin.
+ */
+function acquireEngine(orgId: string, target: SttTarget, fileId: string): { eng: SpeechEngine; release: () => void } {
+    const create = () => createSpeechEngine({
+        orgId, userId: user.value?.id ?? '', target, scope: { usage: 'voiceNotes', fileId },
+        hooks: { onProgress: (p) => { voiceModelProgress.value = p; } },
+    });
+    if (target.location !== 'device') {
+        const eng = create();
+        return { eng, release: () => eng.dispose() };
+    }
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    const key = `${orgId}|${target.model}`;
+    if (engine && engineKey !== key && active === 0) { engine.dispose(); engine = null; }
+    if (!engine) { engine = create(); engineKey = key; }
     active++;
-    engine ??= new TranscriptionEngine({ onProgress: (p) => { voiceModelProgress.value = p; } });
-    return engine;
+    return { eng: engine, release: releaseEngine };
 }
 
 function releaseEngine(): void {
@@ -39,6 +60,12 @@ function releaseEngine(): void {
     }, IDLE_MS);
 }
 
+/** Moteur qu'utiliserait cette personne pour les vocaux de cette org (bouton « Transcrire » et son libellé). */
+export function voiceEngineTarget(orgId: string | undefined): Promise<SttTarget | null> {
+    if (!orgId) return Promise.resolve(null);
+    return resolveSttTargetFor(orgId, 'voiceNotes', useSttPrefs(orgId).prefs.value).catch(() => null);
+}
+
 const policyCache = new Map<string, Promise<boolean>>();
 
 /** La politique de l'org autorise-t-elle cette personne à transcrire les vocaux ? (gardé par org, relu au rechargement) */
@@ -46,8 +73,9 @@ export function voiceTranscriptionAllowed(orgId: string | undefined): Promise<bo
     if (!orgId) return Promise.resolve(false);
     let pending = policyCache.get(orgId);
     if (!pending) {
+        // La politique, et au moins un moteur permis pour les vocaux (l'admin peut n'en permettre aucun).
         pending = fetchMyFeatures(runtimeDeps().api, orgId)
-            .then((features) => !!features.find((f) => f.feature === 'voice_note_transcription')?.allowed)
+            .then(async (features) => !!features.find((f) => f.feature === 'voice_note_transcription')?.allowed && (await voiceEngineTarget(orgId)) !== null)
             .catch(() => false);
         policyCache.set(orgId, pending);
     }
@@ -100,11 +128,13 @@ const publishPartial = (fileId: string, text: string) => {
  *   silence ; ce qu'il invente malgré tout (« Sous-titres réalisés par… ») est retiré par `cleanText` ;
  * - le texte s'affiche tranche par tranche (`onVoiceTranscriptPartial`).
  */
-export function transcribeVoiceNote(fileId: string, loadAudio: () => Promise<Blob>): Promise<string> {
+export function transcribeVoiceNote(fileId: string, loadAudio: () => Promise<Blob>, orgId: string): Promise<string> {
     let pending = transcripts.get(fileId);
     if (!pending) {
         pending = (async () => {
-            const eng = acquireEngine();
+            const target = await voiceEngineTarget(orgId);
+            if (!target) throw new Error('stt_not_allowed');
+            const { eng, release } = acquireEngine(orgId, target, fileId);
             try {
                 const [pcm] = await Promise.all([loadAudio().then(decodeTo16k), eng.load()]);
                 const lang = getTranscriptionLang();
@@ -120,7 +150,7 @@ export function transcribeVoiceNote(fileId: string, loadAudio: () => Promise<Blo
             } finally {
                 partials.delete(fileId);
                 partialListeners.delete(fileId);
-                releaseEngine();
+                release();
             }
         })();
         pending.catch(() => transcripts.delete(fileId));
