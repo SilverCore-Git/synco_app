@@ -45,7 +45,7 @@ jobs:
         run: node scripts/release-version.mjs next --bump "$BUMP"
 
       # Version de synco_docs embarquée (docs.lock) : écrite dans les notes de release et envoyée à synco_docs
-      # par le job notify-docs, qui pose le tag app/v<version> sur la doc correspondante.
+      # par le job notify-docs, qui met à jour stable.json de synco_docs.
       - name: Version de la documentation embarquée (docs.lock)
         id: docs
         run: echo "version=$(node -p "JSON.parse(require('fs').readFileSync('docs.lock', 'utf8')).version")" >> "$GITHUB_OUTPUT"
@@ -342,8 +342,8 @@ jobs:
           gh release upload "$RELEASE_TAG" latest.json --clobber
           gh release edit "$RELEASE_TAG" --prerelease=false --latest
 
-  # Prévient synco_docs que cette version de l'app est publiée : son workflow site.yml pose le tag app/v<version>
-  # sur le commit de la doc embarquée et reconstruit le site stable. Secret SYNCO_DOCS_DISPATCH_TOKEN : PAT
+  # Prévient synco_docs que cette version de l'app est publiée : son workflow site.yml la note dans stable.json avec la
+  # version de doc embarquée, et reconstruit le site stable. Secret SYNCO_DOCS_DISPATCH_TOKEN : PAT
   # fine-grained limité au dépôt synco_docs, permission Contents en lecture et écriture.
   notify-docs:
     name: Notification de la doc (synco_docs)
