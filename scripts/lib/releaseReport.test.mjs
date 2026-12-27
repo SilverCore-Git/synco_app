@@ -43,25 +43,34 @@ test('tout réussi : vert, lien vers la release, téléchargements, changements'
   assert.match(field('Liens').value, /\[Release v1\.4\.0\]/);
 });
 
+test('échec du build Mac seul : Windows et Linux reçoivent la mise à jour, pas les Mac', () => {
+  const needs = needsWith({ 'build-macos-dmg': 'failure', 'publish-updater-macos': 'skipped' });
+  const { status, payload } = buildReport({ needs, ctx });
+  assert.equal(status, 'partial');
+  assert.match(payload.embeds[0].description, /Les Mac ne reçoivent/);
+  assert.doesNotMatch(payload.embeds[0].description, /pré-release/);
+});
+
 test('échec d\'un build PC : orange, étape fautive, impact sur la mise à jour auto', () => {
   const jobs = [{
-    name: STAGES[3].jobName, started_at: '2026-11-15T09:00:00Z', completed_at: '2026-11-15T09:01:00Z',
-    steps: [{ name: 'Checkout du code', conclusion: 'success' }, { name: 'Build du .app et du DMG', conclusion: 'failure' }],
+    name: STAGES[1].jobName, started_at: '2026-11-15T09:00:00Z', completed_at: '2026-11-15T09:01:00Z',
+    steps: [{ name: 'Checkout du code', conclusion: 'success' }, { name: 'Build de l\'installeur MSI', conclusion: 'failure' }],
   }];
-  const needs = needsWith({ 'build-macos-dmg': 'failure', 'publish-updater': 'skipped' });
+  const needs = needsWith({ 'build-windows-msi': 'failure', 'publish-updater': 'skipped', 'publish-updater-macos': 'skipped' });
   const { status, payload } = buildReport({ needs, jobs, ctx });
   const embed = payload.embeds[0];
   assert.equal(status, 'partial');
   assert.equal(embed.color, '#f59e0b');
   assert.match(embed.description, /reste en pré-release/);
-  assert.equal(embed.fields.find((f) => f.name.startsWith('macOS')).value, '❌ Échec à « Build du .app et du DMG » · 1 min 00 s');
+  assert.equal(embed.fields.find((f) => f.name.startsWith('Windows')).value, '❌ Échec à « Build de l\'installeur MSI » · 1 min 00 s');
   assert.match(embed.fields.find((f) => f.name.startsWith('Mise à jour')).value, /Non lancé/);
 });
 
 test('échec de la création de release : rouge, lien vers les logs', () => {
   const needs = needsWith({
     'create-release': 'failure', 'build-windows-msi': 'skipped', 'build-linux-appimage': 'skipped',
-    'build-macos-dmg': 'skipped', 'publish-updater': 'skipped', 'build-android-apk': 'skipped',
+    'build-macos-dmg': 'skipped', 'publish-updater': 'skipped', 'publish-updater-macos': 'skipped',
+    'build-android-apk': 'skipped',
   });
   const { status, payload } = buildReport({ needs, ctx: { ...ctx, tag: '' } });
   const embed = payload.embeds[0];

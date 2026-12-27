@@ -13,6 +13,7 @@ export const STAGES = [
   { key: 'build-linux-appimage', label: 'Linux (AppImage)', jobName: "Build de l'AppImage Linux" },
   { key: 'build-macos-dmg', label: 'macOS (DMG universel)', jobName: 'Build du DMG macOS (universel Apple Silicon + Intel)' },
   { key: 'publish-updater', label: 'Mise à jour auto des apps PC', jobName: 'Publication de la mise à jour (latest.json)' },
+  { key: 'publish-updater-macos', label: 'Mise à jour auto des Mac', jobName: 'Ajout de macOS à la mise à jour (latest.json)' },
   { key: 'build-android-apk', label: 'Android (APK)', jobName: 'Build Android APK (debug)' },
   { key: 'build-docker-image', label: 'Image Docker (front web)', jobName: "Build et push de l'image Docker (front, prod)" },
   { key: 'notify-docs', label: 'Documentation (tag app/v… dans synco_docs)', jobName: 'Notification de la doc (synco_docs)' },
@@ -96,6 +97,8 @@ export function buildReport({ needs, jobs = [], release = null, commits = [], ct
   if (status !== 'success' && results['create-release'] === 'success') {
     if (results['publish-updater'] !== 'success') {
       impacts.push('Les apps PC ne reçoivent **pas** la mise à jour : la release reste en pré-release.');
+    } else if (results['publish-updater-macos'] !== 'success') {
+      impacts.push('Les Mac ne reçoivent **pas** la mise à jour ; Windows et Linux la reçoivent.');
     }
     if (results['build-android-apk'] !== 'success') impacts.push('Pas d\'APK Android pour cette version.');
     if (results['build-docker-image'] !== 'success') impacts.push('L\'image Docker n\'a pas été poussée : le front web reste sur la version précédente.');

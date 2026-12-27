@@ -15,19 +15,21 @@ on:
 permissions:
   contents: write
 
-# Deux merges rapprochés calculeraient la même version : les releases passent une par une.
-concurrency:
-  group: release-main
-  cancel-in-progress: false
-
 # Pas d'artefacts (quota de stockage) : la release est créée d'abord et chaque job de build y
 # upload directement son binaire. Elle reste en pré-release jusqu'au job publish-updater, qui
-# la passe en « latest » une fois MSI, AppImage et archive macOS signés en ligne : c'est ce qui déclenche
+# la passe en « latest » une fois MSI et AppImage signés en ligne : c'est ce qui déclenche
 # l'auto-update des apps desktop (tauri-plugin-updater lit releases/latest/download/latest.json).
+# macOS est ajouté à latest.json dès que son build est prêt (publish-updater-macos) : les runners Mac de
+# GitHub sont parfois indisponibles pendant des heures et ne doivent pas retenir les autres plateformes.
 jobs:
   create-release:
     name: Version et création de la release GitHub
     runs-on: ubuntu-latest
+    # Deux merges rapprochés calculeraient la même version : les tags sont créés un par un. Limité à ce job
+    # pour qu'un run en attente d'un runner Mac ne bloque pas la release suivante.
+    concurrency:
+      group: release-main
+      cancel-in-progress: false
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -320,7 +322,7 @@ jobs:
 
   publish-updater:
     name: Publication de la mise à jour (latest.json)
-    needs: [create-release, build-windows-msi, build-linux-appimage, build-macos-dmg]
+    needs: [create-release, build-windows-msi, build-linux-appimage]
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
@@ -330,7 +332,7 @@ jobs:
       - name: Checkout du code
         uses: actions/checkout@v4
 
-      - name: Génération de latest.json (URLs + signatures MSI, AppImage et macOS)
+      - name: Génération de latest.json (URLs + signatures MSI et AppImage, macOS s'il est déjà prêt)
         run: |
           gh release view "$RELEASE_TAG" --json assets > assets.json
           gh release download "$RELEASE_TAG" --pattern '*.sig' --dir sigs
@@ -340,7 +342,31 @@ jobs:
       - name: Upload de latest.json et passage de la release en « latest »
         run: |
           gh release upload "$RELEASE_TAG" latest.json --clobber
-          gh release edit "$RELEASE_TAG" --prerelease=false --latest
+          # Une release plus récente déjà publiée (runs en parallèle, relance d'un vieux run) reste « latest ».
+          CURRENT=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          NEWEST=$(printf '%s\n' "$CURRENT" "$RELEASE_TAG" | sort -V | tail -n 1)
+          if [ "$NEWEST" = "$RELEASE_TAG" ]; then LATEST=true; else LATEST=false; fi
+          gh release edit "$RELEASE_TAG" --prerelease=false --latest="$LATEST"
+
+  publish-updater-macos:
+    name: Ajout de macOS à la mise à jour (latest.json)
+    needs: [create-release, publish-updater, build-macos-dmg]
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
+      VERSION: ${{ needs.create-release.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Régénération de latest.json avec macOS
+        run: |
+          gh release view "$RELEASE_TAG" --json assets > assets.json
+          gh release download "$RELEASE_TAG" --pattern '*.sig' --dir sigs
+          node scripts/updater-manifest.mjs "$VERSION" "$RELEASE_TAG" assets.json sigs --require-macos > latest.json
+          cat latest.json
+          gh release upload "$RELEASE_TAG" latest.json --clobber
 
   # Prévient synco_docs que cette version de l'app est publiée : son workflow site.yml la note dans stable.json avec la
   # version de doc embarquée, et reconstruit le site stable. Secret SYNCO_DOCS_DISPATCH_TOKEN : PAT
@@ -422,7 +448,7 @@ jobs:
   # leur durée et l'étape en échec : à garder alignés en cas de renommage.
   report:
     name: Rapport de release sur Synco
-    needs: [create-release, build-android-apk, build-windows-msi, build-linux-appimage, build-macos-dmg, publish-updater, notify-docs, build-docker-image]
+    needs: [create-release, build-android-apk, build-windows-msi, build-linux-appimage, build-macos-dmg, publish-updater, publish-updater-macos, notify-docs, build-docker-image]
     if: always()
     runs-on: ubuntu-latest
     permissions:
