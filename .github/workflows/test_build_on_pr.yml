@@ -5,6 +5,27 @@ on:
     branches: [ main ]
 
 jobs:
+  # L'image Docker de prod installe avec `npm ci`, le reste de la CI avec Bun : sans ce contrôle, un
+  # package-lock.json oublié ne casse qu'après le merge.
+  lockfile:
+    name: package-lock.json à jour
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Installation de Node (même version majeure que le Dockerfile)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm ci à blanc
+        run: |
+          npm ci --dry-run --ignore-scripts > /dev/null || {
+            echo "::error file=package-lock.json::npm ci échoue. Si le lockfile est en retard : npm install --package-lock-only, puis commiter package-lock.json."
+            exit 1
+          }
+
   build:
     runs-on: ubuntu-latest
 
