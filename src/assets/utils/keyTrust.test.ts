@@ -8,10 +8,13 @@ mock.module("idb-keyval", () => ({
     del: async (k: string) => { store.delete(k); },
 }));
 
+let served: unknown[] = [];
+mock.module("./sfetch", () => ({ default: async () => new Response(JSON.stringify(served)) }));
+
 const { user, openedOrg } = await import("@/assets/var");
 const {
     canonicalRsaJwk, computeKeyFingerprint, requireTrustedKey, checkKeyTrust, keyTrustAlerts, UntrustedKeyError,
-    canonicalEcJwk, requireTrustedSignKey, lookupCreatorSignKey,
+    canonicalEcJwk, requireTrustedSignKey, lookupCreatorSignKey, pinDirectorySignKeys, readPinnedSignKey, trustKey, verifyWithSignKeys,
 } = await import("./keyTrust");
 
 const keyA = JSON.stringify({ kty: "RSA", n: "aaaa", e: "AQAB", alg: "RSA-OAEP-256", ext: true });
@@ -100,5 +103,49 @@ describe("clés v5 (ML-KEM-1024, ML-DSA-87)", async () => {
         expect(await requireTrustedSignKey("erin", dsa)).toBe(dsa);
         const dsa44 = pqSignPublicKeyFromSeed("ML-DSA-44", crypto.getRandomValues(new Uint8Array(32)));
         await expect(requireTrustedSignKey("frank", dsa44)).rejects.toThrow();
+    });
+});
+
+describe("migration d'un contact, vue par les autres", async () => {
+    const { signIdentityTransition } = await import("./e2eeV4");
+    const { generateKemSeed, kemPublicKeyFromSeed } = await import("./pqKem");
+    const { pqSignPublicKeyFromSeed } = await import("./pqSig");
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const oldSign = canonicalEcJwk(await crypto.subtle.exportKey("jwk", pair.publicKey));
+    const newPub = kemPublicKeyFromSeed(generateKemSeed());
+    const newSign = pqSignPublicKeyFromSeed("ML-DSA-87", crypto.getRandomValues(new Uint8Array(32)));
+    const transition = (userId: string) => signIdentityTransition(pair.privateKey, userId, 0, oldSign, newPub, newSign);
+
+    test("clé de signature épinglée à l'ouverture de l'org : la migration passe sans alerte", async () => {
+        (user as any).value = { id: "lecteur-1" };
+        await trustKey("gina", keyA);
+        await pinDirectorySignKeys([{ user: { id: "gina", publicKey: keyA, publicSignKey: oldSign } }]);
+        served = [await transition("gina")];
+        expect(await requireTrustedKey("gina", newPub)).toBe(newPub);
+        expect(keyTrustAlerts.value.map(a => a.userId)).not.toContain("gina");
+        // Jamais remplacée par l'annuaire.
+        await pinDirectorySignKeys([{ user: { id: "gina", publicKey: newPub, publicSignKey: oldSign } }]);
+        expect(await readPinnedSignKey("gina")).toBe(newSign);
+    });
+
+    test("rien n'est épinglé pour un membre dont la clé de chiffrement a changé", async () => {
+        (user as any).value = { id: "lecteur-2" };
+        await trustKey("hugo", keyA);
+        await pinDirectorySignKeys([{ user: { id: "hugo", publicKey: newPub, publicSignKey: newSign } }]);
+        expect(await readPinnedSignKey("hugo")).toBeUndefined();
+    });
+
+    test("annuaire d'avant la migration : la nouvelle clé est prouvée par la chaîne, sans être épinglée", async () => {
+        (user as any).value = { id: "lecteur-3" };
+        await trustKey("ines", keyA);
+        served = [await transition("ines")];
+        expect(await verifyWithSignKeys("ines", oldSign, async k => k === newSign)).toBe("trusted");
+        expect(await readPinnedSignKey("ines")).toBe(oldSign);
+        expect(await requireTrustedKey("ines", keyA)).toBe(keyA);
+        // Une clé qu'aucun maillon signé n'annonce reste refusée.
+        const autre = pqSignPublicKeyFromSeed("ML-DSA-87", crypto.getRandomValues(new Uint8Array(32)));
+        expect(await verifyWithSignKeys("ines", oldSign, async k => k === autre)).toBe("none");
+        served = [await transition("jade")]; // chaîne d'un autre compte
+        expect(await verifyWithSignKeys("kim", oldSign, async k => k === newSign)).toBe("none");
     });
 });
