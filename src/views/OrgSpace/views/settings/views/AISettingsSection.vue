@@ -16,7 +16,7 @@
 <script lang="ts" setup>
 /**
  * Pages Runtime et Sécurité de Synco AI dans les paramètres de l'organisation (voir settings.ts).
- * Chaque règle n'est réglable qu'à un endroit : l'accès web dans Recherche web, les fournisseurs privés dans Fournisseurs
+ * Chaque règle n'est réglable qu'à un endroit : l'accès web dans Recherche web, la transcription cloud dans Transcription, les fournisseurs privés dans Fournisseurs
  * privés, le mode runtime ici avec le runtime ; Sécurité garde les autres, et le journal de toutes.
  */
 import AIRuntimeSettings from './AIRuntimeSettings.vue';
@@ -26,6 +26,6 @@ import { POLICY_FEATURES, type PolicyFeature } from '@/services/aiFeaturePolicie
 withDefaults(defineProps<{ part?: 'runtime' | 'security' }>(), { part: 'security' });
 
 /** Règles réglées ailleurs, sur la page de leur sujet. */
-const SET_ELSEWHERE: readonly PolicyFeature[] = ['web_access', 'personal_ai_providers', 'runtime_mode'];
+const SET_ELSEWHERE: readonly PolicyFeature[] = ['web_access', 'personal_ai_providers', 'runtime_mode', 'cloud_transcription'];
 const SECURITY_ONLY = POLICY_FEATURES.filter(f => !SET_ELSEWHERE.includes(f));
 </script>

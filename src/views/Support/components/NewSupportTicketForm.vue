@@ -71,7 +71,7 @@
                         class="relative group bg-(--bg) border border-(--border-color) rounded-lg px-3 py-1.5 flex items-center gap-2 max-w-full"
                     >
                         <i class="bi text-lg" :class="[getFileInfo({ originalName: file.name, mimeType: file.type }).color, getFileInfo({ originalName: file.name, mimeType: file.type }).icon]" />
-                        <span class="text-xs truncate max-w-40">{{ file.name }}</span>
+                        <span class="text-xs truncate max-w-40">{{ $pf(file.name) }}</span>
                         <button type="button" class="text-red-400 hover:text-red-500" @click="files.splice(index, 1)">
                             <i class="bi bi-x-circle-fill" />
                         </button>

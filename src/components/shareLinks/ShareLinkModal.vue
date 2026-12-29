@@ -10,6 +10,7 @@
     <div
       v-if="show"
       class="fixed inset-0 z-100 flex items-center justify-center bg-black/60 backdrop-blur-md p-4"
+      :style="zIndex ? { zIndex } : undefined"
       @click.self="close"
     >
       <div class="bg-(--bg) rounded-2xl border border-(--text)/10 shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col relative overflow-hidden" @click.stop>
@@ -23,7 +24,7 @@
             <div class="min-w-0">
               <h2 class="text-lg font-bold text-(--text)">Liens de téléchargement</h2>
               <p class="text-xs text-(--text2) truncate">
-                <i :class="itemType === 'folder' ? 'bi bi-folder' : 'bi bi-file-earmark'" class="mr-1" />{{ itemName }}
+                <i :class="itemType === 'folder' ? 'bi bi-folder' : 'bi bi-file-earmark'" class="mr-1" />{{ $pf(itemName) }}
               </p>
             </div>
           </div>
@@ -196,6 +197,8 @@ const props = defineProps<{
   itemType: 'file' | 'folder';
   itemId: string;
   itemName: string;
+  /** Au-dessus d'une fenêtre (visionneuse de fichier : 2500). */
+  zIndex?: number;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const toast = useToast();

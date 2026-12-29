@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "webrtc",
+  "description": "Appels sur Linux, où WebKitGTK n'a pas WebRTC : transport WebRTC de tauri-plugin-webrtc (connexions pair à pair, canaux de données, pistes et transformations encodées pour l'E2EE LiveKit), pour la seule fenêtre principale. La capture micro/caméra/écran n'en fait pas partie : elle reste soumise à on_permission_request (linux_webrtc.rs). Linux seulement : le plugin n'est pas compilé ailleurs, macOS et Windows ont WebRTC nativement.",
+  "platforms": ["linux"],
+  "windows": ["main"],
+  "permissions": ["webrtc:default"]
+}

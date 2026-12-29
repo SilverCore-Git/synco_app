@@ -26,7 +26,7 @@
                             <i :class="[getFileInfo(file).icon, getFileInfo(file).color]" class="text-lg" />
                         </div>
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-semibold text-(--text) truncate">{{ file.originalName }}</p>
+                            <p class="text-sm font-semibold text-(--text) truncate">{{ $pf(file.originalName) }}</p>
                             <p class="text-[10px] text-(--text2) truncate">{{ folderPath(file.folderId) }}</p>
                         </div>
                     </button>

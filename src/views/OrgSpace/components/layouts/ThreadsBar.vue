@@ -466,7 +466,7 @@ const canSearchSpace = computed(() =>
 // Ctrl+F (Cmd+F sur macOS) dans un espace ouvre la recherche de l'espace au
 // lieu de la recherche native du navigateur, qui ne voit que les messages
 // déjà chargés — et jamais leur contenu déchiffré hors écran. Un composant
-// qui gère déjà le raccourci (ex. l'éditeur Monaco de FileViewer) appelle
+// qui gère déjà le raccourci (ex. l'éditeur de code de FileViewer) appelle
 // preventDefault() : on le laisse faire.
 const onSearchShortcut = (e: KeyboardEvent) => {
     if (e.defaultPrevented || !canSearchSpace.value) return;

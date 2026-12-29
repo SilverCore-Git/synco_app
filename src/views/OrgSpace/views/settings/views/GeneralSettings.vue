@@ -183,7 +183,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import useSettingsItem from '@/composables/useSettingsItem';
 import { useSettingsNav } from '@/composables/useSettingsAccess';
-import { agendaEnabled, aiEnabled, filesEnabled, todoEnabled, whiteboardEnabled } from '@/assets/var';
+import { agendaEnabled, aiEnabled, filesEnabled, todoEnabled, whiteboardEnabled, officeEnabled } from '@/assets/var';
 import { ORG_MODULES, type OrgModuleKey } from '../orgModules';
 
 /** Page Profil : nom, logo, informations et suppression de l'organisation. */
@@ -271,7 +271,7 @@ const spaceCount = computed(() => openedOrg.value?.spaces?.length ?? 0);
 const channelCount = computed(() => (openedOrg.value?.spaces ?? []).reduce((n, s) => n + (s.threads?.length ?? 0), 0));
 const MODULE_ON: Record<OrgModuleKey, () => boolean> = {
     todo: () => todoEnabled.value, files: () => filesEnabled.value, agenda: () => agendaEnabled.value,
-    ai: () => aiEnabled.value, whiteboard: () => whiteboardEnabled.value,
+    ai: () => aiEnabled.value, whiteboard: () => whiteboardEnabled.value, office: () => officeEnabled.value,
 };
 const activeModules = computed(() => ORG_MODULES.filter(m => MODULE_ON[m.key]()).map(m => m.name));
 const modulesLabel = computed(() => {

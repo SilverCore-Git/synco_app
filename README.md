@@ -44,7 +44,7 @@ Détails : [doc/securite/](doc/securite/README.md) et les rapports d'audit dans 
 | Authentification | Keycloak (`keycloak-js`) |
 | Temps réel | Socket.IO, LiveKit, PeerJS |
 | Chiffrement | Web Crypto API, `@noble/curves`, WebAuthn |
-| IA | WebLLM, Transformers.js, Orama (recherche), Monaco (éditeur) |
+| IA | WebLLM, Transformers.js, Orama (recherche), CodeMirror (éditeur de code) |
 | Bureau | Tauri 2 (Rust) |
 | Mobile | Capacitor 8 (Android, iOS), biométrie et stockage sécurisé |
 | Notifications | Firebase Cloud Messaging |

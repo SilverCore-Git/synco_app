@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 
+/* La page de signature (/s/<id>) réutilise des composants de l'app : Tailwind doit aussi les lire
+   (la racine de ce build est share/, hors de src/). */
+@source '../../src/components/pdfEditor/signature';
+
 /* Page neutre et anonyme : aucune marque d'organisation, thème du système. */
 :root {
   --primary: #16ac77;

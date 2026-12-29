@@ -5,6 +5,7 @@ import { debugLog, debugWarn } from "@/assets/utils/debugLog";
 import { banned, setBanned } from "./useBanStatus";
 import { setOrgBanned, setOrgUnbanned } from "./useOrgBanStatus";
 import { noteAppRefusal } from "./useMinAppVersion";
+import { isAttentive } from "./attentionState";
 
 const socket = ref<Socket | null>(null);
 const isConnecting = ref<boolean>(false);
@@ -174,6 +175,8 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
             isConnected.value = true;
             // Reconnexion : un changement d'identité a pu être annoncé pendant la coupure (sans effet si verrouillé).
             void import('@/services/e2eeIdentity').then(m => m.checkSessionIdentity());
+            // Le serveur part de « non regardé » pour chaque nouvelle connexion (cf. attentionState.ts).
+            socket.value?.emit('presence:attention', isAttentive());
         });
 
         // E2EE v5 : identité du compte renouvelée (cet appareil ou un autre). Import différé : e2eeIdentity dépend de

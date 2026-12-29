@@ -23,7 +23,7 @@
             </div>
             
             <p class="text-sm text-(--text2) italic">
-                Une copie de "{{ file.originalName }}" sera créée avec le filigrane incrusté. Le fichier original ne sera pas modifié.
+                Une copie de "{{ $pf(file.originalName) }}" sera créée avec le filigrane incrusté. Le fichier original ne sera pas modifié.
             </p>
         </form>
 

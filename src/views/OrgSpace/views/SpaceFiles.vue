@@ -521,7 +521,7 @@
                         <i class="bi bi-file-text text-(--text2) text-lg" />
                         <div>
                             <p class="text-[10px] font-black uppercase tracking-widest text-(--text2)">Nom</p>
-                            <p class="font-semibold text-(--text)">{{ selectedFileForInfo.originalName }}</p>
+                            <p class="font-semibold text-(--text)">{{ $pf(selectedFileForInfo.originalName) }}</p>
                         </div>
                     </div>
                     
@@ -653,6 +653,8 @@
 </template>
 
 <script lang="ts" setup>
+import usePrivacyMask from '@/composables/usePrivacyMask';
+const { pf } = usePrivacyMask();
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -1318,7 +1320,7 @@ const goBack = () => {
  */
 const createItem = async (item: { name: string; ext?: string }) => {
     if (creatingKind.value === 'folder') await createFolder(item.name);
-    else await createFile({ name: item.name, ext: item.ext ?? 'txt' });
+    else await createFile({ name: item.name, ext: item.ext ?? 'md' });
 };
 
 const createFolder = async (name: string) => {
@@ -1365,7 +1367,7 @@ const createFile = async (payload: { name: string, ext: string }) => {
             allFiles.value.push(newFile);
         }
 
-        toast.show(`${isWhiteboard ? 'Tableau blanc' : 'Fichier'} « ${newFile.originalName} » créé`, "success");
+        toast.show(`${isWhiteboard ? 'Tableau blanc' : 'Fichier'} « ${pf(newFile.originalName)} » créé`, "success");
         // Un tableau neuf s'ouvre tout de suite : on le crée pour dessiner dedans.
         if (isWhiteboard) selectedFileForViewer.value = newFile;
 

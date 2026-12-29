@@ -615,7 +615,7 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
             if (recPin === undefined) return;
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, dev.userId, recPin);
         }
-        const fetchSealed = async () => { await refetchUser(); return sealedFrom(user.value); };
+        const fetchSealed = async () => { await refetchUser({ required: true }); return sealedFrom(user.value); };
         const result = newIdentity
             ? await renewIdentity(dev, removeIds, ctx, keep)
             : await removeDevices(dev, removeIds, fetchSealed, ctx, keep);

@@ -110,9 +110,16 @@ class Init
 }
 
 
-export const refetchUser = async () => {
+/**
+ * Relit l'utilisateur courant. `required` : lève si le serveur ne répond pas, au lieu de garder
+ * silencieusement la copie du chargement de la page (indispensable avant un contrôle E2EE).
+ */
+export const refetchUser = async (opts?: { required?: boolean }) => {
     const res = await sfetch('/api/users/me');
-    if (!res.ok) return;
+    if (!res.ok) {
+        if (opts?.required) throw new Error(`Utilisateur non relu (HTTP ${res.status})`);
+        return;
+    }
     user.value = await res.json();
 }
 

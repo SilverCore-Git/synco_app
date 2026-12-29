@@ -131,6 +131,11 @@ const SETTINGS_GROUPS: SettingsGroupDef[] = [
                 keywords: ['internet', 'accès web', 'navigation', 'web search'],
             },
             {
+                route: 'OrgSettingsAITranscription', path: 'ai/transcription', name: 'Transcription', icon: 'bi-mic',
+                component: () => import('./views/TranscriptionSettings.vue'),
+                keywords: ['transcription', 'whisper', 'voxtral', 'appels', 'vocaux', 'speech to text', 'voix'],
+            },
+            {
                 route: 'OrgSettingsAIMemberKeys', path: 'ai/member-keys', name: 'Fournisseurs privés', icon: 'bi-key',
                 component: AISettings, props: { part: 'member-keys' },
                 keywords: ['fournisseurs des membres', 'clés des membres', 'clé personnelle', 'bloquer'],

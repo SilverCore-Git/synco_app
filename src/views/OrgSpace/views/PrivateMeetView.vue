@@ -114,7 +114,7 @@
                                     <span class="absolute text-[9px] font-bold text-(--text2)">{{ msg.progress || 0 }}%</span>
                                 </div>
                                 <div class="min-w-0 flex-1">
-                                    <p class="text-(--text) text-sm font-medium truncate">{{ msg.fileName }}</p>
+                                    <p class="text-(--text) text-sm font-medium truncate">{{ $pf(msg.fileName) }}</p>
                                     <p class="text-(--text2) text-xs">
                                         {{ msg.status === 'sending' ? 'Envoi chiffré…' : 'Réception…' }} {{ formatFileSize(msg.fileSize) }}
                                     </p>
@@ -128,7 +128,7 @@
                             >
                                 <i class="bi bi-exclamation-triangle-fill text-xl text-red-400" />
                                 <div class="min-w-0 flex-1">
-                                    <p class="text-(--text) text-sm font-medium truncate">{{ msg.fileName }}</p>
+                                    <p class="text-(--text) text-sm font-medium truncate">{{ $pf(msg.fileName) }}</p>
                                     <p class="text-red-400 text-xs">Échec de réception du fichier</p>
                                 </div>
                             </div>
@@ -141,7 +141,7 @@
                             >
                                 <i class="bi bi-file-earmark-arrow-down text-xl text-(--primary)" />
                                 <div class="min-w-0 flex-1">
-                                    <p class="text-(--text) text-sm font-medium truncate">{{ msg.fileName }}</p>
+                                    <p class="text-(--text) text-sm font-medium truncate">{{ $pf(msg.fileName) }}</p>
                                     <p class="text-(--text2) text-xs">{{ formatFileSize(msg.fileSize) }}</p>
                                 </div>
                             </a>

@@ -1,8 +1,10 @@
 import { openedOrg } from '@/assets/var';
+import { findTextFormat } from '@/assets/utils/textFileFormats';
 import { createChunkedFileKey } from '@/assets/utils/chunkedCrypto';
 import { E2EE_V2_CHUNK_SIZE, GCM_TAG_LENGTH, chunkCountForPlain, encryptedSizeForPlain, plainChunkRange } from '@/assets/utils/chunkedCryptoCore';
 import { encryptChunkInPool } from '@/assets/utils/cryptoPool';
 import { resolveFileKek, type FileKeyContext } from '@/assets/utils/fileKeys';
+import type { FileManifest } from '@/assets/utils/fileKeyV3';
 import { CdnUpload, type UploadRequest } from './cdn';
 import type { SupportChannel } from '@/types/support';
 import { TransferCancelledError, linkedAbortController, partSlots, runPool, withRetry, type TransferHandle } from './transferManager';
@@ -69,6 +71,10 @@ const PARTS_PER_FILE = 4;
 export function uploadMimeType(name: string, type: string): string {
     const ext = name.split('.').pop()?.toLowerCase();
     if (ext === 'md' || ext === 'markdown') return 'text/markdown';
+    // Idem pour le code : .js arrive en application/x-javascript ou vide,
+    // .ts en video/mp2t. Une extension connue l'emporte, sauf type déjà text/*.
+    const format = ext ? findTextFormat(ext) : undefined;
+    if (format && !type.startsWith('text/')) return format.mimeType;
     return type || 'application/octet-stream';
 }
 
@@ -96,12 +102,20 @@ function createDestination(context: UploadContext, fileName: string): NonNullabl
     };
 }
 
-export async function runChunkedUpload(source: Blob, name: string, target: UploadTarget, handle: TransferHandle): Promise<any> {
+/** Réglages d'un envoi particulier (message vocal, spéc synco_messages_vocaux §4). */
+export interface UploadOptions {
+    /** Type annoncé au serveur à la place du vrai, qui reste dans le manifeste chiffré. */
+    declaredMime?: string;
+    /** Champs ajoutés au manifeste chiffré. */
+    manifestExtra?: Pick<FileManifest, 'voice'>;
+}
+
+export async function runChunkedUpload(source: Blob, name: string, target: UploadTarget, handle: TransferHandle, options: UploadOptions = {}): Promise<any> {
 
     const { signal } = handle;
     const keyContext = target.kind === 'create' ? target.context : target.keyContext;
     const { key: kek, version: keyVersion } = await resolveFileKek(keyContext);
-    const fileKey = await createChunkedFileKey(kek, { name, mime: uploadMimeType(name, source.type), size: source.size });
+    const fileKey = await createChunkedFileKey(kek, { name, mime: uploadMimeType(name, source.type), size: source.size, ...options.manifestExtra });
 
     const chunkSize = E2EE_V2_CHUNK_SIZE;
     const partCount = chunkCountForPlain(source.size, chunkSize);
@@ -113,7 +127,7 @@ export async function runChunkedUpload(source: Blob, name: string, target: Uploa
         planHeader: target.kind === 'create' ? target.context.planHeader : target.planHeader,
         size: encryptedSizeForPlain(source.size, chunkSize),
         partSize: chunkSize + GCM_TAG_LENGTH,
-        mimeType: uploadMimeType(name, source.type),
+        mimeType: options.declaredMime ?? uploadMimeType(name, source.type),
         encryptedFileKey: fileKey.encryptedFileKey,
         keyVersion,
         iv: fileKey.iv,

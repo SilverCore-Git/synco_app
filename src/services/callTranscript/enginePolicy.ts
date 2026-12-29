@@ -2,6 +2,8 @@
  * Choix du moteur, mesure de capacité et recyclage du worker (§4.3). Pur : testable sans navigateur.
  */
 
+import { planForModel } from '@/services/transcription/localModels';
+
 export type EngineDevice = 'webgpu' | 'wasm';
 
 export interface EnginePlan {
@@ -18,18 +20,12 @@ export interface EnginePlan {
     label: string;
 }
 
+/**
+ * Plan « Automatique » de premier rang : `whisper-small` en WebGPU, `whisper-base` quantifié en 8 bits sans WebGPU
+ * (Firefox Linux stable). Le catalogue complet et l'ordre d'essai sont dans `services/transcription/localModels.ts`.
+ */
 export function planFor(device: EngineDevice): EnginePlan {
-    if (device === 'webgpu') {
-        return {
-            device,
-            model: 'onnx-community/whisper-small',
-            revision: '36050c46d777d46dc4b5f43f6d90574fc38f8732',
-            dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
-            label: 'Whisper small, WebGPU',
-        };
-    }
-    // Firefox Linux stable et tout appareil sans WebGPU : modèle plus petit, quantifié en 8 bits.
-    return { device, model: 'onnx-community/whisper-base', revision: '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c', dtype: 'q8', label: 'Whisper base, WASM' };
+    return planForModel(device === 'webgpu' ? 'whisper-small' : 'whisper-base', device)!;
 }
 
 // --- Contournement de la fuite mémoire GPU de Whisper (transformers.js #1739, encore ouvert le 2026-12-16) ---------------

@@ -1,6 +1,7 @@
 import { enqueueTransfer } from "@/services/transfers/transferManager";
 import { runChunkedUpload, type UploadContext } from "@/services/transfers/chunkedUpload";
 import type { FileKeyContext } from "@/assets/utils/fileKeys";
+import { VOICE_TRANSFER_LABEL, voiceUploadOptions } from "@/services/voice/voiceNotes";
 
 export type { UploadContext };
 
@@ -18,14 +19,16 @@ export default function uploadFile(
     onProgress?: (percent: number) => void
 ): Promise<any>
 {
-    return enqueueTransfer('upload', file.name, file.size, (handle) =>
+    // Message vocal (createVoiceFile) : type neutre annoncé au serveur, durée et onde dans le manifeste chiffré.
+    const voice = voiceUploadOptions(file);
+    return enqueueTransfer('upload', voice ? VOICE_TRANSFER_LABEL : file.name, file.size, (handle) =>
         runChunkedUpload(file, file.name, { kind: 'create', context }, {
             ...handle,
             setLoaded(loaded) {
                 handle.setLoaded(loaded);
                 if (onProgress) onProgress(file.size ? Math.round((loaded / file.size) * 100) : 100);
             },
-        })
+        }, voice)
     ).promise;
 }
 

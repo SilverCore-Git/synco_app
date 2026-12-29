@@ -35,8 +35,9 @@ async function workerOpensFor(kemPublicKey: string) {
     }
 }
 
-async function linkV5(server: ReturnType<typeof fakeServer>, from: ReturnType<typeof device>, pin = "1111") {
+async function linkV5(server: ReturnType<typeof fakeServer>, from: ReturnType<typeof device>, pin = "1111", trust?: ReturnType<typeof device>["dev"]["trust"]) {
     const b = device(server.api, pin);
+    if (trust) b.dev.trust = trust;
     const started = await startLink(b.dev, "Nouveau", "web", served(server.state));
     expect(started.qrPayload.startsWith("synco-link:2:")).toBe(true);
     expect(started.codeText.replace(/-/g, "")).toHaveLength(56);
@@ -193,6 +194,21 @@ describe("compte v5 : preuves, récupération, rotation d'AK", () => {
         const keys = await recoverWithKey(c.dev, text, sealedOf(server.state), served(server.state), c.opts);
         expect(keys.generation).toBe("v5");
         expect(server.state.devices.size).toBe(2);
+    });
+
+    test("identité réinitialisée sans transition : un navigateur qui connaissait l'ancienne se reconnecte par QR ou clé de récupération", async () => {
+        const { server, a } = await createV5Account();
+        const [{ b }, { b: b2 }] = [await linkV5(server, a), await linkV5(server, a, "2222")];
+        const prepared = await prepareV4Account(a.dev, { ...a.opts, mode: "reset" });
+        await prepared.commit(true);
+        const pinned = (d: typeof b) => (d.dev.trust as { pinned?: { publicKey: string } }).pinned?.publicKey;
+        expect(pinned(b)).not.toBe(server.state.user!.publicKey);
+        await linkV5(server, a, "5555", b.dev.trust);
+        expect(pinned(b)).toBe(server.state.user!.publicKey);
+        const c = device(server.api, "6666");
+        c.dev.trust = b2.dev.trust;
+        expect((await recoverWithKey(c.dev, prepared.recoveryKeyText, sealedOf(server.state), served(server.state), c.opts)).generation).toBe("v5");
+        expect(pinned(b2)).toBe(server.state.user!.publicKey);
     });
 
     test("retrait d'un appareil : l'appareil restant se rouvre, sa clé de messages est rescellée (même mkid)", async () => {

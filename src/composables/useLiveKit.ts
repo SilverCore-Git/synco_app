@@ -28,6 +28,7 @@ import { getVoicePrefs, saveVoicePrefs } from '@/assets/utils/voicePrefs';
 import E2EEWorker from '../../node_modules/livekit-client/dist/livekit-client.e2ee.worker.mjs?worker';
 import useWSocket from './useWSocket';
 import { useToast } from './useToast';
+import { guardScreenShareFrames } from '@/assets/tauriWebrtcShim';
 import { SoundService } from '@/services/SoundService';
 import sfetch from '@/assets/utils/sfetch';
 import { speakingIds, startSpeakingDetector, stopSpeakingDetector } from './speakingDetector';
@@ -56,6 +57,25 @@ let noiseProcessor: RNNoiseProcessor | null = null;
  * Room après connexion — jamais supposé (audit FC3).
  */
 const isCallE2EE = ref<boolean>(false);
+
+/**
+ * Dev seulement : l'API locale annonce un LiveKit local en ws:// (LIVEKIT_HOST=localhost:7880), alors que la page est
+ * servie en https:// par Vite. WebKit (app de bureau Tauri en dev) bloque ce contenu mixte même vers localhost, là
+ * où Firefox et Chromium le laissent passer. La signalisation passe alors par le proxy /livekit-dev de vite.config.ts,
+ * en https comme la page ; les médias (UDP) vont toujours directement au serveur. Absent des builds.
+ */
+function reachableLiveKitUrl(url: string): string
+{
+    if (!import.meta.env.DEV || window.location.protocol !== 'https:') return url;
+    try
+    {
+        const parsed = new URL(url);
+        const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        if (parsed.protocol === 'ws:' && local) return `wss://${window.location.host}/livekit-dev`;
+    }
+    catch { /* URL invalide : livekit-client la refusera lui-même */ }
+    return url;
+}
 
 /** Salon sans clé E2EE : rejoindre en clair exige un choix explicite. */
 export class CallNotEncryptedError extends Error {
@@ -477,7 +497,7 @@ function useLiveKit()
         });
 
         try {
-            await newRoom.connect(url, token);
+            await newRoom.connect(reachableLiveKitUrl(url), token);
 
             // L'état réel doit correspondre à l'intention : sinon on coupe.
             // Aucune piste n'est encore publiée à ce stade (setMicrophoneEnabled
@@ -613,6 +633,15 @@ function useLiveKit()
             if (!room.value) return;
             await room.value.localParticipant.setScreenShareEnabled(en, captureOptions);
             isScreenShareEnabled.value = en;
+            if (!en) return;
+            // App Linux : une capture qui ne livre aucune image est arrêtée plutôt que d'envoyer du noir.
+            const track = room.value.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack?.mediaStreamTrack;
+            void guardScreenShareFrames(track, async () => {
+                const current = room.value?.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack?.mediaStreamTrack;
+                if (!room.value || current !== track) return;
+                await room.value.localParticipant.setScreenShareEnabled(false);
+                isScreenShareEnabled.value = false;
+            });
         },
         toggleDeafen: (en: boolean) => {
             isDeafened.value = en;

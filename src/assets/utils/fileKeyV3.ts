@@ -24,6 +24,11 @@ export interface FileManifest {
     mime: string;
     /** Taille du clair, en octets. */
     size: number;
+    /**
+     * Message vocal (spéc synco_messages_vocaux §2) : durée, onde et taille réelle de l'audio avant bourrage. Écrit par
+     * l'expéditeur, donc relu avec `parseVoiceMeta` ; absent pour tout autre fichier.
+     */
+    voice?: { durationMs: number; peaks: number[]; audioBytes: number };
 }
 
 export class FileSubstitutedError extends Error {

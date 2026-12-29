@@ -5,9 +5,11 @@ import { fileURLToPath, URL } from 'node:url';
 
 /**
  * Build séparé de share.synco.one (page de téléchargement des liens,
- * synco_api vibe/features/DOWNLOAD_LINKS_FEATURE.md §8) :
+ * synco_api vibe/features/DOWNLOAD_LINKS_FEATURE.md §8, et page de signature,
+ * E_SIGNATURE_FEATURE.md §4) :
  *
  *   npm run dev:share     http://localhost:5175/l/<id>#<secret>
+ *                         http://localhost:5175/s/<id>#<secret>
  *   npm run build:share   → dist-share/
  *
  * Origine distincte de l'app : la page déchiffre un contenu choisi par un
@@ -26,7 +28,11 @@ const originOf = (raw: string | undefined): string => {
     }
 };
 
-/** CSP de la page : rien d'autre que ses propres fichiers, l'API et le CDN. */
+/**
+ * CSP de la page : rien d'autre que ses propres fichiers, l'API et le CDN. La page de signature
+ * (/s/<id>) fait tourner PDFium en WebAssembly ('wasm-unsafe-eval', binaire lu sur 'self') et
+ * affiche les pages rendues en URL blob:.
+ */
 function shareCspPlugin(): Plugin {
     let isProd = false;
     let env: Record<string, string> = {};
@@ -41,12 +47,12 @@ function shareCspPlugin(): Plugin {
             const devConnect = isProd ? '' : ' http://localhost:* https://localhost:* ws://localhost:* wss://localhost:*';
             const csp = [
                 "default-src 'none'",
-                `script-src 'self'${isProd ? '' : " 'unsafe-inline' http://localhost:* https://localhost:*"}`,
+                `script-src 'self' 'wasm-unsafe-eval'${isProd ? '' : " 'unsafe-inline' http://localhost:* https://localhost:*"}`,
                 "worker-src 'self' blob:",
                 `style-src 'self'${isProd ? '' : " 'unsafe-inline'"}`,
-                "img-src 'self' data:",
+                "img-src 'self' data: blob:",
                 "font-src 'self'",
-                `connect-src ${connect}${devConnect}`,
+                `connect-src 'self' ${connect}${devConnect}`,
                 "base-uri 'none'",
                 "form-action 'none'",
                 "object-src 'none'",

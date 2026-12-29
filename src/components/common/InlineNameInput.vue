@@ -31,7 +31,7 @@
                 class="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-(--primary) hover:bg-(--primary)/10 transition-colors disabled:opacity-40"
                 :class="submitting ? 'pointer-events-none' : ''"
                 :disabled="!modelValue.trim() || submitting"
-                aria-label="Créer"
+                :aria-label="submitLabel"
             >
                 <span v-if="submitting" class="w-3.5 h-3.5 border-2 border-(--primary)/25 border-t-(--primary) rounded-full animate-spin" />
                 <i v-else class="bi bi-check-lg text-base" />
@@ -71,6 +71,10 @@ const props = withDefaults(defineProps<{
     bare?: boolean;
     /** Retrait du texte d'aide pour l'aligner sur le nom quand une icône le précède (classe Tailwind). */
     indentClass?: string;
+    /** Libellé du bouton de validation (lecteurs d'écran). */
+    submitLabel?: string;
+    /** Présélectionne le nom sans son extension (« rapport » dans « rapport.md »), comme un explorateur de fichiers. */
+    selectBaseName?: boolean;
 }>(), {
     placeholder: '',
     submitting: false,
@@ -79,6 +83,8 @@ const props = withDefaults(defineProps<{
     compact: false,
     bare: false,
     indentClass: '',
+    submitLabel: 'Créer',
+    selectBaseName: false,
 });
 
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; cancel: [] }>();
@@ -92,7 +98,9 @@ const submit = () => {
 // Le nom proposé est présélectionné : on tape directement par-dessus.
 onMounted(() => {
     input.value?.focus();
-    input.value?.select();
+    const dot = props.selectBaseName ? props.modelValue.lastIndexOf('.') : -1;
+    if (dot > 0) input.value?.setSelectionRange(0, dot);
+    else input.value?.select();
 });
 
 defineExpose({ focus: () => input.value?.focus() });

@@ -17,6 +17,7 @@ import { createFrameTransform, preferVp8 } from '@/assets/utils/frameCrypto';
 import { SoundService } from '@/services/SoundService';
 import waitFor from '@/assets/utils/waitfor';
 import { nativeRingsInstead } from '@/assets/nativeCalls';
+import { guardScreenShareFrames } from '@/assets/tauriWebrtcShim';
 
 // ============================================================================
 // Types
@@ -1075,6 +1076,11 @@ export default function useSecurePeer() {
 
                 screenTrack.onended = () => stopScreenShare();
                 isScreenSharing.value = true;
+                // App Linux : une capture qui ne livre aucune image est arrêtée plutôt que d'envoyer du noir.
+                void guardScreenShareFrames(screenTrack, async () => {
+                    if (!isScreenSharing.value || screenStream.value?.getVideoTracks()[0] !== screenTrack) return;
+                    await stopScreenShare();
+                });
             } else {
                 await stopScreenShare();
             }

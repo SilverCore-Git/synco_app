@@ -3,7 +3,7 @@ import { p256_oprf } from "@noble/curves/nist.js";
 import { getLocalDevice } from "../deviceVault/localDevice";
 import { prepareV4Account, removeDevices, unlockV4 } from "./session";
 import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus, recoverWithPin, type OprfActor, type PinRecoveryActors } from "./pinRecovery";
-import { U, device, errName, fakeServer, sealedOf, served } from "./testkit";
+import { U, device, errName, fakeServer, sealedOf, served, trustStore } from "./testkit";
 import { actionProofMessage } from "../utils/e2eeV4";
 
 const oprf = p256_oprf.oprf;
@@ -58,6 +58,18 @@ describe("récupération par PIN", () => {
         // la réussite a remis les compteurs à zéro
         expect(apiActor.st.failures).toBe(0);
         expect(guardActor.st.failures).toBe(0);
+    });
+
+    test("épingle périmée sans chaîne signée : refusée (AK venue du service, pas d'un secret de l'utilisateur)", async () => {
+        const { server, a, actors } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const b = device(server.api, "1111");
+        const stale = trustStore();
+        stale.pinned = { publicKey: '{"e":"AQAB","kty":"RSA","n":"ancienne"}', publicSignKey: '{"crv":"P-256","kty":"EC","x":"a","y":"b"}' };
+        b.dev.trust = stale;
+        expect(await errName(recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts))).toBe("IdentityMismatchError");
+        expect(await getLocalDevice(b.dev.store, U)).toBeUndefined();
+        expect(server.state.devices.size).toBe(1);
     });
 
     test("mauvais PIN : essais restants, puis blocage chez les acteurs ; rien n'est inscrit", async () => {

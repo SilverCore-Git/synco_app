@@ -7,7 +7,7 @@ import { detectPlatform, getLocalDevice, idbStore, preferredVaults, vaultOfKind 
 import type { DevicePlatform } from '../deviceVault/localDevice';
 import type { DeviceVault, VaultKind } from '../deviceVault/types';
 import { httpV4Api } from './api';
-import { IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
+import { IdentityCheckUnavailableError, IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
 
 /**
  * Liaison de l'orchestration v4 (session.ts) avec l'application : utilisateur courant, IndexedDB,
@@ -64,8 +64,17 @@ export async function deviceContext(): Promise<DeviceContext> {
     if ((await detectPlatform()) === 'web') await loadVault('web-pin');
     return {
         userId, store: idbStore, vaultFor: (k) => vaults.get(k), api: httpV4Api, trust: keyTrustAdapter(userId),
-        fetchSealed: async () => { await refetchUser(); return sealedFrom(user.value); },
+        fetchSealed: async () => { await refetchUserForE2ee(); return sealedFrom(user.value); },
     };
+}
+
+/** Relecture obligatoire de l'utilisateur : un échec réseau est une erreur de connexion, pas un écart de clés. */
+async function refetchUserForE2ee() {
+    try {
+        await refetchUser({ required: true });
+    } catch (e) {
+        throw new IdentityCheckUnavailableError(e);
+    }
 }
 
 export const vaultFor = (kind: VaultKind) => loadVault(kind);
@@ -88,7 +97,7 @@ export const servedFrom = (u: User | null | undefined): ServedIdentity => ({ pub
  * ne peut plus ouvrir l'ancienne (« Envelope cannot be opened »).
  */
 export async function freshIdentity(): Promise<{ sealed: SealedIdentity; served: ServedIdentity }> {
-    await refetchUser();
+    await refetchUserForE2ee();
     return { sealed: sealedFrom(user.value), served: servedFrom(user.value) };
 }
 

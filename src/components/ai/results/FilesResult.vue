@@ -11,7 +11,7 @@
                 <i :class="row.icon" class="text-(--primary) text-base"></i>
             </div>
             <div class="min-w-0 flex-1">
-                <p class="text-sm font-medium text-(--text) truncate">{{ row.name }}</p>
+                <p class="text-sm font-medium text-(--text) truncate">{{ $pf(row.name) }}</p>
                 <p v-if="row.detail" class="text-xs text-(--text2) truncate">{{ row.detail }}</p>
             </div>
         </div>
@@ -26,7 +26,7 @@
             <div class="w-8 h-8 rounded-lg bg-(--primary)/15 flex items-center justify-center shrink-0">
                 <i class="bi bi-folder text-(--primary) text-base"></i>
             </div>
-            <p class="text-sm font-medium text-(--text) truncate min-w-0 flex-1">{{ row.name }}</p>
+            <p class="text-sm font-medium text-(--text) truncate min-w-0 flex-1">{{ $pf(row.name) }}</p>
         </div>
     </div>
 
@@ -43,7 +43,7 @@
     <div v-else-if="view.kind === 'content'" class="flex flex-col gap-1.5">
         <p class="text-xs text-(--text2) flex items-center gap-1.5">
             <i class="bi bi-file-earmark-text"></i>
-            <span class="truncate">{{ view.name }}</span>
+            <span class="truncate">{{ $pf(view.name) }}</span>
             <span class="opacity-60 shrink-0">{{ view.length }} caractères</span>
         </p>
         <pre class="text-xs text-(--text) bg-black/20 border border-(--text)/10 rounded-xl px-3 py-2 whitespace-pre-wrap break-words max-h-40 overflow-auto">{{ view.excerpt }}</pre>

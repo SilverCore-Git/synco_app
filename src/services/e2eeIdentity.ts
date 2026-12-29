@@ -75,7 +75,7 @@ async function reseal(all: boolean): Promise<void> {
     await resealPersonalKeys({
         api: dev.api, userId: dev.userId, ownPublicKey: own,
         verifySelf: verify => verifyWithSignKeys(dev.userId, user.value?.publicSignKey, verify),
-        fetchSealed: async () => { await refetchUser(); return sealedFrom(user.value); },
+        fetchSealed: async () => { await refetchUser({ required: true }); return sealedFrom(user.value); },
     }, { all });
 }
 

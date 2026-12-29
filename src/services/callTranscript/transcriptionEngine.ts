@@ -1,17 +1,25 @@
 /**
  * Contrôleur du moteur Whisper local (§4.3) : choix WebGPU/WASM, worker neuf pour le repli, relève en arrière-plan contre
  * la fuite GPU #1739, test de capacité. Le modèle n'est téléchargé qu'au premier `load()` (première acceptation), jamais au lancement.
+ *
+ * Le modèle vient du choix de la personne, borné par ceux que l'org permet (TRANSCRIPTION_PROVIDERS_FEATURE.md §3.1) :
+ * un modèle précis, ou « Automatique », qui descend au modèle plus léger tant que l'appareil est jugé incapable.
  */
 import TranscriptionWorker from '@/workers/transcription.worker.ts?worker';
 import type { WorkerIn, WorkerOut } from '@/workers/transcription.worker';
 import {
-    CAPABILITY_TEST_SECONDS, capabilityTestAudio, planFor, readCapability, recycleStage, writeCapability,
+    CAPABILITY_TEST_SECONDS, capabilityTestAudio, readCapability, recycleStage, writeCapability,
     type CapabilityVerdict, type EngineDevice, type EnginePlan,
 } from './enginePolicy';
+import { AUTO_MODEL, candidatePlans, type LocalModelChoice, type LocalSttModelId } from '@/services/transcription/localModels';
+import type { EngineCapability, EngineHooks, SpeechEngine } from '@/services/transcription/speechEngine';
 
-export interface EngineHooks {
-    /** Progression du téléchargement du modèle (0 à 100) ; `null` une fois chargé. */
-    onProgress?: (percent: number | null, file?: string) => void;
+export type { EngineHooks };
+
+export interface LocalModelSelection {
+    model: LocalModelChoice;
+    /** Modèles que l'org permet ; absent = tous. */
+    allowed?: readonly LocalSttModelId[];
 }
 
 export async function hasWebGpu(): Promise<boolean> {
@@ -26,7 +34,8 @@ export async function hasWebGpu(): Promise<boolean> {
 /** Identifiant du calcul d'échauffement (les vrais calculs commencent à 1). */
 const WARMUP_ID = 0;
 
-export class TranscriptionEngine {
+export class TranscriptionEngine implements SpeechEngine {
+    readonly location = 'device' as const;
     private worker: Worker | null = null;
     private _plan: EnginePlan | null = null;
     private ready: Promise<void> | null = null;
@@ -40,22 +49,43 @@ export class TranscriptionEngine {
     private chain: Promise<unknown> = Promise.resolve();
 
     private readonly hooks: EngineHooks;
+    private readonly selection: LocalModelSelection;
+    /** Plans à essayer pour l'appareil retenu (« Automatique » : du meilleur au plus léger) et rang du plan courant. */
+    private candidates: EnginePlan[] = [];
+    private rank = 0;
 
-    constructor(hooks: EngineHooks = {}) { this.hooks = hooks; }
+    constructor(hooks: EngineHooks = {}, selection: LocalModelSelection = { model: AUTO_MODEL }) {
+        this.hooks = hooks;
+        this.selection = selection;
+    }
 
     get plan(): EnginePlan | null { return this._plan; }
+    get label(): string { return this._plan?.label ?? ''; }
+
+    private plansFor(device: EngineDevice): EnginePlan[] {
+        return candidatePlans(this.selection.model, device, this.selection.allowed);
+    }
 
     /** Charge le modèle : WebGPU si l'adaptateur existe, sinon (ou si la session est refusée) WASM dans un worker NEUF. */
-    load(): Promise<EnginePlan> {
+    load(): Promise<void> {
+        return this.loadPlan().then(() => undefined);
+    }
+
+    private loadPlan(): Promise<EnginePlan> {
         if (!this.ready) {
             this.ready = (async () => {
-                const wanted: EngineDevice = (await hasWebGpu()) ? 'webgpu' : 'wasm';
+                const gpu = (await hasWebGpu()) && this.plansFor('webgpu').length > 0;
+                this.candidates = this.plansFor(gpu ? 'webgpu' : 'wasm');
+                this.rank = 0;
+                if (!this.candidates.length) throw new Error('no_local_model');
                 try {
-                    await this.start(planFor(wanted));
+                    await this.start(this.candidates[0]!);
                 } catch (e) {
-                    if (wanted === 'wasm') throw e;
+                    if (!gpu) throw e;
                     // Session WebGPU refusée : le worker est empoisonné, on le jette et on repart en WASM.
-                    await this.start(planFor('wasm'));
+                    this.candidates = this.plansFor('wasm');
+                    if (!this.candidates.length) throw e;
+                    await this.start(this.candidates[0]!);
                 }
             })();
             this.ready.catch(() => { this.ready = null; });
@@ -65,6 +95,7 @@ export class TranscriptionEngine {
 
     /** Premier chargement : la progression est montrée (téléchargement du modèle). */
     private async start(plan: EnginePlan): Promise<void> {
+        this.dropSpare();
         this.killWorker();
         this._plan = plan;
         this.worker = await this.spawn(plan, true);
@@ -168,7 +199,7 @@ export class TranscriptionEngine {
     transcribe(audio: Float32Array, lang: string): Promise<string> {
         const run = this.chain.then(async () => {
             if (this.disposed) throw new Error('engine_disposed');
-            await this.load();
+            await this.loadPlan();
             await this.maybeSwap();
             const w = this.worker;
             if (!w) throw new Error('engine_disposed');
@@ -186,16 +217,31 @@ export class TranscriptionEngine {
         return run;
     }
 
-    /** Test de capacité (10 s d'audio), gardé par appareil et par modèle. `force` ignore le résultat enregistré. */
-    async capability(lang: string, force = false): Promise<{ verdict: CapabilityVerdict; rtf: number; plan: EnginePlan }> {
-        const plan = await this.load();
+    /** Test de capacité (10 s d'audio) du plan courant, gardé par appareil et par modèle. */
+    private async measure(plan: EnginePlan, lang: string, force: boolean): Promise<{ verdict: CapabilityVerdict; rtf: number }> {
         const stored = force ? null : readCapability(plan);
-        if (stored) return { verdict: stored.verdict, rtf: stored.rtf, plan };
+        if (stored) return { verdict: stored.verdict, rtf: stored.rtf };
         const t0 = performance.now();
         await this.transcribe(capabilityTestAudio(), lang);
         const rtf = (performance.now() - t0) / 1000 / CAPABILITY_TEST_SECONDS;
-        const cap = writeCapability(plan, rtf);
-        return { verdict: cap.verdict, rtf, plan };
+        return { verdict: writeCapability(plan, rtf).verdict, rtf };
+    }
+
+    /**
+     * Test de capacité. « Automatique » : tant que l'appareil est jugé incapable, on passe au modèle plus léger suivant
+     * (worker neuf). `force` ignore les résultats enregistrés.
+     */
+    async capability(lang: string, force = false): Promise<EngineCapability & { plan: EnginePlan }> {
+        let plan = await this.loadPlan();
+        for (;;) {
+            const m = await this.measure(plan, lang, force);
+            const next = this.candidates[this.rank + 1];
+            if (m.verdict !== 'unable' || !next || this.disposed) return { ...m, label: plan.label, plan };
+            this.rank++;
+            await this.chain; // aucun calcul en cours sur l'ancien worker
+            await this.start(next);
+            plan = next;
+        }
     }
 
     dispose(): void {

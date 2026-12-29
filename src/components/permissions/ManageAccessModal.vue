@@ -10,6 +10,7 @@
     <div
       v-if="show"
       class="fixed inset-0 z-100 flex items-center justify-center bg-black/60 backdrop-blur-md p-4"
+      :style="zIndex ? { zIndex } : undefined"
       @click.self="$emit('close')"
     >
       <div class="bg-(--bg) rounded-2xl border border-(--text)/10 shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col relative overflow-hidden" @click.stop>
@@ -151,20 +152,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { openedOrg } from '@/assets/var';
-import sfetch from '@/assets/utils/sfetch';
 import { useToast } from '@/composables/useToast';
-
-type AccessLevel = 'none' | 'read' | 'write';
-
-interface AccessRow {
-  userId: string;
-  /** Réglage posé sur cet élément pour ce membre, null = par défaut. */
-  override: AccessLevel | null;
-  /** Ce qu'il aurait sans réglage (rôles, space, dossiers parents). */
-  inherited: AccessLevel;
-  effective: AccessLevel;
-  locked: 'owner' | 'org-owner' | 'superior' | null;
-}
+import { AccessError, fetchItemAccess, saveItemAccess, type AccessLevel, type AccessRow } from '@/composables/useItemAccess';
 
 const props = defineProps<{
   show: boolean;
@@ -172,6 +161,8 @@ const props = defineProps<{
   itemId: string;
   itemName: string;
   spaceId: string;
+  /** Au-dessus d'une fenêtre (visionneuse de fichier : 2500). */
+  zIndex?: number;
 }>();
 
 const emit = defineEmits(['close', 'saved']);
@@ -192,9 +183,6 @@ const rows = ref<AccessRow[]>([]);
 /** Réglages en cours : userId → niveau, null = revenir au défaut. */
 const pending = ref<Record<string, AccessLevel | null>>({});
 const search = ref('');
-
-const endpoint = computed(() =>
-  `/api/orgs/${openedOrg.value?.id}/${props.itemType === 'file' ? 'files' : 'folders'}/${props.itemId}/access`);
 
 const memberById = computed(() => new Map((openedOrg.value?.members ?? []).map(m => [m.userId, m])));
 
@@ -242,11 +230,9 @@ const load = async () => {
   pending.value = {};
   search.value = '';
   try {
-    const res = await sfetch(endpoint.value);
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    canManage.value = !!data.canManage;
-    rows.value = data.members ?? [];
+    const data = await fetchItemAccess(props.itemType, props.itemId);
+    canManage.value = data.canManage;
+    rows.value = data.members;
   } catch {
     toast.show('Erreur de chargement des accès', 'error');
     rows.value = [];
@@ -261,19 +247,14 @@ const save = async () => {
   if (!hasChanges.value) return;
   isSaving.value = true;
   try {
-    const access = Object.entries(pending.value).map(([userId, level]) => ({ userId, level: level ?? 'inherit' }));
-    const res = await sfetch(endpoint.value, { method: 'PUT', body: JSON.stringify({ access }) });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      toast.show(err.error || 'Erreur de sauvegarde', 'error');
-      return;
-    }
+    const access = Object.entries(pending.value).map(([userId, level]) => ({ userId, level: level ?? 'inherit' as const }));
+    await saveItemAccess(props.itemType, props.itemId, access);
     toast.show('Accès mis à jour', 'success');
     pending.value = {};
     emit('saved');
     emit('close');
-  } catch {
-    toast.show('Erreur de sauvegarde', 'error');
+  } catch (e) {
+    toast.show(e instanceof AccessError ? e.message : 'Erreur de sauvegarde', 'error');
   } finally {
     isSaving.value = false;
   }

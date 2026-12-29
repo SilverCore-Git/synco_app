@@ -63,7 +63,6 @@
 
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import type { Task, StoredFile, Folder } from '@/types/types';
 
 marked.setOptions({
   breaks: true,
@@ -102,20 +101,12 @@ const ALLOWED_URI_REGEXP = /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:
 const htmlCache = new Map<string, string>();
 const MAX_CACHE_SIZE = 200;
 
-// Cartes tâche/fichier déjà chargées, partagées entre instances pour ne pas
-// refetcher la même tâche/fichier à chaque message qui la référence.
-const taskCardCache = new Map<string, Task>();
-const fileCardCache = new Map<string, StoredFile>();
-const folderCardCache = new Map<string, Folder>();
-
 </script>
 
 <script setup lang="ts">
 
-import { computed, ref, reactive, watch, nextTick, onMounted } from 'vue';
+import { computed, ref, watch, nextTick, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { openedOrg } from '@/assets/var';
-import sfetch from '@/assets/utils/sfetch';
 import { renderMentions, handleMentionClick } from '@/composables/useMentions';
 import { orgMentionRenderSource, type MentionRenderSource } from '@/composables/mentionSource';
 import {
@@ -124,11 +115,12 @@ import {
   type ExtractedReference, type ResolvedReference, type ResolveBatchFn,
 } from '@/composables/useReferences';
 import { navigateToReference } from '@/composables/useReferenceNavigation';
+import { ensureRefCard, refCardState } from '@/composables/useReferenceCards';
 import { renderTimestampTokens } from '@/composables/useTimestampTokens';
 import TaskCard from '@/views/OrgSpace/components/SpaceTasks/TaskCard.vue';
 import FileCard from '@/views/OrgSpace/components/SpaceFiles/FileCard.vue';
 import FolderRefCard from '@/views/OrgSpace/components/SpaceFiles/FolderRefCard.vue';
-import type { User } from '@/types/types';
+import type { Task, User } from '@/types/types';
 
 const props = withDefaults(defineProps<{
   content: string;
@@ -309,88 +301,17 @@ onMounted(() => {
   nextTick(() => applyPostProcessing());
 });
 
-// --- Cartes bloc tâche/fichier : vrais TaskCard.vue/FileCard.vue, pas une
-// reconstruction en HTML/CSS. Il leur faut l'objet complet (tags, assignees,
-// _count... pour Task ; _count.filePermissions... pour StoredFile), pas le
-// {label, spaceId} léger de /mentions/resolve — d'où les fetchs dédiés
-// ci-dessous plutôt que resolveBatch, avec les caches taskCardCache /
-// fileCardCache partagés du bloc <script> ci-dessus.
-type CardStatus = 'loading' | 'ok' | 'error';
-const taskStates = reactive(new Map<string, { status: CardStatus; task?: Task }>());
-const fileStates = reactive(new Map<string, { status: CardStatus; file?: StoredFile }>());
-const folderStates = reactive(new Map<string, { status: CardStatus; folder?: Folder }>());
-
-const taskCardState = (id: string) => taskStates.get(id) ?? { status: 'loading' as CardStatus };
-const fileCardState = (id: string) => fileStates.get(id) ?? { status: 'loading' as CardStatus };
-const folderCardState = (id: string) => folderStates.get(id) ?? { status: 'loading' as CardStatus };
-
-const loadTaskCard = async (id: string) => {
-  if (taskStates.has(id)) return;
-  const cached = taskCardCache.get(id);
-  if (cached) { taskStates.set(id, { status: 'ok', task: cached }); return; }
-
-  const orgId = openedOrg.value?.id;
-  if (!orgId) return;
-
-  taskStates.set(id, { status: 'loading' });
-  try {
-    const res = await sfetch(`/api/tasks/${orgId}/tasks/${id}`);
-    if (!res.ok) { taskStates.set(id, { status: 'error' }); return; }
-    const task: Task = await res.json();
-    taskCardCache.set(id, task);
-    taskStates.set(id, { status: 'ok', task });
-  } catch (err) {
-    console.error('[MarkdownRender] Failed to load task card:', err);
-    taskStates.set(id, { status: 'error' });
-  }
-};
-
-const loadFileCard = async (id: string) => {
-  if (fileStates.has(id)) return;
-  const cached = fileCardCache.get(id);
-  if (cached) { fileStates.set(id, { status: 'ok', file: cached }); return; }
-
-  const orgId = openedOrg.value?.id;
-  if (!orgId) return;
-
-  fileStates.set(id, { status: 'loading' });
-  try {
-    const res = await sfetch(`/api/mentions/file/${id}?orgId=${orgId}`);
-    if (!res.ok) { fileStates.set(id, { status: 'error' }); return; }
-    const file: StoredFile = await res.json();
-    fileCardCache.set(id, file);
-    fileStates.set(id, { status: 'ok', file });
-  } catch (err) {
-    console.error('[MarkdownRender] Failed to load file card:', err);
-    fileStates.set(id, { status: 'error' });
-  }
-};
-
-const loadFolderCard = async (id: string) => {
-  if (folderStates.has(id)) return;
-  const cached = folderCardCache.get(id);
-  if (cached) { folderStates.set(id, { status: 'ok', folder: cached }); return; }
-
-  const orgId = openedOrg.value?.id;
-  if (!orgId) return;
-
-  folderStates.set(id, { status: 'loading' });
-  try {
-    const res = await sfetch(`/api/mentions/folder/${id}?orgId=${orgId}`);
-    if (!res.ok) { folderStates.set(id, { status: 'error' }); return; }
-    const folder: Folder = await res.json();
-    folderCardCache.set(id, folder);
-    folderStates.set(id, { status: 'ok', folder });
-  } catch (err) {
-    console.error('[MarkdownRender] Failed to load folder card:', err);
-    folderStates.set(id, { status: 'error' });
-  }
-};
+// --- Cartes bloc tâche/fichier/dossier : vrais TaskCard.vue/FileCard.vue/FolderRefCard.vue, pas une
+// reconstruction en HTML/CSS. Données complètes chargées et partagées par useReferenceCards.ts (aussi
+// utilisé par les documents).
+const taskCardState = (id: string) => { const s = refCardState('task', id); return { status: s.status, task: s.data }; };
+const fileCardState = (id: string) => { const s = refCardState('file', id); return { status: s.status, file: s.data }; };
+const folderCardState = (id: string) => { const s = refCardState('folder', id); return { status: s.status, folder: s.data }; };
 
 watch(blockRefs, (refs) => {
-  refs.taskIds.forEach(loadTaskCard);
-  refs.fileIds.forEach(loadFileCard);
-  refs.folderIds.forEach(loadFolderCard);
+  refs.taskIds.forEach((id) => void ensureRefCard('task', id));
+  refs.fileIds.forEach((id) => void ensureRefCard('file', id));
+  refs.folderIds.forEach((id) => void ensureRefCard('folder', id));
 }, { immediate: true });
 
 // TaskCard n'a pas de comportement de clic propre (voir son template, c'est

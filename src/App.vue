@@ -29,6 +29,7 @@ import RateLimitOverlay from './components/overlay/RateLimitOverlay.vue';
 import AiGatewayConsent from './components/common/AiGatewayConsent.vue';
 import UserProfile from './components/overlay/UserProfile.vue';
 import useTheme from './composables/useTheme';
+import { applyPalette } from './assets/themePalettes';
 import useMotion from './composables/useMotion';
 import { initKC, isTauriPlatform, loginWithSystemBrowser } from './assets/keycloak';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
@@ -37,6 +38,7 @@ import { rememberDesktopAccount } from './assets/desktopAccount';
 import { E2EEUnloked, setupFirstTimeSecurityV3, unlockSecurity, unlockSecurityV3, SALT_V2_PREFIX, SALT_V3_PREFIX, privateKey, lockSecurity, assertOwnPublicKeyMatches, OwnKeyMismatchError, rewrapLegacyPrivateKeyV3, generateSigningKeypairForMigration, openV3IdentityForMigration } from './assets/utils/crypto';
 import sfetch from './assets/utils/sfetch';
 import { useToast } from './composables/useToast';
+import { startPendingKeyRequests } from './services/e2ee/pendingKeyRequests';
 import TopBar from './components/layout/topBar.vue';
 import useSecurePeer from './composables/useSecurePeer';
 import useAppPresence from './composables/useAppPresence';
@@ -92,7 +94,7 @@ function onNativeCallAction({ action, kind, callerId }: NativeCallAction) {
   if (kind === 'meet') void answerMeetFromNotification(callerId, autoAccept);
   else void answerCallFromNotification(callerId, autoAccept);
 }
-const { resolvedTheme: theme } = useTheme();
+const { resolvedTheme: theme, palette, paletteLoaded } = useTheme();
 
 // Animations (Paramètres › Apparence) : reflétées sur <html> pour que le CSS
 // puisse les couper partout (classe motion-off).
@@ -119,11 +121,19 @@ const handleSendMessageFromProfile = (targetUser: User) => {
   }
 };
 
+// Thème de couleur : avant la lecture du compte, main.ts a déjà posé le dernier choix connu (localStorage).
+watch([palette, paletteLoaded], ([p, loaded]) => {
+  if (loaded) applyPalette(p);
+}, { immediate: true });
+
 watch(() => theme.value, () => {
   document.body.className = theme.value;
   // Android : barres système au fond du thème qui vient d'être posé (nativeSystemBars.ts).
   syncSystemBars(theme.value);
 }, { immediate: true })
+
+// Demandes de clé de salon en attente : servies à chaque connexion déverrouillée (pendingKeyRequests.ts).
+startPendingKeyRequests();
 
 watch(() => E2EEUnloked.value, (isUnlocked) => {
   if (isUnlocked) {
@@ -888,7 +898,9 @@ onMounted(async () => {
          la hauteur EN PLUS des 36 px de la barre de titre Tauri. Tout dépassait vers le bas (UserCard
          « dans le sol »), et un focus ou un scrollIntoView (ouverture d'un salon…) faisait défiler ce conteneur
          overflow-hidden, cachant puis réaffichant la barre de titre. -->
-    <div class="w-full shrink-0">
+    <!-- Au-dessus de tout ce qui est téléporté dans <body> (fenêtres, popups, calques plein écran, z ≤ ~3000) :
+         la barre de titre reste visible et cliquable (déplacer, réduire, fermer) quoi qui soit ouvert. -->
+    <div class="w-full shrink-0 relative z-[100000]">
       <TopBar />
     </div>
 

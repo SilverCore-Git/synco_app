@@ -5,8 +5,9 @@
 // découlent :
 //   - le mimeType doit satisfaire son `isTextFile` (text/*, application/json,
 //     application/xml, application/javascript, application/x-sh, ou *sql*) ;
-//   - l'extension doit être reconnue par son `getMonacoLanguage`, sinon
-//     l'éditeur tombe en texte brut (acceptable, mais moins utile).
+//   - l'extension doit être reconnue par `codeLanguageOf`
+//     (components/codeEditor/codeLanguages.ts), sinon l'éditeur tombe en
+//     texte brut (acceptable, mais moins utile ; vérifié par son test).
 
 export type TextFileGroup = 'Texte' | 'Données' | 'Web' | 'Code';
 
@@ -62,7 +63,7 @@ export const TEXT_FILE_GROUPS: { group: TextFileGroup; formats: TextFileFormat[]
 }));
 
 // Tableau blanc Excalidraw : du JSON, mais ouvert dans l'éditeur de tableau (FileViewer) et non dans
-// Monaco. Volontairement hors de TEXT_FILE_FORMATS : les outils texte de Synco AI (read_file,
+// l'éditeur de code. Volontairement hors de TEXT_FILE_FORMATS : les outils texte de Synco AI (read_file,
 // update_text_file) ne doivent pas le réécrire comme un texte. MIME = MIME_TYPES.excalidraw d'Excalidraw.
 export const WHITEBOARD_FORMAT: TextFileFormat = {
     ext: 'excalidraw', label: 'Tableau blanc', mimeType: 'application/vnd.excalidraw+json', icon: 'bi-easel2',

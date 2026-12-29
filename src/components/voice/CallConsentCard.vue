@@ -23,6 +23,9 @@
                 </p>
             </div>
 
+            <!-- Où part ma voix, et le moteur si l'org laisse choisir : dit avant d'accepter. -->
+            <TranscriptEngineChoice class="mt-2" />
+
             <!-- La langue de ma voix est toujours visible : on la corrige avant d'accepter, sans rien déplier. -->
             <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <label class="flex items-center gap-2 text-xs text-(--text2)">
@@ -60,7 +63,9 @@
                 <div class="overflow-hidden">
                     <div class="pt-3 space-y-2 text-xs text-(--text2) leading-relaxed">
                         <p>Rien n'est transcrit tant que vous n'avez pas répondu.</p>
-                        <p>Votre voix est transcrite sur votre appareil : aucun audio ne le quitte ni n'est conservé.</p>
+                        <p>{{ engineTarget?.location === 'device' || !engineTarget
+                            ? 'Votre voix est transcrite sur votre appareil : aucun audio ne le quitte ni n\'est conservé.'
+                            : 'Seule votre voix part vers le moteur indiqué ci-dessus, pendant que vous parlez ; aucun audio n\'est conservé par Synco.' }}</p>
                         <p>Le texte, chiffré de bout en bout, est rangé dans un dossier réservé aux personnes présentes, vous compris si vous refusez.</p>
                     </div>
                 </div>
@@ -74,8 +79,9 @@ import { ref, watch } from 'vue';
 import { useCallTranscription } from '@/composables/useCallTranscription';
 import useMotion from '@/composables/useMotion';
 import { TRANSCRIPTION_LANGS } from '@/assets/utils/voicePrefs';
+import TranscriptEngineChoice from './transcript/TranscriptEngineChoice.vue';
 
-const { transcript, myConsent, voiceLang, nameOf, answer, setLanguage } = useCallTranscription();
+const { transcript, myConsent, voiceLang, nameOf, answer, setLanguage, engineTarget } = useCallTranscription();
 const { animationsEnabled } = useMotion();
 const onLang = (e: Event) => setLanguage((e.target as HTMLSelectElement).value);
 

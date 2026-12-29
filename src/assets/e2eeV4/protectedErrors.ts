@@ -1,5 +1,5 @@
 import { VaultError } from '../deviceVault/types';
-import { IdentityMismatchError, V4ApiError } from './session';
+import { IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError } from './session';
 import { PinRecoveryFailure } from './pinRecovery';
 
 /**
@@ -19,7 +19,7 @@ export function explainProtectedError(e: unknown, fallback: string): { message: 
         return say(e.reason === 'wrong-pin' ? `Code PIN de récupération incorrect (${e.attemptsLeft} essai(s) restant(s)). Rien n'a été modifié.` : `${e.message} Rien n'a été modifié.`);
     }
     if (e instanceof IdentityMismatchError) return say(`Alerte de sécurité : ${e.message} Le chiffrement a été verrouillé.`, true);
-    if (e instanceof V4ApiError) return say(e.message);
+    if (e instanceof IdentityCheckUnavailableError || e instanceof V4ApiError) return say(e.message);
     console.error('[E2EE]', e);
     return say(fallback);
 }
