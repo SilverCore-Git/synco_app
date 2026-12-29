@@ -58,7 +58,7 @@ const lastShareAttempt = new Map<string, number>();
 
 /**
  * Scelle la clé de l'espace pour chaque membre qui ne l'a pas encore (clé
- * publique RSA) et dépose ces copies via l'API. Au mieux : un échec est
+ * publique RSA ou ML-KEM) et dépose ces copies via l'API. Au mieux : un échec est
  * seulement journalisé. `force` ignore l'intervalle (ajout d'un membre).
  */
 export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, key: CryptoKey, version: number, force = false): Promise<void> {

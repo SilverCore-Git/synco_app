@@ -413,7 +413,7 @@ const emitWithAck = (event: string, payload: Record<string, any>): Promise<any> 
 });
 
 // Clé E2EE du salon telle que le serveur la détient pour nous : celle du
-// cache si elle n'a pas changé, sinon déchiffrée (RSA) puis mise en cache.
+// cache si elle n'a pas changé, sinon ouverte (`pq1`, ou RSA d'avant la v5) puis mise en cache.
 // null si elle n'est pas disponible (erreurs déjà signalées à l'utilisateur).
 // `background` : revalidation d'une clé en cache alors que l'historique est
 // déjà affiché — une erreur invalide le cache sans toucher à l'écran.
@@ -481,7 +481,7 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
     }
 
     try {
-        // Déchiffrement RSA, enveloppe FC4 (obligatoire et signée par un membre dès la version 2, §3.4), épinglage à la
+        // Ouverture du scellé (`pq1` ou RSA), enveloppe FC4 (obligatoire et signée par un membre dès la version 2, §3.4), épinglage à la
         // version servie, cache — le même chemin que fileKeys.ts, les clés de salon n'étant plus figées à la version 1.
         let opened: { key: CryptoKey; version: number };
         try {
@@ -505,7 +505,7 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
         invalidateThreadKey(id);
         if (background) return null;
         const refused = cryptoErr instanceof KeyEnvelopeError || cryptoErr instanceof ThreadUpdateRequiredError;
-        debugMsg.value = refused ? "Erreur : l'origine de la clé du salon n'a pas pu être vérifiée." : 'Erreur : Déchiffrement RSA échoué.';
+        debugMsg.value = refused ? "Erreur : l'origine de la clé du salon n'a pas pu être vérifiée." : 'Erreur : la clé du salon n\'a pas pu être ouverte.';
         console.error("[E2EE] Échec Déchiffrement Salon:", cryptoErr);
         toast.show(refused ? "[E2EE] L'origine de la nouvelle clé du salon n'a pas pu être vérifiée : le salon reste fermé." : '[E2EE] Échec du déchiffrement de la clé de session du salon.', 'error');
         loading.value = false;

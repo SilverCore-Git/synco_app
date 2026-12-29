@@ -68,7 +68,7 @@ export interface ThreadAccess {
     envelopeResetAt?: string | null;
 }
 
-/** Clé du salon (cache, sinon accès socket `v: 2` + déchiffrement RSA + enveloppe FC4 + épinglage), avec l'accès lu et sa version. */
+/** Clé du salon (cache, sinon accès socket `v: 2` + ouverture du scellé + enveloppe FC4 + épinglage), avec l'accès lu et sa version. */
 export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
     const socket = await socketOrFail();
     const access = await emitAck<ServedThreadAccess>(socket, 'get-thread-access', { threadId, v: 2 });

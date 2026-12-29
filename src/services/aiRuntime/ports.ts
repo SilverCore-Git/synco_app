@@ -72,7 +72,7 @@ export interface KeyRef {
 }
 
 /**
- * Ouverture locale d'une clé détenue par l'utilisateur (scellé RSA, enveloppe FC4, épinglage FC4).
+ * Ouverture locale d'une clé détenue par l'utilisateur (scellé `pq1` ou RSA, enveloppe FC4, épinglage FC4).
  * Rend les 32 octets, que l'appelant efface aussitôt après usage, ou `null` si la clé n'est pas
  * disponible sur cet appareil (version ancienne non servie, clé non partagée…).
  */

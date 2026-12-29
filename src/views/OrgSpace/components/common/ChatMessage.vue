@@ -738,7 +738,7 @@ const saveEdit = async () => {
     // `show` guard above), so props.msg.sender is always the current user —
     // using it here as the "peer" key would re-wrap encryptedAesKey with our
     // own public key instead of the recipient's, leaving them unable to
-    // decrypt the edited message (RSA-OAEP DOMException on their side).
+    // decrypt the edited message.
     const peerPubKey = props.msg.recipient?.publicKey;
 
     if (!peerPubKey) {

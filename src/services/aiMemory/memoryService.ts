@@ -3,7 +3,7 @@
  *
  * - `MK` est tirée ICI, scellée pour soi et signée (memoryCrypto.ts), déposée par `POST /key` ; elle ne quitte jamais
  *   l'appareil en clair. En mémoire, seule une `CryptoKey` non extractable est gardée ; les octets bruts (délégation au
- *   runtime) se redéchiffrent depuis le scellé RSA à la demande, puis sont mis à zéro par l'appelant.
+ *   runtime) se redéchiffrent depuis le scellé à la demande, puis sont mis à zéro par l'appelant.
  * - À la lecture, l'enveloppe est vérifiée AVANT tout usage : engagement sur `aimem:<orgId>:<userId>` de l'org et de
  *   l'utilisateur COURANTS, signature de SOI (`trusted`), puis épinglage FC4 (`aimem:`).
  * - Un souvenir n'est écrit que par une action de l'utilisateur (PC134) : ce module n'a pas d'écriture automatique.

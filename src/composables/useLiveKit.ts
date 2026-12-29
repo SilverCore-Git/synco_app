@@ -149,12 +149,12 @@ function getAudioContext(): AudioContext {
 
 
 /**
- * Unwraps the room's E2EE media key from the RSA-OAEP-encrypted blob the
+ * Unwraps the room's E2EE media key from the sealed blob (`pq1` or RSA-OAEP) the
  * backend returns alongside the LiveKit token. That blob is the thread's
  * existing ThreadKey — the same AES key already used for this thread's
  * text messages, already securely distributed per-member (cf.
  * encryptThreadKeyForMember). The backend only ever handles/stores the
- * ciphertext; it's meaningless without the recipient's RSA private key.
+ * ciphertext; it's meaningless without the recipient's private key.
  *
  * Returns null when there's nothing to decrypt (thread has no E2EE key,
  * e.g. a guest joining via invite link, or a non-E2EE thread) — callers

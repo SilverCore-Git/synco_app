@@ -1,6 +1,6 @@
 /**
  * Chiffrement des tableaux blancs personnels : une clé `WK` (AES-256-GCM) par (utilisateur, org), tirée sur l'appareil
- * et scellée pour soi (RSA-OAEP de l'identité, comme la mémoire de l'agent ; migrera vers ML-KEM avec le reste).
+ * et scellée pour soi (`pq1` pour un compte v5, RSA-OAEP avant, comme la mémoire de l'agent).
  * Pas de signature ECDSA (crypto post-quantique seulement pour le neuf) : la clé est épinglée sur l'appareil au premier
  * usage (`wb:<orgId>:<userId>`), une clé remplacée ensuite par l'API est refusée.
  *

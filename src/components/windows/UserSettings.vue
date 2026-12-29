@@ -228,10 +228,10 @@
                             <div class="p-5 bg-(--bg2) border border-(--border-color) rounded-xl flex flex-col gap-3">
                                 <div class="flex items-center gap-3 text-(--text)">
                                     <i class="bi bi-cpu-fill text-lg"></i>
-                                    <span class="text-sm font-bold">Clé publique (RSA-OAEP 4096 bits)</span>
+                                    <span class="text-sm font-bold">Clé publique{{ publicKeyAlgorithm }}</span>
                                 </div>
                                 <div class="bg-(--bg) border border-(--text)/5 p-3 rounded-lg flex items-center justify-between group">
-                                    <code class="text-xs text-(--text2) font-mono truncate mr-4">
+                                    <code class="text-xs text-(--text2) font-mono break-words min-w-0 mr-4">
                                         {{ publicKeyFingerprint }}
                                     </code>
                                     <button 
@@ -439,6 +439,8 @@ import { cleanProfile, emptyProfile, profileForOrg } from '@/assets/utils/userPr
 import { useToast } from '@/composables/useToast';
 import sfetch from '@/assets/utils/sfetch';
 import { E2EEUnloked, lockSecurity } from '@/assets/utils/crypto';
+import { computeKeyFingerprint } from '@/assets/utils/keyTrust';
+import { encryptionKeyKind } from '@/assets/utils/pqKem';
 import { isV4Account } from '@/assets/e2eeV4/runtime';
 import DevicesSecurity from '../settings/DevicesSecurity.vue';
 import E2eeUpgrade from '../settings/E2eeUpgrade.vue';
@@ -582,16 +584,21 @@ const passwordBlockReason = computed(() => {
 
 const canSubmitPassword = computed(() => passwordFormTouched.value && !passwordBlockReason.value);
 
-const publicKeyFingerprint = computed(() => {
-    if (!user.value?.publicKey) return 'Non disponible';
+/** Type réel de la clé du compte : ML-KEM-1024 (v5), RSA avant. */
+const publicKeyAlgorithm = computed(() => {
     try {
-        const pk = JSON.parse(user.value.publicKey);
-        if (pk.n) {
-            return pk.n;
-        }
-    } catch(e) {}
-    return 'Génération en cours...';
+        return encryptionKeyKind(user.value!.publicKey!) === 'ml-kem-1024' ? ' (ML-KEM-1024)' : ' (RSA-OAEP 4096 bits)';
+    } catch {
+        return '';
+    }
 });
+
+/** Même empreinte que celle qu'un contact voit dans une conversation privée : les deux se comparent. */
+const publicKeyFingerprint = ref('Non disponible');
+watch(() => user.value?.publicKey, async (key) => {
+    const value = key ? await computeKeyFingerprint(key).catch(() => 'Non disponible') : 'Non disponible';
+    if (user.value?.publicKey === key) publicKeyFingerprint.value = value;
+}, { immediate: true });
 
 const copyToClipboard = async (text: string) => {
     try {

@@ -24,7 +24,7 @@ export class AiSessionKeyUnavailableError extends Error {}
 
 interface CachedAiSessionKey {
     cryptoKey: CryptoKey;
-    // Scellé RSA (jamais les octets bruts) : X-Session-Key et le repartage
+    // Scellé `pq1` ou RSA (jamais les octets bruts) : X-Session-Key et le repartage
     // vers un nouveau membre déchiffrent à la demande via `privateKey`
     // plutôt que de garder la clé brute en mémoire sous forme de chaîne
     // immuable, impossible à effacer et lisible par tout script de la page
@@ -132,7 +132,7 @@ export async function ensureAiSessionKey(orgId: string): Promise<CryptoKey> {
 
 /**
  * Clé brute en base64, prête à poser dans le header `X-Session-Key` envoyé à
- * la gateway. Déchiffrée à la demande depuis le scellé RSA à chaque appel —
+ * la gateway. Déchiffrée à la demande depuis le scellé à chaque appel —
  * jamais gardée en mémoire sous forme de chaîne base64 durable (audit FC10).
  */
 export async function getAiSessionKeyRawBase64(orgId: string): Promise<string> {
@@ -166,7 +166,7 @@ registerKeyCache(() => clearAiSessionKeyCache());
 /**
  * Partage la clé de session IA déjà connue localement avec un autre membre de l'org (nouveau
  * membre, ou membre dont la ligne AiSessionKey n'a pas encore été provisionnée). Redéchiffre les
- * octets bruts depuis le scellé RSA pour l'occasion — la CryptoKey en cache est importée
+ * octets bruts depuis le scellé pour l'occasion — la CryptoKey en cache est importée
  * non-extractable et ne peut pas être ré-exportée (audit FC10).
  */
 export async function shareAiSessionKeyWithMember(

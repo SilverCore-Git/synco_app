@@ -2,7 +2,7 @@ import { watch } from 'vue';
 import { E2EEUnloked } from './crypto';
 
 // Texte clair des messages privés déjà déchiffrés pendant la session, pour ne
-// pas refaire un déchiffrement RSA-4096 (plusieurs ms chacun) en revenant sur
+// pas refaire un déchiffrement (un RSA-4096 par ancien message, plusieurs ms) en revenant sur
 // une conversation déjà ouverte, ni pour une citation dont le message
 // d'origine a déjà été déchiffré.
 //

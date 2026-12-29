@@ -750,7 +750,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
 };
 
 // Contenu principal uniquement (pas la citation), tous les messages en même
-// temps : WebCrypto parallélise lui-même les déchiffrements RSA.
+// temps : WebCrypto parallélise lui-même les déchiffrements (anciens DM : un RSA chacun).
 const decryptMain = (list: DMMessage[]): Promise<DMMessage[]> => {
     // DM qui rejouent l'identifiant d'un DM plus ancien de la liste (FC7).
     const replayed = findReplayedDms(list as any);
@@ -806,8 +806,8 @@ const updateKeepingScroll = async (update: () => void) => {
     el.scrollTop = stickToBottom ? el.scrollHeight : el.scrollHeight - fromBottom;
 };
 
-// Paliers de déchiffrement d'un historique (RSA-4096 par message : quelques
-// ms chacun, bien plus sur certains moteurs) :
+// Paliers de déchiffrement d'un historique (anciens DM, `d2` / `d3` : un
+// RSA-4096 par message, quelques ms chacun, bien plus sur certains moteurs) :
 //   1. les FIRST_TIER_SIZE messages les plus récents — ceux à l'écran —
 //      puis affichage immédiat, les plus anciens en chargement ;
 //   2. le reste de l'historique ;

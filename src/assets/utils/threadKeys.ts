@@ -40,7 +40,7 @@ export const servedVersion = (access: Pick<ServedThreadAccess, 'version'>): numb
     typeof access.version === 'number' && Number.isSafeInteger(access.version) && access.version >= 1 ? access.version : 1;
 
 /**
- * Ouvre la clé servie : déchiffrement RSA, enveloppe FC4 (stricte pour une version ≥ 2, §3.4), épinglage à la version
+ * Ouvre la clé servie : scellé `pq1` ou RSA, enveloppe FC4 (stricte pour une version ≥ 2, §3.4), épinglage à la version
  * servie, cache. Une clé déjà en cache avec la même copie scellée est rendue telle quelle.
  */
 export async function openServedThreadKey(threadId: string, access: ServedThreadAccess): Promise<{ key: CryptoKey; version: number }> {

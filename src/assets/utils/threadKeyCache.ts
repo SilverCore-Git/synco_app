@@ -2,12 +2,12 @@ import { registerKeyCache } from './keyCaches';
 
 // Clés AES des salons déjà déchiffrées pendant la session. Sans ce cache,
 // chaque ouverture d'un salon attendait l'aller-retour get-thread-access ET un
-// déchiffrement RSA-4096 (~20 ms dans WebKitGTK) avant de pouvoir afficher le
+// déchiffrement (RSA-4096 : ~20 ms dans WebKitGTK) avant de pouvoir afficher le
 // moindre message, même pour un salon rouvert dix fois.
 //
 // La version chiffrée (encryptedKey) est conservée à côté : ThreadView.vue
 // affiche avec la clé en cache puis la revalide auprès du serveur, et ne
-// refait le déchiffrement RSA que si elle a changé (réinitialisation E2EE,
+// rouvre le scellé que si elle a changé (réinitialisation E2EE,
 // redistribution des clés).
 //
 // Mémoire uniquement, jamais persisté, vidé dès que l'E2EE est verrouillé.

@@ -5,7 +5,7 @@ import { user } from '@/assets/var';
  * Épinglage des clés symétriques (salon, espace, DM, session IA) par
  * contexte et version — audit FC4 §1.
  *
- * Un scellé RSA-OAEP garantit la confidentialité, pas l'origine : n'importe
+ * Un scellé (RSA-OAEP ou `pq1`) garantit la confidentialité, pas l'origine : n'importe
  * qui connaissant notre clé publique peut nous sceller une clé de son choix,
  * et le client basculait en silence sur toute nouvelle clé servie (ThreadView
  * redéchiffrait l'historique avec). Désormais la première clé vue pour un
