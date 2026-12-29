@@ -71,7 +71,10 @@ export async function checkKeyTrust(userId: string, currentPublicKeyJWK: string 
     return pinned === canon ? 'match' : 'changed';
 }
 
-/** Épingle explicitement une clé (première rencontre, ou changement vérifié hors bande). */
+/**
+ * Épingle explicitement une clé de chiffrement (première rencontre, sa propre identité). Un changement vérifié par
+ * l'utilisateur passe par `trustVerifiedIdentity`, qui épingle les DEUX clés ensemble.
+ */
 export async function trustKey(userId: string, publicKeyJWK: string | object): Promise<void> {
     await set(ns() + userId, canonicalRsaJwk(publicKeyJWK));
 }
@@ -89,17 +92,39 @@ export class UntrustedKeyError extends Error {
 
 /**
  * Clés refusées par un chemin automatique, à présenter à l'utilisateur
- * (KeyTrustAlerts.vue) pour vérification de l'empreinte.
+ * (KeyTrustAlerts.vue, un seul écran pour tous) pour vérification du code.
  */
-export const keyTrustAlerts = shallowRef<Array<{ userId: string; publicKey: string }>>([]);
+export interface KeyTrustAlert {
+    userId: string;
+    publicKey: string;
+    /** Clé de signature annoncée avec elle : le code comparé couvre les deux, la validation épingle les deux. */
+    publicSignKey: string | null;
+    /**
+     * `unproven` : la personne annonce un renouvellement signé, mais cet appareil n'a jamais su que ses deux clés allaient
+     * ensemble. `changed` : aucun renouvellement signé ne mène à cette clé.
+     */
+    reason: 'unproven' | 'changed';
+}
+export const keyTrustAlerts = shallowRef<KeyTrustAlert[]>([]);
+/** Écran groupé ouvert ? Un contact remis à plus tard ne le rouvre pas de la session (Paramètres › Sécurité y mène). */
+export const keyTrustPanelOpen = shallowRef(false);
+const postponed = new Set<string>();
 
-function reportUntrusted(userId: string, publicKey: string) {
+function reportUntrusted(userId: string, publicKey: string, reason: KeyTrustAlert['reason']) {
     if (keyTrustAlerts.value.some(a => a.userId === userId)) return;
-    keyTrustAlerts.value = [...keyTrustAlerts.value, { userId, publicKey }];
+    keyTrustAlerts.value = [...keyTrustAlerts.value, { userId, publicKey, publicSignKey: servedKeysOf(userId).sign, reason }];
+    if (!postponed.has(userId)) keyTrustPanelOpen.value = true;
 }
 
 export function dismissKeyTrustAlert(userId: string) {
     keyTrustAlerts.value = keyTrustAlerts.value.filter(a => a.userId !== userId);
+    if (keyTrustAlerts.value.length === 0) keyTrustPanelOpen.value = false;
+}
+
+/** « Plus tard » : les alertes restent consultables, rien n'est transmis à ces contacts en attendant. */
+export function postponeKeyTrustAlerts() {
+    for (const a of keyTrustAlerts.value) postponed.add(a.userId);
+    keyTrustPanelOpen.value = false;
 }
 
 /**
@@ -118,11 +143,13 @@ export async function requireTrustedKey(userId: string, publicKeyJWK: string | o
     const state = await checkKeyTrust(userId, jwk);
     if (state === 'match') return jwk;
     if (state === 'new') {
+        await noteFirstSight(userId, { rsa: jwk });
         await trustKey(userId, jwk);
         return jwk;
     }
-    if (await acceptedByTransitionChain(userId, { rsa: jwk })) return jwk;
-    reportUntrusted(userId, jwk);
+    const chain = await checkTransitionChain(userId, { rsa: jwk });
+    if (chain === 'accepted') return jwk;
+    reportUntrusted(userId, jwk, chain === 'unproven' ? 'unproven' : 'changed');
     throw new UntrustedKeyError(userId, state);
 }
 
@@ -144,8 +171,9 @@ export async function isVerifiedKey(userId: string, publicKeyJWK: string | objec
     }
     if (state === 'match') return true;
     if (state === 'new') return false;
-    if (await acceptedByTransitionChain(userId, { rsa: jwk })) return true;
-    reportUntrusted(userId, jwk);
+    const chain = await checkTransitionChain(userId, { rsa: jwk });
+    if (chain === 'accepted') return true;
+    reportUntrusted(userId, jwk, chain === 'unproven' ? 'unproven' : 'changed');
     return false;
 }
 
@@ -218,6 +246,107 @@ async function addSignKeyHistory(userId: string, keys: string[]): Promise<void> 
     if (added.length) await set(signHistoryNs() + userId, [...history, ...added]);
 }
 
+// Anciennes clés de signature écartées par une vérification à la main alors que rien ne prouvait qu'elles allaient avec la
+// clé de chiffrement : ce qu'elles ont signé reste lisible (`history`), sans jamais être présenté comme vérifié.
+const signRetiredNs = () => `trusted-signkey-retired:${user.value?.id ?? 'anon'}:`;
+const readRetiredSignKeys = async (userId: string): Promise<string[]> => (await get<string[]>(signRetiredNs() + userId)) ?? [];
+
+// ---------------------------------------------------------------------------
+// Lien entre les deux clés d'un contact
+// ---------------------------------------------------------------------------
+
+/**
+ * Les deux clés d'un contact vues ENSEMBLE à son tout premier contact sur cet appareil, ou vérifiées ensemble par
+ * l'utilisateur. Un contact est « lié » tant que ses deux épingles sont exactement cette paire. Sans ce lien, rien ne
+ * prouve que sa clé de signature lui appartient : une transition qu'elle signe ne peut pas remplacer en silence sa clé de
+ * chiffrement. Un contact épinglé avant l'existence de ce lien n'est donc pas lié.
+ */
+interface KeyBinding { rsa: string | null; sign: string | null; verified?: boolean }
+const bindingNs = () => `identity-binding:${user.value?.id ?? 'anon'}:`;
+const readBinding = (userId: string) => get<KeyBinding>(bindingNs() + userId);
+
+const canonOrNull = (canon: (jwk: string | object) => string, jwk: string | object | null | undefined): string | null => {
+    if (!jwk) return null;
+    try { return canon(jwk); } catch { return null; }
+};
+
+/** Les deux clés annoncées pour ce membre par l'annuaire de l'org ouverte. */
+function servedKeysOf(userId: string): { rsa: string | null; sign: string | null } {
+    const member = openedOrg.value?.members?.find((m: any) => m.userId === userId)?.user as { publicKey?: string; publicSignKey?: string } | undefined;
+    return { rsa: canonOrNull(canonicalRsaJwk, member?.publicKey), sign: canonOrNull(canonicalEcJwk, member?.publicSignKey) };
+}
+
+/** À appeler juste avant d'épingler une première clé. Sans effet si une des deux clés est déjà connue. */
+async function noteFirstSight(userId: string, seen: { rsa?: string; sign?: string }): Promise<void> {
+    if (await readBinding(userId) || await readPinned(userId) || await readPinnedSignKey(userId)) return;
+    const served = servedKeysOf(userId);
+    const rsa = seen.rsa ? canonicalRsaJwk(seen.rsa) : served.rsa;
+    const sign = seen.sign ? canonicalEcJwk(seen.sign) : served.sign;
+    await set(bindingNs() + userId, { rsa, sign } satisfies KeyBinding);
+}
+
+async function isIdentityBound(userId: string): Promise<boolean> {
+    // Soi-même : les deux clés sont dérivées de ses propres clés privées (trustSignKey, runtime.ts).
+    if (userId === user.value?.id) return true;
+    const b = await readBinding(userId);
+    return !!b?.rsa && !!b.sign && b.rsa === await readPinned(userId) && b.sign === await readPinnedSignKey(userId);
+}
+
+export interface IdentityStatus {
+    state: KeyTrustResult;
+    /** Vrai : l'utilisateur a comparé le code de CES deux clés sur cet appareil. */
+    verified: boolean;
+}
+
+/** État des deux clés annoncées pour un contact. Un renouvellement prouvé est d'abord suivi ; rien d'autre n'est mémorisé. */
+export async function checkIdentity(userId: string, publicKey: string | object, publicSignKey: string | object | null | undefined): Promise<IdentityStatus> {
+    const rsa = canonicalRsaJwk(publicKey);
+    const sign = canonOrNull(canonicalEcJwk, publicSignKey);
+    const differs = async () => {
+        const [pinnedRsa, pinnedSign] = [await readPinned(userId), await readPinnedSignKey(userId)];
+        return (!!pinnedRsa && pinnedRsa !== rsa) || (!!pinnedSign && pinnedSign !== sign);
+    };
+    const changed = await differs() && (!sign || await checkTransitionChain(userId, { rsa, sign }) !== 'accepted' || await differs());
+    const [pinnedRsa, binding] = [await readPinned(userId), await readBinding(userId)];
+    const state = changed ? 'changed' : pinnedRsa ? 'match' : 'new';
+    return { state, verified: state === 'match' && binding?.verified === true && binding.rsa === rsa && binding.sign === sign };
+}
+
+/**
+ * L'utilisateur a comparé le code avec la personne : ses DEUX clés sont épinglées ensemble, et liées. Une ancienne clé de
+ * signature liée reste valable pour ce qu'elle a signé ; une ancienne clé jamais prouvée est mise à l'écart.
+ */
+export async function trustVerifiedIdentity(userId: string, publicKey: string | object, publicSignKey: string | object | null | undefined): Promise<void> {
+    const rsa = canonicalRsaJwk(publicKey);
+    const sign = canonOrNull(canonicalEcJwk, publicSignKey);
+    const previous = await readPinnedSignKey(userId);
+    if (previous && previous !== sign) {
+        if (await isIdentityBound(userId)) await addSignKeyHistory(userId, [previous]);
+        else {
+            const old = [...await readRetiredSignKeys(userId), ...await readSignKeyHistory(userId), previous];
+            await set(signRetiredNs() + userId, [...new Set(old)].filter(k => k !== sign));
+            await del(signHistoryNs() + userId);
+        }
+    }
+    await set(ns() + userId, rsa);
+    if (sign) await set(signNs() + userId, sign);
+    else await del(signNs() + userId);
+    await set(bindingNs() + userId, { rsa, sign, verified: true } satisfies KeyBinding);
+}
+
+export interface IdentityKeyPair { publicKey: string | object; publicSignKey?: string | object | null }
+
+/**
+ * Code de sécurité d'une conversation : 256 bits sur les DEUX clés des DEUX personnes, dans un ordre fixe. Les deux voient
+ * donc le même code, et une seule clé remplacée d'un côté suffit à le changer. Groupes de 4 caractères.
+ */
+export async function identityCode(a: IdentityKeyPair, b: IdentityKeyPair): Promise<string> {
+    const part = (k: IdentityKeyPair) => `${canonicalRsaJwk(k.publicKey)}|${canonOrNull(canonicalEcJwk, k.publicSignKey) ?? ''}`;
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['synco-identity-fp-v2', ...[part(a), part(b)].sort()].join('|')));
+    const hex = Array.from(new Uint8Array(hash)).map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+    return hex.match(/.{4}/g)!.join(' ');
+}
+
 // Chaîne de transitions servie par l'API, mise en cache brièvement : un salon déchiffre ses messages
 // en parallèle et chacun peut avoir besoin de la chaîne de son expéditeur.
 const TRANSITIONS_TTL_MS = 30_000;
@@ -263,10 +392,11 @@ export async function requireTrustedSignKey(userId: string, publicSignKeyJWK: st
     const jwk = canonicalEcJwk(publicSignKeyJWK);
     const pinned = await readPinnedSignKey(userId);
     if (!pinned) {
+        await noteFirstSight(userId, { sign: jwk });
         await set(signNs() + userId, jwk);
         return jwk;
     }
-    if (pinned !== jwk && !(await acceptedByTransitionChain(userId, { sign: jwk }))) throw new UntrustedKeyError(userId, 'changed');
+    if (pinned !== jwk && await checkTransitionChain(userId, { sign: jwk }) !== 'accepted') throw new UntrustedKeyError(userId, 'changed');
     return jwk;
 }
 
@@ -276,11 +406,14 @@ export async function requireTrustedSignKey(userId: string, publicSignKeyJWK: st
  * ÉPINGLÉE ici pour cet utilisateur et aboutit exactement à la clé présentée. Le serveur fournit la
  * chaîne mais ne peut pas la forger. Sans clé de signature épinglée, rien n'est vérifiable : le
  * comportement reste celui d'avant (alerte / refus).
+ *
+ * La clé de CHIFFREMENT n'est remplacée que pour un contact lié (isIdentityBound) : sinon la chaîne est valide, mais rien
+ * ne prouve que la clé qui l'a signée appartient à la personne dont on connaît la clé de chiffrement (`unproven`).
  */
-async function acceptedByTransitionChain(userId: string, presented: { rsa?: string; sign?: string }): Promise<boolean> {
+async function checkTransitionChain(userId: string, presented: { rsa?: string; sign?: string }): Promise<'accepted' | 'unproven' | 'none'> {
     try {
         const pinnedSign = await readPinnedSignKey(userId);
-        if (!pinnedSign) return false;
+        if (!pinnedSign) return 'none';
         // Cache d'abord, puis une relecture fraîche : la clé présentée peut venir d'un renouvellement
         // plus récent que la chaîne en cache.
         for (const fresh of [false, true]) {
@@ -289,15 +422,21 @@ async function acceptedByTransitionChain(userId: string, presented: { rsa?: stri
             if (!end) continue;
             if (presented.rsa && canonicalRsaJwk(presented.rsa) !== end.publicKey) continue;
             if (presented.sign && canonicalEcJwk(presented.sign) !== end.publicSignKey) continue;
+            const bound = await isIdentityBound(userId);
+            if (presented.rsa && !bound) return 'unproven';
             // Toutes les clés de signature traversées restent valables pour ce qu'elles ont signé avant.
             await addSignKeyHistory(userId, [pinnedSign, ...path.slice(0, -1).map(p => p.publicSignKey)]);
-            await trustKey(userId, end.publicKey);
             await set(signNs() + userId, end.publicSignKey);
-            return true;
+            if (bound) {
+                await trustKey(userId, end.publicKey);
+                // Le code comparé à la main ne couvre plus ces clés : `verified` ne suit pas.
+                await set(bindingNs() + userId, { rsa: end.publicKey, sign: end.publicSignKey } satisfies KeyBinding);
+            }
+            return 'accepted';
         }
-        return false;
+        return 'none';
     } catch {
-        return false;
+        return 'none';
     }
 }
 
@@ -351,6 +490,7 @@ export async function verifyWithSignKeys(
     for (const k of [current, ...[...history].reverse()]) {
         if (await attempt(k)) return 'trusted';
     }
+    const retired = await readRetiredSignKeys(userId);
     // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
     const fromCache = isTransitionsCached(userId);
     for (const fresh of fromCache ? [false, true] : [false]) {
@@ -366,6 +506,8 @@ export async function verifyWithSignKeys(
             for (const k of claimed) if (await attempt(k)) return 'history';
         } catch { /* chaîne indisponible : rien de plus à essayer */ }
     }
+
+    for (const k of retired) if (await attempt(k)) return 'history';
 
     if (untrusted) throw untrusted;
     return 'none';

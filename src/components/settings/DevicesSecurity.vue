@@ -161,6 +161,16 @@
                         </div>
                         <button class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
                     </div>
+                    <div v-if="keyTrustAlerts.length" class="setting-row">
+                        <i class="bi bi-shield-exclamation row-ico" aria-hidden="true" />
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-bold text-(--text) flex items-center gap-2 flex-wrap">
+                                Contacts à vérifier <span class="pill pill-warn">{{ keyTrustAlerts.length.toLocaleString('fr-FR') }}</span>
+                            </p>
+                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">Leurs clés ont changé. Aucune clé ne leur est transmise tant que vous n'avez pas comparé leur code.</p>
+                        </div>
+                        <button class="second text-sm whitespace-nowrap" @click="keyTrustPanelOpen = true">Vérifier</button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -380,6 +390,7 @@
 
 <script setup lang="ts">
 
+import { keyTrustAlerts, keyTrustPanelOpen } from '@/assets/utils/keyTrust';
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import DropDown from '../DropDown.vue';
 import Popup from '../Popup.vue';
