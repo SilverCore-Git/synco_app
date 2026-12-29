@@ -15,12 +15,15 @@
           </div>
         </div>
       </div>
-      <div class="max-w-7xl mx-auto flex items-center gap-2 mt-6">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center gap-2 mt-6">
         <router-link to="/root/users" exact-active-class="!bg-(--primary) !text-white" class="px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 bg-(--text)/5 text-(--text) hover:bg-(--text)/10">
             <i class="bi bi-people-fill"></i> Utilisateurs
         </router-link>
         <router-link to="/root/orgs" exact-active-class="!bg-(--primary) !text-white" class="px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 bg-(--text)/5 text-(--text) hover:bg-(--text)/10">
             <i class="bi bi-building-fill"></i> Organisations
+        </router-link>
+        <router-link to="/root/e2ee" exact-active-class="!bg-(--primary) !text-white" class="px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 bg-(--text)/5 text-(--text) hover:bg-(--text)/10">
+            <i class="bi bi-lock-fill"></i> Chiffrement
         </router-link>
         <router-link to="/root/privacy" active-class="!bg-(--primary) !text-white" class="px-4 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-2 bg-(--text)/5 text-(--text) hover:bg-(--text)/10">
             <i class="bi bi-shield-check"></i> Données personnelles
