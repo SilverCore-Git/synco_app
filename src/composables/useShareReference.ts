@@ -120,7 +120,7 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
         recipientId,
         content: encrypted.ciphertext,
         encryptedAesKey: encrypted.encryptedAesKey,
-        selfEncryptedAesKey: encrypted.selfEncryptedAesKey || null,
+        selfEncryptedAesKey: encrypted.selfEncryptedAesKey || undefined,
         nonce: encrypted.iv,
         isE2EE: true,
         references,
