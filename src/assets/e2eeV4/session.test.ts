@@ -334,6 +334,19 @@ describe("migration v3 → v4", () => {
         expect(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "RSA-OAEP" }, keys.privateKey, old))).toBe("historique");
     });
 
+    test("compte v2 sans vérificateur : preuve signée par la clé d'identité du compte, vérifiée par le serveur", async () => {
+        const server = fakeServer();
+        const v2 = await v3Identity();
+        server.state.user = { ...v2.served, encryptedPrivateKey: "ancien", keyIv: "iv", encryptedSignPrivateKey: "ancien-sign", signKeyIv: "iv-sign" };
+        const a = device(server.api);
+        const prepared = await prepareV4Account(a.dev, { ...a.opts, mode: "migrate", migration: { ...(await v2.source()), verifier: null, served: v2.served } });
+        await prepared.commit(true);
+        const init = server.state.calls.find(c => c.route === "init")!.body as InitBody;
+        expect(init.verifier).toBeUndefined();
+        expect(typeof init.proof).toBe("string");
+        expect((await unlockV4(a.dev, sealedOf(server.state), served(server.state), a.ctx)).generation).toBe("v4");
+    });
+
     test("clé publique servie qui ne correspond pas : refusé avant tout envoi", async () => {
         const server = fakeServer();
         const a = device(server.api);

@@ -848,7 +848,7 @@ export async function openIdentityArchive(ak: CryptoKey, userId: string, archive
 // réponse de liaison) portent une signature de la clé de signature d'identité : une session
 // Keycloak volée ne suffit plus à les faire. Mêmes octets que synco_api (e2eeV4Service.ts).
 
-export type ProofAction = 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer' | 'keys-reseal';
+export type ProofAction = 'init' | 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer' | 'keys-reseal';
 
 /** JSON à clés triées récursivement, sans espaces (identique à synco_api). */
 export function stableStringify(value: unknown): string {

@@ -58,7 +58,7 @@ export function fakeServer() {
     };
     const addDev = (d: InitBody["device"]) => state.devices.set(d.id, { id: d.id, name: d.name, platform: d.platform, publicKey: d.publicKey, certificate: d.certificate, envelope: d.envelope, createdAt: new Date().toISOString(), lastUsedAt: null });
     const api: V4Api & { __sealed(): Promise<SealedIdentity> } = {
-        async init(body) { state.calls.push({ route: "init", body }); requireGeneration(body.identity, !body.verifier); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
+        async init(body) { state.calls.push({ route: "init", body }); requireGeneration(body.identity, !body.verifier && !body.proof); if (body.proof) await requireProof("init", body as unknown as Record<string, unknown>); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
         async reset(body) { state.calls.push({ route: "reset", body }); requireGeneration(body.identity, true); state.devices.clear(); state.user = body.identity; addDev(body.device); state.recovery = body.recoveryEnvelope ?? null; },
         async listDevices() { return [...state.devices.values()].map(({ envelope: _e, ...d }) => d); },
         async getEnvelope(id) { const d = state.devices.get(id); if (!d) throw new V4ApiError(404, "absent"); return { envelope: d.envelope, publicKey: d.publicKey, certificate: d.certificate }; },

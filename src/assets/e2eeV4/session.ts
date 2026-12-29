@@ -111,6 +111,8 @@ export interface InitBody {
     identity: SealedIdentity & { publicKey: string; publicSignKey: string };
     recoveryEnvelope?: string;
     verifier?: string;
+    /** Migration d'un compte v2, sans vérificateur de PIN côté serveur : preuve de possession de l'identité. */
+    proof?: string;
 }
 
 export interface RotateBody {
@@ -152,7 +154,7 @@ export class V4ApiError extends Error {
 
 export interface V4Api {
     init(body: InitBody): Promise<void>;
-    reset(body: Omit<InitBody, 'verifier'>): Promise<void>;
+    reset(body: Omit<InitBody, 'verifier' | 'proof'>): Promise<void>;
     listDevices(): Promise<RemoteDevice[]>;
     getEnvelope(deviceId: string): Promise<{ envelope: string; publicKey: string; certificate: string }>;
     renameDevice(deviceId: string, name: string): Promise<void>;
@@ -740,11 +742,11 @@ export interface PreparedAccount {
     discard(): Promise<void>;
 }
 
-/** Migration v3 → v4 : identité existante (rouverte avec le PIN v3) et preuve du PIN. */
+/** Migration v3 (ou v2) → v4 : identité existante (rouverte avec le PIN) et preuve du PIN (v3 ; `null` en v2). */
 export interface MigrationSource {
     rsaPkcs8: Uint8Array;
     signPkcs8: Uint8Array;
-    verifier: string;
+    verifier: string | null;
     /** Clés publiques telles que stockées par le serveur : renvoyées à l'identique (l'API refuse tout changement). */
     served: ServedIdentity;
 }
@@ -788,7 +790,9 @@ export async function prepareV4Account(
                 };
                 try {
                     if (opts.mode === 'reset') await dev.api.reset(body);
-                    else await dev.api.init(migration ? { ...body, verifier: migration.verifier } : body);
+                    else if (!migration) await dev.api.init(body);
+                    else if (migration.verifier) await dev.api.init({ ...body, verifier: migration.verifier });
+                    else await dev.api.init({ ...body, proof: await signActionProof(keys.privateSignKey!, dev.userId, 'init', (await dev.fetchSealed()).encryptedPrivateKey, body) });
                 } catch (e) {
                     await discard();
                     throw e;

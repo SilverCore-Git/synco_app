@@ -903,12 +903,20 @@ export async function openV3IdentityForMigration(
     salt: string,
     sealed: { encryptedPrivateKey: string; keyIv: string; encryptedSignPrivateKey: string; signKeyIv: string },
     doFetch: (verifier: string) => Promise<{ wrapSecret: string }>
-): Promise<{ rsaPkcs8: Uint8Array; signPkcs8: Uint8Array; verifier: string }> {
-    if (!salt.startsWith(SALT_V3_PREFIX)) throw new Error('Compte non v3');
-    const unlockKeyBytes = await deriveUnlockKeyV3(pin, salt.slice(SALT_V3_PREFIX.length));
-    const verifier = await deriveVerifierV3(unlockKeyBytes);
-    const { wrapSecret } = await doFetch(verifier);
-    const masterKey = await deriveMasterKeyV3(unlockKeyBytes, Uint8Array.from(atob(wrapSecret), c => c.charCodeAt(0)).buffer);
+): Promise<{ rsaPkcs8: Uint8Array; signPkcs8: Uint8Array; verifier: string | null }> {
+    let verifier: string | null = null;
+    let masterKey: CryptoKey;
+    if (salt.startsWith(SALT_V3_PREFIX)) {
+        const unlockKeyBytes = await deriveUnlockKeyV3(pin, salt.slice(SALT_V3_PREFIX.length));
+        verifier = await deriveVerifierV3(unlockKeyBytes);
+        const { wrapSecret } = await doFetch(verifier);
+        masterKey = await deriveMasterKeyV3(unlockKeyBytes, Uint8Array.from(atob(wrapSecret), c => c.charCodeAt(0)).buffer);
+    } else if (salt.startsWith(SALT_V2_PREFIX)) {
+        // v2 (PIN de 6 à 10 chiffres) : tout se passe côté client, sans vérificateur (preuve d'identité à l'envoi).
+        masterKey = await deriveMasterKey(pin, salt);
+    } else {
+        throw new Error('Compte non v2 ni v3');
+    }
     const b64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
     const rsaPkcs8 = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(sealed.keyIv) }, masterKey, b64(sealed.encryptedPrivateKey)));
     try {

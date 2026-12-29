@@ -31,21 +31,20 @@
 import { computed, ref } from 'vue';
 import V4MigrationDialog from '../e2ee/V4MigrationDialog.vue';
 import { user } from '@/assets/var';
-import { SALT_V3_PREFIX } from '@/assets/utils/crypto';
+import { SALT_V2_PREFIX, SALT_V3_PREFIX } from '@/assets/utils/crypto';
 
 /**
- * Proposition de migration v3 → v4 dans Paramètres › Appareils. La fenêtre elle-même est V4MigrationDialog.vue,
+ * Proposition de migration v3 (ou v2) → v4 dans Paramètres › Appareils. La fenêtre elle-même est V4MigrationDialog.vue,
  * aussi proposée à chaque ouverture depuis l'écran de déverrouillage v3 (App.vue).
  */
 
 const dialog = ref<InstanceType<typeof V4MigrationDialog> | null>(null);
 const open = () => dialog.value?.open();
 
-const eligible = computed(() => !!user.value?.pinSalt?.startsWith(SALT_V3_PREFIX) && !!user.value?.publicSignKey && !!user.value?.encryptedSignPrivateKey);
+const eligible = computed(() => [SALT_V2_PREFIX, SALT_V3_PREFIX].some(p => user.value?.pinSalt?.startsWith(p)) && !!user.value?.publicSignKey && !!user.value?.encryptedSignPrivateKey);
 const notEligibleReason = computed(() => {
     const salt = user.value?.pinSalt || '';
-    if (salt.startsWith('v2:')) return "Pas encore disponible pour les comptes protégés par un code PIN long (6 à 10 chiffres).";
-    if (!salt.startsWith(SALT_V3_PREFIX)) return 'Déverrouillez une fois votre session avec votre code PIN pour préparer la mise à niveau.';
+    if (!salt.startsWith(SALT_V2_PREFIX) && !salt.startsWith(SALT_V3_PREFIX)) return 'Déverrouillez une fois votre session avec votre code PIN pour préparer la mise à niveau.';
     return 'Votre clé de signature est en cours de création : verrouillez puis déverrouillez votre session, puis revenez ici.';
 });
 
