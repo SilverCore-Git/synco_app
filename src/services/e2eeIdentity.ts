@@ -39,8 +39,13 @@ export function renewIdentity(dev: DeviceContext, removeIds: string[], ctx: Vaul
     marker.set(dev.userId);
     return watch.whileRotating(async () => {
         const result = await rotateIdentity(dev, removeIds, dev.fetchSealed, ctx, keep);
-        if (result.keys && !result.removedThisDevice) await adopt(result.keys);
+        if (result.removedThisDevice) watch.forget(); // l'appelant verrouille, après avoir montré la clé de récupération
+        else if (result.keys) await adopt(result.keys);
         return result;
+    }).catch((e) => {
+        // Réponse perdue : le serveur a pu appliquer la rotation, et la session n'aurait plus les bonnes clés.
+        void watch.recheck();
+        throw e;
     });
 }
 

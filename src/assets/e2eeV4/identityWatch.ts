@@ -18,7 +18,7 @@ export function createIdentityWatch(deps: IdentityWatchDeps) {
     let rotating = false;
 
     async function changed(publicSignKey: string | null | undefined): Promise<void> {
-        if (rotating || !deps.unlocked() || !publicSignKey || publicSignKey === current) return;
+        if (rotating || !deps.unlocked() || !current || !publicSignKey || publicSignKey === current) return;
         deps.onReplaced();
         await deps.refetch().catch(() => {});
     }
