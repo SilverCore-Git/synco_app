@@ -247,6 +247,16 @@ describe("empreinte du keyguard remplacée par un tiers", () => {
         expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(false);
     });
 
+    test("keyguard qui croit l'empreinte déjà remplacée : réactivation proposée", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        await legacyToken("4821", apiActor, guardActor);
+        apiActor.st.version = guardActor.st.version = 2;
+        const b = device(server.api, "1111");
+        await recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts);
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(true);
+    });
+
     test("panne du keyguard : ce n'est pas un refus, rien n'est signalé", async () => {
         const { server, a, actors, guardActor } = await setup();
         await enablePinRecovery(a.dev, actors, "4821", a.ctx);

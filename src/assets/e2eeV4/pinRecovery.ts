@@ -188,7 +188,9 @@ async function confirmWith(actor: Pick<OprfActor, 'verify'>, own: SuccessProof, 
         }
         return 'ok';
     } catch (e) {
-        return (e as { status?: number })?.status === 422 ? 'refused' : 'failed';
+        // 409 : l'empreinte est encore l'ancienne alors que l'acteur la croit remplacée (retour à une version antérieure).
+        const status = (e as { status?: number })?.status;
+        return status === 422 || status === 409 ? 'refused' : 'failed';
     }
 }
 
