@@ -146,6 +146,11 @@ const facts = computed(() => {
 async function openOffer() {
     if (state.open || !available.value) return;
     Object.assign(state, { open: true, step: 'offer', error: '', recoveryText: '', saved: false });
+    await reloadDetails();
+}
+
+/** Relit les appareils et la récupération : à l'ouverture, et après un échec (ils ont pu changer entre-temps). */
+async function reloadDetails() {
     details.value = null;
     if (status.value?.version !== 'v4') return;
     state.loading = true;
@@ -153,7 +158,7 @@ async function openOffer() {
         details.value = await loadDetails();
     } catch (e) {
         console.warn('[E2EE v5] appareils non vérifiés :', e);
-        state.error = 'Impossible de vérifier vos autres appareils. Vérifiez votre connexion.';
+        state.error ||= 'Impossible de vérifier vos autres appareils. Vérifiez votre connexion.';
     } finally {
         state.loading = false;
     }
@@ -218,7 +223,10 @@ async function rotate(fromV4?: { recoveryText: string; pin?: string }) {
         details.value = null;
         if (lock) { lockSecurity(); toast.show(message!, 'error', 20000); return; }
         if (fromV4) Object.assign(state, { step: 'recovery', recoveryText: fromV4.recoveryText, saved: false, error: message ?? 'Mise à jour interrompue.' });
-        else backToOffer(message ?? '');
+        else {
+            backToOffer(message ?? '');
+            await reloadDetails();
+        }
     }
 }
 
