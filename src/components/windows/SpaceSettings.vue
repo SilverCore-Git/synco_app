@@ -151,6 +151,7 @@ import sfetch from '@/assets/utils/sfetch';
 import useWSocket from '@/composables/useWSocket';
 import { encryptThreadKeyForMember, privateKey } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import Popup from '@/components/Popup.vue';
@@ -300,11 +301,18 @@ const addMember = async (member: OrgMember) => {
         if (!resKeys.ok) throw new Error("Impossible de récupérer les clés des salons existants.");
         const myKeys = await resKeys.json();
 
+        let withheld = 0;
         for (const myKey of myKeys) 
         {
             // Revue L21c (B2) : la copie servie est VÉRIFIÉE (enveloppe FC4, stricte en version ≥ 2, puis épingle) avant
             // d'être re-scellée et re-signée, à la version SERVIE (jamais 1 en dur).
-            const { key: rawThreadKey, version } = await openServedThreadKey(myKey.threadId, myKey);
+            const opened = await openServedThreadKey(myKey.threadId, myKey).catch((e) => {
+                if (e instanceof UnprovenKeyError) return null;
+                throw e;
+            });
+            // Origine de la clé non prouvée ici : elle n'est pas transmise, un autre membre du salon s'en chargera.
+            if (!opened) { withheld++; continue; }
+            const { key: rawThreadKey, version } = opened;
             
             if (member.user?.publicKey && typeof member.user.publicKey === 'string' && member.user.publicKey.trim().startsWith('{')) 
             {
@@ -326,6 +334,10 @@ const addMember = async (member: OrgMember) => {
             {
                 console.warn(`[E2EE] Clé ignorée pour l'utilisateur ${member.userId} (Format non-JWK ou pollué par Keycloak).`);
             }
+        }
+
+        if (withheld > 0) {
+            toast.show(`La clé de ${withheld} salon${withheld > 1 ? 's' : ''} sera transmise plus tard, par un membre dont l'appareil l'utilise déjà.`, 'warning', 10000);
         }
 
         if (threadKeysPayload.length === 0 && myKeys.length > 0) 

@@ -6,7 +6,7 @@
         voice
         :unavailable="!thread"
         :loading="loading"
-        :placeholder="currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
+        :placeholder="keyReadOnly ? 'Lecture seule pour le moment' : currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
         :selected-message-id="selectedMessage"
         :unread-after-id="showUnreadDelimiterAfterId"
         @read="saveLastRead"
@@ -58,6 +58,15 @@
                 </button>
             </div>
 
+            <!-- Origine de la clé pas encore prouvée sur cet appareil : l'historique se lit, rien ne s'écrit. -->
+            <div v-else-if="keyReadOnly" class="mb-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-(--text)/5 text-xs text-(--text2) leading-relaxed" role="status">
+                <i class="bi bi-hourglass-split mt-0.5 shrink-0" />
+                <span>
+                    Cet appareil attend la confirmation de la clé de ce salon. Vous pouvez lire les messages ; vous pourrez
+                    écrire dès qu'un membre qui utilise déjà ce salon l'ouvrira avec une version à jour de Synco.
+                </span>
+            </div>
+
         </template>
 
         <template #unavailable>
@@ -102,8 +111,9 @@ import ChatTimeline from '../components/common/ChatTimeline.vue';
 import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
+import { forgetCachedTransitions } from '@/assets/utils/keyTrust';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
-import { openServedThreadKey, ThreadUpdateRequiredError, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { rotateKey, RotationClaimedError, RotationLostError, NoRotationError, type RotationProgress } from '@/assets/utils/keyRotation';
 import { createThreadMessageChannel } from '@/composables/messageChannel';
@@ -142,6 +152,10 @@ watch(() => selectedMessage.value, async (newId) => {
 const currentThreadKey = ref<CryptoKey | null>(null);
 // Version de la clé courante du salon (docs/plan/14 §3.1) : envoyée avec chaque écriture, choisit la clé de chaque message.
 const currentKeyVersion = ref<number>(1);
+// Faux : l'origine de la clé n'est pas prouvée sur cet appareil (KeyStanding). Elle sert à lire, jamais à écrire.
+const keyWritable = ref<boolean>(true);
+const keyReadOnly = computed(() => !!currentThreadKey.value && !keyWritable.value);
+const writingKey = computed<CryptoKey | null>(() => (keyWritable.value ? currentThreadKey.value : null));
 
 // Clé de déchiffrement par message : la courante, ou une ancienne version dérivée par la chaîne `skc1` (mémoire seulement).
 const messageKeys = computed<MessageKeyResolver | null>(() => {
@@ -184,7 +198,7 @@ import globalVectorWorker from '@/services/GlobalVectorWorker';
 
 const handleWorkerMessage = async (e: MessageEvent) => {
     const { status, id, vector, text, type, metadata } = e.data;
-    if (status === 'complete' && currentThreadKey.value && type === 'MESSAGE') {
+    if (status === 'complete' && writingKey.value && type === 'MESSAGE') {
         const workspaceId = (route.params.spaceId as string) || null;
         if (!workspaceId) return; // Only indexing workspace threads for now
 
@@ -206,7 +220,7 @@ const handleWorkerMessage = async (e: MessageEvent) => {
             id,
             text,
             vector,
-            currentThreadKey.value,
+            writingKey.value,
             metadata,
             currentKeyVersion.value,
         );
@@ -295,7 +309,7 @@ const canSpeak = computed(() => {
 const channel = createThreadMessageChannel({
     thread,
     spaceId: () => route.params.spaceId as string | undefined,
-    encryptionKey: currentThreadKey,
+    encryptionKey: writingKey,
     decryptionKey: messageKeys,
     keyVersion: currentKeyVersion,
     onKeyRotation: (code) => { void handleKeyRotation(code); },
@@ -359,6 +373,7 @@ const removeListeners = () => {
     sock.off("disconnect", onDisconnect);
     sock.off("thread:deleted", onThreadDeleted);
     sock.off("thread:key-rotated", onThreadKeyRotated);
+    sock.off("thread:key-signed", onThreadKeySigned);
 };
 
 const onKeysDistributed = async ({ threadId }: { threadId: string }) => {
@@ -382,6 +397,7 @@ const initListener = () => {
     socket.value.on("thread:deleted", onThreadDeleted);
     socket.value.on("keys-distributed", onKeysDistributed);
     socket.value.on("thread:key-rotated", onThreadKeyRotated);
+    socket.value.on("thread:key-signed", onThreadKeySigned);
 
 };
 
@@ -489,9 +505,9 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
     try {
         // Déchiffrement RSA, enveloppe FC4 (obligatoire et signée par un membre dès la version 2, §3.4), épinglage à la
         // version servie, cache — le même chemin que fileKeys.ts, les clés de salon n'étant plus figées à la version 1.
-        let opened: { key: CryptoKey; version: number };
+        let opened: OpenedThreadKey;
         try {
-            opened = await openServedThreadKey(id, response);
+            opened = await openThreadKeyForReading(id, response);
         } catch (e) {
             if (!(e instanceof KeyChangedError)) throw e;
             // Une autre clé que celle épinglée : on ne bascule pas dessus
@@ -504,8 +520,10 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
             loading.value = false;
             return null;
         }
+        if (seq !== joinSeq) return null;
         threadKeyChanged.value = false;
         currentKeyVersion.value = opened.version;
+        keyWritable.value = opened.writable;
         return opened.key;
     } catch (cryptoErr) {
         invalidateThreadKey(id);
@@ -534,7 +552,7 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
     const id = thread.value?.id;
     if (!id || rotating) return;
     if (code === 'key_rotated') { invalidateThreadKey(id); joinThread(id, true); return; }
-    const key = currentThreadKey.value;
+    const key = writingKey.value;
     const me = user.value?.id;
     if (!key || !me) return;
     rotating = true;
@@ -548,6 +566,7 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
         else invalidateThreadKey(id);
         currentThreadKey.value = result.key;
         currentKeyVersion.value = result.version;
+        keyWritable.value = true;
         rotationUi.value = null;
     } catch (e) {
         if (e instanceof RotationClaimedError) {
@@ -571,6 +590,13 @@ const onThreadKeyRotated = ({ threadId }: { threadId: string }) => {
     if (threadId !== thread.value?.id || rotating) return;
     rotationUi.value = null;
     invalidateThreadKey(threadId);
+    joinThread(threadId, true);
+};
+
+// Un membre qui connaît la clé vient de la signer : l'écriture peut s'ouvrir, sans toucher à ce qui est affiché.
+const onThreadKeySigned = ({ threadId }: { threadId: string }) => {
+    if (threadId !== thread.value?.id || !keyReadOnly.value) return;
+    forgetCachedTransitions();
     joinThread(threadId, true);
 };
 
@@ -651,7 +677,7 @@ const joinThread = async (id: string, silent = false) => {
     const keyPromise = fetchThreadKey(id, seq, !!cached);
 
     let key = cached?.key ?? null;
-    if (cached) currentKeyVersion.value = cached.version;
+    if (cached) { currentKeyVersion.value = cached.version; keyWritable.value = cached.writable; }
     if (!key) {
         key = await keyPromise;
         if (seq !== joinSeq) return;
