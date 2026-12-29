@@ -94,6 +94,9 @@ export class CallEncryptionError extends Error {
     }
 }
 
+/** Origine de la clé du salon pas encore prouvée sur cet appareil (UnprovenKeyError). */
+export class CallKeyUnprovenError extends CallEncryptionError {}
+
 export interface ConnectOptions {
     /** Le serveur indique que le salon est chiffré (au moins un membre a une ThreadKey). */
     e2eeRequired?: boolean;
@@ -222,7 +225,7 @@ async function unwrapRoomKey(
         return await crypto.subtle.exportKey('raw', key);
     } catch (e) {
         // Un appel est une écriture : refusé, avec sa raison, tant que l'origine de la clé n'est pas prouvée ici.
-        if (e instanceof UnprovenKeyError) throw new CallEncryptionError(e.message);
+        if (e instanceof UnprovenKeyError) throw new CallKeyUnprovenError(e.message);
         console.error('[LiveKit E2EE] Impossible de déchiffrer la clé du salon:', e);
         return null;
     }

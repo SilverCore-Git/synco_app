@@ -34,6 +34,7 @@ import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
+import VoiceKeyRenewal from '@/components/security/VoiceKeyRenewal.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
 import { rotationQueue } from '@/services/keyRotationRunner';
@@ -954,6 +955,7 @@ onBeforeUnmount(async () => {
             </template>
 
             <KeyTrustAlerts />
+            <VoiceKeyRenewal />
 
         </div>
 
