@@ -1,4 +1,4 @@
-import { ref, shallowRef, triggerRef } from 'vue';
+import { markRaw, ref, shallowRef, triggerRef } from 'vue';
 import { Peer, type MediaConnection } from 'peerjs';
 import type { User, OrgMember } from '@/types/types';
 import { openedOrg } from '@/assets/var';
@@ -10,7 +10,8 @@ import { getVoicePrefs, resolveCameraCaptureOptions } from '@/assets/utils/voice
 import { PEER_CONFIG } from '@/assets/utils/peerConfig';
 import { debugLog } from '@/assets/utils/debugLog';
 import { createPeerReconnector } from '@/assets/utils/peerReconnect';
-import { generateFingerprint, normalizeSas } from '@/assets/utils/sas';
+import { normalizeSas } from '@/assets/utils/sas';
+import { CallKeyAgreement, isCallKeyMessage, type CallKeyMessage } from '@/assets/utils/callKeyAgreement';
 import sfetch from '@/assets/utils/sfetch';
 import { createFrameTransform } from '@/assets/utils/frameCrypto';
 import { SoundService } from '@/services/SoundService';
@@ -29,8 +30,12 @@ interface SecureCallSession {
     e2eeKeyId: number;
     /** Worker RTCRtpScriptTransform (Firefox, Safari), cf. setupMediaEncryption. */
     frameWorker?: Worker;
-    keyAgreementComplete: boolean;
-    authenticated: boolean;
+    /** Échange de clés de cet appel (ML-KEM, ou repli ECDH face à une app ancienne) ; une paire par appel. */
+    agreement: ReturnType<typeof markRaw<CallKeyAgreement>>;
+    /** Issue de l'échange : `secure` = ML-KEM, `legacy` = app ancienne en face (D55), `failed` sinon. */
+    keyState: 'pending' | 'secure' | 'legacy' | 'failed';
+    keySettled: Promise<void>;
+    settleKeys: () => void;
     keyExchangeTimeout: any | null;
     // Référence au canal 'secure-control' une fois ouvert, réutilisé pour la
     // renégociation manuelle (cf. triggerRenegotiation) — PeerJS ne réagit
@@ -48,9 +53,8 @@ interface SecureCallSession {
     answered: boolean;
 }
 
-interface KeyExchangeMessage {
-    type: 'KEY_EXCHANGE_REQUEST' | 'KEY_EXCHANGE_RESPONSE' | 'KEY_CONFIRMATION' | 'RENEGOTIATE_OFFER' | 'RENEGOTIATE_ANSWER' | 'HANGUP';
-    publicKeyJWK?: string;
+/** Messages de `secure-control` : échange de clés (callKeyAgreement.ts), renégociation, raccrochage. */
+interface ControlMessage extends CallKeyMessage {
     timestamp?: number;
     callId?: string;
     sdp?: RTCSessionDescriptionInit;
@@ -62,6 +66,8 @@ interface SecurityStatus {
     fingerprint: string;
     /** Surchiffrement des trames média réellement en place (audit FC8). */
     mediaE2EE?: boolean;
+    /** App ancienne en face : clé non post-quantique, code non vérifiable (D55). */
+    legacy?: boolean;
 }
 
 // ============================================================================
@@ -82,6 +88,8 @@ const enteringCall = shallowRef<MediaConnection | null>(null);
 
 const remoteStreams = ref<Map<string, MediaStream>>(new Map());
 const activeCalls = ref<Map<string, SecureCallSession>>(new Map());
+/** Session telle que rendue par `activeCalls` (types dépliés par Vue). */
+type ActiveSession = typeof activeCalls.value extends Map<string, infer S> ? S : never;
 
 const isMicOn = ref<boolean>(true);
 const isCamOn = ref<boolean>(false);
@@ -117,19 +125,6 @@ const remoteHasVideo = ref<Map<string, boolean>>(new Map());
 // d'enceinte) sur l'élément qui joue vraiment le son, pas sur le MediaStream
 // lui-même (qui n'a pas cette API).
 const remoteMediaEls = new Map<string, HTMLMediaElement>();
-
-// Session keys for E2EE
-const sessionPrivateKey = ref<CryptoKey | null>(null);
-const sessionPublicKeyJWK = ref<string>('');
-// ref() et non shallowRef() : partout dans ce fichier, la mise à jour de ces
-// Maps se fait en récupérant `.value`, en appelant `.set()` dessus, puis en
-// réassignant `.value` à cette MÊME référence — un shallowRef ne déclenche
-// rien dans ce cas (Object.is voit la même référence, donc "pas de
-// changement"), ce qui laissait `securityStatus` figé sur "Chiffrement..."
-// dans CallOverlay.vue même une fois la négociation réellement terminée
-// (le chiffrement media lui-même n'est pas affecté, il lit session.e2eeKey
-// directement — seul l'affichage restait figé).
-const callEncryptionKeys = ref<Map<string, CryptoKey>>(new Map());
 
 // Security status
 const callSecurityStatus = ref<Map<string, SecurityStatus>>(new Map());
@@ -181,96 +176,8 @@ const takeExpectedAutoAccept = (callerId: string): boolean => {
     return expected.autoAccept && Date.now() < expected.until;
 };
 
-// ============================================================================
-// Key Agreement Protocol (ECDH + HKDF)
-// ============================================================================
-
 // Key exchange timeout (10 seconds)
 const KEY_EXCHANGE_TIMEOUT = 10000;
-
-/**
- * Generate an ECDH key pair for key agreement
- */
-async function generateECDHKeyPair(): Promise<CryptoKeyPair> {
-    return await crypto.subtle.generateKey(
-        {
-            name: 'ECDH',
-            namedCurve: 'P-256'
-        },
-        true,
-        ['deriveKey', 'deriveBits']
-    );
-}
-
-/**
- * Derive a per-call HKDF salt from the session's callId (itself a
- * crypto.getRandomValues-backed identifier, cf. generateCallId()).
- * Both peers already validate they share the same callId before this
- * point, so hashing it gives a salt that's unique per call and known
- * to both sides without an extra round trip on the wire.
- */
-async function deriveSessionSalt(callId: string): Promise<ArrayBuffer> {
-    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(callId));
-}
-
-/**
- * Derive a shared secret using ECDH
- */
-async function deriveSharedSecret(
-    privKey: CryptoKey,
-    peerPublicKeyJWK: string,
-    callId: string
-): Promise<CryptoKey> {
-    const peerPublicKey = await crypto.subtle.importKey(
-        'jwk',
-        JSON.parse(peerPublicKeyJWK),
-        { name: 'ECDH', namedCurve: 'P-256' },
-        true,
-        []
-    );
-
-    const salt = await deriveSessionSalt(callId);
-
-    // deriveKey() ne peut pas enchaîner ECDH -> HKDF en un seul appel : son
-    // 3e paramètre (derivedKeyAlgorithm) décrit l'algorithme de la clé FINALE
-    // désirée, pas une seconde étape de dérivation — passer {name:'HKDF',...}
-    // là ne produit pas une clé AES-GCM utilisable et échoue (DOMException
-    // "An invalid or illegal string was specified"). Le chaînage ECDH -> HKDF
-    // -> AES-GCM demande 3 étapes explicites :
-
-    // 1. Bits bruts du secret partagé ECDH.
-    const sharedBits = await crypto.subtle.deriveBits(
-        { name: 'ECDH', public: peerPublicKey },
-        privKey,
-        256
-    );
-
-    // 2. Ces bits importés comme clé de base HKDF (non extractible, ne sert
-    //    qu'à dériver — jamais utilisée directement pour chiffrer).
-    const hkdfBaseKey = await crypto.subtle.importKey(
-        'raw',
-        sharedBits,
-        'HKDF',
-        false,
-        ['deriveKey']
-    );
-
-    // 3. Clé AES-GCM finale, dérivée via HKDF (salt + info) depuis la base.
-    const sharedSecret = await crypto.subtle.deriveKey(
-        {
-            name: 'HKDF',
-            hash: 'SHA-256',
-            info: new TextEncoder().encode('SilverTeams-Call-E2EE-Key'),
-            salt
-        },
-        hkdfBaseKey,
-        { name: 'AES-GCM', length: 256 },
-        true,
-        ['encrypt', 'decrypt']
-    );
-
-    return sharedSecret;
-}
 
 // ============================================================================
 // Main Composable
@@ -310,12 +217,6 @@ export default function useSecurePeer() {
         const myId = userInfo.sub;
 
         if (!myId) return console.error("[SECURE-PEER] ID local introuvable.");
-
-        // Generate session key pair for E2EE signaling
-        const ecdhKeyPair = await generateECDHKeyPair();
-        sessionPrivateKey.value = ecdhKeyPair.privateKey;
-        const jwk = await crypto.subtle.exportKey('jwk', ecdhKeyPair.publicKey);
-        sessionPublicKeyJWK.value = JSON.stringify(jwk);
 
         // Ticket lié au compte, exigé par le serveur PeerJS pour enregistrer
         // cet id (audit FC6 §4).
@@ -468,7 +369,7 @@ export default function useSecurePeer() {
 
     /**
      * Côté appelant, sur call:redial : remplace l'offre PeerJS perdue (destinataire hors ligne quand on a
-     * appelé) par une nouvelle, avec les mêmes métadonnées (callId, clé publique de session). L'ancienne
+     * appelé) par une nouvelle, avec les mêmes métadonnées (callId) mais un échange de clés neuf. L'ancienne
      * MediaConnection est fermée sans ses écouteurs, sinon removePeerFromCall terminerait l'appel.
      */
     const redialIfRinging = (targetUserId: string) => {
@@ -481,6 +382,8 @@ export default function useSecurePeer() {
         previous.off('error');
         previous.off('stream');
         try { previous.close(); } catch { /* déjà fermée */ }
+        endKeyAgreement(session);
+        session.frameWorker?.terminate();
 
         const call = peer.value.call(targetUserId, localStream.value, { metadata });
         if (!call) return;
@@ -523,41 +426,32 @@ export default function useSecurePeer() {
 
             session.dataChannel = channel;
 
-            // Set timeout for key exchange
             session.keyExchangeTimeout = setTimeout(() => {
+                if (session.keyState !== 'pending') return;
                 console.warn('[SECURE-PEER] Key exchange timeout for:', peerId);
-                const calls = activeCalls.value;
-                const currentSession = calls.get(peerId);
-                if (currentSession && !currentSession.keyAgreementComplete) {
-                    currentSession.keyAgreementComplete = false;
-                    currentSession.authenticated = false;
-                    const status = callSecurityStatus.value;
-                    status.set(peerId, {
-                        encrypted: false,
-                        authenticated: false,
-                        fingerprint: 'TIMEOUT'
-                    });
-                    callSecurityStatus.value = status;
-                }
+                failKeyExchange(session, 'TIMEOUT');
             }, KEY_EXCHANGE_TIMEOUT);
-            
-            // Send our public key for key agreement
-            const handshake: KeyExchangeMessage = {
-                type: 'KEY_EXCHANGE_REQUEST',
-                publicKeyJWK: sessionPublicKeyJWK.value,
-                timestamp: Date.now(),
-                callId: session.callId
-            };
-            channel.send(JSON.stringify(handshake));
+
+            await session.agreement.start().catch(error => {
+                console.error('[SECURE-PEER] Key exchange error:', error);
+                failKeyExchange(session, 'ERROR');
+            });
         };
 
-        channel.onmessage = async (event) => {
+        // Un message à la fois : l'échange de clés est asynchrone, et une renégociation reçue juste
+        // après KX2_FINISH ne doit pas le doubler. HANGUP passe devant.
+        let queue: Promise<void> = Promise.resolve();
+        channel.onmessage = (event) => {
+            let message: ControlMessage;
             try {
-                const message: KeyExchangeMessage = JSON.parse(event.data as string);
-                await handleKeyExchangeMessage(message, peerId, channel);
+                message = JSON.parse(event.data as string);
             } catch (error) {
                 console.error('[SECURE-PEER] Error handling message:', error);
+                return;
             }
+            const run = () => handleControlMessage(message, session, channel);
+            if (message?.type === 'HANGUP') void run();
+            else queue = queue.then(run);
         };
 
         channel.onerror = (err) => {
@@ -566,27 +460,42 @@ export default function useSecurePeer() {
 
         channel.onclose = () => {
             debugLog('[SECURE-PEER] Data channel closed for:', peerId);
-            // Clear timeout on channel close
-            if (session.keyExchangeTimeout) {
-                clearTimeout(session.keyExchangeTimeout);
-                session.keyExchangeTimeout = null;
-            }
+            endKeyAgreement(session);
         };
     };
 
+    const updateSecurityStatus = (peerId: string, patch: Partial<SecurityStatus>) => {
+        const status = callSecurityStatus.value;
+        const current = status.get(peerId) ?? { encrypted: false, authenticated: false, fingerprint: '' };
+        callSecurityStatus.value = new Map(status).set(peerId, { ...current, ...patch });
+    };
+
+    /** Fin de l'échange, réussi ou non : délai levé, secrets éphémères effacés, attentes libérées. */
+    const endKeyAgreement = (session: ActiveSession) => {
+        if (session.keyExchangeTimeout) clearTimeout(session.keyExchangeTimeout);
+        session.keyExchangeTimeout = null;
+        session.agreement.dispose();
+        if (session.keyState === 'pending') session.keyState = 'failed';
+        session.settleKeys();
+    };
+
+    const failKeyExchange = (session: ActiveSession, fingerprint: 'TIMEOUT' | 'ERROR') => {
+        if (session.keyState !== 'pending') return;
+        endKeyAgreement(session);
+        updateSecurityStatus(session.peerId, { encrypted: false, authenticated: false, fingerprint });
+    };
+
     /**
-     * Handle key exchange messages for E2EE signaling
+     * Messages du canal `secure-control` : échange de clés, renégociation, raccrochage.
      */
-    const handleKeyExchangeMessage = async (
-        message: KeyExchangeMessage,
-        peerId: string,
+    const handleControlMessage = async (
+        message: ControlMessage,
+        session: ActiveSession,
         channel: RTCDataChannel
     ) => {
-        const session = activeCalls.value.get(peerId);
-        if (!session) {
-            console.warn('[SECURE-PEER] Received key exchange for unknown peer:', peerId);
-            return;
-        }
+        const { peerId } = session;
+        // Appel terminé ou recomposé entre-temps.
+        if (activeCalls.value.get(peerId)?.agreement !== session.agreement) return;
 
         // Validate timestamp (prevent replay attacks - accept messages within last 30 seconds)
         // Both fields are required: a message missing either one is rejected outright,
@@ -602,97 +511,27 @@ export default function useSecurePeer() {
             return;
         }
 
+        if (isCallKeyMessage(message.type)) {
+            try {
+                const result = await session.agreement.handle(message);
+                if (!result) return;
+                session.e2eeKey = result.key;
+                session.frameWorker?.postMessage({ type: 'key', key: result.key });
+                session.keyState = result.legacy ? 'legacy' : 'secure';
+                endKeyAgreement(session);
+                // « Authentifié » seulement après comparaison du code par l'utilisateur, jamais à
+                // la seule fin de l'échange de clés (audit FC8).
+                updateSecurityStatus(peerId, { encrypted: true, authenticated: false, fingerprint: result.sas, legacy: result.legacy });
+                debugLog('[SECURE-PEER] Key exchange completed for:', peerId, result.legacy ? '(app ancienne)' : '');
+            } catch (error) {
+                console.error('[SECURE-PEER] Key exchange error:', error);
+                failKeyExchange(session, 'ERROR');
+            }
+            return;
+        }
+
         try {
             switch (message.type) {
-                case 'KEY_EXCHANGE_REQUEST':
-                    if (message.publicKeyJWK && sessionPrivateKey.value) {
-                        // Clear timeout as we have activity
-                        if (session.keyExchangeTimeout) {
-                            clearTimeout(session.keyExchangeTimeout);
-                        }
-                        
-                        // Derive shared secret
-                        const sharedKey = await deriveSharedSecret(
-                            sessionPrivateKey.value,
-                            message.publicKeyJWK,
-                            session.callId
-                        );
-                        
-                        const keys = callEncryptionKeys.value;
-                        keys.set(peerId, sharedKey);
-                        callEncryptionKeys.value = keys;
-                        
-                        session.e2eeKey = sharedKey;
-                        session.frameWorker?.postMessage({ type: 'key', key: sharedKey });
-                        session.keyAgreementComplete = true;
-
-                        // Send confirmation with callId
-                        const response: KeyExchangeMessage = {
-                            type: 'KEY_EXCHANGE_RESPONSE',
-                            publicKeyJWK: sessionPublicKeyJWK.value,
-                            timestamp: Date.now(),
-                            callId: session.callId
-                        };
-                        channel.send(JSON.stringify(response));
-
-                        // Generate authentication fingerprint
-                        const pcForSas = session.call.peerConnection;
-                        const fingerprint = await generateFingerprint(sharedKey, session.callId, pcForSas?.localDescription?.sdp, pcForSas?.remoteDescription?.sdp);
-                        const status = callSecurityStatus.value;
-                        status.set(peerId, {
-                            encrypted: true,
-                            authenticated: false,
-                            fingerprint,
-                            mediaE2EE: status.get(peerId)?.mediaE2EE,
-                        });
-                        callSecurityStatus.value = status;
-                        
-                        debugLog('[SECURE-PEER] Key exchange completed for:', peerId);
-                    }
-                    break;
-
-                case 'KEY_EXCHANGE_RESPONSE':
-                    if (message.publicKeyJWK && sessionPrivateKey.value) {
-                        // Clear timeout
-                        if (session.keyExchangeTimeout) {
-                            clearTimeout(session.keyExchangeTimeout);
-                            session.keyExchangeTimeout = null;
-                        }
-                        
-                        // Derive shared secret
-                        const sharedKey = await deriveSharedSecret(
-                            sessionPrivateKey.value,
-                            message.publicKeyJWK,
-                            session.callId
-                        );
-                        
-                        const keys = callEncryptionKeys.value;
-                        keys.set(peerId, sharedKey);
-                        callEncryptionKeys.value = keys;
-                        
-                        session.e2eeKey = sharedKey;
-                        session.frameWorker?.postMessage({ type: 'key', key: sharedKey });
-                        session.keyAgreementComplete = true;
-
-                        // Generate authentication fingerprint
-                        const pcForSas = session.call.peerConnection;
-                        const fingerprint = await generateFingerprint(sharedKey, session.callId, pcForSas?.localDescription?.sdp, pcForSas?.remoteDescription?.sdp);
-                        const status = callSecurityStatus.value;
-                        // « Authentifié » seulement après comparaison du code
-                        // par l'utilisateur, jamais à la seule fin de l'échange
-                        // de clés (audit FC8).
-                        status.set(peerId, {
-                            encrypted: true,
-                            authenticated: false,
-                            fingerprint,
-                            mediaE2EE: status.get(peerId)?.mediaE2EE,
-                        });
-                        callSecurityStatus.value = status;
-                        
-                        debugLog('[SECURE-PEER] Key exchange completed and authenticated for:', peerId);
-                    }
-                    break;
-
                 // PeerJS ne renégocie jamais tout seul (cf. commentaire sur
                 // SecureCallSession.dataChannel) : quand l'autre côté active sa
                 // caméra/son partage d'écran pour la première fois de l'appel
@@ -710,7 +549,7 @@ export default function useSecurePeer() {
                             sdp: answer,
                             timestamp: Date.now(),
                             callId: session.callId
-                        } satisfies KeyExchangeMessage));
+                        } satisfies ControlMessage));
                         debugLog('[SECURE-PEER] RENEGOTIATE_ANSWER envoyée à', peerId, '— senders vidéo:', pc.getSenders().filter(s => s.track?.kind === 'video').length, 'receivers vidéo:', pc.getReceivers().filter(r => r.track?.kind === 'video').length);
                     } else {
                         console.warn('[SECURE-PEER] RENEGOTIATE_OFFER reçue sans sdp de', peerId);
@@ -742,15 +581,8 @@ export default function useSecurePeer() {
                     break;
             }
         } catch (error) {
-            console.error('[SECURE-PEER] Key exchange error:', error);
-            // On error, mark as failed but keep connection alive
-            const status = callSecurityStatus.value;
-            status.set(peerId, {
-                encrypted: false,
-                authenticated: false,
-                fingerprint: 'ERROR'
-            });
-            callSecurityStatus.value = status;
+            // Clé déjà établie : un échec de renégociation ne la remet pas en cause.
+            console.error('[SECURE-PEER] Control message error:', error);
         }
     };
 
@@ -780,7 +612,7 @@ export default function useSecurePeer() {
                 sdp: offer,
                 timestamp: Date.now(),
                 callId: session.callId
-            } satisfies KeyExchangeMessage));
+            } satisfies ControlMessage));
             debugLog('[SECURE-PEER] RENEGOTIATE_OFFER envoyée à', peerId);
         } catch (err) {
             console.error('[SECURE-PEER] triggerRenegotiation a échoué:', err);
@@ -808,7 +640,7 @@ export default function useSecurePeer() {
     const handleCallEvents = (call: MediaConnection, isCaller: boolean) => {
         const peerId = call.peer;
 
-        // Le callId DOIT être partagé entre les deux côtés : handleKeyExchangeMessage
+        // Le callId DOIT être partagé entre les deux côtés : handleControlMessage
         // rejette tout message dont le callId ne correspond pas exactement à
         // session.callId (protection anti session-hijacking). En générer un
         // localement ici, indépendamment de chaque côté, produisait deux valeurs
@@ -819,6 +651,9 @@ export default function useSecurePeer() {
         const callId = (call.metadata as { callId?: string } | undefined)?.callId
             || `${peerId}-${generateCallId()}`;
 
+        let settleKeys = () => {};
+        const keySettled = new Promise<void>(resolve => { settleKeys = resolve; });
+
         // Create secure session
         const session: SecureCallSession = {
             call,
@@ -826,8 +661,20 @@ export default function useSecurePeer() {
             peerId,
             e2eeKey: null,
             e2eeKeyId: Date.now(),
-            keyAgreementComplete: false,
-            authenticated: false,
+            agreement: markRaw(new CallKeyAgreement({
+                role: isCaller ? 'caller' : 'callee',
+                callId,
+                localId: peer.value?.id ?? '',
+                remoteId: peerId,
+                sdp: () => ({
+                    local: call.peerConnection?.localDescription?.sdp,
+                    remote: call.peerConnection?.remoteDescription?.sdp,
+                }),
+                send: (message) => session.dataChannel?.send(JSON.stringify({ ...message, timestamp: Date.now(), callId } satisfies ControlMessage)),
+            })),
+            keyState: 'pending',
+            keySettled,
+            settleKeys,
             keyExchangeTimeout: null,
             dataChannel: null,
             answered: false
@@ -907,71 +754,48 @@ export default function useSecurePeer() {
             };
         }
         
-        setupMediaEncryption(peerId);
+        setupMediaEncryption(session);
     };
 
     /**
-     * Setup E2EE Media Frame Encryption using Insertable Streams
+     * Surchiffrement des trames de chaque piste de l'appel. Rappelée quand une piste vidéo s'ajoute
+     * (protectAddedTracks) : `_e2eeSetup` évite de brancher deux fois le même sender ou receiver.
      */
-    const setupMediaEncryption = (peerId: string) => {
-        const session = activeCalls.value.get(peerId);
-        if (!session) return;
-        
+    const setupMediaEncryption = (session: ActiveSession) => {
         const pc = session.call.peerConnection;
-        const setMediaE2EE = (enabled: boolean) => {
-            const status = callSecurityStatus.value;
-            const current = status.get(peerId) ?? { encrypted: false, authenticated: false, fingerprint: '' };
-            status.set(peerId, { ...current, mediaE2EE: enabled });
-            callSecurityStatus.value = new Map(status);
-        };
+        const setMediaE2EE = (enabled: boolean) => updateSecurityStatus(session.peerId, { mediaE2EE: enabled });
+        const chrome = 'createEncodedStreams' in RTCRtpSender.prototype;
 
-        // Repli standard (Firefox, Safari) quand createEncodedStreams (Chrome) est absent : transform
-        // dans un worker, même format de trame (cf. assets/utils/frameCrypto.ts).
-        if (!('createEncodedStreams' in RTCRtpSender.prototype) && 'RTCRtpScriptTransform' in window) {
-            try {
-                const worker = new Worker(new URL('../workers/frameCrypto.worker.ts', import.meta.url), { type: 'module' });
-                session.frameWorker = worker;
-                if (session.e2eeKey) worker.postMessage({ type: 'key', key: session.e2eeKey });
-                const Transform = (window as any).RTCRtpScriptTransform;
-                pc.getSenders().forEach(sender => {
-                    if (sender.track) (sender as any).transform = new Transform(worker, { side: 'send' });
-                });
-                pc.getReceivers().forEach(receiver => {
-                    if (receiver.track) (receiver as any).transform = new Transform(worker, { side: 'receive' });
-                });
-                setMediaE2EE(true);
-            } catch (e) {
-                console.error('[SECURE-PEER] Erreur setup E2EE (RTCRtpScriptTransform):', e);
-                session.frameWorker?.terminate();
-                session.frameWorker = undefined;
-                setMediaE2EE(false);
-            }
-            return;
-        }
-
-        if (!('createEncodedStreams' in RTCRtpSender.prototype)) {
+        if (!chrome && !('RTCRtpScriptTransform' in window)) {
             console.warn('[SECURE-PEER] Ni Insertable Streams ni RTCRtpScriptTransform : le flux média ne sera pas doublement chiffré.');
             // L'interface ne doit plus promettre un surchiffrement absent (audit FC8).
             setMediaE2EE(false);
             return;
         }
-        setMediaE2EE(true);
+
+        const protect = (target: any, side: 'send' | 'receive') => {
+            if (!target.track || target._e2eeSetup) return;
+            if (chrome) {
+                const streams = target.createEncodedStreams();
+                streams.readable.pipeThrough(createFrameTransform(side, () => session.e2eeKey)).pipeTo(streams.writable);
+            } else {
+                // Standard (Firefox, Safari) : transform dans un worker, même format de trame
+                // (cf. assets/utils/frameCrypto.ts). Un seul worker par appel.
+                if (!session.frameWorker) {
+                    session.frameWorker = new Worker(new URL('../workers/frameCrypto.worker.ts', import.meta.url), { type: 'module' });
+                    if (session.e2eeKey) session.frameWorker.postMessage({ type: 'key', key: session.e2eeKey });
+                }
+                target.transform = new (window as any).RTCRtpScriptTransform(session.frameWorker, { side });
+            }
+            target._e2eeSetup = true;
+        };
 
         try {
-            pc.getSenders().forEach(sender => {
-                if (!sender.track || (sender as any)._e2eeSetup) return;
-                (sender as any)._e2eeSetup = true;
-                const streams = (sender as any).createEncodedStreams();
-                streams.readable.pipeThrough(createFrameTransform('send', () => session.e2eeKey)).pipeTo(streams.writable);
-            });
-
-            pc.getReceivers().forEach(receiver => {
-                if (!receiver.track || (receiver as any)._e2eeSetup) return;
-                (receiver as any)._e2eeSetup = true;
-                const streams = (receiver as any).createEncodedStreams();
-                streams.readable.pipeThrough(createFrameTransform('receive', () => session.e2eeKey)).pipeTo(streams.writable);
-            });
-        } catch(e) {
+            pc.getSenders().forEach(sender => protect(sender, 'send'));
+            pc.getReceivers().forEach(receiver => protect(receiver, 'receive'));
+            // Un échec antérieur reste signalé : une piste non protégée peut encore circuler.
+            if (callSecurityStatus.value.get(session.peerId)?.mediaE2EE !== false) setMediaE2EE(true);
+        } catch (e) {
             console.error('[SECURE-PEER] Erreur setup E2EE:', e);
             setMediaE2EE(false);
         }
@@ -1105,14 +929,19 @@ export default function useSecurePeer() {
      * localement mais ne partait nulle part.
      */
     const publishVideoTrack = (track: MediaStreamTrack) => {
-        activeCalls.value.forEach(session => {
+        activeCalls.value.forEach(async session => {
+            // Le surchiffrement de la piste dépend de l'issue de l'échange de clés (D58).
+            await session.keySettled;
+            const stream = localStream.value;
+            // Piste coupée ou appel terminé pendant l'attente.
+            if (!stream || track.readyState === 'ended' || activeCalls.value.get(session.peerId)?.agreement !== session.agreement) return;
             const sender = session.call.peerConnection.getSenders().find(s => s.track?.kind === 'video');
             if (sender) {
                 debugLog('[SECURE-PEER] publishVideoTrack: sender vidéo existant, replaceTrack (pas de renégociation nécessaire) pour', session.peerId);
                 sender.replaceTrack(track);
             } else {
                 debugLog('[SECURE-PEER] publishVideoTrack: aucun sender vidéo, addTrack + renégociation pour', session.peerId);
-                session.call.peerConnection.addTrack(track, localStream.value!);
+                session.call.peerConnection.addTrack(track, stream);
                 triggerRenegotiation(session.peerId);
             }
         });
@@ -1327,8 +1156,7 @@ export default function useSecurePeer() {
             const call = peer.value.call(recipient.id, localStream.value, {
                 metadata: {
                     e2ee: true,
-                    version: '1.0',
-                    publicKeyJWK: sessionPublicKeyJWK.value,
+                    version: '2',
                     callId: `${recipient.id}-${generateCallId()}`
                 }
             });
@@ -1356,10 +1184,7 @@ export default function useSecurePeer() {
     const removePeerFromCall = (peerId: string) => {
         const session = activeCalls.value.get(peerId);
         
-        // Clear any pending timeouts
-        if (session?.keyExchangeTimeout) {
-            clearTimeout(session.keyExchangeTimeout);
-        }
+        if (session) endKeyAgreement(session);
         
         const streams = remoteStreams.value;
         streams.delete(peerId);
@@ -1370,10 +1195,6 @@ export default function useSecurePeer() {
         const calls = activeCalls.value;
         calls.delete(peerId);
         activeCalls.value = calls;
-
-        const keys = callEncryptionKeys.value;
-        keys.delete(peerId);
-        callEncryptionKeys.value = keys;
 
         const status = callSecurityStatus.value;
         status.delete(peerId);
@@ -1406,16 +1227,13 @@ export default function useSecurePeer() {
         localStream.value = null;
         screenStream.value = null;
         
-        // Clear all timeouts for active calls
         activeCalls.value.forEach(session => {
-            if (session.keyExchangeTimeout) {
-                clearTimeout(session.keyExchangeTimeout);
-            }
+            endKeyAgreement(session);
+            session.frameWorker?.terminate();
         });
         
         remoteStreams.value = new Map();
         activeCalls.value = new Map();
-        callEncryptionKeys.value = new Map();
         callSecurityStatus.value = new Map();
         remoteSpeaking.value = new Map();
         remoteHasVideo.value = new Map();
@@ -1444,7 +1262,7 @@ export default function useSecurePeer() {
                         type: 'HANGUP',
                         timestamp: Date.now(),
                         callId: session.callId
-                    } satisfies KeyExchangeMessage));
+                    } satisfies ControlMessage));
                 } catch (e) {
                     // Le canal peut s'être fermé entre le check et l'envoi — sans
                     // conséquence, le correspondant détectera la coupure via ICE.
@@ -1497,7 +1315,8 @@ export default function useSecurePeer() {
      */
     const verifySecurityFingerprint = (peerId: string, userProvidedFingerprint: string): boolean => {
         const status = callSecurityStatus.value.get(peerId);
-        if (!status) return false;
+        // Face à une app ancienne, pas de code : la vérification reste impossible (D55).
+        if (!status?.encrypted || status.legacy || !status.fingerprint) return false;
         return normalizeSas(status.fingerprint) === normalizeSas(userProvidedFingerprint);
     };
 
