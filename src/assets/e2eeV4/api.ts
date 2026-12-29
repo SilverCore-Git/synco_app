@@ -47,6 +47,13 @@ export const httpV4Api: V4Api = {
     getLink: (id) => orNull(call('GET', `/link/${encodeURIComponent(id)}`)),
     cancelLink: (id) => call('DELETE', `/link/${encodeURIComponent(id)}`),
     // E2EE v5 (synco_api src/routes/e2eeV5.ts).
+    migration: () => call('GET', '/migration', undefined, '/api/e2ee/v5'),
+    publishPreparedKey: async (id, body) => { await call('PUT', `/devices/${encodeURIComponent(id)}/prepared-key`, body, '/api/e2ee/v5'); },
+    personalKeys: ({ all, cursor }) => {
+        const q = new URLSearchParams({ ...(all ? { all: '1' } : {}), ...(cursor ? { cursor } : {}) }).toString();
+        return call('GET', `/personal-keys${q ? `?${q}` : ''}`, undefined, '/api/e2ee/v5');
+    },
+    resealPersonalKeys: async (body) => { await call('POST', '/personal-keys/reseal', body, '/api/e2ee/v5'); },
     v5Status: () => call('GET', '/status', undefined, '/api/e2ee/v5'),
     publishMessageKey: async (body) => { await call('POST', '/message-keys', body, '/api/e2ee/v5'); },
 };

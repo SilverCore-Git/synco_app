@@ -1,11 +1,11 @@
 import { PinVault } from "../deviceVault/pinVault";
 import { type DeviceVault, type KeyValueStore, type VaultError } from "../deviceVault/types";
-import { actionProofMessage, followIdentityChain, verifyDeviceCertificate, type IdentityTransition, type ProofAction } from "../utils/e2eeV4";
+import { actionProofMessage, followIdentityChain, verifyDeviceCertificate, verifyPreparedDeviceKey, type IdentityTransition, type ProofAction } from "../utils/e2eeV4";
 import { identityPairGeneration, verifyIdentitySignature } from "../utils/identitySig";
 import { messageKeyId, verifyMkc1, type MessageKeyCert } from "../utils/msgV5";
 import {
     IdentityMismatchError, V4ApiError,
-    type DeviceContext, type InitBody, type OwnIdentityTrust, type PendingLink, type RemoteDevice, type SealedIdentity, type V4Api,
+    type DeviceContext, type InitBody, type OwnIdentityTrust, type PendingLink, type PersonalKey, type RemoteDevice, type SealedIdentity, type V4Api,
 } from "./session";
 
 /** Utilitaires de test de l'E2EE v4 (importés uniquement par les *.test.ts). */
@@ -31,8 +31,12 @@ export function fakeServer() {
         calls: [] as Array<{ route: string; body: unknown }>,
         /** E2EE v5 ouverte (GET /api/e2ee/v5/status) : comptes neufs v5, identité RSA neuve refusée (D36). */
         v5Enabled: false,
+        /** Migration ouverte (GET /api/e2ee/v5/migration, D46). */
+        migrationOpen: false,
         /** Certificats mkc1 publiés (POST /api/e2ee/v5/message-keys). */
         messageKeys: [] as MessageKeyCert[],
+        /** Clés scellées pour soi (GET /api/e2ee/v5/personal-keys). */
+        personalKeys: [] as PersonalKey[],
     };
     /** Même contrôle que synco_api (verifyActionProof) : signature par la clé de signature actuelle. */
     const requireProof = async (action: ProofAction, body: Record<string, unknown>) => {
@@ -96,13 +100,20 @@ export function fakeServer() {
             const removeIds = body.removeDeviceIds ?? [];
             const remaining = [...state.devices.keys()].filter(id => !removeIds.includes(id)).sort();
             if (JSON.stringify(remaining) !== JSON.stringify(body.devices.map(d => d.deviceId).sort())) throw new V4ApiError(409, "couverture");
+            const before = identityPairGeneration(state.user!.publicKey, state.user!.publicSignKey);
+            const migrating = before === "v4" && identityPairGeneration(t.publicKey, t.publicSignKey) === "v5";
+            if (migrating && !state.migrationOpen) throw new V4ApiError(409, "fermée", { reason: "migration_closed" });
+            if (before === "v4" && !migrating && state.migrationOpen) throw new V4ApiError(409, "v5 requise", { reason: "v5_required" });
             for (const d of body.devices) {
-                const known = state.devices.get(d.deviceId)!;
+                const stored = state.devices.get(d.deviceId)!;
+                if (migrating && (!stored.prepared || stored.prepared.publicKey !== d.publicKey)) throw new V4ApiError(409, "non préparé", { reason: "device_not_prepared", deviceId: d.deviceId });
+                const known = migrating ? { ...stored, publicKey: d.publicKey! } : stored;
                 if (!(await verifyDeviceCertificate(JSON.parse(t.publicSignKey), d.certificate, U, d.deviceId, known.platform, JSON.parse(known.publicKey)))) throw new V4ApiError(400, "certificat");
             }
             if (state.recovery && !body.recoveryEnvelope) throw new V4ApiError(400, "récupération requise");
             Object.assign(state.user!, body.identity, { publicKey: t.publicKey, publicSignKey: t.publicSignKey });
-            for (const d of body.devices) Object.assign(state.devices.get(d.deviceId)!, { envelope: d.envelope, certificate: d.certificate });
+            for (const d of body.devices) Object.assign(state.devices.get(d.deviceId)!, { envelope: d.envelope, certificate: d.certificate, ...(migrating ? { publicKey: d.publicKey, prepared: null } : {}) });
+            for (const k of state.messageKeys) k.revokedAt ??= Date.now();
             for (const id of removeIds) state.devices.delete(id);
             if (body.recoveryEnvelope && state.recovery) state.recovery = body.recoveryEnvelope;
             let pinRecoveryDisabled = false;
@@ -134,6 +145,22 @@ export function fakeServer() {
         },
         async getLink(id) { const l = state.links.get(id); return l ? { answered: !!l.envelope, responderPublicKey: l.responderPublicKey ?? null, envelope: l.envelope ?? null } : null; },
         async cancelLink(id) { state.links.delete(id); },
+        async migration() {
+            const version = state.user ? identityPairGeneration(state.user.publicKey, state.user.publicSignKey) ?? "none" : "none";
+            return { open: state.migrationOpen, opensAt: null, deadline: null, deadlinePassed: false, version, forced: false };
+        },
+        async publishPreparedKey(id, body) {
+            const d = state.devices.get(id);
+            if (!d) throw new V4ApiError(404, "appareil");
+            if (!(await verifyPreparedDeviceKey(state.user!.publicSignKey, body.certificate, U, id, body.publicKey))) throw new V4ApiError(400, "clé préparée");
+            d.prepared = { ...body };
+        },
+        async personalKeys() { return { keys: [...state.personalKeys], next: null }; },
+        async resealPersonalKeys(body) {
+            state.calls.push({ route: "resealPersonalKeys", body });
+            await requireProof("keys-reseal", body as unknown as Record<string, unknown>);
+            for (const i of body.items) Object.assign(state.personalKeys.find(k => k.kind === i.kind && k.ref === i.ref && k.version === i.version)!, i);
+        },
         async v5Status() { return { enabled: state.v5Enabled }; },
         async publishMessageKey(body) {
             state.calls.push({ route: "publishMessageKey", body });

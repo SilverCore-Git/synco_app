@@ -16,18 +16,25 @@ import { generatePqSignSeed, pqSignPublicKeyFromSeed, pqSignWithSeed, type PqSig
  * - `unlock` avec `archive` ouvre l'archive d'identité (spéc §9.3) dans le Worker : les graines ML-KEM
  *   archivées y restent, seuls les PKCS#8 RSA archivés repartent vers la page (qui les importe en
  *   CryptoKey non extractables) ; `sealArchive` la rescelle sous une nouvelle AK (D35) ;
+ * - `prepareNext` tire une identité de remplacement (rotation, D32) à côté de l'actuelle, qui signe encore la
+ *   transition et la preuve ; `sealNext` la scelle avec l'archive complétée ; `commitNext` la met en service
+ *   une fois acceptée par le serveur, `dropNext` l'abandonne ;
  * - `wipe` remet les graines à zéro (la page termine ensuite le Worker).
  */
 
 export type SealedSeed = { ciphertext: string; iv: string };
 export type SeedSlot = 'kem' | 'sign-pq' | 'msg-pq';
-export type SignKey = 'identity' | 'message';
+export type SignKey = 'identity' | 'message' | 'next-identity';
 
 export type KemKeyRequest =
     | { op: 'unlock'; ak: CryptoKey; userId: string; kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string }; archive?: string }
     | { op: 'reseal'; ak: CryptoKey; userId: string; slot: SeedSlot; deviceId?: string }
     | { op: 'sealArchive'; ak: CryptoKey; userId: string }
     | { op: 'generate'; ak: CryptoKey; userId: string; slot: SeedSlot; deviceId?: string }
+    | { op: 'prepareNext'; hasArchive: boolean; rsa?: Uint8Array[] }
+    | { op: 'sealNext'; ak: CryptoKey; userId: string }
+    | { op: 'commitNext' }
+    | { op: 'dropNext' }
     | { op: 'open'; sealed: string; ctx: SealContext; version: number }
     | { op: 'openBytes'; bytes: Uint8Array; ctx: SealContext; version: number }
     | { op: 'sign'; key: SignKey; message: Uint8Array; domain: string }
@@ -40,6 +47,8 @@ export type UnlockResult = {
     /** PKCS#8 des clés RSA de l'archive (copies, à effacer par la page après import). */
     archivedRsa?: Uint8Array[];
 };
+export type NextIdentity = { kemPublicKey: string; signPublicKey: string };
+export type SealedNext = { kem: SealedSeed; signPq: SealedSeed; archive: string };
 export type GenerateResult = { publicKey: string } & SealedSeed;
 
 const SIGN_ALG: Record<Exclude<SeedSlot, 'kem'>, PqSignAlg> = { 'sign-pq': 'ML-DSA-87', 'msg-pq': 'ML-DSA-44' };
@@ -66,6 +75,8 @@ export class KemKeyHolder {
     private archivedKem: Uint8Array[] = [];
     /** Archive d'identité ouverte (entrées RSA et ML-KEM), pour la resceller sous une nouvelle AK. */
     private archive: ArchivedKey[] | null = null;
+    /** Identité de remplacement, pas encore acceptée par le serveur, et l'archive qui l'accompagnera. */
+    private next: { kem: Uint8Array; sign: Uint8Array; archive: ArchivedKey[] } | null = null;
 
     private setSeed(slot: SeedSlot, seed: Uint8Array) {
         const old = this.seeds[slot];
@@ -171,6 +182,59 @@ export class KemKeyHolder {
         return sealIdentityArchive(req.ak, subject('kem', req.userId), this.archive, { v2: true });
     }
 
+    /**
+     * Tire l'identité suivante. L'archive qui la suivra contient l'archive actuelle, la graine ML-KEM actuelle (v5) et
+     * les clés RSA données par la page (v4). `hasArchive` : le compte a une archive ; refusé si elle n'est pas ouverte
+     * ici, sinon son contenu serait perdu.
+     */
+    prepareNext(req: Extract<KemKeyRequest, { op: 'prepareNext' }>): NextIdentity {
+        if (req.hasArchive && !this.archive) throw new Error('Archive non chargée');
+        this.dropNext();
+        const copy = (k: ArchivedKey): ArchivedKey => (k.kind === 'rsa' ? { kind: 'rsa', pkcs8: k.pkcs8.slice() } : { kind: k.kind, seed: k.seed.slice() });
+        const archive = (this.archive ?? []).map(copy);
+        for (const pkcs8 of req.rsa ?? []) {
+            if (!(pkcs8 instanceof Uint8Array) || !pkcs8.length) throw new Error('Clé RSA invalide');
+            archive.push({ kind: 'rsa', pkcs8: pkcs8.slice() });
+        }
+        if (this.seeds.kem) archive.push({ kind: 'ml-kem-1024', seed: this.seeds.kem.slice() });
+        this.next = { kem: generateKemSeed(), sign: generatePqSignSeed(), archive };
+        return { kemPublicKey: publicKeyOf('kem', this.next.kem), signPublicKey: publicKeyOf('sign-pq', this.next.sign) };
+    }
+
+    async sealNext(req: Extract<KemKeyRequest, { op: 'sealNext' }>): Promise<SealedNext> {
+        if (!isCryptoKey(req.ak)) throw new Error('Clé de compte invalide');
+        const next = this.next;
+        if (!next) throw new Error('Aucune identité préparée');
+        const subj = subject('kem', req.userId);
+        const [kem, signPq, archive] = await Promise.all([
+            sealIdentityKey(req.ak, 'kem', subj, next.kem as BufferSource),
+            sealIdentityKey(req.ak, 'sign-pq', subj, next.sign as BufferSource),
+            sealIdentityArchive(req.ak, subj, next.archive, { v2: true }),
+        ]);
+        return { kem, signPq, archive };
+    }
+
+    /** Met l'identité préparée en service. La clé de messages, certifiée par l'ancienne, est oubliée (D33). */
+    commitNext(): void {
+        const next = this.next;
+        if (!next) throw new Error('Aucune identité préparée');
+        this.next = null;
+        this.setSeed('kem', next.kem);
+        this.setSeed('sign-pq', next.sign);
+        this.setArchive(next.archive);
+        this.seeds['msg-pq']?.fill(0);
+        delete this.seeds['msg-pq'];
+        this.msgDeviceId = undefined;
+    }
+
+    dropNext(): void {
+        if (!this.next) return;
+        this.next.kem.fill(0);
+        this.next.sign.fill(0);
+        this.next.archive.forEach(k => archivedKeyBytes(k).fill(0));
+        this.next = null;
+    }
+
     async open(req: Extract<KemKeyRequest, { op: 'open' }>): Promise<Uint8Array> {
         const current = this.seeds.kem;
         if (!current) throw new Error('Clé ML-KEM verrouillée');
@@ -197,6 +261,10 @@ export class KemKeyHolder {
 
     sign(req: Extract<KemKeyRequest, { op: 'sign' }>): Uint8Array {
         if (!(req.message instanceof Uint8Array)) throw new Error('Message invalide');
+        if (req.key === 'next-identity') {
+            if (!this.next) throw new Error('Clé de signature verrouillée');
+            return pqSignWithSeed(SIGN_ALG['sign-pq'], this.next.sign, req.message, req.domain);
+        }
         const slot = req.key === 'identity' ? 'sign-pq' : req.key === 'message' ? 'msg-pq' : null;
         if (!slot) throw new Error('Clé de signature inconnue');
         const seed = this.seeds[slot];
@@ -205,6 +273,7 @@ export class KemKeyHolder {
     }
 
     wipe(): void {
+        this.dropNext();
         for (const s of Object.values(this.seeds)) s?.fill(0);
         for (const s of this.archivedKem) s.fill(0);
         this.archive?.forEach(k => archivedKeyBytes(k).fill(0));
@@ -224,6 +293,10 @@ export class KemKeyHolder {
             case 'generate': return this.generate(req);
             case 'reseal': return this.reseal(req);
             case 'sealArchive': return this.sealArchive(req);
+            case 'prepareNext': return this.prepareNext(req);
+            case 'sealNext': return this.sealNext(req);
+            case 'commitNext': return this.commitNext();
+            case 'dropNext': return this.dropNext();
             case 'open': return this.open(req);
             case 'openBytes': return this.openBytes(req);
             case 'sign': return this.sign(req);

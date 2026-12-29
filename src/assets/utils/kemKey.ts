@@ -1,4 +1,4 @@
-import type { GenerateResult, KemKeyRequest, SealedSeed, SeedSlot, SignKey, UnlockResult } from './kemKeyCore';
+import type { GenerateResult, KemKeyRequest, NextIdentity, SealedNext, SealedSeed, SeedSlot, SignKey, UnlockResult } from './kemKeyCore';
 import type { SealContext } from './pqKem';
 
 /**
@@ -81,6 +81,14 @@ export const sealArchive = (ak: CryptoKey, userId: string): Promise<string> => c
 /** Tire une graine dans le Worker, la scelle sous l'AK et rend `{ publicKey, ciphertext, iv }`. */
 export const generate = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId?: string): Promise<GenerateResult> =>
     call({ op: 'generate', ak, userId, slot, deviceId });
+
+/** Rotation d'identité (D32) : tire l'identité suivante à côté de l'actuelle. `rsa` : clés RSA à archiver (compte v4). */
+export const prepareNext = (hasArchive: boolean, rsa: Uint8Array[] = []): Promise<NextIdentity> => call({ op: 'prepareNext', hasArchive, rsa });
+/** Scelle l'identité suivante et son archive sous la nouvelle AK. */
+export const sealNext = (ak: CryptoKey, userId: string): Promise<SealedNext> => call({ op: 'sealNext', ak, userId });
+/** Met l'identité suivante en service (acceptée par le serveur) ; la clé de messages est à régénérer. */
+export const commitNext = (): Promise<void> => call({ op: 'commitNext' });
+export const dropNext = (): Promise<void> => call({ op: 'dropNext' });
 
 /** Ouvre un scellé pq1 lié à (ctx, version) avec la graine courante puis les graines archivées. */
 export const open = (sealed: string, ctx: SealContext, version: number): Promise<Uint8Array> => call({ op: 'open', sealed, ctx, version });

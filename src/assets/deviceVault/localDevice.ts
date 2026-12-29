@@ -34,6 +34,19 @@ export interface LocalDeviceRecord {
     identity?: IdentityPin;
     /** Compte v5 : clé de messages ML-DSA-44 de cet appareil (D17, D33). */
     messageKey?: LocalMessageKey;
+    /** Compte v4 : clé ML-KEM que cet appareil gardera après la migration (D45). */
+    prepared?: LocalPreparedKey;
+}
+
+/**
+ * Paire ML-KEM-1024 préparée d'avance (D45). La graine est scellée par la même DK et sous le même but que la clé actuelle
+ * de l'appareil : après la migration, elle prend sa place sans redemander le coffre (promotePreparedKey).
+ */
+export interface LocalPreparedKey {
+    publicKey: JsonWebKey;
+    sealedPrivateKey: string;
+    /** Clé de signature d'identité qui a certifié la clé publiée ; absente ou différente de l'actuelle : à publier. */
+    publishedBy?: string;
 }
 
 /**
@@ -56,6 +69,15 @@ export interface IdentityPin {
 }
 
 const recordKey = (userId: string) => `e4-device:${userId}`;
+
+async function newPreparedKey(dk: Uint8Array, deviceId: string): Promise<LocalPreparedKey> {
+    const { publicKey, seed } = generateDeviceKeyPairPq();
+    try {
+        return { publicKey, sealedPrivateKey: await sealDevicePrivateKey(dk, deviceId, seed as BufferSource) };
+    } finally {
+        seed.fill(0);
+    }
+}
 
 export const getLocalDevice = (store: KeyValueStore, userId: string) => store.get<LocalDeviceRecord>(recordKey(userId));
 
@@ -128,12 +150,14 @@ export async function enrollThisDevice(args: EnrollArgs): Promise<{ payload: Dev
         pair.secret.fill(0);
         const certificate = await signDeviceCertificate(signer, args.userId, deviceId, args.platform, pair.publicKey);
         const envelope = await createDeviceEnvelope(pair.publicKey, args.akBytes, args.userId, deviceId);
+        const prepared = signer.generation === 'v4' ? await newPreparedKey(dk, deviceId) : undefined;
         const messageKey = args.messageKey ? await args.messageKey(deviceId) : undefined;
 
         const record: LocalDeviceRecord = {
             v: 1, userId: args.userId, deviceId, vaultKind: vault.capabilities.kind, sealedPrivateKey, publicKey: pair.publicKey, createdAt: Date.now(),
             ...(args.identity ? { identity: args.identity } : {}),
             ...(messageKey ? { messageKey } : {}),
+            ...(prepared ? { prepared } : {}),
         };
         await args.store.set(recordKey(args.userId), record);
         return {
@@ -169,9 +193,13 @@ const canonical = (jwk: JsonWebKey) => {
  * Déverrouille AK sur cet appareil : coffre → DK → clé privée de l'appareil → enveloppe servie par le
  * serveur. La clé publique renvoyée par le serveur doit être celle enregistrée localement, sinon le
  * serveur a tenté de substituer une enveloppe.
+ *
+ * Appareil v4 : prépare sa clé ML-KEM s'il n'en a pas (D45). Si le compte a été migré depuis un autre appareil,
+ * l'enveloppe servie vise cette clé préparée : `promoted` est vrai et `record` la porte déjà, mais rien n'est écrit
+ * (l'appelant vérifie d'abord l'identité ouverte, puis appelle promotePreparedKey).
  */
-export async function unlockAccountKey(args: UnlockArgs): Promise<{ akBytes: Uint8Array; deviceId: string; record: LocalDeviceRecord }> {
-    const record = await getLocalDevice(args.store, args.userId);
+export async function unlockAccountKey(args: UnlockArgs): Promise<{ akBytes: Uint8Array; deviceId: string; record: LocalDeviceRecord; promoted: boolean }> {
+    let record = await getLocalDevice(args.store, args.userId);
     if (!record) throw new VaultError('missing', 'Cet appareil n\'est pas enregistré.');
     const vault = args.vaultFor(record.vaultKind);
     if (!vault) throw new VaultError('unavailable', 'Le coffre de cet appareil n\'est plus disponible.');
@@ -181,7 +209,13 @@ export async function unlockAccountKey(args: UnlockArgs): Promise<{ akBytes: Uin
     // v4 : CryptoKey ECDH non extractable. v5 : graine ML-KEM ouverte le temps de l'enveloppe (D35).
     let privateKey: CryptoKey | undefined;
     let seed: Uint8Array | undefined;
+    let preparedSeed: Uint8Array | undefined;
     try {
+        if (!pq && !record.prepared) {
+            record = { ...record, prepared: await newPreparedKey(dk, record.deviceId) };
+            await args.store.set(recordKey(args.userId), record);
+        }
+        if (!pq) preparedSeed = await openDevicePrivateKeyBytes(dk, record.deviceId, record.prepared!.sealedPrivateKey);
         if (pq) seed = await openDevicePrivateKeyBytes(dk, record.deviceId, record.sealedPrivateKey);
         else privateKey = await openDevicePrivateKey(dk, record.deviceId, record.sealedPrivateKey);
     } finally {
@@ -191,16 +225,38 @@ export async function unlockAccountKey(args: UnlockArgs): Promise<{ akBytes: Uin
     try {
         const remote = await args.fetchEnvelope(record.deviceId);
         const remotePublic = typeof remote.publicKey === 'string' ? JSON.parse(remote.publicKey) as JsonWebKey : remote.publicKey;
+        if (preparedSeed && canonical(remotePublic) === canonical(record.prepared!.publicKey)) {
+            const akBytes = await openDeviceEnvelopePq(preparedSeed, remote.envelope, args.userId, record.deviceId);
+            return { akBytes, deviceId: record.deviceId, record: withPreparedKey(record), promoted: true };
+        }
         if (canonical(remotePublic) !== canonical(record.publicKey)) {
             throw new E2eeV4Error('Server device key does not match this device');
         }
         const akBytes = seed
             ? await openDeviceEnvelopePq(seed, remote.envelope, args.userId, record.deviceId)
             : await openDeviceEnvelope(privateKey!, record.publicKey, remote.envelope, args.userId, record.deviceId);
-        return { akBytes, deviceId: record.deviceId, record };
+        return { akBytes, deviceId: record.deviceId, record, promoted: false };
     } finally {
         seed?.fill(0);
+        preparedSeed?.fill(0);
     }
+}
+
+/** Enregistrement après migration : la clé préparée devient celle de l'appareil. */
+function withPreparedKey({ prepared, messageKey: _old, ...record }: LocalDeviceRecord): LocalDeviceRecord {
+    return { ...record, publicKey: prepared!.publicKey, sealedPrivateKey: prepared!.sealedPrivateKey };
+}
+
+/** Met en service la clé préparée de cet appareil (compte passé en v5, identité déjà vérifiée). */
+export async function promotePreparedKey(store: KeyValueStore, userId: string): Promise<void> {
+    const record = await getLocalDevice(store, userId);
+    if (record?.prepared) await store.set(recordKey(userId), withPreparedKey(record));
+}
+
+/** Note quelle identité a certifié la clé préparée acceptée par le serveur. */
+export async function setPreparedPublished(store: KeyValueStore, userId: string, publicSignKey: string): Promise<void> {
+    const record = await getLocalDevice(store, userId);
+    if (record?.prepared) await store.set(recordKey(userId), { ...record, prepared: { ...record.prepared, publishedBy: publicSignKey } });
 }
 
 export interface SwitchVaultArgs {
@@ -225,7 +281,9 @@ export async function switchVault(args: SwitchVaultArgs): Promise<LocalDeviceRec
 
     const oldDk = await args.from.load(record.deviceId, args.fromCtx);
     let pkcs8: Uint8Array;
+    let preparedSeed: Uint8Array | undefined;
     try {
+        if (record.prepared) preparedSeed = await openDevicePrivateKeyBytes(oldDk, record.deviceId, record.prepared.sealedPrivateKey);
         pkcs8 = await openDevicePrivateKeyBytes(oldDk, record.deviceId, record.sealedPrivateKey);
     } finally {
         oldDk.fill(0);
@@ -238,6 +296,7 @@ export async function switchVault(args: SwitchVaultArgs): Promise<LocalDeviceRec
                 ...record,
                 vaultKind: args.to.capabilities.kind,
                 sealedPrivateKey: await sealDevicePrivateKey(newDk, record.deviceId, pkcs8 as BufferSource),
+                ...(preparedSeed ? { prepared: { ...record.prepared!, sealedPrivateKey: await sealDevicePrivateKey(newDk, record.deviceId, preparedSeed as BufferSource) } } : {}),
             };
             await args.store.set(recordKey(args.userId), next);
             await args.from.remove(record.deviceId).catch(() => {});
@@ -250,6 +309,7 @@ export async function switchVault(args: SwitchVaultArgs): Promise<LocalDeviceRec
         }
     } finally {
         pkcs8.fill(0);
+        preparedSeed?.fill(0);
     }
 }
 

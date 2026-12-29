@@ -637,6 +637,32 @@ export interface IdentityTransition {
 }
 
 /**
+ * Clé ML-KEM-1024 qu'un appareil v4 prépare pour l'après-migration (D45) : certifiée par l'identité v4 actuelle, avec
+ * une étiquette distincte du certificat d'appareil (une clé préparée ne vaut jamais appareil v4).
+ */
+function preparedDeviceKeyBytes(userId: string, deviceId: string, publicKey: string | object): Uint8Array {
+    const device = canonicalDeviceKey(publicKey);
+    if (device?.generation !== 'v5') throw new E2eeV4Error('Invalid prepared device key');
+    return enc.encode(`synco-e4-prepared-device-key|${userId}|${deviceId}|${device.canonical}`);
+}
+
+export async function signPreparedDeviceKey(identitySignKey: CryptoKey | IdentitySigner, userId: string, deviceId: string, publicKey: string | object): Promise<string> {
+    const signer = asIdentitySigner(identitySignKey);
+    if (signer.generation !== 'v4') throw new E2eeV4Error('Prepared keys belong to v4 accounts');
+    return signer.sign(preparedDeviceKeyBytes(userId, deviceId, publicKey), 'deviceCert');
+}
+
+export async function verifyPreparedDeviceKey(identitySignPublicKey: string | object, certificate: string, userId: string, deviceId: string, publicKey: string | object): Promise<boolean> {
+    const identity = canonicalIdentitySignKey(identitySignPublicKey);
+    if (identity?.generation !== 'v4') return false;
+    try {
+        return await verifyIdentitySignature(identity.canonical, certificate, preparedDeviceKeyBytes(userId, deviceId, publicKey), 'deviceCert');
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Signe le passage à une nouvelle identité avec la clé de signature ACTUELLE (ECDSA en v4, ML-DSA-87 et
  * domaine `synco-e5-identity-transition` en v5). Nouvelle paire d'une seule génération ; une identité
  * v5 ne redescend jamais en v4 (mêmes règles que transitionSignedByOld).
@@ -822,7 +848,7 @@ export async function openIdentityArchive(ak: CryptoKey, userId: string, archive
 // réponse de liaison) portent une signature de la clé de signature d'identité : une session
 // Keycloak volée ne suffit plus à les faire. Mêmes octets que synco_api (e2eeV4Service.ts).
 
-export type ProofAction = 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer';
+export type ProofAction = 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer' | 'keys-reseal';
 
 /** JSON à clés triées récursivement, sans espaces (identique à synco_api). */
 export function stableStringify(value: unknown): string {

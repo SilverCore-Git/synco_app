@@ -39,6 +39,14 @@ export const workerIdentitySigner: IdentitySigner = {
     },
 };
 
+/** Identité préparée dans le Worker (kemKey.prepareNext) : certifie les appareils pendant une rotation. */
+export const nextIdentitySigner: IdentitySigner = {
+    generation: 'v5',
+    async sign(bytes, family) {
+        return toB64(await kemSign('next-identity', bytes, IDENTITY_DOMAINS[family]));
+    },
+};
+
 /** Accepte l'ancienne forme (`CryptoKey` ECDSA) partout où un signataire est attendu. */
 export const asIdentitySigner = (k: CryptoKey | IdentitySigner): IdentitySigner =>
     (typeof CryptoKey !== 'undefined' && k instanceof CryptoKey) ? ecdsaIdentitySigner(k) : (k as IdentitySigner);
