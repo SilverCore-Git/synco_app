@@ -13,7 +13,8 @@
  * de synco_ai_runtime/docs/plan/vectors/).
  */
 import { jcs, parseArgRef, parseJsonStrict, type JsonObject, type JsonValue } from './aiActionPlan';
-import { fromB64u, hkdf32, isValidId, sha256, toB64u, toHex } from './runtimeCert';
+import { fromB64, fromB64u, hkdf32, isValidId, sha256, toB64u, toHex } from './runtimeCert';
+import { asIdentitySigner, type IdentitySigner } from './identitySigner';
 
 const enc = new TextEncoder();
 
@@ -287,10 +288,13 @@ export async function targetDigest(kind: string, target: Record<string, string |
     return toHex(await sha256(enc.encode(jcs(targetDigestInput(kind, target, argsRefs)))));
 }
 
-/** Signe la déclaration avec la clé de signature d'identité de l'utilisateur (ECDSA P-256, P1363) ; rend `td1:…`. */
-export async function signTextDeclaration(userSignKey: CryptoKey, d: TextDeclaration): Promise<string> {
+/**
+ * Signe la déclaration avec l'identité de l'utilisateur : ECDSA P-256 P1363 (compte v4) ou ML-DSA-87 au domaine
+ * `synco-e5-text-decl` (compte v5, D29) ; rend `td1:…`.
+ */
+export async function signTextDeclaration(userSignKey: CryptoKey | IdentitySigner, d: TextDeclaration): Promise<string> {
     if (!readDeclaration(declarationJson(d))) throw new AgentMessageFormatError('invalid_input');
-    const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, userSignKey, enc.encode(declarationSignedBytes(d)) as BufferSource));
+    const sig = fromB64(await asIdentitySigner(userSignKey).sign(enc.encode(declarationSignedBytes(d)), 'textDecl'));
     return `td1:${toB64u(enc.encode(jcs(declarationJson(d))))}:${toB64u(sig)}`;
 }
 
@@ -310,7 +314,8 @@ export function parseTd(td: string): ParsedTd | null {
         if (jcs(value) !== canonical) return null;
         const declaration = readDeclaration(value);
         const signature = fromB64u(m[2]!);
-        if (!declaration || signature.length !== 64) return null;
+        // ECDSA P-256 P1363 (64 octets) ou ML-DSA-87 (4 627 octets, identité v5).
+        if (!declaration || (signature.length !== 64 && signature.length !== 4627)) return null;
         return { declaration, canonical, signature };
     } catch {
         return null;

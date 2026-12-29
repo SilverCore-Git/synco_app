@@ -11,6 +11,7 @@ import {
     m4Aad, m4Signed, m5Aad, m5Signed, parseD4, parseD5, parseM4, parseM5,
 } from './msgV5';
 import { verifyV5Message } from './msgV5Reader';
+import { verifyIdentitySignature } from './identitySig';
 
 /**
  * Messages de salon authentifiés, format v2 (audit FC7 §1-2).
@@ -651,10 +652,8 @@ async function declarationSigner(senderId: string, bytes: Uint8Array, signature:
     const served = lookupCreatorSignKey(senderId);
     if (!served && !(await readPinnedSignKey(senderId))) return 'unavailable';
     try {
-        const trust = await verifyWithSignKeys(senderId, served, async (jwk) => {
-            const key = await crypto.subtle.importKey('jwk', JSON.parse(jwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-            return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature as BufferSource, bytes as BufferSource);
-        });
+        // Identité v4 : ECDSA P-256 ; v5 : ML-DSA-87 au domaine `synco-e5-text-decl` (D29).
+        const trust = await verifyWithSignKeys(senderId, served, (jwk) => verifyIdentitySignature(jwk, toB64(signature), bytes, 'textDecl'));
         return trust === 'unknown' ? 'unavailable' : trust;
     } catch {
         return 'none';

@@ -8,13 +8,15 @@ import type { JsonObject, JsonValue } from '@/assets/utils/aiActionPlan';
 import { buildTextDeclarationFor } from '@/assets/utils/agentMessagePlan';
 import { AiRuntimeError } from '../errors';
 import type { OpenedPlan } from '../actionPlan';
+import type { IdentitySigner } from '@/assets/utils/identitySigner';
 
 export interface TextDeclarationInput {
     ck: CryptoKey | Uint8Array;
     sessionId: string;
     orgId: string;
     userId: string | null | undefined;
-    userSignKey: CryptoKey | null | undefined;
+    /** Identité de l'utilisateur : clé ECDSA (v4) ou signataire ML-DSA-87 (v5). */
+    userSignKey: CryptoKey | IdentitySigner | null | undefined;
 }
 
 const isObj = (v: JsonValue | undefined): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
