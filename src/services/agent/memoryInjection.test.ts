@@ -92,7 +92,7 @@ async function setup() {
         },
         store: { get: async k => store.get(k), set: async (k, v) => void store.set(k, v) },
         userId: () => 'user-1',
-        ownRsaPublicKey: async () => JSON.stringify(await crypto.subtle.exportKey('jwk', rsa.publicKey)),
+        ownPublicKey: async () => JSON.stringify(await crypto.subtle.exportKey('jwk', rsa.publicKey)),
         signKey: () => ec.privateKey,
         publicSignKey: () => pub,
         signTrust: { verify: async (_u, s, v) => (s && (await v(s)) ? 'trusted' : 'none') },

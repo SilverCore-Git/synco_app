@@ -7,6 +7,9 @@ mock.module('idb-keyval', () => ({
     del: async (k: string) => { store.delete(k); },
 }));
 
+// D'autres fichiers de test remplacent sfetch pour tout le processus : on le ramène au fetch global, simulé plus bas.
+mock.module('@/assets/utils/sfetch', () => ({ default: (path: string, init?: RequestInit) => fetch(path, init) }));
+
 const { user, openedOrg } = await import('@/assets/var');
 const c = await import('./crypto');
 const { importAccountKey, generateAccountKeyBytes } = await import('./e2eeV4');
@@ -44,6 +47,7 @@ beforeEach(async () => {
     // Copie d'avant la migration : scellée pour l'ancienne clé RSA, archivée.
     const rsa = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
     c.privateKey.value = null;
+    c.privateSignKey.value = null;
     c.archivedPrivateKeys.value = [rsa.privateKey];
     c.kemPublicKey.value = kem;
     user.value = { id: 'moi', publicKey: kem, publicSignKey: dsa } as never;
