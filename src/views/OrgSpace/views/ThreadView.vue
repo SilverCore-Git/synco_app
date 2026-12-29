@@ -63,11 +63,25 @@
             <!-- Origine de la clé pas encore prouvée sur cet appareil : l'historique se lit, rien ne s'écrit. -->
             <div v-else-if="keyReadOnly" class="mb-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-(--text)/5 text-xs text-(--text2) leading-relaxed" role="status">
                 <i class="bi bi-hourglass-split mt-0.5 shrink-0" />
-                <span>
+                <span class="flex-1">
                     Cet appareil attend la confirmation de la clé de ce salon. Vous pouvez lire les messages ; vous pourrez
                     écrire dès qu'un membre qui utilise déjà ce salon l'ouvrira avec une version à jour de Synco.
                 </span>
+                <button v-if="canRenewKey" class="second text-xs shrink-0" :disabled="rotationUi?.state === 'running'" @click="confirmNewKey = true">
+                    Créer une nouvelle clé
+                </button>
             </div>
+
+            <ConfirmDelete
+                :show="confirmNewKey"
+                item-name=""
+                title="Créer une nouvelle clé ?"
+                message="Les membres actuels du salon la recevront et tout le monde pourra écrire de nouveau. Les anciens messages restent lisibles."
+                extra-warning="Utile seulement si aucun membre ne peut plus confirmer la clé actuelle. Les personnes dont l'application n'est pas à jour devront la mettre à jour pour ouvrir ce salon."
+                button-text="Créer la clé"
+                @cancel="confirmNewKey = false"
+                @confirm="createNewKey"
+            />
 
         </template>
 
@@ -111,6 +125,8 @@ import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
 import ChatTimeline from '../components/common/ChatTimeline.vue';
 import AccessGrantsNotice from '@/components/security/AccessGrantsNotice.vue';
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import { useHerePermissions } from '@/composables/useHerePermissions';
 import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
@@ -179,7 +195,7 @@ const rotationLabel = computed(() => {
     if (!r) return '';
     if (r.state === 'waiting') return 'Renouvellement de la clé du salon par un autre appareil…';
     if (r.state === 'unknown') return 'Renouvellement de la clé arrêté : un destinataire n\'est pas dans la liste des membres. Prévenez un administrateur.';
-    if (r.state === 'failed') return 'Le renouvellement de la clé du salon a échoué : il sera repris au prochain envoi.';
+    if (r.state === 'failed') return keyReadOnly.value ? 'La nouvelle clé n\'a pas pu être créée. Réessayez.' : 'Le renouvellement de la clé du salon a échoué : il sera repris au prochain envoi.';
     return r.progress.total > 0 ? `Renouvellement de la clé · ${r.progress.done.toLocaleString('fr-FR')} / ${r.progress.total.toLocaleString('fr-FR')}` : 'Renouvellement de la clé du salon…';
 });
 
@@ -558,18 +574,35 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
     const id = thread.value?.id;
     if (!id || rotating) return;
     if (code === 'key_rotated') { invalidateThreadKey(id); joinThread(id, true); return; }
-    const key = writingKey.value;
+    if (writingKey.value) await renewKey(id, writingKey.value, false);
+};
+
+// Nouvelle clé demandée depuis le bandeau « lecture seule » : seule issue quand plus aucun appareil ne peut prouver la clé
+// actuelle. Celle-ci ne sert qu'à garder l'historique lisible ; tout ce qui s'écrit ensuite passe par la clé tirée ici.
+const { canHere } = useHerePermissions();
+const canRenewKey = computed(() => !!thread.value && (thread.value.ownerId === user.value?.id || canHere('THREAD_MANAGE')));
+const confirmNewKey = ref(false);
+const createNewKey = async () => {
+    confirmNewKey.value = false;
+    const id = thread.value?.id;
+    if (id && !rotating && keyReadOnly.value && currentThreadKey.value) await renewKey(id, currentThreadKey.value, true);
+};
+
+const renewKey = async (id: string, key: CryptoKey, manual: boolean) => {
     const me = user.value?.id;
-    if (!key || !me) return;
+    if (!me) return;
     rotating = true;
     rotationUi.value = { state: 'running', progress: { done: 0, total: 0 } };
     try {
         const result = await rotateKey('thread', id, { key, version: currentKeyVersion.value }, {
             selfId: me,
+            manual,
             onProgress: (progress) => { rotationUi.value = { state: 'running', progress }; },
         });
         if (result.ownEncryptedKey) setCachedThreadKey(id, result.ownEncryptedKey, result.key, result.version);
         else invalidateThreadKey(id);
+        // Salon quitté pendant l'opération : la clé est en cache, l'écran affiché n'est plus le sien.
+        if (thread.value?.id !== id) return;
         currentThreadKey.value = result.key;
         currentKeyVersion.value = result.version;
         keyWritable.value = true;
