@@ -1256,8 +1256,9 @@ const sendMessage = async () => {
     const payload = {
         recipientId: recipient.value!.id,
         content: finalContent,
-        encryptedAesKey: finalEncryptedAesKey,
-        selfEncryptedAesKey: selfEncryptedAesKey,
+        // MP v5 : pas de clé par message ; l'API attend des champs absents, jamais `null`.
+        encryptedAesKey: finalEncryptedAesKey ?? undefined,
+        selfEncryptedAesKey: selfEncryptedAesKey ?? undefined,
         nonce: finalIv,
         isE2EE: useEncryption,
         replyToId: tempMessage.replyToId,
