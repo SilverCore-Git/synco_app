@@ -53,6 +53,7 @@ import V4Gate from './components/e2ee/V4Gate.vue';
 import { isV4Account, sealedFrom } from './assets/e2eeV4/runtime';
 import { httpV4Api } from './assets/e2eeV4/api';
 import { onSessionLocked, onSessionUnlocked } from './services/e2eeIdentity';
+import { pinDirectorySignKeys } from '@/assets/utils/keyTrust';
 import { discardV3Migration, handOffV3Migration } from './assets/e2eeV4/v3MigrationHandoff';
 import useFavicon from './composables/useFavicon';
 import { banned } from './composables/useBanStatus';
@@ -144,6 +145,11 @@ watch(() => E2EEUnloked.value, (isUnlocked) => {
     // Clés v3 remises pour la migration mais pas encore prises : effacées au verrouillage.
     discardV3Migration();
   }
+});
+
+// Clés de signature des membres, épinglées dès l'ouverture de l'organisation : leur renouvellement se prouve ensuite.
+watch([() => openedOrg.value?.members, () => E2EEUnloked.value], ([members, unlocked]) => {
+  if (members?.length && unlocked) void pinDirectorySignKeys(members);
 });
 
 // Compte banni : l'écran de bannissement, sauf sur la route « Mes données » (PC123).
