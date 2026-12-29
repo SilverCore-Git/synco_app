@@ -40,9 +40,9 @@ describe('mandate-v2.json (03 §4.1)', () => {
         expect(await verifyMandateOfflineFromWrapHash(keys.v1UserSignKey, ctx, fprHex, v.wrapHash, v.signatureV1)).toBe(true);
         const owner = keys.ownerRsaSpkiHex;
         expect(await verifyMandateVersioned(v.userSignKey, ctx, fprHex, v.wrap, v.signaturePlan, { mandateVersion: 2, mode: 'plan', ownerRsaSpkiHex: owner }))
-            .toEqual({ version: 2, mode: 'plan', ownerRsaSpkiHex: owner });
+            .toEqual({ version: 2, mode: 'plan', ownerEncKeyFp: owner });
         expect(await verifyMandateVersioned(v.userSignKey, ctx, fprHex, v.wrap, v.signatureAuto, { mandateVersion: 2, mode: 'auto', ownerRsaSpkiHex: owner }))
-            .toEqual({ version: 2, mode: 'auto', ownerRsaSpkiHex: owner });
+            .toEqual({ version: 2, mode: 'auto', ownerEncKeyFp: owner });
     });
 
     test('mandateCases', async () => {
@@ -53,7 +53,7 @@ describe('mandate-v2.json (03 §4.1)', () => {
             if (c.expect === 'ok') {
                 const m = await r;
                 expect(`${c.name} : ${m.mode}`).toBe(`${c.name} : ${c.expectMode}`);
-                expect(m.ownerRsaSpkiHex).toBe(m.version === 2 ? c.ownerRsaSpkiHex! : null);
+                expect(m.ownerEncKeyFp).toBe(m.version === 2 ? c.ownerRsaSpkiHex! : null);
             } else {
                 await expect(r).rejects.toMatchObject({ code: c.expect });
             }
@@ -65,7 +65,7 @@ describe('mandate-v2.json (03 §4.1)', () => {
         for (const c of v.rt1Policy) {
             const mandate: VerifiedMandate | null = c.mandateUnusable
                 ? null
-                : c.mandateVersion === 1 ? { version: 1, mode: 'plan', ownerRsaSpkiHex: null } : { version: 2, mode: c.mode!, ownerRsaSpkiHex: v.keys.ownerRsaSpkiHex };
+                : c.mandateVersion === 1 ? { version: 1, mode: 'plan', ownerEncKeyFp: null } : { version: 2, mode: c.mode!, ownerEncKeyFp: v.keys.ownerRsaSpkiHex };
             // `production` absent : le défaut de la fonction (production).
             const verdict = c.production === undefined ? rt1Verdict(mandate, c.envelopeValid) : rt1Verdict(mandate, c.envelopeValid, c.production);
             expect(`${c.name} : ${verdict}`).toBe(`${c.name} : ${c.expect}`);

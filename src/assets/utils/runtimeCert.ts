@@ -10,9 +10,19 @@
  * base64 URL sans remplissage, JWK EC canonique RFC 7638 `{"crv","kty","x","y"}`, signatures ECDSA
  * P-256/SHA-256 au format IEEE P1363 (celui de WebCrypto). Chaque champ d'une chaîne signée est
  * validé avant usage : une valeur hors contrainte est refusée, jamais échappée.
+ *
+ * E2EE v5 (P3, spéc D37 à D39) : deux générations de clés du runtime. v1 = `kex` ECDH P-256 et `csk`
+ * ECDSA P-256 ; v2 = `kex` ML-KEM-1024 et `csk` ML-DSA-87 (JWK AKP canoniques `{"alg","kty","pub"}`).
+ * La génération des clés choisit les étiquettes (`synco-rt-fpr-v1|v2`, `synco-rt-cert-v1|v2`) et le défi
+ * (v1 ECDH, v2 ML-KEM). Le certificat est signé par l'identité de l'admin : ECDSA (v4) ou ML-DSA-87 au
+ * domaine `synco-e5-rt-cert` (v5).
  */
 import { p256 } from '@noble/curves/nist.js';
 import { formatLinkSecret, parseLinkSecret } from './e2eeV4';
+import { asIdentitySigner, type IdentitySigner } from './identitySigner';
+import { verifyIdentitySignature, IDENTITY_DOMAINS } from './identitySig';
+import { canonicalEncryptionKey, encryptionKeyKind, kemEncapsulate, KEM_LENGTHS } from './pqKem';
+import { canonicalPqSignKey, pqSignPublicKey, pqVerify, signKeyKind, SIG_LENGTHS } from './pqSig';
 
 const enc = new TextEncoder();
 
@@ -179,19 +189,80 @@ export interface RuntimePublicKeys {
     csk: string;
 }
 
-function canonicalKeys(keys: RuntimePublicKeys, code: RuntimeFormatErrorCode): RuntimePublicKeys {
+/** Génération des clés du runtime (D37) : 1 = EC P-256, 2 = ML-KEM-1024 / ML-DSA-87. */
+export type RuntimeKeyGeneration = 1 | 2;
+
+const isAkp = (jwk: string | object): boolean => {
+    try {
+        const k = (typeof jwk === 'string' ? JSON.parse(jwk) : jwk) as { kty?: unknown };
+        return !!k && k.kty === 'AKP';
+    } catch {
+        return false;
+    }
+};
+
+/** `kex` ML-KEM-1024 canonique ; sinon `key_invalid`. */
+function canonicalKemKex(jwk: string | object): string {
+    try {
+        if (encryptionKeyKind(jwk) !== 'ml-kem-1024') throw new Error('kex');
+        return canonicalEncryptionKey(jwk);
+    } catch {
+        throw new RuntimeFormatError('key_invalid');
+    }
+}
+
+/** `csk` ML-DSA-87 canonique ; sinon `key_invalid`. */
+function canonicalMlDsaCsk(jwk: string | object): string {
+    try {
+        pqSignPublicKey(jwk, 'ML-DSA-87');
+        return canonicalPqSignKey(jwk);
+    } catch {
+        throw new RuntimeFormatError('key_invalid');
+    }
+}
+
+function canonicalKeysGen(keys: RuntimePublicKeys, code: RuntimeFormatErrorCode): RuntimePublicKeys & { gen: RuntimeKeyGeneration } {
     try {
         if (fromB64u(keys.sig).length !== 32) throw new Error('sig');
-        return { sig: keys.sig, kex: canonicalRuntimeEcJwk(keys.kex), csk: canonicalRuntimeEcJwk(keys.csk) };
+        const v2Kex = isAkp(keys.kex), v2Csk = isAkp(keys.csk);
+        if (v2Kex !== v2Csk) throw new Error('génération mêlée');
+        if (v2Kex) return { gen: 2, sig: keys.sig, kex: canonicalKemKex(keys.kex), csk: canonicalMlDsaCsk(keys.csk) };
+        const kex = canonicalRuntimeEcJwk(keys.kex), csk = canonicalRuntimeEcJwk(keys.csk);
+        if (kex === csk) throw new Error('une clé, une primitive');
+        return { gen: 1, sig: keys.sig, kex, csk };
     } catch {
         throw new RuntimeFormatError(code);
     }
 }
 
+function canonicalKeys(keys: RuntimePublicKeys, code: RuntimeFormatErrorCode): RuntimePublicKeys {
+    const { sig, kex, csk } = canonicalKeysGen(keys, code);
+    return { sig, kex, csk };
+}
+
+/** Génération des clés (`key_invalid` si illisibles ou mêlées). */
+export const runtimeKeyGeneration = (keys: RuntimePublicKeys): RuntimeKeyGeneration => canonicalKeysGen(keys, 'key_invalid').gen;
+
+/** Clés canoniques (EC RFC 7638 ou AKP) ; `key_invalid` sinon. */
+export const canonicalRuntimeKeys = (keys: RuntimePublicKeys): RuntimePublicKeys => canonicalKeys(keys, 'key_invalid');
+
 export function runtimeFingerprintInput(runtimeId: string, keys: RuntimePublicKeys): string {
     assertIds('invalid_input', runtimeId);
-    const k = canonicalKeys(keys, 'key_invalid');
-    return `synco-rt-fpr-v1|${runtimeId}|${k.sig}|${k.kex}|${k.csk}`;
+    const k = canonicalKeysGen(keys, 'key_invalid');
+    return `synco-rt-fpr-v${k.gen}|${runtimeId}|${k.sig}|${k.kex}|${k.csk}`;
+}
+
+/**
+ * Vérifie une signature de la `csk` du runtime : ECDSA P1363 (v1, sans domaine) ou ML-DSA-87 au
+ * `domain` (v2). `false` pour toute clé ou signature inexploitable.
+ */
+export async function cskVerify(csk: string | object, message: string, signature: Uint8Array, domain: string): Promise<boolean> {
+    if (!isAkp(csk)) return ecdsaVerify(csk, message, signature);
+    try {
+        return signature.length === SIG_LENGTHS['ML-DSA-87'].signature && pqVerify(csk, signature, enc.encode(message), domain, 'ML-DSA-87');
+    } catch {
+        return false;
+    }
 }
 
 export const runtimeFingerprint = (runtimeId: string, keys: RuntimePublicKeys): Promise<Uint8Array> =>
@@ -323,13 +394,38 @@ export function runtimeCertBytes(cert: RuntimeCertificate, options: CertUrlOptio
     assertIds('cert_invalid', cert.orgId, cert.runtimeId, cert.adminId);
     assertUints('cert_invalid', cert.issuedAt, cert.serial);
     if (cert.serial < 1 || !isCanonicalUrl(cert.url, options)) throw new RuntimeFormatError('cert_invalid');
-    const k = canonicalKeys(cert.keys, 'cert_invalid');
-    return `synco-rt-cert-v1|${cert.orgId}|${cert.runtimeId}|${cert.url}|${k.sig}|${k.kex}|${k.csk}|${cert.adminId}|${cert.issuedAt}|${cert.serial}`;
+    const k = canonicalKeysGen(cert.keys, 'cert_invalid');
+    return `synco-rt-cert-v${k.gen}|${cert.orgId}|${cert.runtimeId}|${cert.url}|${k.sig}|${k.kex}|${k.csk}|${cert.adminId}|${cert.issuedAt}|${cert.serial}`;
 }
 
-/** Signature de l'admin (clé de signature d'identité, `privateSignKey`), `b64`. */
-export async function signRuntimeCertificate(adminSignKey: CryptoKey, cert: RuntimeCertificate, options: CertUrlOptions = {}): Promise<string> {
-    return toB64(await ecdsaSign(adminSignKey, runtimeCertBytes(cert, options)));
+/**
+ * Signature de l'admin, `b64` : clé ECDSA d'identité v4 (`privateSignKey`, P1363) ou signataire
+ * d'identité v5 (ML-DSA-87 au domaine `synco-e5-rt-cert`, D38).
+ */
+export async function signRuntimeCertificate(adminSignKey: CryptoKey | IdentitySigner, cert: RuntimeCertificate, options: CertUrlOptions = {}): Promise<string> {
+    return asIdentitySigner(adminSignKey).sign(enc.encode(runtimeCertBytes(cert, options)), 'rtCert');
+}
+
+/**
+ * Signature d'identité d'un utilisateur (certificat, mandat) : ECDSA P1363 strict (64 octets, base64
+ * canonique) pour une clé v4, ML-DSA-87 au domaine de `family` pour une clé v5. `false` sinon.
+ */
+export async function verifyUserIdentitySignature(publicSignKey: string | object, message: string, signature: string, family: 'rtCert' | 'rtMandate'): Promise<boolean> {
+    let kind: ReturnType<typeof signKeyKind>;
+    try {
+        kind = signKeyKind(publicSignKey);
+    } catch {
+        return false;
+    }
+    if (kind === 'ml-dsa-87') return verifyIdentitySignature(publicSignKey, signature, enc.encode(message), family);
+    if (kind !== 'ecdsa-p256') return false;
+    let sig: Uint8Array;
+    try {
+        sig = fromB64(signature);
+    } catch {
+        return false;
+    }
+    return ecdsaVerify(publicSignKey, message, sig);
 }
 
 /**
@@ -337,14 +433,7 @@ export async function signRuntimeCertificate(adminSignKey: CryptoKey, cert: Runt
  * Forme invalide → `cert_invalid` levée ; signature invalide → `false`.
  */
 export async function verifyRuntimeCertificate(adminPublicSignKey: string | object, cert: RuntimeCertificate, signature: string, options: CertUrlOptions = {}): Promise<boolean> {
-    const bytes = runtimeCertBytes(cert, options);
-    let sig: Uint8Array;
-    try {
-        sig = fromB64(signature);
-    } catch {
-        return false;
-    }
-    return ecdsaVerify(adminPublicSignKey, bytes, sig);
+    return verifyUserIdentitySignature(adminPublicSignKey, runtimeCertBytes(cert, options), signature, 'rtCert');
 }
 
 // ---------------------------------------------------------------------------
@@ -438,3 +527,98 @@ export async function verifyChallengeResponse(
         return false;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Défi de possession v2 (D39) : ML-KEM-1024 vers `kex`, ML-DSA-87 de `csk`
+// ---------------------------------------------------------------------------
+
+export const CHALLENGE_LABEL_V2 = 'synco-rt-challenge-v2';
+/** Domaine FIPS 204 de la signature `csk` du défi v2. */
+export const CHALLENGE_DOMAIN_V2 = 'synco-e5-rt-challenge';
+
+/** Corps `POST /v1/challenge` v2 : `{v:2, purpose, orgId, userId, nonce, clientCt}`. */
+export interface ChallengeRequestV2 {
+    v: 2;
+    purpose: ChallengePurpose;
+    orgId: string;
+    userId: string;
+    /** `b64u` de 32 octets. */
+    nonce: string;
+    /** `b64u` du chiffré ML-KEM-1024 vers la `kex` certifiée (1 568 octets). */
+    clientCt: string;
+}
+
+/** `synco-rt-challenge-v2|purpose|runtimeId|orgId|userId|nonce|b64u(SHA-256(ct))|fprHex`. */
+export async function challengeTranscriptV2(request: ChallengeRequestV2, runtimeId: string, fprHex: string): Promise<string> {
+    if (request.v !== 2 || (request.purpose !== 'pair' && request.purpose !== 'delegate')) throw new RuntimeFormatError('challenge_invalid');
+    assertIds('challenge_invalid', request.orgId, request.userId, runtimeId);
+    if (!isValidFprHex(fprHex)) throw new RuntimeFormatError('challenge_invalid');
+    let ct: Uint8Array;
+    try {
+        if (fromB64u(request.nonce).length !== 32) throw new Error('nonce');
+        ct = fromB64u(request.clientCt);
+        if (ct.length !== KEM_LENGTHS.cipherText) throw new Error('ct');
+    } catch {
+        throw new RuntimeFormatError('challenge_invalid');
+    }
+    return `${CHALLENGE_LABEL_V2}|${request.purpose}|${runtimeId}|${request.orgId}|${request.userId}|${request.nonce}|${toB64u(await sha256(ct))}|${fprHex}`;
+}
+
+async function challengeKeyV2(shared: Uint8Array, transcript: string): Promise<CryptoKey> {
+    let kch: Uint8Array | null = null;
+    try {
+        kch = await hkdf32(shared, CHALLENGE_LABEL_V2, transcript);
+        return await crypto.subtle.importKey('raw', kch as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+    } finally {
+        kch?.fill(0);
+    }
+}
+
+/**
+ * Côté client : nonce aléatoire et encapsulation vers la `kex` ML-KEM-1024 certifiée. Le secret
+ * partagé est à garder pour `verifyChallengeResponseV2`, qui l'efface.
+ */
+export function createChallengeRequestV2(purpose: ChallengePurpose, orgId: string, userId: string, kex: string | object): { request: ChallengeRequestV2; shared: Uint8Array } {
+    assertIds('challenge_invalid', orgId, userId);
+    if (purpose !== 'pair' && purpose !== 'delegate') throw new RuntimeFormatError('challenge_invalid');
+    const { cipherText, sharedSecret } = kemEncapsulate(canonicalKemKex(kex));
+    const nonce = toB64u(crypto.getRandomValues(new Uint8Array(32)));
+    return { request: { v: 2, purpose, orgId, userId, nonce, clientCt: toB64u(cipherText) }, shared: sharedSecret };
+}
+
+/**
+ * Côté client v2 : vérifie `mac` (secret de l'encapsulation) ET `sig` (ML-DSA-87 de la `csk` certifiée,
+ * domaine `synco-e5-rt-challenge`). `shared` est effacé. `false` au moindre écart, ou pour des clés v1.
+ */
+export async function verifyChallengeResponseV2(
+    request: ChallengeRequestV2,
+    runtimeId: string,
+    fprHex: string,
+    shared: Uint8Array,
+    keys: Pick<RuntimePublicKeys, 'kex' | 'csk'>,
+    response: ChallengeResponse,
+): Promise<boolean> {
+    try {
+        if (!isAkp(keys.kex) || !isAkp(keys.csk)) return false;
+        const transcript = await challengeTranscriptV2(request, runtimeId, fprHex);
+        const key = await challengeKeyV2(shared, transcript);
+        const macOk = await crypto.subtle.verify('HMAC', key, fromB64u(response.mac) as BufferSource, enc.encode(transcript) as BufferSource);
+        const sigOk = await cskVerify(keys.csk, transcript, fromB64u(response.sig), CHALLENGE_DOMAIN_V2);
+        return macOk && sigOk;
+    } catch {
+        return false;
+    } finally {
+        shared.fill(0);
+    }
+}
+
+/** Côté runtime (référence pour les tests) : `mac` avec le secret décapsulé ; la signature est fournie. */
+export async function challengeMacV2(shared: Uint8Array, transcript: string): Promise<string> {
+    const key = await challengeKeyV2(shared, transcript);
+    return toB64u(new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(transcript) as BufferSource)));
+}
+
+/** Domaine de la signature `csk` d'un message `m3` d'auteur `rt1:` d'un runtime v2 (D44). */
+export const RT_MESSAGE_DOMAIN = 'synco-e5-rt-message';
+/** Domaine de l'enveloppe `rt1` signée par la `csk` d'un runtime v2 (D42). */
+export const RT_ENTRY_DOMAIN = IDENTITY_DOMAINS.rtEntry;

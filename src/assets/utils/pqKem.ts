@@ -171,6 +171,14 @@ export async function sealTo(publicKey: string, raw: Uint8Array, ctx: SealContex
     return PQ_SEAL_PREFIX + toB64(await sealToBytes(publicKey, raw, ctx, version));
 }
 
+/**
+ * Encapsulation ML-KEM-1024 nue vers `publicKey` (runtime IA v2 : défi D39, enveloppe `srd2` D40) :
+ * chiffré (1 568 octets) et secret partagé (32 octets, à effacer par l'appelant).
+ */
+export function kemEncapsulate(publicKey: string | object): { cipherText: Uint8Array; sharedSecret: Uint8Array } {
+    return ml_kem1024.encapsulate(kemPublicKeyBytes(publicKey));
+}
+
 /** Décode un scellé `pq1:` (préfixe et longueur minimale contrôlés). */
 export function pqSealedBytes(sealed: string): Uint8Array {
     if (!isPqSealed(sealed)) throw new Error('Scellé pq1 attendu');
@@ -216,6 +224,17 @@ export async function openSealedBytesWithSeed(bytes: Uint8Array, seed: Uint8Arra
 
 export async function openSealedWithSeed(sealed: string, seed: Uint8Array, ctx: SealContext, version: number): Promise<Uint8Array> {
     return openSealedBytesWithSeed(pqSealedBytes(sealed), seed, ctx, version);
+}
+
+/** Décapsulation nue avec la graine (côté runtime : rejeu des vecteurs du runtime IA v2). */
+export function kemDecapsulateWithSeed(cipherText: Uint8Array, seed: Uint8Array): Uint8Array {
+    if (!(cipherText instanceof Uint8Array) || cipherText.length !== KEM_LENGTHS.cipherText) throw new Error('Chiffré ML-KEM de longueur invalide');
+    const { secretKey } = keyPairFromSeed(seed);
+    try {
+        return ml_kem1024.decapsulate(cipherText, secretKey);
+    } finally {
+        secretKey.fill(0);
+    }
 }
 
 /** Nouvelle graine ML-KEM-1024 (crypto.getRandomValues, puis keygen(seed) : §4.1). */

@@ -66,7 +66,7 @@ describe('création (03 §7.1) et contenu des charges', () => {
         const ctx: DelegationContext = { userId: USER, orgId: ORG, runtimeId: h.rt.runtimeId, delegationId: String(b.delegationId), scope: 'org', iat: Number(b.iat), exp: Number(b.exp) };
         const dk = await openDelegationWrap(ctx, h.rt.kex.privateKey, h.rt.keys.kex, String(b.wrap));
         const verified = await verifyMandateVersioned(h.user.signPub, ctx, h.rt.fprHex, String(b.wrap), String(b.mandateSignature), { mandateVersion: 2, mode: 'plan', ownerRsaSpkiHex: String(b.ownerRsaSpkiHex) });
-        expect(verified).toEqual({ version: 2, mode: 'plan', ownerRsaSpkiHex: String(b.ownerRsaSpkiHex) });
+        expect(verified).toEqual({ version: 2, mode: 'plan', ownerEncKeyFp: String(b.ownerRsaSpkiHex) });
 
         // Entrées : seulement salons et espaces de l'org, et la CK ; chacune s'ouvre sous DK vers la bonne clé.
         const posted = h.requests.filter(r => r.path.endsWith('/entries')).flatMap(r => (r.body as { entries: { kind: string; ref: string; version: number; ciphertext: string }[] }).entries);
