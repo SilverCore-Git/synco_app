@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NoRotationError, RotationClaimedError, RotationLostError, rotateKey, runRotationQueue, type RotationDeps, type RotationProgress } from './keyRotation';
+import { NoRotationError, RotationClaimedError, RotationLostError, pickBackgroundRotations, rotateKey, runRotationQueue, type RotationDeps, type RotationProgress } from './keyRotation';
 import { openKeyChainLink } from './keyChain';
 
 /**
@@ -112,5 +112,25 @@ describe('runRotationQueue (D1 = C)', () => {
         expect(order).toEqual(['s1', 't1', 't2', 't3']);
         expect(r).toEqual({ done: 1, skipped: 2, failed: 1 });
         expect(seen).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]]);
+    });
+});
+
+describe('rotations d\'arrière-plan (E2EE v5, D14)', () => {
+    const pending = [
+        { kind: 'thread' as const, ref: 'urgent', fromVersion: 1 },
+        ...Array.from({ length: 20 }, (_, i) => ({ kind: 'thread' as const, ref: `t${i}`, fromVersion: 1, background: true as const })),
+    ];
+
+    test('quelques-unes seulement, jamais une rotation urgente, sans doublon', () => {
+        const mine = pickBackgroundRotations(pending);
+        expect(mine.length).toBe(5);
+        expect(new Set(mine.map((p) => p.ref)).size).toBe(5);
+        expect(mine.some((p) => p.ref === 'urgent')).toBe(false);
+    });
+
+    test('deux appareils ne prennent pas les mêmes', () => {
+        const first = pickBackgroundRotations(pending, 5, () => 0).map((p) => p.ref);
+        const second = pickBackgroundRotations(pending, 5, () => 0.999).map((p) => p.ref);
+        expect(first).not.toEqual(second);
     });
 });

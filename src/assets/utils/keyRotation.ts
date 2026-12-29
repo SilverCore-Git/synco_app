@@ -163,8 +163,16 @@ export async function rotateKey(
     return { version: Number(commit.body?.version ?? toVersion), key: next, ownEncryptedKey: own };
 }
 
+export interface PendingRotation {
+    kind: RotationKind;
+    ref: string;
+    fromVersion: number;
+    /** Passage au post-quantique (E2EE v5, D14) : sans urgence, n'empêche pas d'écrire. */
+    background?: true;
+}
+
 /** Rotations exigées dont l'appareil détient la clé (file de l'appareil qui a retiré, ou reprise au démarrage). */
-export async function fetchPendingRotations(orgId: string, deps: RotationDeps = defaultRotationDeps()): Promise<Array<{ kind: RotationKind; ref: string; fromVersion: number }>> {
+export async function fetchPendingRotations(orgId: string, deps: RotationDeps = defaultRotationDeps()): Promise<PendingRotation[]> {
     const r = await deps.api.request('GET', `/api/e2ee/key-rotations/pending?orgId=${encodeURIComponent(orgId)}`);
     return r.status === 200 && Array.isArray(r.body?.pending) ? r.body.pending : [];
 }
@@ -193,4 +201,20 @@ export async function runRotationQueue(
         onProgress?.(done + skipped + failed, items.length);
     }
     return { done, skipped, failed };
+}
+
+/** Rotations d'arrière-plan qu'un appareil prend à chaque ouverture de l'org ; les autres membres en prennent d'autres. */
+export const BACKGROUND_ROTATIONS_PER_OPEN = 5;
+
+/**
+ * Part de cet appareil dans les rotations d'arrière-plan : quelques-unes, tirées au hasard, pour que les membres connectés en
+ * même temps (orgs de 1 000 membres) ne se disputent pas les mêmes.
+ */
+export function pickBackgroundRotations(pending: readonly PendingRotation[], max = BACKGROUND_ROTATIONS_PER_OPEN, random: () => number = Math.random): PendingRotation[] {
+    const pool = pending.filter((p) => p.background);
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+    }
+    return pool.slice(0, max);
 }

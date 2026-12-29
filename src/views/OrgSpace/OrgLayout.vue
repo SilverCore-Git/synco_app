@@ -35,7 +35,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
-import { rotationQueue } from '@/services/keyRotationRunner';
+import { rotationQueue, scheduleBackgroundRotations } from '@/services/keyRotationRunner';
 import { forgetOrgMemory } from '@/services/aiMemory/memoryRuntimeKey';
 
 
@@ -737,6 +737,10 @@ function handleTabletChange(e: any)
         isLittleScreen.value = false;
     }
 }
+
+// E2EE v5 : salons et espaces à passer en clé post-quantique, pris en arrière-plan. Ce composant est recréé quand on
+// change d'org (pageKey, App.vue).
+onBeforeUnmount(scheduleBackgroundRotations(props.orgId));
 
 onMounted(async () => {
 
