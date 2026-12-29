@@ -30,6 +30,7 @@
 
 import { computed, ref } from 'vue';
 import V4MigrationDialog from '../e2ee/V4MigrationDialog.vue';
+import useE2eeMigration from '@/composables/useE2eeMigration';
 import { user } from '@/assets/var';
 import { SALT_V2_PREFIX, SALT_V3_PREFIX } from '@/assets/utils/crypto';
 
@@ -39,7 +40,9 @@ import { SALT_V2_PREFIX, SALT_V3_PREFIX } from '@/assets/utils/crypto';
  */
 
 const dialog = ref<InstanceType<typeof V4MigrationDialog> | null>(null);
-const open = () => dialog.value?.open();
+const { available, requestMigration } = useE2eeMigration();
+/** E2EE v5 ouverte : la fenêtre de migration enchaîne les deux étapes. */
+const open = () => available.value ? requestMigration() : dialog.value?.open();
 
 const eligible = computed(() => [SALT_V2_PREFIX, SALT_V3_PREFIX].some(p => user.value?.pinSalt?.startsWith(p)) && !!user.value?.publicSignKey && !!user.value?.encryptedSignPrivateKey);
 const notEligibleReason = computed(() => {

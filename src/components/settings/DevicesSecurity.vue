@@ -154,15 +154,16 @@
                     <div class="setting-row">
                         <i class="bi bi-arrow-repeat row-ico" aria-hidden="true" />
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-bold text-(--text)">Renouveler mes clés de chiffrement</p>
-                            <p v-if="kemUnlocked" class="text-xs text-(--text2) mt-1 leading-relaxed">
-                                Pas encore disponible pour vos clés post-quantiques : ce sera possible dans une prochaine version. En attendant, déconnectez l'appareil perdu : il ne pourra plus se reconnecter à votre compte.
+                            <p class="text-sm font-bold text-(--text)">{{ mustMigrate ? 'Mettre à jour mon chiffrement' : 'Renouveler mes clés de chiffrement' }}</p>
+                            <p v-if="mustMigrate" class="text-xs text-(--text2) mt-1 leading-relaxed">
+                                Vos nouvelles clés résisteront aussi aux ordinateurs quantiques. Votre historique reste lisible.
                             </p>
                             <p v-else class="text-xs text-(--text2) mt-1 leading-relaxed">
                                 Un appareil perdu était déverrouillé ? Il ne pourra plus lire ce qu'on vous enverra ensuite. Votre historique reste lisible.
                             </p>
                         </div>
-                        <button class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || kemUnlocked || rotating" @click="confirmRotate = true">Renouveler</button>
+                        <button v-if="mustMigrate" class="primary text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="requestMigration">Migrer</button>
+                        <button v-else class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
                     </div>
                 </div>
             </div>
@@ -328,7 +329,7 @@
             button-text="Déconnecter"
             :checkbox="!!removeTarget?.isThisDevice"
             checkbox-label="Je comprends que je devrai reconnecter cet appareil pour lire mes messages."
-            :extra-option-label="kemUnlocked ? '' : 'Renouveler aussi mes clés (si l\'appareil était déverrouillé quand vous l\'avez perdu)'"
+            extra-option-label="Renouveler aussi mes clés (si l'appareil était déverrouillé quand vous l'avez perdu)"
             v-model:extra-option-value="rotateWithRemoval"
             @confirm="confirmRemove"
             @cancel="removeTarget = null"
@@ -365,7 +366,7 @@
 
 <script setup lang="ts">
 
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import DropDown from '../DropDown.vue';
 import Popup from '../Popup.vue';
 import ConfirmDelete from '../common/ConfirmDelete.vue';
@@ -378,17 +379,20 @@ import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import { E2EEUnloked, kemUnlocked, lockSecurity } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
+import useE2eeMigration from '@/composables/useE2eeMigration';
+import { renewIdentity } from '@/services/e2eeIdentity';
+import { explainProtectedError } from '@/assets/e2eeV4/protectedErrors';
 import { getLocalDevice, idbStore, switchVault, VaultError, type VaultContext, type VaultKind } from '@/assets/deviceVault';
 import { PinVault } from '@/assets/deviceVault/pinVault';
 import { isWebVaultKind, switchTargets } from '@/assets/deviceVault/selection';
 import { E2eeV4Error, parseLinkSecret } from '@/assets/utils/e2eeV4';
 import {
-    IdentityMismatchError, V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices, rotateIdentity,
+    V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices,
     type CheckedDevice, type DeviceContext, type PendingLink,
 } from '@/assets/e2eeV4/session';
-import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
+import { disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
-import { applyIdentityKeys, PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, sealedFrom, vaultFor } from '@/assets/e2eeV4/runtime';
+import { PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, sealedFrom, vaultFor } from '@/assets/e2eeV4/runtime';
 
 /**
  * Paramètres › Appareils (view="devices") et › Sécurité (view="security") (E2EE v4, doc/securite/13-e2ee-v4-multi-appareil.md §11).
@@ -457,6 +461,10 @@ const SWITCH_DONE: Partial<Record<VaultKind, string>> = {
 
 let dev: DeviceContext | null = null;
 
+const { available: migrationAvailable, refresh: refreshMigration, requestMigration } = useE2eeMigration();
+/** Compte v4, E2EE v5 ouverte : des clés neuves ne peuvent plus être que post-quantiques. */
+const mustMigrate = computed(() => migrationAvailable.value && !kemUnlocked.value);
+
 const loading = ref(true);
 const devices = ref<CheckedDevice[]>([]);
 const search = ref('');
@@ -500,6 +508,9 @@ async function reload() {
     }
 }
 
+// Migration faite depuis sa fenêtre (V5MigrationDialog) : appareils et clé de récupération ont changé.
+watch(kemUnlocked, (now) => { if (now) void reload(); });
+
 onMounted(async () => {
     dev = await deviceContext();
     const available = await enrollmentVaults();
@@ -517,20 +528,9 @@ const vaultCtx = (reason: string, op?: AbortController): Promise<VaultContext> =
 
 /** Erreurs communes aux opérations protégées. */
 function reportError(e: unknown, fallback: string) {
-    if (e instanceof VaultError) {
-        if (e.code === 'cancelled') return;
-        if (e.code === 'wrong-pin') return toast.show(e.retryAfterSeconds ? `Code PIN incorrect. Réessayez dans ${e.retryAfterSeconds} s.` : 'Code PIN incorrect.', 'error');
-        if (e.code === 'locked') return toast.show(`Trop d'essais. Réessayez dans ${e.retryAfterSeconds ?? 30} s.`, 'error');
-        if (e.code === 'wiped') { toast.show("Trop d'essais : les clés de cet appareil ont été effacées. Reconnectez-le.", 'error', 10000); lockSecurity(); return; }
-        return toast.show(e.message && e.message !== e.code ? e.message : fallback, 'error');
-    }
-    if (e instanceof IdentityMismatchError) {
-        lockSecurity();
-        return toast.show(`Alerte de sécurité : ${e.message} Le chiffrement a été verrouillé.`, 'error', 20000);
-    }
-    if (e instanceof V4ApiError) return toast.show(e.message, 'error', 8000);
-    console.error('[E2EE v4]', e);
-    toast.show(fallback, 'error');
+    const { message, lock } = explainProtectedError(e, fallback);
+    if (lock) lockSecurity();
+    if (message) toast.show(message, 'error', lock ? 20000 : 8000);
 }
 
 // --- renommer -------------------------------------------------------------------
@@ -573,7 +573,10 @@ const removeWarning = computed(() => {
     if (pinRec.enabled) parts.push('Votre code PIN de récupération vous sera demandé.');
     const uncertified = devices.value.filter(x => !x.certified && x.id !== removeTarget.value?.id).length;
     if (uncertified) parts.push(`${uncertified} appareil(s) non certifié(s) seront aussi retirés.`);
-    if (!removeTarget.value?.isThisDevice) parts.push(kemUnlocked.value ? 'Appareil perdu ou volé ? Changez aussi votre mot de passe.' : 'Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
+    // Compte v4, migration ouverte : renouveler ses clés, c'est passer en v5, donc sans les appareils qui n'y sont pas prêts (D45).
+    const notReady = mustMigrate.value && rotateWithRemoval.value ? devices.value.filter(x => x.certified && !x.ready && !x.isThisDevice && x.id !== removeTarget.value?.id).length : 0;
+    if (notReady) parts.push(`${notReady} autre(s) appareil(s) seront à reconnecter.`);
+    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
     return parts.join(' ');
 });
 
@@ -586,11 +589,10 @@ async function confirmRemove() {
     if (!d) return;
     // La confirmation (z-index 3000) doit être fermée avant de demander le coffre : la fenêtre du PIN
     // local (2200) et celle du code de récupération s'ouvriraient sinon derrière elle, sans issue.
-    // D32 : pas de renouvellement des clés d'une identité v5 avant la P4.
-    const renewIdentity = rotateWithRemoval.value && !kemUnlocked.value;
+    const newIdentity = rotateWithRemoval.value;
     removeTarget.value = null;
     rotateWithRemoval.value = false;
-    await runRotation([d.id], renewIdentity, d.name);
+    await runRotation([d.id], newIdentity, d.name);
 }
 
 const rotateWithRemoval = ref(false);
@@ -615,17 +617,16 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         }
         const fetchSealed = async () => { await refetchUser(); return sealedFrom(user.value); };
         const result = newIdentity
-            ? await rotateIdentity(dev, removeIds, fetchSealed, ctx, keep)
+            ? await renewIdentity(dev, removeIds, ctx, keep)
             : await removeDevices(dev, removeIds, fetchSealed, ctx, keep);
         if (result.pinRecoveryDisabled) {
             await pinRecoveryActors.guard.disable().catch(() => {});
             toast.show('La récupération par code PIN a été désactivée.', 'info');
         }
         const extra = result.removed.length - removeIds.length;
-        if (removeIds.length) toast.show(extra > 0 ? `Appareil déconnecté (et ${extra} appareil(s) non certifié(s) retiré(s)).` : 'Appareil déconnecté.', 'success');
+        if (removeIds.length) toast.show(extra > 0 ? `Appareil déconnecté (${extra} autre(s) appareil(s) à reconnecter).` : 'Appareil déconnecté.', 'success');
         if (newIdentity) {
-            await refetchUser();
-            if (result.keys && !result.removedThisDevice) applyIdentityKeys(result.keys);
+            void refreshMigration();
             toast.show('Clés de chiffrement renouvelées.', 'success');
         }
         if (result.recoveryKeyText) {
@@ -641,7 +642,6 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         await reload();
     } catch (e) {
         if (e instanceof E2eeV4Error && /remain/.test(e.message)) toast.show('Impossible de déconnecter votre seul appareil.', 'error');
-        else if (e instanceof PinRecoveryFailure) toast.show(e.reason === 'wrong-pin' ? `Code PIN de récupération incorrect (${e.attemptsLeft} essai(s) restant(s)). Rien n'a été modifié.` : `${e.message} Rien n'a été modifié.`, 'error', 8000);
         else reportError(e, newIdentity ? 'Le renouvellement des clés a échoué.' : "La déconnexion de l'appareil a échoué.");
     } finally {
         rotating.value = false;

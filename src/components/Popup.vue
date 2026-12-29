@@ -8,7 +8,7 @@
         v-if="isOpen"
         class="fixed inset-0 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm"
         :style="{ zIndex: props.zIndex }"
-        @click.self="emit('close')"
+        @click.self="requestClose"
       >
 
         <Transition name="popup-card" appear :css="animationsEnabled" @before-enter="applyOrigin">
@@ -43,6 +43,7 @@
               </h3>
 
               <button
+                v-if="closable"
                 @click="emit('close')"
                 class="
                   p-2 rounded-lg hover:bg-(--text)/5
@@ -101,10 +102,13 @@ const props = withDefaults(defineProps<{
    * centre du bouton qui l'a ouverte. Sans lui, elle s'ouvre depuis son propre centre, comme avant.
    */
   originPoint?: { x: number; y: number } | null;
+  /** `false` : ni croix, ni Échap, ni clic à côté, ni glissé (action obligatoire). */
+  closable?: boolean;
 }>(), {
   zIndex: 2000,
   width: 'md',
-  originPoint: null
+  originPoint: null,
+  closable: true
 });
 
 // Classes écrites en entier : Tailwind ne génère que les classes qu'il trouve telles quelles dans le code.
@@ -119,8 +123,10 @@ const applyOrigin = (el: Element) => {
 
 const emit = defineEmits(['close']);
 
+const requestClose = () => { if (props.closable) emit('close'); };
+
 const handleEsc = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') emit('close');
+  if (e.key === 'Escape') requestClose();
 };
 
 onMounted(() => window.addEventListener('keydown', handleEsc));
@@ -167,7 +173,7 @@ const onHandlePointerUp = () => {
   const delta = dragDeltaY.value;
   dragDeltaY.value = 0;
 
-  if (!dragStartExpanded && delta > CLOSE_THRESHOLD) {
+  if (props.closable && !dragStartExpanded && delta > CLOSE_THRESHOLD) {
     // On termine nous-mêmes la glissade jusqu'en bas (même easing que la
     // transition de sortie) avant de prévenir le parent : sinon l'inline
     // style (spécificité plus forte que la classe de sortie) figerait la

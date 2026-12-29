@@ -20,6 +20,8 @@ import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
 import V4MigrationDialog from './components/e2ee/V4MigrationDialog.vue';
+import V5MigrationDialog from './components/e2ee/V5MigrationDialog.vue';
+import useE2eeMigration from './composables/useE2eeMigration';
 import ConnectionStatusBanner from './components/overlay/ConnectionStatusBanner.vue';
 import RateLimitOverlay from './components/overlay/RateLimitOverlay.vue';
 import AiGatewayConsent from './components/common/AiGatewayConsent.vue';
@@ -258,7 +260,11 @@ const migrateSigningKeyIfNeeded = async (pinValue: string, salt: string) => {
 // (v3MigrationHandoff.ts) qui continue sans le redemander. Le PIN n'est jamais gardé. Refusée : la proposition
 // revient au lancement suivant, et reste dans Paramètres › Appareils.
 const v4Offer = ref<'offered' | 'accepted' | 'dismissed'>('offered');
-const showV4Offer = computed(() => pinScheme.value === 'v3' && isUnlockMode.value && v4Offer.value !== 'dismissed');
+// E2EE v5 ouverte : cette proposition s'efface, la fenêtre de migration (V5MigrationDialog) enchaîne v3 → v4 → v5 après le
+// déverrouillage. Le calendrier est donc lu avant.
+const e2eeMigration = useE2eeMigration();
+watch(() => user.value?.id, (id) => { if (id && user.value?.pinSalt) void e2eeMigration.refresh(); }, { immediate: true });
+const showV4Offer = computed(() => pinScheme.value === 'v3' && isUnlockMode.value && v4Offer.value !== 'dismissed' && !e2eeMigration.open.value);
 
 const startV4Migration = async (typedPin: string) => {
   const u = user.value;
@@ -349,7 +355,7 @@ const submit = async () => {
           // Salt toujours v3 ici (branche pinScheme === 'v3') : pas de
           // nouveau round-trip verifier, fetchWrapSecret suffit.
           await migrateSigningKeyIfNeeded(pin.value, user.value.pinSalt);
-          if (v4Offer.value === 'accepted') await startV4Migration(pin.value);
+          if (v4Offer.value === 'accepted' && !e2eeMigration.open.value) await startV4Migration(pin.value);
           pin.value = '';
         } catch (e: any) {
           pin.value = '';
@@ -1005,6 +1011,9 @@ onMounted(async () => {
 
           <!-- Migration v3 → v4 acceptée sur l'écran de déverrouillage : reprend avec les clés déjà ouvertes -->
           <V4MigrationDialog v-if="isLoaded" takes-handoff />
+
+          <!-- E2EE v5 : migration proposée à chaque déverrouillage tant que le compte n'y est pas passé -->
+          <V5MigrationDialog v-if="isLoaded" />
 
         </div>
 

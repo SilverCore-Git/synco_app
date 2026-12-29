@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
 defineExpose({ open });
 
 async function close() {
-    if (state.busy) return;
+    if (state.busy || !state.open) return; // Popup émet « close » sur Échap même fermée
     state.open = false;
     state.recoveryText = '';
     wipeSource();
