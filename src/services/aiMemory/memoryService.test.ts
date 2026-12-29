@@ -297,7 +297,7 @@ describe('mémoire : copies de MK mises à zéro', () => {
         const seen: ArrayBuffer[] = [];
         const raw = crypto.getRandomValues(new Uint8Array(32));
         const ec = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-        await sealMemoryKey({ raw, orgId: 'o', userId: 'u', mkVersion: 1, ownRsaPublicKey: '{}', signKey: ec.privateKey }, {
+        await sealMemoryKey({ raw, orgId: 'o', userId: 'u', mkVersion: 1, ownPublicKey: '{}', signKey: ec.privateKey }, {
             sign: async (k) => { seen.push(k as ArrayBuffer); return { commitment: 'c', signature: 's' }; },
             wrap: async (k) => { seen.push(k); return 'sealed'; },
         });

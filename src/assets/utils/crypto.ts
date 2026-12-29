@@ -41,6 +41,19 @@ async function rsaDecrypt(myPrivateKey: CryptoKey, data: BufferSource): Promise<
     }
 }
 
+/** Ouvre un scellé RSA : clé d'identité v4, ou, pour un compte migré en v5, ses anciennes clés RSA archivées. */
+async function openRsaForMe(myPrivateKey: CryptoKey | null | undefined, data: BufferSource): Promise<ArrayBuffer> {
+    const key = myPrivateKey ?? privateKey.value;
+    if (key) return rsaDecrypt(key, data);
+    let last: unknown = new Error('Chiffrement de bout en bout verrouillé.');
+    for (const old of archivedPrivateKeys.value) {
+        try {
+            return await crypto.subtle.decrypt({ name: "RSA-OAEP" }, old, data);
+        } catch (e) { last = e; }
+    }
+    throw last;
+}
+
 /**
  * Contexte et version d'un scellé (spéc D5, D30) : un scellé `pq1` y est lié, l'ouverture doit
  * présenter les mêmes. Ignorés par RSA-OAEP (ancien format).
@@ -91,17 +104,13 @@ export async function sealBytesForRecipient(publicKey: string | object, raw: Arr
  */
 export async function openForMe(sealed: string, seal: SealParams, myPrivateKey?: CryptoKey | null): Promise<ArrayBuffer> {
     if (isPqSealed(sealed)) return exactBuffer(await kemOpen(sealed, seal.ctx, seal.version));
-    const key = myPrivateKey ?? privateKey.value;
-    if (!key) throw new Error('Chiffrement de bout en bout verrouillé.');
-    return rsaDecrypt(key, bytesOfB64(sealed) as BufferSource);
+    return openRsaForMe(myPrivateKey, bytesOfB64(sealed) as BufferSource);
 }
 
 /** Variante binaire d'openForMe : l'algorithme vient du message (`alg`), pas d'un préfixe. */
 export async function openBytesForMe(bytes: ArrayBuffer, alg: 'rsa' | 'pq1' | undefined, seal: SealParams, myPrivateKey?: CryptoKey | null): Promise<ArrayBuffer> {
     if (alg === 'pq1') return exactBuffer(await kemOpenBytes(new Uint8Array(bytes), seal.ctx, seal.version));
-    const key = myPrivateKey ?? privateKey.value;
-    if (!key) throw new Error('Chiffrement de bout en bout verrouillé.');
-    return rsaDecrypt(key, bytes);
+    return openRsaForMe(myPrivateKey, bytes);
 }
 
 export const E2EEUnloked = computed(() => {

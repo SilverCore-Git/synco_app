@@ -35,7 +35,7 @@ describe('mémoire : enveloppe de MK (vecteurs)', () => {
         const rsa = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
         const ec = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
         const raw = crypto.getRandomValues(new Uint8Array(32));
-        const env = await sealMemoryKey({ raw, orgId: 'orgA', userId: 'userA', mkVersion: 3, ownRsaPublicKey: await crypto.subtle.exportKey('jwk', rsa.publicKey), signKey: ec.privateKey });
+        const env = await sealMemoryKey({ raw, orgId: 'orgA', userId: 'userA', mkVersion: 3, ownPublicKey: await crypto.subtle.exportKey('jwk', rsa.publicKey), signKey: ec.privateKey });
         expect(env.mkVersion).toBe(3);
         const opened = new Uint8Array(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, rsa.privateKey, Uint8Array.from(atob(env.encryptedKey), c => c.charCodeAt(0))));
         expect(opened).toEqual(raw);

@@ -18,6 +18,7 @@ import {
     apiDeleteAll, apiDeleteEntry, apiGetKey, apiGetMemorySettings, apiKeepEntry, apiListEntries, apiPostKey, apiPutEntry,
     apiPutMemorySettings, MemoryApiError, type RemoteEntry,
 } from './memoryApi';
+import type { IdentitySigner } from '@/assets/utils/identitySigner';
 import {
     assertMemoryCommitment, cleanMemoryText, decryptMemoryEntry, encryptMemoryEntry, importMemoryKey, MEMORY_MAX_ENTRIES, memoryContext,
     MemoryCryptoError, newMemoryKeyBytes, sealMemoryKey, withKeyCopy, type MemoryCategory, type MemoryEnvelope, type MemoryPlain,
@@ -27,9 +28,9 @@ export interface MemoryDeps {
     api: ApiPort;
     store: LocalStorePort;
     userId(): string | null;
-    /** Clé publique RSA d'identité vérifiée (correspond à la clé privée locale), `null` si verrouillé. */
-    ownRsaPublicKey(): Promise<string | null>;
-    signKey(): CryptoKey | null;
+    /** Clé publique de chiffrement d'identité (RSA ou ML-KEM) vérifiée contre la clé privée locale, `null` si verrouillé. */
+    ownPublicKey(): Promise<string | null>;
+    signKey(): CryptoKey | IdentitySigner | null;
     publicSignKey(): string | null;
     signTrust: SignTrustPort;
     /** Ouverture du scellé de `MK` (RSA-OAEP, ou pq1 lié à `aimem:<orgId>:<userId>` et à la version, D30). */
@@ -189,14 +190,14 @@ export async function ensureMemoryKey(deps: MemoryDeps, orgId: string): Promise<
     const userId = requireUser(deps);
     const state = await lookupKey(deps, orgId, {});
     if (state.key) return state.key;
-    const rsa = await deps.ownRsaPublicKey();
+    const own = await deps.ownPublicKey();
     const signKey = deps.signKey();
-    if (!rsa || !signKey) throw new MemoryError('locked');
+    if (!own || !signKey) throw new MemoryError('locked');
     let version = Math.max(1, state.nextMkVersion ?? 1, (await readFloor(deps, userId, orgId)).min);
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const raw = newMemoryKeyBytes();
         try {
-            const env = await sealMemoryKey({ raw, orgId, userId, mkVersion: version, ownRsaPublicKey: rsa, signKey });
+            const env = await sealMemoryKey({ raw, orgId, userId, mkVersion: version, ownPublicKey: own, signKey });
             await apiPostKey(deps.api, orgId, env);
             await withKeyCopy(raw, copy => deps.pin(copy, memoryContext(orgId, userId), version));
             const key: LoadedKey = { mkVersion: version, encryptedKey: env.encryptedKey, mk: await importMemoryKey(raw) };
