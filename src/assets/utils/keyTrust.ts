@@ -261,6 +261,27 @@ export async function requireTrustedSignKey(userId: string, publicSignKeyJWK: st
 }
 
 /**
+ * Épingle, au premier contact, la clé de signature de chaque membre de l'organisation ouverte. Sans elle, le
+ * renouvellement ou la migration d'un membre ne peut pas être prouvé (acceptedByTransitionChain), et chacun de ses
+ * contacts reçoit une alerte de clé changée. Une clé déjà épinglée n'est jamais remplacée ; rien n'est épinglé pour
+ * un membre dont la clé de chiffrement servie n'est plus celle qu'on connaît.
+ */
+export async function pinDirectorySignKeys(members: Array<{ user?: { id?: string; publicKey?: string; publicSignKey?: string } }>): Promise<void> {
+    const account = user.value?.id;
+    for (const { user: u } of members) {
+        if (!u?.id || !u.publicSignKey || u.id === account) continue;
+        if (!account || user.value?.id !== account) return; // compte changé en cours de route
+        try {
+            if (await readPinnedSignKey(u.id)) continue;
+            if (u.publicKey && await checkKeyTrust(u.id, u.publicKey) === 'changed') continue;
+            await requireTrustedSignKey(u.id, u.publicSignKey);
+        } catch (e) {
+            console.warn(`[E2EE] clé de signature de ${u.id} non épinglée :`, e);
+        }
+    }
+}
+
+/**
  * E2EE v4, rotation d'identité : une clé changée est acceptée sans alerte seulement si une chaîne de
  * transitions, chacune signée par la clé de signature précédente, part de la clé de signature
  * ÉPINGLÉE ici pour cet utilisateur et aboutit exactement à la clé présentée. Le serveur fournit la
@@ -344,16 +365,22 @@ export async function verifyWithSignKeys(
     // Repli à rebours seulement sans aucune ancienne clé prouvée : cet appareil ne connaît que la clé
     // actuelle, épinglée en TOFU sur la parole du serveur, qui n'y gagne donc aucun pouvoir. Un appareil
     // qui a suivi la chaîne s'en tient à ses clés prouvées.
-    if (history.length === 0) {
-        // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
-        const fromCache = isTransitionsCached(userId);
-        for (const fresh of fromCache ? [false, true] : [false]) {
-            try {
-                for (const k of await predecessorSignKeys(userId, current, await fetchTransitions(userId, fresh))) {
-                    if (await attempt(k)) return 'history';
-                }
-            } catch { /* chaîne indisponible : rien de plus à essayer */ }
-        }
+    // Dans l'autre sens, l'annuaire local peut dater d'avant un renouvellement (org ouverte depuis) : une clé
+    // plus récente, à laquelle mène la chaîne signée depuis la clé épinglée, est prouvée. Elle n'est pas
+    // épinglée ici : la clé de chiffrement encore servie par cet annuaire passerait pour une substitution.
+    // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
+    const fromCache = isTransitionsCached(userId);
+    for (const fresh of fromCache ? [false, true] : [false]) {
+        try {
+            const chain = await fetchTransitions(userId, fresh);
+            for (const { publicSignKey } of await identityChainPath(userId, current, chain)) {
+                if (await attempt(publicSignKey)) return 'trusted';
+            }
+            if (history.length > 0) continue;
+            for (const k of await predecessorSignKeys(userId, current, chain)) {
+                if (await attempt(k)) return 'history';
+            }
+        } catch { /* chaîne indisponible : rien de plus à essayer */ }
     }
 
     if (untrusted) throw untrusted;
