@@ -141,7 +141,7 @@ watch(() => toasts.value, () => {
 
         setTimeout(() => {
             remove(id);
-        }, removeAfter);
+        }, toasts.value[toasts.value.length - 1]?.duration ?? removeAfter);
 
     }
 
