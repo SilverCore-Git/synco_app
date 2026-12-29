@@ -46,20 +46,21 @@ beforeEach(() => {
 });
 
 /** Rotation contre une API qui choisit les destinataires. */
-const rotate = async (recipients: Array<{ userId: string; publicKey: string }>) => {
+const rotate = async (recipients: Array<{ userId: string; publicKey: string }>, manual?: boolean) => {
     const deps = defaultRotationDeps();
     const sent: string[] = [];
+    let claimed: unknown;
     // Clé et scellé faits ici : d'autres fichiers de tests remplacent ces fonctions de ./crypto pour toute la suite.
     deps.crypto.generate = async () => aes();
     deps.crypto.sealFor = async (_k, _key, userId) => `copie-${userId}`;
     deps.api = { request: async (_m, p, b: any) => {
-        if (p.endsWith('/claim')) return { status: 200, body: { rotationId: 'r', epoch: 1, fromVersion: 1, toVersion: 2, recipientCount: recipients.length } };
+        if (p.endsWith('/claim')) { claimed = b; return { status: 200, body: { rotationId: 'r', epoch: 1, fromVersion: 1, toVersion: 2, recipientCount: recipients.length } }; }
         if (p.includes('/recipients')) return { status: 200, body: { recipients, next: null } };
         if (p.endsWith('/copies')) { sent.push(...b.copies.map((x: any) => x.userId)); return { status: 201, body: {} }; }
         return { status: 200, body: { version: 2 } };
     } };
-    const run = rotateKey('thread', T, { key: await aes(), version: 1 }, { selfId: 'moi' }, deps);
-    return { run, sent };
+    const run = rotateKey('thread', T, { key: await aes(), version: 1 }, { selfId: 'moi', manual }, deps);
+    return { run, sent, claimed: () => claimed };
 };
 
 describe('renouvellement', () => {
@@ -82,6 +83,20 @@ describe('renouvellement', () => {
         await trustKey('bob', bobPub);
         await (await rotate([{ userId: 'bob', publicKey: bobPub }])).run;
         expect(await readAccessGrants('thread', T)).toEqual([]);
+    });
+});
+
+describe('nouvelle clé demandée par une personne', () => {
+    const me = () => [{ userId: 'moi', publicKey: myPub }];
+    test('la demande est annoncée au serveur, et donne la version suivante', async () => {
+        const { run, claimed } = await rotate(me(), true);
+        expect((await run).version).toBe(2);
+        expect(claimed()).toEqual({ manual: true });
+    });
+    test('une rotation automatique ne se fait pas passer pour une demande', async () => {
+        const { run, claimed } = await rotate(me());
+        await run;
+        expect(claimed()).toEqual({});
     });
 });
 
