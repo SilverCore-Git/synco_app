@@ -202,7 +202,7 @@ export async function sendAgentDm(args: { orgId: string; peerId: string; text: s
         recipientId: args.peerId,
         content: e.ciphertext,
         encryptedAesKey: e.encryptedAesKey,
-        selfEncryptedAesKey: e.selfEncryptedAesKey || null,
+        selfEncryptedAesKey: e.selfEncryptedAesKey || undefined,
         nonce: e.iv,
         isE2EE: true,
         references: extractReferenceTokens(text),
