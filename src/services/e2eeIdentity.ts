@@ -27,7 +27,9 @@ const marker = {
 const watch = createIdentityWatch({
     unlocked: () => E2EEUnloked.value,
     served: () => user.value?.publicSignKey,
-    refetch: refetchUser,
+    // Fonction fléchée obligatoire : init.ts et ce module s'importent en boucle, et une fois l'app compilée `refetchUser`
+    // n'existe pas encore quand cette ligne s'exécute (page blanche au démarrage).
+    refetch: () => refetchUser(),
     onReplaced: () => {
         lockSecurity();
         useToast().show('Vos clés ont été renouvelées depuis un autre appareil. Déverrouillez pour continuer.', 'info', 10000);
