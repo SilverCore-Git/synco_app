@@ -6,7 +6,7 @@
 import { get, set } from 'idb-keyval';
 import sfetch from '@/assets/utils/sfetch';
 import { openedOrg, user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, E2EEUnloked, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey, sessionIdentitySigner, unwrapAiSessionKey, verifiedOwnPublicKey } from '@/assets/utils/crypto';
 import { lookupCreatorSignKey, verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
 import { threadMemberIds, verifyServedKeyEnvelope } from '@/assets/utils/keyVersions';
@@ -149,7 +149,7 @@ async function openConversationKeyBytes(orgId: string, sessionId: string, versio
  */
 async function upgradeConversationEnvelope(orgId: string, sessionId: string, raw: Uint8Array): Promise<void> {
     try {
-        const signKey = privateSignKey.value;
+        const signKey = sessionIdentitySigner();
         if (!signKey) return;
         const ctx = conversationContextV2(orgId, sessionId);
         const { commitment, signature } = await signKeyEnvelope(raw.buffer as ArrayBuffer, ctx, 1, signKey);
@@ -182,18 +182,9 @@ export function createDefaultAiRuntimeDeps(): AiRuntimeDeps {
         },
         identity: {
             userId: () => user.value?.id ?? null,
-            signKey: () => privateSignKey.value,
+            signKey: () => sessionIdentitySigner(),
             publicSignKey: () => user.value?.publicSignKey ?? null,
-            async verifiedRsaPublicKey() {
-                const pub = user.value?.publicKey ?? null;
-                if (!pub || !privateKey.value) return null;
-                try {
-                    await assertOwnPublicKeyMatches(pub, privateKey.value);
-                    return pub;
-                } catch {
-                    return null;
-                }
-            },
+            verifiedEncryptionKey: () => verifiedOwnPublicKey(user.value?.publicKey ?? null),
         },
         signTrust: { verify: (userId, served, verify) => verifyWithSignKeys(userId, served, verify) },
         directory: {

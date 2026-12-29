@@ -16,6 +16,8 @@ export const AI_RUNTIME_ERROR_CODES = [
     'runtime_exists',
     'runtime_already_paired',
     'runtime_id_conflict',
+    // E2EE v5 (D43) : compte v5 face à un runtime v1 (clés EC)
+    'runtime_update_required',
     'url_invalid',
     'pair_code_invalid',
     'pair_code_mismatch',
@@ -71,6 +73,7 @@ const MESSAGES: Record<AiRuntimeErrorCode, string> = {
     runtime_exists: 'Un runtime est déjà appairé à cette organisation.',
     runtime_already_paired: 'Ce runtime est déjà appairé à une autre organisation.',
     runtime_id_conflict: 'Ce runtime a déjà servi ailleurs : il doit régénérer ses clés.',
+    runtime_update_required: "Ce runtime doit être mis à jour pour fonctionner avec votre compte.",
     url_invalid: "L'adresse du runtime n'est pas valide.",
     pair_code_invalid: "Le code d'appairage est illisible.",
     pair_code_mismatch: "Le code d'appairage ne correspond pas à ce runtime.",

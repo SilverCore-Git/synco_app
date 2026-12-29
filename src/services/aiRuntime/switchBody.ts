@@ -447,9 +447,9 @@ async function existingConversationKey(deps: AiRuntimeDeps, orgId: string, sessi
     return raw;
 }
 
-/** 03 §6.2 étapes 2-3 : `CK` scellée pour soi (RSA-OAEP-SHA256) et enveloppe FC4 `aiconv:<sessionId>`. */
+/** 03 §6.2 étapes 2-3 : `CK` scellée pour soi (RSA-OAEP-SHA256, ou `pq1` pour un compte v5) et enveloppe FC4 `aiconv:<sessionId>`. */
 async function sealConversationKeyForSelf(deps: AiRuntimeDeps, orgId: string, sessionId: string, ck: Uint8Array): Promise<NonNullable<SwitchToRuntimeBody['convKey']>> {
-    const rsa = await deps.identity.verifiedRsaPublicKey();
+    const rsa = await deps.identity.verifiedEncryptionKey();
     const signKey = deps.identity.signKey();
     if (!rsa || !signKey) throw new AiRuntimeError('e2ee_locked');
     const copy = ck.slice();
