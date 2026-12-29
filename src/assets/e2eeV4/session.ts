@@ -1,9 +1,10 @@
 import {
     E2eeV4Error, answerLinkRequest, completeLink, createDeviceEnvelope, createLinkRequest, createRecoveryEnvelope,
-    followIdentityChain, formatLinkSecret, formatRecoveryKey, generateAccountKeyBytes, generateRecoveryKeyBytes, importAccountKey,
+    followIdentityChain, formatLinkSecret, knownPredecessorKeys, formatRecoveryKey, generateAccountKeyBytes, generateRecoveryKeyBytes, importAccountKey,
     openIdentityArchive, openIdentityKey, openRecoveryEnvelope, parseLinkSecret, parseRecoveryKey, sealIdentityArchive,
-    sealIdentityKey, signActionProof, signDeviceCertificate, signIdentityTransition, verifyDeviceCertificate,
-    type IdentityTransition, type LinkRequest, type ProofAction,
+    publishedPredecessors, sealIdentityKey, signActionProof, signDeviceCertificate, signIdentityTransition, signKeyFingerprint,
+    signPredecessorList, verifyDeviceCertificate,
+    type IdentityTransition, type LinkRequest, type PredecessorList, type ProofAction,
 } from '../utils/e2eeV4';
 import {
     enrollThisDevice, forgetThisDevice, getLocalDevice, setLocalIdentity, unlockAccountKey,
@@ -79,7 +80,7 @@ export interface RotateBody {
 }
 
 export interface RotateIdentityBody {
-    transition: { seq: number; publicKey: string; publicSignKey: string; signature: string };
+    transition: { seq: number; publicKey: string; publicSignKey: string; signature: string; predecessors?: PredecessorList };
     identity: SealedIdentity;
     devices: Array<{ deviceId: string; envelope: string; certificate: string }>;
     removeDeviceIds?: string[];
@@ -112,6 +113,8 @@ export interface V4Api {
     rotateIdentity(body: RotateIdentityBody): Promise<{ pinRecoveryDisabled?: boolean } | void>;
     getIdentityArchive(): Promise<string | null>;
     getTransitions(userId: string): Promise<IdentityTransition[]>;
+    /** La clé de signature actuelle reconnaît d'anciennes clés du compte (contre-signature). */
+    putPredecessors(list: PredecessorList): Promise<void>;
     getRecovery(): Promise<string | null>;
     putRecovery(recoveryEnvelope: string, proof: string): Promise<void>;
     deleteRecovery(proof: string): Promise<void>;
@@ -339,6 +342,8 @@ export interface OwnIdentityTrust {
     pin(identity: IdentityPin, opts?: { replace?: boolean }): Promise<void>;
     /** Clé de signature épinglée pour soi, si elle existe. */
     pinnedSignKey(): Promise<string | undefined>;
+    /** Ses anciennes clés de signature connues de cet appareil (jamais une valeur du serveur). */
+    formerSignKeys(): Promise<string[]>;
 }
 
 /** Clé de signature d'identité de référence : celle de l'enregistrement local, sinon keyTrust. */
@@ -827,10 +832,14 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
             // L'ancienne clé RSA rejoint l'archive : l'historique scellé pour elle reste lisible.
             archived = [...archived, id!.rsaPkcs8.slice()];
             const oldSigner = await crypto.subtle.importKey('pkcs8', id!.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
-            const seq = (await dev.api.getTransitions(dev.userId)).length;
+            const chain = await dev.api.getTransitions(dev.userId);
+            const seq = chain.length;
             const t = await signIdentityTransition(oldSigner, dev.userId, seq, oldPin!.publicSignKey, next.publicKey, next.publicSignKey);
-            transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature };
             newSignKey = await crypto.subtle.importKey('pkcs8', next.signPkcs8 as BufferSource, EC_SIGN, false, ['sign']);
+            // La nouvelle clé reconnaît aussitôt les précédentes : un appareil neuf d'un contact peut vérifier l'historique.
+            const former = await knownPredecessorKeys(dev.userId, oldPin!.publicSignKey, await dev.trust.formerSignKeys(), chain);
+            const predecessors = await signPredecessorList(newSignKey, dev.userId, next.publicSignKey, [...former, oldPin!.publicSignKey]);
+            transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature, predecessors };
         }
         const target = next ?? id!;
 
@@ -936,6 +945,27 @@ export function rotateIdentity(
     pinRecovery?: KeepPinRecovery,
 ): Promise<RotationResult> {
     return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery, newIdentity: true });
+}
+
+/**
+ * Reconnaît, avec la clé actuelle déjà déverrouillée, les anciennes clés du compte que cet appareil connaît et qui ne le
+ * sont pas encore (renouvellements faits avant la contre-signature, ou depuis une ancienne version de l'app). Renvoie
+ * vrai si une liste a été publiée.
+ */
+export async function acknowledgeFormerKeys(
+    dev: Pick<DeviceContext, 'userId' | 'api' | 'trust'>,
+    signKey: CryptoKey,
+): Promise<boolean> {
+    const pinned = await dev.trust.pinnedSignKey();
+    if (!pinned) return false;
+    const chain = await dev.api.getTransitions(dev.userId);
+    if (chain.length === 0) return false;
+    const former = await knownPredecessorKeys(dev.userId, pinned, await dev.trust.formerSignKeys(), chain);
+    const published = await publishedPredecessors(dev.userId, pinned, chain);
+    const missing = (await Promise.all(former.map(signKeyFingerprint))).some(fp => !published.includes(fp));
+    if (!missing) return false;
+    await dev.api.putPredecessors(await signPredecessorList(signKey, dev.userId, pinned, former));
+    return true;
 }
 
 // ---------------------------------------------------------------------------

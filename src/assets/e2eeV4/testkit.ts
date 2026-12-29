@@ -77,7 +77,8 @@ export function fakeServer() {
             await requireProof("rotate-identity", body as unknown as Record<string, unknown>);
             const t = body.transition;
             if (t.seq !== state.transitions.length) throw new V4ApiError(409, "rang");
-            const signed = { seq: t.seq, oldPublicSignKey: state.user!.publicSignKey, newPublicKey: t.publicKey, newPublicSignKey: t.publicSignKey, signature: t.signature };
+            const signed = { seq: t.seq, oldPublicSignKey: state.user!.publicSignKey, newPublicKey: t.publicKey, newPublicSignKey: t.publicSignKey, signature: t.signature,
+                ...(t.predecessors ? { predecessors: t.predecessors.keys, predecessorsSignature: t.predecessors.signature } : {}) };
             const end = await followIdentityChain(U, state.user!.publicSignKey, [signed]);
             if (!end || end.publicKey !== t.publicKey || end.publicSignKey !== t.publicSignKey) throw new V4ApiError(400, "transition");
             const removeIds = body.removeDeviceIds ?? [];
@@ -104,6 +105,10 @@ export function fakeServer() {
         },
         async getIdentityArchive() { return state.identityArchive; },
         async getTransitions() { return [...state.transitions]; },
+        async putPredecessors(list) {
+            state.calls.push({ route: "putPredecessors", body: list });
+            Object.assign(state.transitions[state.transitions.length - 1]!, { predecessors: list.keys, predecessorsSignature: list.signature });
+        },
         async getRecovery() { return state.recovery; },
         async putRecovery(recoveryEnvelope, proof) { await requireProof("recovery-put", { recoveryEnvelope, proof }); state.recovery = recoveryEnvelope; },
         async deleteRecovery(proof) { await requireProof("recovery-delete", { proof }); state.recovery = null; },
@@ -122,13 +127,18 @@ export function fakeServer() {
     return { api, state };
 }
 
-export function trustStore(): OwnIdentityTrust & { pinned?: { publicKey: string; publicSignKey: string } } {
-    const t: OwnIdentityTrust & { pinned?: { publicKey: string; publicSignKey: string } } = {
+type TestTrust = OwnIdentityTrust & { pinned?: { publicKey: string; publicSignKey: string }; former: string[] };
+
+export function trustStore(): TestTrust {
+    const t: TestTrust = {
+        former: [],
         async pin(identity, opts) {
             if (t.pinned && !opts?.replace && (t.pinned.publicKey !== identity.publicKey || t.pinned.publicSignKey !== identity.publicSignKey)) throw new IdentityMismatchError("pinned");
+            if (t.pinned && t.pinned.publicSignKey !== identity.publicSignKey) t.former.push(t.pinned.publicSignKey);
             t.pinned = identity;
         },
         async pinnedSignKey() { return t.pinned?.publicSignKey; },
+        async formerSignKeys() { return [...t.former]; },
     };
     return t;
 }

@@ -2,12 +2,12 @@ import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import type { User } from '@/types/types';
 import { archivedPrivateKeys, privateKey, privateSignKey } from '../utils/crypto';
-import { canonicalEcJwk, checkKeyTrust, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
+import { canonicalEcJwk, checkKeyTrust, readFormerSignKeys, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
 import { detectPlatform, getLocalDevice, idbStore, preferredVaults, vaultOfKind } from '../deviceVault';
 import type { DevicePlatform } from '../deviceVault/localDevice';
 import type { DeviceVault, VaultKind } from '../deviceVault/types';
 import { httpV4Api } from './api';
-import { IdentityCheckUnavailableError, IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
+import { acknowledgeFormerKeys, IdentityCheckUnavailableError, IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
 
 /**
  * Liaison de l'orchestration v4 (session.ts) avec l'application : utilisateur courant, IndexedDB,
@@ -35,6 +35,7 @@ const keyTrustAdapter = (userId: string): OwnIdentityTrust => ({
         await trustSignKey(userId, identity.publicSignKey);
     },
     pinnedSignKey: () => readPinnedSignKey(userId),
+    formerSignKeys: () => readFormerSignKeys(userId),
 });
 
 const vaults = new Map<VaultKind, DeviceVault>();
@@ -106,6 +107,9 @@ export function applyIdentityKeys(keys: IdentityKeys) {
     archivedPrivateKeys.value = keys.archivedKeys;
     privateSignKey.value = keys.privateSignKey;
     privateKey.value = keys.privateKey;
+    // En arrière-plan, sans jamais gêner le déverrouillage : réessayé au suivant en cas d'échec.
+    const userId = user.value?.id;
+    if (userId) acknowledgeFormerKeys({ userId, api: httpV4Api, trust: keyTrustAdapter(userId) }, keys.privateSignKey).catch(() => {});
 }
 
 export const PLATFORM_LABELS: Record<DevicePlatform, string> = {

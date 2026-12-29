@@ -2,7 +2,7 @@ import { get, set, del } from 'idb-keyval';
 import { shallowRef } from 'vue';
 import { user, openedOrg } from '@/assets/var';
 import sfetch from './sfetch';
-import { identityChainPath, predecessorSignKeys, type IdentityTransition } from './e2eeV4';
+import { identityChainPath, predecessorSignKeys, provenPredecessorKeys, type IdentityTransition } from './e2eeV4';
 
 /**
  * Épinglage des clés publiques E2EE des autres utilisateurs (TOFU).
@@ -209,6 +209,9 @@ async function readSignKeyHistory(userId: string): Promise<string[]> {
     return (await get<string[]>(signHistoryNs() + userId)) ?? [];
 }
 
+/** Anciennes clés de signature de `userId` connues et prouvées sur cet appareil. */
+export const readFormerSignKeys = readSignKeyHistory;
+
 async function addSignKeyHistory(userId: string, keys: string[]): Promise<void> {
     const history = await readSignKeyHistory(userId);
     const added = keys.filter(k => !history.includes(k));
@@ -223,6 +226,11 @@ const transitionsCache = new Map<string, { at: number; chain: Promise<IdentityTr
 function isTransitionsCached(userId: string): boolean {
     const hit = transitionsCache.get(userId);
     return !!hit && Date.now() - hit.at < TRANSITIONS_TTL_MS;
+}
+
+/** Oublie la chaîne en cache : une nouvelle vérification lit une reconnaissance tout juste publiée. */
+export function forgetCachedTransitions(userId: string): void {
+    transitionsCache.delete(userId);
 }
 
 async function fetchTransitions(userId: string, fresh = false): Promise<IdentityTransition[]> {
@@ -295,9 +303,9 @@ async function acceptedByTransitionChain(userId: string, presented: { rsa?: stri
 /**
  * Niveau de confiance d'une signature produite au nom de `userId` :
  * - 'trusted' : par sa clé épinglée, ou par une de ses anciennes clés prouvées (cf. addSignKeyHistory) ;
- * - 'history' : par une clé que la chaîne de transitions désigne comme antérieure à sa clé actuelle,
- *   sans preuve locale (appareil qui n'a connu que la nouvelle clé). À traiter comme « sans
- *   signature » : affiché, jamais présenté comme vérifié (cf. predecessorSignKeys) ;
+ * - 'history' : par une clé que la chaîne de transitions désigne comme antérieure à sa clé actuelle, mais
+ *   que celle-ci n'a pas reconnue (cf. provenPredecessorKeys) : n'importe qui a pu la fabriquer. À
+ *   traiter comme « sans signature » : affiché, jamais présenté comme vérifié, jamais utilisé pour écrire ;
  * - 'unknown' : aucune clé de signature connue pour lui (ni épinglée ni servie) ;
  * - 'none'    : aucune des clés ci-dessus ne valide la signature.
  */
@@ -342,19 +350,20 @@ export async function verifyWithSignKeys(
     for (const k of [current, ...[...history].reverse()]) {
         if (await attempt(k)) return 'trusted';
     }
-    // Repli à rebours seulement sans aucune ancienne clé prouvée : cet appareil ne connaît que la clé
-    // actuelle, épinglée en TOFU sur la parole du serveur, qui n'y gagne donc aucun pouvoir. Un appareil
-    // qui a suivi la chaîne s'en tient à ses clés prouvées.
-    if (history.length === 0) {
-        // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
-        const fromCache = isTransitionsCached(userId);
-        for (const fresh of fromCache ? [false, true] : [false]) {
-            try {
-                for (const k of await predecessorSignKeys(userId, current, await fetchTransitions(userId, fresh))) {
-                    if (await attempt(k)) return 'history';
-                }
-            } catch { /* chaîne indisponible : rien de plus à essayer */ }
-        }
+    // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
+    const fromCache = isTransitionsCached(userId);
+    for (const fresh of fromCache ? [false, true] : [false]) {
+        try {
+            const chain = await fetchTransitions(userId, fresh);
+            // Anciennes clés que sa clé de confiance a reconnues : prouvées.
+            const proven = await provenPredecessorKeys(userId, [current, ...history], chain);
+            const claimed = history.length === 0 ? await predecessorSignKeys(userId, current, chain) : [];
+            // Retenues une fois toute la chaîne reconnue : tant qu'une ancienne clé attend sa preuve, ce qu'elle a
+            // signé reste lisible par le repli ci-dessous, fermé dès que cet appareil a un historique prouvé.
+            if (claimed.every(k => proven.includes(k))) await addSignKeyHistory(userId, proven);
+            for (const k of proven) if (await attempt(k)) return 'trusted';
+            for (const k of claimed) if (await attempt(k)) return 'history';
+        } catch { /* chaîne indisponible : rien de plus à essayer */ }
     }
 
     if (untrusted) throw untrusted;

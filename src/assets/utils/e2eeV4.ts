@@ -485,6 +485,9 @@ export interface IdentityTransition {
     newPublicKey: string;
     newPublicSignKey: string;
     signature: string;
+    /** Empreintes des anciennes clés de signature reconnues par `newPublicSignKey`, et sa signature (contre-signature). */
+    predecessors?: string[] | null;
+    predecessorsSignature?: string | null;
 }
 
 /** Signe le passage à une nouvelle identité avec la clé de signature ACTUELLE. */
@@ -556,8 +559,8 @@ export async function followIdentityChain(
  * Remonte la chaîne À REBOURS depuis une clé de signature : les clés qu'elle a remplacées, de la plus
  * récente à la plus ancienne. ATTENTION, ce n'est pas une preuve : un maillon n'est signé que par
  * l'ANCIENNE clé, donc n'importe qui peut fabriquer une « clé précédente » qui désigne la clé actuelle.
- * À n'utiliser que pour relire un ancien contenu au niveau de confiance « sans signature » (TOFU), jamais
- * pour le déclarer vérifié.
+ * À n'utiliser que pour relire un ancien contenu au niveau de confiance « sans signature », jamais pour le
+ * déclarer vérifié : la preuve est provenPredecessorKeys.
  */
 export async function predecessorSignKeys(
     userId: string,
@@ -578,6 +581,111 @@ export async function predecessorSignKeys(
         current = prev.link.oldSign;
         out.push(current);
     }
+}
+
+// Contre-signature : la clé ACTUELLE reconnaît les anciennes clés du compte. Sans elle, une « ancienne clé » servie par
+// l'API ne prouve rien (cf. predecessorSignKeys). Mêmes octets que synco_api (e2eeV4Service.ts).
+
+const MAX_PREDECESSORS = 64;
+
+const identityPredecessorsBytes = (userId: string, signKey: string, fingerprints: string[]) =>
+    enc.encode(`synco-e4-identity-predecessors|${userId}|${signKey}|${fingerprints.join(',')}`);
+
+/** SHA-256 (hex minuscule) du JWK canonique d'une clé de signature. */
+export async function signKeyFingerprint(publicSignKey: string | JsonWebKey): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', enc.encode(ecCanonical(parseJwk(publicSignKey))));
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface PredecessorList {
+    keys: string[];
+    signature: string;
+}
+
+/**
+ * La clé actuelle reconnaît `oldPublicSignKeys` (dans l'ordre de la chaîne). À n'appeler qu'avec des clés que CET appareil
+ * connaît (knownPredecessorKeys), jamais avec une clé seulement servie par l'API.
+ */
+export async function signPredecessorList(
+    signKey: CryptoKey,
+    userId: string,
+    publicSignKey: string | JsonWebKey,
+    oldPublicSignKeys: string[],
+): Promise<PredecessorList> {
+    const keys = await Promise.all(oldPublicSignKeys.slice(-MAX_PREDECESSORS).map(signKeyFingerprint));
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signKey, identityPredecessorsBytes(userId, ecCanonical(parseJwk(publicSignKey)), keys) as BufferSource);
+    return { keys, signature: toB64(new Uint8Array(sig)) };
+}
+
+const canonicalOrNull = (k: unknown): string | null => {
+    try { return ecCanonical(parseJwk(k as string)); } catch { return null; }
+};
+
+/** Empreintes de la liste portée par cette transition, si `signKey` (sa nouvelle clé) l'a bien signée ; sinon vide. */
+async function signedPredecessors(userId: string, signKey: string, t: IdentityTransition): Promise<string[]> {
+    const { predecessors: keys, predecessorsSignature: signature } = t;
+    if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_PREDECESSORS || typeof signature !== 'string') return [];
+    if (keys.some(k => typeof k !== 'string' || !/^[0-9a-f]{64}$/.test(k))) return [];
+    try {
+        const key = await crypto.subtle.importKey('jwk', JSON.parse(signKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64(signature) as BufferSource, identityPredecessorsBytes(userId, signKey, keys) as BufferSource);
+        return ok ? keys : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Anciennes clés de signature PROUVÉES : reconnues par une clé de `trusted`, ou par une clé elle-même prouvée ainsi.
+ * `trusted` vient de cet appareil (épingle, historique) ; la chaîne servie n'apporte que des candidates.
+ */
+export async function provenPredecessorKeys(userId: string, trusted: string[], chain: IdentityTransition[]): Promise<string[]> {
+    const candidates = new Map<string, string>();
+    for (const t of chain) {
+        const old = canonicalOrNull(t.oldPublicSignKey);
+        if (old) candidates.set(await signKeyFingerprint(old), old);
+    }
+    const seen = new Set(trusted.map(canonicalOrNull).filter((k): k is string => k !== null));
+    const proven: string[] = [];
+    const queue = [...seen];
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+        for (const t of chain) {
+            if (canonicalOrNull(t.newPublicSignKey) !== key) continue;
+            for (const fp of await signedPredecessors(userId, key, t)) {
+                const old = candidates.get(fp);
+                if (!old || seen.has(old)) continue;
+                seen.add(old);
+                proven.push(old);
+                queue.push(old);
+            }
+        }
+    }
+    return proven;
+}
+
+/**
+ * Anciennes clés du compte que CET appareil peut reconnaître, dans l'ordre de la chaîne : celles qu'il a connues
+ * (`known`), celles que la chaîne traverse entre une clé connue et la clé actuelle (chaque maillon est signé par la
+ * précédente), et celles que ces clés avaient déjà reconnues.
+ */
+export async function knownPredecessorKeys(userId: string, currentPublicSignKey: string, known: string[], chain: IdentityTransition[]): Promise<string[]> {
+    const current = ecCanonical(parseJwk(currentPublicSignKey));
+    const own = new Set([current, ...known.map(canonicalOrNull).filter((k): k is string => k !== null)]);
+    for (const k of [...own]) {
+        const path = await identityChainPath(userId, k, chain);
+        const end = path.findIndex(p => p.publicSignKey === current);
+        for (const p of path.slice(0, end + 1)) own.add(p.publicSignKey);
+    }
+    for (const k of await provenPredecessorKeys(userId, [...own], chain)) own.add(k);
+    const ordered = [...chain].sort((a, b) => a.seq - b.seq).map(t => canonicalOrNull(t.oldPublicSignKey));
+    return [...new Set(ordered.filter((k): k is string => k !== null && k !== current && own.has(k)))];
+}
+
+/** Liste déjà publiée et valide pour la clé actuelle. */
+export async function publishedPredecessors(userId: string, currentPublicSignKey: string, chain: IdentityTransition[]): Promise<string[]> {
+    const current = ecCanonical(parseJwk(currentPublicSignKey));
+    const row = [...chain].sort((a, b) => a.seq - b.seq).filter(t => canonicalOrNull(t.newPublicSignKey) === current).pop();
+    return row ? signedPredecessors(userId, current, row) : [];
 }
 
 const archiveAad = (userId: string) => `synco-e4-identity-archive|${userId}`;

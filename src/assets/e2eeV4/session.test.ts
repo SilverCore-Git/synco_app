@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { getLocalDevice } from "../deviceVault/localDevice";
 import { VaultError, type DeviceVault } from "../deviceVault/types";
-import { createDeviceEnvelope, generateAccountKeyBytes } from "../utils/e2eeV4";
+import { createDeviceEnvelope, generateAccountKeyBytes, provenPredecessorKeys } from "../utils/e2eeV4";
 import {
-    DeviceRevokedError, IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, answerLink, checkDevices, linkQrPayload, parseLinkQr,
+    DeviceRevokedError, IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, acknowledgeFormerKeys, answerLink, checkDevices, linkQrPayload, parseLinkQr,
     prepareV4Account, recoverWithKey, regenerateRecoveryKey, removeDevices, rotateIdentity, startLink, unlockV4,
     type InitBody,
 } from "./session";
@@ -391,6 +391,34 @@ describe("rotation d'identité", () => {
         expect(new TextDecoder().decode(plain)).toBe("ancien");
         // la clé actuelle ne lit pas l'ancien message : seule l'archive le permet
         await expect(crypto.subtle.decrypt({ name: "RSA-OAEP" }, keysB.privateKey, oldMessage)).rejects.toBeDefined();
+    });
+
+    test("la nouvelle clé reconnaît les précédentes ; deux renouvellements de suite", async () => {
+        const { server, a } = await createAccount();
+        const olds: string[] = [];
+        for (let i = 0; i < 2; i++) {
+            olds.push(server.state.user!.publicSignKey);
+            await rotateIdentity(a.dev, [], async () => sealedOf(server.state), a.ctx);
+        }
+        const now = server.state.user!.publicSignKey;
+        expect(await provenPredecessorKeys(U, [now], server.state.transitions)).toEqual(olds);
+    });
+
+    test("renouvellement d'avant la contre-signature : reconnu ensuite par un appareil qui l'a connu, jamais par un appareil neuf", async () => {
+        const { server, a } = await createAccount();
+        const old = server.state.user!.publicSignKey;
+        const result = await rotateIdentity(a.dev, [], async () => sealedOf(server.state), a.ctx);
+        const row = server.state.transitions[0]!;
+        delete row.predecessors; delete row.predecessorsSignature;
+
+        const c = device(server.api, "2222");
+        const keysC = await recoverWithKey(c.dev, result.recoveryKeyText!, sealedOf(server.state), served(server.state), c.opts);
+        expect(await acknowledgeFormerKeys(c.dev, keysC.privateSignKey)).toBe(false);
+        expect(row.predecessors).toBeUndefined();
+
+        expect(await acknowledgeFormerKeys(a.dev, result.keys!.privateSignKey)).toBe(true);
+        expect(await provenPredecessorKeys(U, [server.state.user!.publicSignKey], server.state.transitions)).toEqual([old]);
+        expect(await acknowledgeFormerKeys(a.dev, result.keys!.privateSignKey)).toBe(false); // déjà publiée
     });
 
     test("rotation d'identité qui retire un appareil, puis rotation d'AK : l'archive suit", async () => {
