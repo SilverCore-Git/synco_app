@@ -171,6 +171,20 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
         socket.value.on("connect", () => {
             debugWarn("[WS] ✅ Connected with ID:", socket.value?.id);
             isConnected.value = true;
+            // Reconnexion : un changement d'identité a pu être annoncé pendant la coupure (sans effet si verrouillé).
+            void import('@/services/e2eeIdentity').then(m => m.checkSessionIdentity());
+        });
+
+        // E2EE v5 : identité du compte renouvelée (cet appareil ou un autre). Import différé : e2eeIdentity dépend de
+        // modules qui utilisent cette socket.
+        socket.value.on("e2ee-identity-changed", (payload: { publicSignKey?: string }) => {
+            void import('@/services/e2eeIdentity').then(m => m.onIdentityChanged(payload));
+        });
+
+        // Clé d'un MP renouvelée : la copie en mémoire n'est plus la bonne.
+        socket.value.on("dm:key-rotated", (payload: { peerId?: string }) => {
+            const peerId = payload?.peerId;
+            if (peerId) void import('@/assets/utils/dmCrypto').then(m => m.forgetDMConversationKey(peerId));
         });
 
         // Émis par le serveur au moment exact où un administrateur bannit le
