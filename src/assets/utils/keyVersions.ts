@@ -116,6 +116,8 @@ export async function deriveKeyAtVersion(
     current: { key: CryptoKey; version: number },
     wanted: number,
     fetchPage: FetchChainPage,
+    /** Contexte d'épinglage, quand il diffère de celui de la chaîne (MP : `dm:<pair>`). */
+    pinCtx: KeyContext = ctx as KeyContext,
 ): Promise<CryptoKey> {
     if (wanted === current.version) return current.key;
     if (wanted > current.version || wanted < 1) throw new ChainInvalidError();
@@ -143,7 +145,7 @@ export async function deriveKeyAtVersion(
         const previous = await importAes(await openKeyChainLink(key, ctx, version, chain));
         version -= 1;
         // Épingle de la version dérivée : égale, ou posée ici ; une contradiction lève KeyChangedError.
-        await pinOrCheckKey(previous, ctx as KeyContext, version);
+        await pinOrCheckKey(previous, pinCtx, version);
         derived.set(slot(ctx, version), previous);
         key = previous;
     }

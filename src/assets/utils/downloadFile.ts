@@ -71,7 +71,7 @@ export const fileKekOf = async (metadata: FileMetadata) => {
     if (metadata.supportTicketId) return resolveSupportFileKek(metadata.supportTicketId, metadata.encryptedFileKey);
     const context = { workspaceId: metadata.workspaceId, dmPeerId: metadata.dmPeerId, threadId: metadata.threadId };
     // Version qui emballe la clé du fichier (14 §3.3) : après une rotation, la clé courante n'ouvre plus les fichiers anciens.
-    if ((context.workspaceId || context.threadId) && !context.dmPeerId && Number.isSafeInteger(metadata.keyVersion) && metadata.keyVersion >= 1) {
+    if ((context.workspaceId || context.threadId || context.dmPeerId) && Number.isSafeInteger(metadata.keyVersion) && metadata.keyVersion >= 1) {
         return resolveFileKekAtVersion(context, metadata.keyVersion);
     }
     return (await resolveFileKek(context)).key;

@@ -1,5 +1,5 @@
 import { getWorkspaceKey, getWorkspaceKeyAtVersion } from './workspaceCrypto';
-import { getDMConversationKey } from './dmCrypto';
+import { getDMConversationKey, getDMConversationKeyAt } from './dmCrypto';
 import { getCachedThreadKey } from './threadKeyCache';
 import { loadThreadKey, type ServedThreadAccess } from './threadKeys';
 import { chainPageFetcher, deriveKeyAtVersion } from './keyVersions';
@@ -75,11 +75,12 @@ export async function resolveFileKek(context: FileKeyContext): Promise<{ key: Cr
 
 /**
  * KEK d'un fichier EXISTANT, en la version qui emballe sa clé (`keyVersion` des métadonnées) : la courante ou une ancienne
- * dérivée par la chaîne (salon, espace) ; une ancienne version d'espace sans maillon est lue par copie (`?version=`).
+ * dérivée par la chaîne (salon, espace, MP) ; une ancienne version d'espace sans maillon est lue par copie (`?version=`).
  */
 export async function resolveFileKekAtVersion(context: FileKeyContext, version: number): Promise<CryptoKey> {
     if (context.threadId) return getThreadKeyAtVersion(context.threadId, version);
     if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version);
+    if (context.dmPeerId) return getDMConversationKeyAt(context.dmPeerId, version);
     return (await resolveFileKek(context)).key;
 }
 
