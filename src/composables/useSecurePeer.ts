@@ -804,11 +804,29 @@ export default function useSecurePeer() {
     };
 
     /**
+     * Avec encodedInsertableStreams (PEER_CONFIG), Chrome retient les trames d'une piste tant que
+     * createEncodedStreams n'est pas branché : on les relaie telles quelles (DTLS-SRTP seul).
+     */
+    const passAddedTracksThrough = (session: ActiveSession) => {
+        if (!('createEncodedStreams' in RTCRtpSender.prototype)) return;
+        const pc = session.call.peerConnection;
+        for (const target of [...pc.getSenders(), ...pc.getReceivers()] as any[]) {
+            if (!target.track || target._e2eeSetup) continue;
+            target._e2eeSetup = true;
+            const streams = target.createEncodedStreams();
+            streams.readable.pipeTo(streams.writable).catch(() => { /* piste fermée */ });
+        }
+    };
+
+    /**
      * Surchiffre une piste ajoutée en cours d'appel (caméra, partage d'écran ; D58). Pas face à une
      * app ancienne : elle ne surchiffre que l'audio de départ, et ne saurait pas lire cette vidéo.
      */
     const protectAddedTracks = (session: ActiveSession) => {
-        if (session.keyState === 'legacy') return;
+        if (session.keyState === 'legacy') {
+            passAddedTracksThrough(session);
+            return;
+        }
         preferVp8(session.call.peerConnection);
         setupMediaEncryption(session);
     };
