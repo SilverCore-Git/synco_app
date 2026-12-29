@@ -90,10 +90,44 @@ export async function guardScreenShareFrames(track: MediaStreamTrack | undefined
     );
 }
 
+/**
+ * Port 9 à la place du port 0 pour les sections `a=bundle-only` d'une description SDP reçue (RFC 9143 §6 : ce port 0
+ * dit « transportée par le BUNDLE », pas « refusée »). Un port 0 sans `a=bundle-only` (média refusé) reste tel quel.
+ */
+export function acceptBundleOnlySections(sdp: string): string
+{
+    return sdp
+        .split(/(?=^m=)/m)
+        .map((section) => /^a=bundle-only\s*$/m.test(section) ? section.replace(/^(m=\S+ )0(?=[ /])/, (_, m: string) => `${m}9`) : section)
+        .join('');
+}
+
+let bundlePatched = false;
+
+/**
+ * Le moteur WebRTC du plugin prend pour refusée une section `a=bundle-only`. Firefox en envoie une pour chaque média
+ * ajouté en cours d'appel : la réponse était `a=inactive` et sa caméra ou son écran n'arrivait jamais dans l'app Linux.
+ */
+function patchRemoteDescription(): void
+{
+    if (bundlePatched) return;
+    bundlePatched = true;
+    const proto = RTCPeerConnection.prototype;
+    const native = proto.setRemoteDescription;
+    proto.setRemoteDescription = function (this: RTCPeerConnection, description: RTCSessionDescriptionInit, ...rest: unknown[])
+    {
+        const fixed = description?.sdp
+            ? { type: description.type, sdp: acceptBundleOnlySections(description.sdp) }
+            : description;
+        return (native as (...args: unknown[]) => Promise<void>).call(this, fixed, ...rest);
+    } as typeof native;
+}
+
 /** À appeler au démarrage : sans effet hors du shim (web, macOS, Windows, mobile). */
 export function installTauriWebrtcShimFixes(): void
 {
     if (!hasTauriWebrtcShim()) return;
+    patchRemoteDescription();
     const existing = document.getElementById(HOST_ID);
     if (existing)
     {
