@@ -6,7 +6,7 @@ import { verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { applyIdentityKeys, deviceContext, sealedFrom } from '@/assets/e2eeV4/runtime';
 import { createIdentityWatch } from '@/assets/e2eeV4/identityWatch';
 import type { VaultContext } from '@/assets/deviceVault';
-import { rotateIdentity, type DeviceContext, type IdentityKeys, type KeepPinRecovery, type RotationResult } from '@/assets/e2eeV4/session';
+import { rotateIdentity, V4ApiError, type DeviceContext, type IdentityKeys, type KeepPinRecovery, type RotationResult } from '@/assets/e2eeV4/session';
 import { resealPersonalKeys } from '@/assets/e2eeV4/personalKeys';
 import { useToast } from '@/composables/useToast';
 
@@ -24,6 +24,28 @@ const marker = {
     clear(userId: string) { try { localStorage.removeItem(markerKey(userId)); } catch { /* rien à effacer */ } },
 };
 
+// Un renouvellement remplace aussi la clé de récupération. Si l'app n'a pas pu montrer la nouvelle (réponse perdue,
+// onglet fermé), l'utilisateur garde une clé morte sans le savoir. La marque retient l'identité d'avant (publique) :
+// au déverrouillage, si elle a changé, l'utilisateur est prévenu, jusqu'à ce qu'il enregistre une clé.
+const recoveryMarkerKey = (userId: string) => `synco-e2ee-recovery-unseen:${userId}`;
+const recoveryMarker = {
+    set(userId: string, before: string) { try { localStorage.setItem(recoveryMarkerKey(userId), before); } catch { /* stockage refusé : pas de rappel */ } },
+    get(userId: string) { try { return localStorage.getItem(recoveryMarkerKey(userId)); } catch { return null; } },
+    clear(userId: string) { try { localStorage.removeItem(recoveryMarkerKey(userId)); } catch { /* rien à effacer */ } },
+};
+
+/** L'utilisateur a enregistré sa clé de récupération courante. */
+export function recoveryKeySaved(): void {
+    if (user.value?.id) recoveryMarker.clear(user.value.id);
+}
+
+function remindUnseenRecovery(userId: string): void {
+    const before = recoveryMarker.get(userId);
+    if (before === null) return;
+    if (before === user.value?.publicSignKey) { recoveryMarker.clear(userId); return; } // rien n'a été appliqué
+    useToast().show("Votre clé de récupération a été remplacée sans que vous ayez pu enregistrer la nouvelle : l'ancienne ne fonctionne plus. Remplacez-la dans Paramètres › Appareils.", 'error', 30000);
+}
+
 const watch = createIdentityWatch({
     unlocked: () => E2EEUnloked.value,
     served: () => user.value?.publicSignKey,
@@ -39,13 +61,19 @@ const watch = createIdentityWatch({
 /** Nouvelle identité : rotation, mise en service des clés, puis suites en arrière-plan. */
 export function renewIdentity(dev: DeviceContext, removeIds: string[], ctx: VaultContext | undefined, keep?: KeepPinRecovery): Promise<RotationResult> {
     marker.set(dev.userId);
+    const before = user.value?.publicSignKey;
+    // Une clé déjà signalée comme jamais vue le reste : on ne remplace pas la marque.
+    if (before && recoveryMarker.get(dev.userId) === null) recoveryMarker.set(dev.userId, before);
     return watch.whileRotating(async () => {
         const result = await rotateIdentity(dev, removeIds, dev.fetchSealed, ctx, keep);
         if (result.removedThisDevice) watch.forget(); // l'appelant verrouille, après avoir montré la clé de récupération
         else if (result.keys) await adopt(result.keys);
+        if (!result.recoveryKeyText) recoveryMarker.clear(dev.userId); // pas de clé de récupération sur ce compte
         return result;
     }).catch((e) => {
         // Réponse perdue : le serveur a pu appliquer la rotation, et la session n'aurait plus les bonnes clés.
+        // Refus du serveur : rien n'a changé, la clé de récupération non plus.
+        if (e instanceof V4ApiError && recoveryMarker.get(dev.userId) === before) recoveryMarker.clear(dev.userId);
         void watch.recheck();
         throw e;
     });
@@ -64,6 +92,7 @@ async function adopt(keys: IdentityKeys): Promise<void> {
 export function onSessionUnlocked(): void {
     watch.track();
     if (!kemPublicKey.value || !user.value?.id) return;
+    remindUnseenRecovery(user.value.id);
     if (marker.has(user.value.id)) void afterIdentityChange();
     else void reseal(false).catch(e => console.warn('[E2EE] clés personnelles non rescellées :', e));
 }

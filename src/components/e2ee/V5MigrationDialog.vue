@@ -72,7 +72,7 @@ import { deviceContext } from '@/assets/e2eeV4/runtime';
 import { keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import { explainProtectedError } from '@/assets/e2eeV4/protectedErrors';
-import { renewIdentity } from '@/services/e2eeIdentity';
+import { recoveryKeySaved, renewIdentity } from '@/services/e2eeIdentity';
 import useE2eeMigration from '@/composables/useE2eeMigration';
 import { useToast } from '@/composables/useToast';
 
@@ -232,6 +232,7 @@ async function rotate(fromV4?: { recoveryText: string; pin?: string }) {
 
 function finishRecovery() {
     if (!state.saved) return;
+    recoveryKeySaved();
     const unfinished = !!state.error;
     state.open = false;
     state.recoveryText = '';
