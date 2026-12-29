@@ -26,7 +26,7 @@
                                 @click="openSecurityInfo"
                                 class="flex items-center justify-center w-9 h-9 rounded-full backdrop-blur-md border transition-colors"
                                 :class="[
-                                    !securityStatus.encrypted
+                                    !securityStatus.encrypted || securityStatus.legacy
                                         ? 'bg-yellow-500/20 border-yellow-500/30 text-yellow-400'
                                         : isCurrentPeerVerified
                                             ? 'bg-green-500/20 border-green-500/30 text-green-400 hover:bg-green-500/30'
@@ -36,7 +36,7 @@
                             >
                                 <i
                                     class="bi text-sm"
-                                    :class="!securityStatus.encrypted
+                                    :class="!securityStatus.encrypted || securityStatus.legacy
                                         ? 'bi-shield-exclamation'
                                         : isCurrentPeerVerified ? 'bi-shield-check-fill' : 'bi-shield-lock'"
                                 />
@@ -88,7 +88,11 @@
                                         <p v-if="remoteStreams.size === 0" class="text-lg font-medium text-(--white)/60 animate-pulse">
                                             Appel en cours...
                                         </p>
-                                        <div v-if="securityStatus?.encrypted" class="flex items-center gap-2 text-green-400/60 text-sm">
+                                        <div v-if="securityStatus?.encrypted && securityStatus.legacy" class="flex items-center gap-2 text-yellow-400 text-sm">
+                                            <i class="bi bi-exclamation-triangle-fill" />
+                                            <span>Protection réduite : l'app de votre correspondant n'est pas à jour</span>
+                                        </div>
+                                        <div v-else-if="securityStatus?.encrypted" class="flex items-center gap-2 text-green-400/60 text-sm">
                                             <i class="bi bi-lock-fill" />
                                             <span>Appel sécurisé</span>
                                         </div>
@@ -206,7 +210,7 @@
                         v-model="fingerprintInput"
                         type="text"
                         maxlength="16"
-                        placeholder="Ex: 1A2B3C4D5E6F7890"
+                        placeholder="Ex. : 123 456 789 012"
                         class="w-full bg-black/20 border rounded-lg px-4 py-2 text-sm text-(--text) outline-none transition-all mb-2 font-mono uppercase"
                         :class="verifyError ? 'border-red-500/60' : 'border-(--text)/10 focus:border-(--primary)/50'"
                         @keydown.enter="confirmFingerprint"
@@ -261,19 +265,27 @@
                     <i class="bi bi-key-fill text-lg text-(--primary) mt-0.5 shrink-0" />
                     <div>
                         <p class="text-(--text) font-semibold mb-1">Chiffrement de bout en bout</p>
-                        <p v-if="securityStatus?.mediaE2EE !== false">
+                        <!-- Repli face à une app ancienne (spéc E2EE v5, D55) -->
+                        <p v-if="securityStatus?.legacy">
+                            L'app de votre correspondant n'est pas à jour. L'appel reste chiffré,
+                            mais avec l'ancien échange de clés (ECDH), qui ne résiste pas à un
+                            futur ordinateur quantique. Demandez-lui de mettre à jour Synco pour
+                            retrouver la protection complète.
+                        </p>
+                        <p v-else-if="securityStatus?.mediaE2EE !== false">
                             WebRTC chiffre déjà nativement tout le média (DTLS-SRTP, automatique
-                            et obligatoire). Synco ajoute une seconde couche : à l'établissement
-                            de l'appel, vos deux appareils négocient une clé de session unique
-                            (ECDH) que seul votre correspondant peut calculer — même le serveur
-                            de signalisation qui vous met en relation ne peut pas la connaître.
+                            et obligatoire). Synco ajoute une seconde couche : à chaque appel, vos
+                            deux appareils établissent une clé neuve (ML-KEM-1024, conçu pour
+                            résister aux ordinateurs quantiques), effacée à la fin. Le serveur qui
+                            vous met en relation ne la reçoit jamais.
                         </p>
                         <!-- Pas de surchiffrement possible sur ce navigateur (audit FC8) -->
                         <p v-else>
                             Votre navigateur ne permet pas le second chiffrement de Synco : l'appel
                             est protégé par le chiffrement WebRTC standard (DTLS-SRTP), dont les clés
                             sont couvertes par le code de sécurité ci-dessous. Vérifiez ce code pour
-                            exclure toute interception.
+                            exclure toute interception. La résistance aux ordinateurs quantiques
+                            n'est pas garantie pour cet appel.
                         </p>
                     </div>
                 </div>
@@ -282,9 +294,20 @@
                     <i class="bi" :class="isCurrentPeerVerified ? 'bi-shield-check-fill text-lg text-green-500 mt-0.5 shrink-0' : 'bi-patch-question-fill text-lg text-(--primary) mt-0.5 shrink-0'" />
                     <div class="flex-1">
                         <p class="text-(--text) font-semibold mb-1">Vérification anti-interception</p>
-                        <p v-if="!securityStatus?.encrypted">
+                        <p v-if="securityStatus?.fingerprint === 'TIMEOUT' || securityStatus?.fingerprint === 'ERROR'">
+                            L'échange de clé a échoué : le son et la vidéo ne sont pas transmis.
+                            Raccrochez, puis rappelez votre correspondant.
+                        </p>
+                        <p v-else-if="!securityStatus?.encrypted">
                             L'échange de clé est en cours d'établissement — la vérification sera
                             disponible une fois l'appel chiffré.
+                        </p>
+                        <p v-else-if="securityStatus.legacy">
+                            Vérification impossible tant que votre correspondant n'a pas mis à jour
+                            Synco. Évitez les sujets sensibles pendant cet appel.
+                        </p>
+                        <p v-else-if="!securityStatus.fingerprint">
+                            Code indisponible : cet appareil ne permet pas de contrôler la connexion.
                         </p>
                         <template v-else-if="isCurrentPeerVerified">
                             <p class="text-green-500 font-medium flex items-center gap-1.5">
@@ -403,10 +426,10 @@
                                 v-if="securityStatus?.encrypted"
                                 @click="openSecurityInfo"
                                 class="absolute bottom-2 left-2 w-5 h-5 rounded-full flex items-center justify-center"
-                                :class="isCurrentPeerVerified ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-300'"
+                                :class="securityStatus.legacy ? 'bg-yellow-500/20 text-yellow-400' : isCurrentPeerVerified ? 'bg-green-500/20 text-green-400' : 'bg-blue-500/20 text-blue-300'"
                                 title="Sécurité de l'appel"
                             >
-                                <i class="bi text-[10px]" :class="isCurrentPeerVerified ? 'bi-shield-check-fill' : 'bi-shield-lock'" />
+                                <i class="bi text-[10px]" :class="securityStatus.legacy ? 'bi-shield-exclamation' : isCurrentPeerVerified ? 'bi-shield-check-fill' : 'bi-shield-lock'" />
                             </button>
 
                         </div>
@@ -560,8 +583,7 @@ const setRemoteVideoRef = (el: Element | ComponentPublicInstance | null) => {
 };
 
 // SAS verification: two peers only share the exact same fingerprint if
-// their ECDH key exchange wasn't intercepted (cf. useSecurePeer.ts
-// generateFingerprint). Tracked per-peerId, in-memory only, and reset on
+// their ML-KEM key exchange wasn't intercepted (cf. kx2.ts). Tracked per-peerId, in-memory only, and reset on
 // call end — verifying today says nothing about tomorrow's call.
 const verifiedPeers = ref<Set<string>>(new Set());
 const showVerifyPanel = ref<boolean>(false);

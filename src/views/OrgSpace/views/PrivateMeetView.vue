@@ -13,10 +13,10 @@
                 <button
                     @click="showEncryptionInfo = true"
                     class="p-2 rounded-lg hover:bg-(--text)/5 transition-colors"
-                    :class="connectionType === 'relay' ? 'text-yellow-500' : 'text-green-500'"
-                    :title="connectionType === 'relay' ? 'Chiffré — connexion relayée (en savoir plus)' : 'Chiffré de bout en bout, P2P (en savoir plus)'"
+                    :class="isMeetLegacy || connectionType === 'relay' ? 'text-yellow-500' : 'text-green-500'"
+                    :title="isMeetLegacy ? 'Protection réduite : l\'app de votre correspondant n\'est pas à jour (en savoir plus)' : connectionType === 'relay' ? 'Chiffré — connexion relayée (en savoir plus)' : 'Chiffré de bout en bout, P2P (en savoir plus)'"
                 >
-                    <i class="bi" :class="connectionType === 'relay' ? 'bi-shield-exclamation' : 'bi-shield-lock-fill'" />
+                    <i class="bi" :class="isMeetLegacy || connectionType === 'relay' ? 'bi-shield-exclamation' : 'bi-shield-lock-fill'" />
                 </button>
 
             </div>
@@ -233,12 +233,17 @@
                     <i class="bi bi-key-fill text-lg text-(--primary) mt-0.5 shrink-0" />
                     <div>
                         <p class="text-(--text) font-semibold mb-1">Comment ça marche</p>
-                        <p>
-                            À l'ouverture, vos deux appareils génèrent chacun une paire de clés RSA
-                            (4096 bits) et échangent leur clé publique. Chaque message et chaque
-                            fichier est ensuite chiffré avec une clé AES-256 unique, elle-même
-                            protégée par cette clé publique — seul votre correspondant, avec sa clé
-                            privée qui ne quitte jamais son appareil, peut la déchiffrer.
+                        <p v-if="isMeetLegacy">
+                            L'app de votre correspondant n'est pas à jour. La session reste chiffrée,
+                            mais avec l'ancien échange de clés (RSA), qui ne résiste pas à un futur
+                            ordinateur quantique. Demandez-lui de mettre à jour Synco pour retrouver
+                            la protection complète.
+                        </p>
+                        <p v-else>
+                            À l'ouverture, vos deux appareils établissent une clé neuve (ML-KEM-1024,
+                            conçu pour résister aux ordinateurs quantiques). Vos messages, vos
+                            fichiers et leurs noms sont chiffrés en AES-256 avec cette clé, qui ne
+                            quitte jamais vos appareils et disparaît à la fin de la session.
                         </p>
                     </div>
                 </div>
@@ -248,12 +253,16 @@
                     <i class="bi bi-patch-question-fill text-lg text-(--primary) mt-0.5 shrink-0" />
                     <div class="flex-1">
                         <p class="text-(--text) font-semibold mb-1">Code de vérification</p>
-                        <p class="mb-3">
+                        <p v-if="isMeetLegacy">
+                            Vérification impossible tant que votre correspondant n'a pas mis à jour
+                            Synco. Évitez les sujets sensibles pendant cette session.
+                        </p>
+                        <p v-else class="mb-3">
                             Lisez ce code à voix haute avec votre correspondant (appel, en personne) :
                             s'il est identique des deux côtés, personne — pas même le serveur — ne
                             s'est interposé entre vous.
                         </p>
-                        <div class="px-4 py-3 rounded-xl bg-(--bg2) border border-(--border-color) text-center">
+                        <div v-if="!isMeetLegacy" class="px-4 py-3 rounded-xl bg-(--bg2) border border-(--border-color) text-center">
                             <span class="text-lg font-mono tracking-[0.2em] text-(--text)">{{ meetSasCode || '…' }}</span>
                         </div>
                     </div>
@@ -305,7 +314,8 @@ const {
     sendEncryptedFile,
     endMeet,
     getConnectionType,
-    meetSasCode
+    meetSasCode,
+    isMeetLegacy
 } = usePrivateMeet();
 
 const route = useRoute();
