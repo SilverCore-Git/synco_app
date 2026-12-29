@@ -1,6 +1,7 @@
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
 import { ownE2eeProblem, sealNewThreadKey, type KeyRecipient } from '@/assets/utils/threadKeySealing';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { apiErrorMessage } from '@/composables/useCreateForm';
 import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches';
 import type { Thread } from '@/types/types';
@@ -41,7 +42,7 @@ export async function createEncryptedThread(t: NewThread): Promise<{ thread: Thr
     if (problem || !me) throw new Error(problem ?? 'Session introuvable.');
 
     const recipients = t.recipients.some(r => r.id === me.id) ? t.recipients : [...t.recipients, me];
-    const { keys, skipped } = await sealNewThreadKey(recipients);
+    const { threadKey, keys, skipped } = await sealNewThreadKey(recipients);
     if (keys.length === 0) throw new Error('Aucun membre du salon ne possède de clé de chiffrement E2EE valide.');
     const { first, rest } = splitKeyBatches(keys, me.id);
 
@@ -69,6 +70,8 @@ export async function createEncryptedThread(t: NewThread): Promise<{ thread: Thr
         const r = await sfetch(`/api/threads/${thread.id}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch }) });
         return r.status;
     });
+    // Après les lots : une seule enveloppe signée couvre toutes les copies. Sans elle, les autres membres restent en lecture seule.
+    await adoptCreatedKey('thread', thread.id, threadKey);
     return { thread, skipped, undelivered };
 }
 

@@ -229,8 +229,9 @@ function isTransitionsCached(userId: string): boolean {
 }
 
 /** Oublie la chaîne en cache : une nouvelle vérification lit une reconnaissance tout juste publiée. */
-export function forgetCachedTransitions(userId: string): void {
-    transitionsCache.delete(userId);
+export function forgetCachedTransitions(userId?: string): void {
+    if (userId === undefined) transitionsCache.clear();
+    else transitionsCache.delete(userId);
 }
 
 async function fetchTransitions(userId: string, fresh = false): Promise<IdentityTransition[]> {

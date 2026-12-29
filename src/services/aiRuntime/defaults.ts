@@ -9,7 +9,7 @@ import { openedOrg, user } from '@/assets/var';
 import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
 import { lookupCreatorSignKey, verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
-import { acceptServedCurrentKey, spaceMemberIds, threadMemberIds } from '@/assets/utils/keyVersions';
+import { acceptServedCurrentKey, spaceMemberIds, threadMemberIds, UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { classifyConversationKey, conversationContextV1, conversationContextV2 } from './conversationKeyBinding';
 import { pinOrCheckKey, type KeyContext } from '@/assets/utils/keyPinning';
 import useWSocket from '@/composables/useWSocket';
@@ -60,6 +60,7 @@ interface ServedKey {
     creatorId?: string | null;
     commitment?: string | null;
     signature?: string | null;
+    envelopeDelegationId?: string | null;
     /** L00h : 2 = enveloppe sur `aiconv:<orgId>:<sessionId>` ; null/absent = ancien contexte. */
     envelopeCtxVersion?: number | null;
     updateRequired?: boolean;
@@ -70,6 +71,11 @@ interface ServedKey {
 const checkOptionalEnvelope = async (raw: ArrayBuffer, ctx: KeyContext, version: number, data: ServedKey): Promise<void> => {
     await verifyKeyEnvelopeIfPresent(raw, ctx, version, data);
     await pinOrCheckKey(raw, ctx, version);
+};
+
+/** Une clé confiée au runtime lui sert aussi à écrire : une origine non prouvée sur cet appareil est refusée. */
+const acceptForWriting = async (...args: Parameters<typeof acceptServedCurrentKey>): Promise<void> => {
+    if (!(await acceptServedCurrentKey(...args)).writable) throw new UnprovenKeyError();
 };
 
 /** Scellé RSA → octets, une fois la clé acceptée par `check` ; sinon `null`. */
@@ -104,7 +110,7 @@ async function openThreadKey(threadId: string, wanted: number): Promise<Uint8Arr
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
-        await acceptServedCurrentKey(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
+        await acceptForWriting(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
         return bytes;
     } catch (e) {
         bytes.fill(0);
@@ -119,7 +125,7 @@ async function openSpaceKey(spaceId: string, version: number): Promise<Uint8Arra
     // Seule la version la plus récente détenue est servie : une version antérieure n'est pas ouvrable ici.
     if (!data || data.version !== version) return null;
     // Mêmes règles que l'espace ouvert dans l'app : enveloppe obligatoire dès la version 2, pas de retour en arrière.
-    return openSealed(data, `space:${spaceId}`, version, (raw, ctx, v, served) => acceptServedCurrentKey(raw, ctx, v, served, spaceMemberIds(spaceId)));
+    return openSealed(data, `space:${spaceId}`, version, (raw, ctx, v, served) => acceptForWriting(raw, ctx, v, served, spaceMemberIds(spaceId)));
 }
 
 async function openConversationKeyBytes(orgId: string, sessionId: string, version: number, inRegistry: boolean): Promise<Uint8Array | null> {

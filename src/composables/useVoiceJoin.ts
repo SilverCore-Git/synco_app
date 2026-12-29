@@ -3,6 +3,8 @@ import useLiveKit, { CallEncryptionError } from './useLiveKit';
 import useWSocket from './useWSocket';
 import { useToast } from './useToast';
 import { ownE2eeProblem, sealNewThreadKey } from '@/assets/utils/threadKeySealing';
+import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { openedOrg, user } from '@/assets/var';
 import type { Thread } from '@/types/types';
 
@@ -39,13 +41,15 @@ async function bootstrapVocalThreadE2EE(thread: Thread): Promise<void> {
         members.push(currentUser);
     }
 
-    const { keys } = await sealNewThreadKey(members);
+    const { threadKey, keys } = await sealNewThreadKey(members);
     if (keys.length === 0) return;
 
-    await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {
+    const envelope = await signKeyEnvelope(threadKey, `thread:${thread.id}`, 1).catch(() => null);
+    const res = await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {
         method: 'POST',
-        body: JSON.stringify({ keys }),
+        body: JSON.stringify({ keys, ...envelope }),
     });
+    if (res.ok) await adoptCreatedKey('thread', thread.id, threadKey, !envelope);
 }
 
 /**
@@ -127,6 +131,7 @@ export async function joinVoiceThread(thread: Thread, spaceId: string): Promise<
             creatorId: data.creatorId,
             commitment: data.commitment,
             signature: data.signature,
+            envelopeDelegationId: data.envelopeDelegationId,
             keyVersion: data.e2eeKeyVersion,
             transcription: data.transcription,
             roomName: thread.name,

@@ -1,6 +1,6 @@
 import { archivedPrivateKeys, privateKey, unwrapFileKey } from '@/assets/utils/crypto';
 import { FileSubstitutedError, isFileKeyV3, openManifestV3, unwrapFileKeyV3 } from '@/assets/utils/fileKeyV3';
-import { getWorkspaceKey } from '@/assets/utils/workspaceCrypto';
+import { getWorkspaceKey, readWorkspaceKey } from '@/assets/utils/workspaceCrypto';
 import { plainSizeForEncrypted, parseFileIv } from '@/assets/utils/chunkedCryptoCore';
 import {
     LINK_PASSWORD_ITERATIONS, authHashOf, buildLinkUrl, deriveLinkKeys, derivePasswordKey, fileRefOf, newLinkId,
@@ -160,7 +160,7 @@ export async function createShareLink(input: CreateShareLinkInput): Promise<Crea
 /** S ‖ P d'un lien, rouverts avec la clé d'espace. */
 async function openLinkSecret(link: ShareLinkSummary) {
     if (!link.wrappedSecret) throw new LinkSecretUnavailableError();
-    const { key } = await getWorkspaceKey(link.workspaceId);
+    const { key } = await readWorkspaceKey(link.workspaceId);
     return unwrapSecretFromSpace(link.wrappedSecret, key, link.id);
 }
 

@@ -29,7 +29,7 @@ export function ownE2eeProblem(me: KeyRecipient | null | undefined): string | nu
  * Un destinataire sans clé utilisable, ou dont la clé a changé depuis qu'elle a été épinglée (audit FC1),
  * ne reçoit rien : il est rendu dans `skipped` pour que l'interface le signale au lieu de l'ignorer.
  */
-export async function sealNewThreadKey(recipients: KeyRecipient[]): Promise<{ keys: Array<{ userId: string; encryptedKey: string }>; skipped: string[] }> {
+export async function sealNewThreadKey(recipients: KeyRecipient[]): Promise<{ threadKey: CryptoKey; keys: Array<{ userId: string; encryptedKey: string }>; skipped: string[] }> {
     const threadKey = await generateThreadKey();
     const keys: Array<{ userId: string; encryptedKey: string }> = [];
     const skipped: string[] = [];
@@ -43,5 +43,5 @@ export async function sealNewThreadKey(recipients: KeyRecipient[]): Promise<{ ke
         catch { skipped.push(r.id); continue; }
         keys.push({ userId: r.id, encryptedKey: await encryptThreadKeyForMember(threadKey, trusted) });
     }
-    return { keys, skipped };
+    return { threadKey, keys, skipped };
 }

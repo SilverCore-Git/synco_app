@@ -4,7 +4,7 @@
 
 import sfetch from '@/assets/utils/sfetch';
 import { replaceFileContent, uploadFiles } from '@/assets/uploadFile';
-import { fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, plainSizeOf } from '@/assets/utils/downloadFile';
+import { fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, fileWriteKekOf, plainSizeOf } from '@/assets/utils/downloadFile';
 import { isFileKeyV3, manifestNameV3, resealManifestV3 } from '@/assets/utils/fileKeyV3';
 import type { Folder, StoredFile } from '@/types/types';
 import { buildFileName, extensionOf, findTextFormat, SUPPORTED_EXTENSIONS_LABEL, WHITEBOARD_FORMAT } from '@/assets/utils/textFileFormats';
@@ -143,7 +143,7 @@ export const renameFile = async (fileId: string, name: string): Promise<void> =>
     try {
         const meta = await fetchFileMetadata(fileId);
         encryptedFileKey = isFileKeyV3(meta.encryptedFileKey)
-            ? await resealManifestV3(meta.encryptedFileKey, await fileKekOf(meta), name)
+            ? await resealManifestV3(meta.encryptedFileKey, await fileWriteKekOf(meta), name)
             : undefined;
     } catch (err) {
         throw new Error(fileErrorMessage(err, 'Une erreur est survenue.'));

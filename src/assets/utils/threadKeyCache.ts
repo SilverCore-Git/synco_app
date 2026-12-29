@@ -17,6 +17,8 @@ interface CachedThreadKey {
     key: CryptoKey;
     /** Version de la clé (docs/plan/14 §3.1) : 1 tant que le salon n'a jamais été renouvelé. */
     version: number;
+    /** Faux : origine non prouvée sur cet appareil, lecture seule (keyVersions.ts). */
+    writable: boolean;
 }
 
 const cache = new Map<string, CachedThreadKey>();
@@ -25,8 +27,8 @@ export function getCachedThreadKey(threadId: string): CachedThreadKey | undefine
     return cache.get(threadId);
 }
 
-export function setCachedThreadKey(threadId: string, encryptedKey: string, key: CryptoKey, version = 1): void {
-    cache.set(threadId, { encryptedKey, key, version });
+export function setCachedThreadKey(threadId: string, encryptedKey: string, key: CryptoKey, version = 1, writable = true): void {
+    cache.set(threadId, { encryptedKey, key, version, writable });
 }
 
 export function invalidateThreadKey(threadId: string): void {

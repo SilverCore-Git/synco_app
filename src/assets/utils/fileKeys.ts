@@ -2,7 +2,7 @@ import { getWorkspaceKey, getWorkspaceKeyAtVersion } from './workspaceCrypto';
 import { getDMConversationKey } from './dmCrypto';
 import { getCachedThreadKey } from './threadKeyCache';
 import { loadThreadKey, type ServedThreadAccess } from './threadKeys';
-import { chainPageFetcher, deriveKeyAtVersion } from './keyVersions';
+import { chainPageFetcher, deriveKeyAtVersion, UnprovenKeyError } from './keyVersions';
 import useWSocket from '@/composables/useWSocket';
 import { resolveSupportTicketKey } from '@/services/support/keys';
 import type { SupportChannel } from '@/types/support';
@@ -39,24 +39,38 @@ export class NoFileKeyError extends Error {
 
 const THREAD_KEY_TIMEOUT_MS = 15000;
 
-/** Clé courante d'un salon et sa version : cache de session, sinon demandée au serveur (get-thread-access, `v: 2`). */
+/**
+ * Clé courante d'un salon et sa version, pour ÉCRIRE : cache de session, sinon demandée au serveur (get-thread-access,
+ * `v: 2`). Lève UnprovenKeyError si son origine n'est pas prouvée sur cet appareil.
+ */
 export async function getThreadKey(threadId: string): Promise<{ key: CryptoKey; version: number }> {
     const cached = getCachedThreadKey(threadId);
-    if (cached) return { key: cached.key, version: cached.version };
+    // Clé en cache mais en lecture seule : redemandée, une preuve a pu arriver depuis.
+    const { key, version, writable } = cached?.writable ? cached : await requestThreadKey(threadId);
+    if (!writable) throw new UnprovenKeyError();
+    return { key, version };
+}
 
+/** Même clé, pour LIRE seulement ; `writable` faux tant que son origine n'est pas prouvée. */
+export async function readThreadKey(threadId: string): Promise<{ key: CryptoKey; version: number; writable: boolean }> {
+    const cached = getCachedThreadKey(threadId);
+    return cached ? { key: cached.key, version: cached.version, writable: cached.writable } : requestThreadKey(threadId);
+}
+
+async function requestThreadKey(threadId: string): Promise<{ key: CryptoKey; version: number; writable: boolean }> {
     const socket = (await useWSocket()).value;
     if (!socket) throw new Error('Non connecté au serveur.');
-    const { key, version } = await loadThreadKey(threadId, (payload) => new Promise((resolve) => {
+    const { key, version, writable } = await loadThreadKey(threadId, (payload) => new Promise((resolve) => {
         socket.timeout(THREAD_KEY_TIMEOUT_MS).emit('get-thread-access', payload, (err: Error | null, res: ServedThreadAccess) => {
             resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
         });
     }));
-    return { key, version };
+    return { key, version, writable };
 }
 
 /** Clé d'un salon en une version donnée : la courante, ou une ancienne dérivée par la chaîne (14 §3.3). */
 export async function getThreadKeyAtVersion(threadId: string, version: number): Promise<CryptoKey> {
-    const current = await getThreadKey(threadId);
+    const current = await readThreadKey(threadId);
     return deriveKeyAtVersion(`thread:${threadId}`, current, version, chainPageFetcher('thread', threadId));
 }
 
@@ -80,6 +94,19 @@ export async function resolveFileKek(context: FileKeyContext): Promise<{ key: Cr
 export async function resolveFileKekAtVersion(context: FileKeyContext, version: number): Promise<CryptoKey> {
     if (context.threadId) return getThreadKeyAtVersion(context.threadId, version);
     if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version);
+    return (await resolveFileKek(context)).key;
+}
+
+/**
+ * Même KEK, pour ÉCRIRE dans un fichier existant sans changer sa clé (renommage, collaboration en direct, PDF signé).
+ * Lève UnprovenKeyError si l'origine de la clé courante, ou de l'ancienne copie, n'est pas prouvée sur cet appareil.
+ */
+export async function resolveFileKekAtVersionForWriting(context: FileKeyContext, version: number): Promise<CryptoKey> {
+    if (context.threadId) {
+        await getThreadKey(context.threadId);
+        return getThreadKeyAtVersion(context.threadId, version);
+    }
+    if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version, true);
     return (await resolveFileKek(context)).key;
 }
 

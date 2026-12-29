@@ -1,5 +1,6 @@
 import sfetch from "./sfetch";
-import { NoFileKeyError, resolveFileKek, resolveFileKekAtVersion } from "./fileKeys";
+import { NoFileKeyError, resolveFileKek, resolveFileKekAtVersion, resolveFileKekAtVersionForWriting } from "./fileKeys";
+import { UnprovenKeyError } from "./keyVersions";
 import { WorkspaceKeyNotSharedError } from "./workspaceCrypto";
 import { StaffKeyNotSharedError, resolveSupportFileKek } from "@/services/support/keys";
 import { useToast } from "@/composables/useToast";
@@ -51,7 +52,7 @@ export interface FileMetadata {
 
 /** Message à montrer à l'utilisateur pour une erreur de lecture/envoi. */
 export const fileErrorMessage = (error: unknown, fallback: string) =>
-    error instanceof WorkspaceKeyNotSharedError || error instanceof NoFileKeyError || error instanceof StaffKeyNotSharedError ? error.message : fallback;
+    error instanceof WorkspaceKeyNotSharedError || error instanceof NoFileKeyError || error instanceof StaffKeyNotSharedError || error instanceof UnprovenKeyError ? error.message : fallback;
 
 // Au-delà, un fichier est écrit directement sur le disque (si le navigateur
 // le permet) plutôt qu'assemblé en mémoire.
@@ -66,13 +67,30 @@ export const fetchFileMetadata = async (fileId: string): Promise<FileMetadata> =
 /** Taille en clair, à partir des métadonnées. */
 export const plainSizeOf = (metadata: Pick<FileMetadata, 'size' | 'iv'>) => chunkedPlainSize(metadata);
 
-/** KEK du fichier, selon son contexte (espace, DM, salon, ticket de support). */
-export const fileKekOf = async (metadata: FileMetadata) => {
+/** KEK du fichier pour le LIRE, selon son contexte (espace, DM, salon, ticket de support). */
+export const fileKekOf = (metadata: FileMetadata) => kekOf(metadata, resolveFileKekAtVersion);
+
+/** Même KEK pour ÉCRIRE dans le fichier sans changer sa clé : refusée (UnprovenKeyError) si son origine n'est pas prouvée. */
+export const fileWriteKekOf = (metadata: FileMetadata) => kekOf(metadata, resolveFileKekAtVersionForWriting);
+
+/** Ce fichier peut-il être modifié avec la clé connue ici ? */
+export const isFileKeyWritable = async (metadata: FileMetadata): Promise<boolean> => {
+    try {
+        await fileWriteKekOf(metadata);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+const kekOf = async (metadata: FileMetadata, atVersion: typeof resolveFileKekAtVersion): Promise<CryptoKey> => {
     if (metadata.supportTicketId) return resolveSupportFileKek(metadata.supportTicketId, metadata.encryptedFileKey);
     const context = { workspaceId: metadata.workspaceId, dmPeerId: metadata.dmPeerId, threadId: metadata.threadId };
     // Version qui emballe la clé du fichier (14 §3.3) : après une rotation, la clé courante n'ouvre plus les fichiers anciens.
-    if ((context.workspaceId || context.threadId) && !context.dmPeerId && Number.isSafeInteger(metadata.keyVersion) && metadata.keyVersion >= 1) {
-        return resolveFileKekAtVersion(context, metadata.keyVersion);
+    // Sans version connue (ancienne API) : 1.
+    if ((context.workspaceId || context.threadId) && !context.dmPeerId) {
+        const version = Number.isSafeInteger(metadata.keyVersion) && metadata.keyVersion >= 1 ? metadata.keyVersion : 1;
+        return atVersion(context, version);
     }
     return (await resolveFileKek(context)).key;
 };

@@ -14,6 +14,7 @@ mock.module('@/assets/utils/downloadFile', () => ({
     fetchDecryptedFile: async () => ({ buffer: new TextEncoder().encode('bonjour').buffer, metadata: { ...served } }),
     fileErrorMessage: (_e: unknown, fallback: string) => fallback,
     fileKekOf: async () => null,
+    fileWriteKekOf: async () => null,
     plainSizeOf: () => 7,
 }));
 

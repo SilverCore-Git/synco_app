@@ -101,10 +101,28 @@ export async function noteCurrentVersion(ctx: KeyContext, version: number): Prom
     await set(topSlot(ctx), Math.max(version, await highestSeenVersion(ctx)));
 }
 
+/**
+ * Cet appareil utilise-t-il déjà cette clé ? Ne mémorise rien. Une AUTRE clé épinglée pour (ctx, version) lève
+ * KeyChangedError, comme pinOrCheckKey.
+ */
+export async function isPinnedKey(key: CryptoKey | ArrayBuffer, ctx: KeyContext, version: number): Promise<boolean> {
+    const pinned = await get<string>(slot(ctx, version));
+    if (!pinned) return false;
+    if (pinned !== await keyCommitment(key, ctx, version)) throw new KeyChangedError(ctx, version);
+    return true;
+}
+
+const acceptedSlot = (ctx: KeyContext, version: number) => `key-accepted:${user.value?.id ?? 'anon'}:${ctx}:v${version}`;
+
 /** Accepte explicitement une nouvelle clé (décision de l'utilisateur, après vérification). */
 export async function repinKey(key: CryptoKey | ArrayBuffer, ctx: KeyContext, version: number): Promise<void> {
     await set(slot(ctx, version), await keyCommitment(key, ctx, version));
+    await set(acceptedSlot(ctx, version), true);
 }
+
+/** Clé acceptée à la main : utilisable ici, jamais garantie aux autres par cet appareil (keyAttestation.ts). */
+export const wasAcceptedByHand = async (ctx: KeyContext, version: number): Promise<boolean> =>
+    (await get<boolean>(acceptedSlot(ctx, version))) === true;
 
 /**
  * Oublie toutes les épingles d'un contexte, toutes versions confondues (mémoire de l'agent : départ de l'org, clé

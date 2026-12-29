@@ -4,6 +4,8 @@
  * Le même vérificateur de délégations (mandat + certificat, en cache) sert à `runtimeAuthoredMessages`.
  */
 import { setRt1AuthorVerifier, type Rt1AuthorVerifier } from '@/assets/utils/messageAuth';
+import { setRt1EnvelopeVerifier, type Rt1EnvelopeVerifier } from '@/assets/utils/keyVersions';
+import { rt1Verdict, verifyRt1Envelope, type Rt1KeyContext } from '@/assets/utils/runtimeDelegation';
 import { openedOrg } from '@/assets/var';
 import type { AiRuntimeDeps } from './ports';
 import { createDelegationChecker, createRt1AuthorVerifier, type CheckedDelegation, type Rt1VerifierDeps } from './rt1MessageVerifier';
@@ -33,6 +35,34 @@ export function rt1DelegationChecker(deps: AiRuntimeDeps): Checker {
         checkers.set(deps, c);
     }
     return c;
+}
+
+/**
+ * Enveloppe d'une clé de salon créée par le runtime : délégation d'un MEMBRE du salon, mandat et certificat vérifiés
+ * (étapes 1 à 3 de rt1MessageVerifier.ts), enveloppe signée par la `csk` du certificat, politique `rt1` respectée.
+ */
+export function createRt1EnvelopeVerifier(checker: Checker, orgId: () => string | null, production: boolean): Rt1EnvelopeVerifier {
+    return async ({ delegationId, ctx, version, rawKey, commitment, signature, memberIds }) => {
+        const org = orgId();
+        if (!org || !ctx.startsWith('thread:')) return false;
+        const d = await checker(org, delegationId);
+        if (!d || !memberIds.includes(d.userId)) return false;
+        if (rt1Verdict(d.mandate, true, production) !== 'verified') return false;
+        await verifyRt1Envelope(d.csk, rawKey, { ctx: ctx as Rt1KeyContext, version, commitment, signature }, delegationId);
+        return true;
+    };
+}
+
+/** À appeler une fois au démarrage (main.ts). */
+export function installRt1EnvelopeVerifier(): void {
+    let verifier: Rt1EnvelopeVerifier | null = null;
+    setRt1EnvelopeVerifier(async (input) => {
+        if (!verifier) {
+            const { runtimeDeps } = await import('@/services/aiRuntimeUi');
+            verifier = createRt1EnvelopeVerifier(rt1DelegationChecker(runtimeDeps()), () => openedOrg.value?.id ?? null, import.meta.env.PROD === true);
+        }
+        return verifier(input);
+    });
 }
 
 /** À appeler une fois au démarrage (main.ts). */

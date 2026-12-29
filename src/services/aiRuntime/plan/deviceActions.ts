@@ -9,7 +9,7 @@ import type { JsonObject } from '@/assets/utils/aiActionPlan';
 import sfetch from '@/assets/utils/sfetch';
 import { encryptThreadKeyForMember, generateThreadKey } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
-import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import type { Category, Thread, User } from '@/types/types';
@@ -87,11 +87,8 @@ async function createThread(args: JsonObject, header: string): Promise<Record<st
         (await sfetch(`/api/threads/${thread.id}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch }) })).status);
     if (undelivered.length) console.warn(`[thread.create] clé du salon non distribuée à ${undelivered.length} membre(s)`);
 
-    // Enveloppe FC4 du créateur (12 §4) : un échec ne défait pas le salon, la clé reste utilisable.
-    try {
-        const envelope = await signKeyEnvelope(threadKey, `thread:${thread.id}`, 1);
-        await sfetch(`/api/threads/${thread.id}/key-envelope`, { method: 'POST', body: JSON.stringify({ ctx: `thread:${thread.id}`, version: 1, ...envelope }) });
-    } catch { /* non bloquant */ }
+    // Enveloppe FC4 du créateur (12 §4) : un échec ne défait pas le salon, elle sera signée à la prochaine ouverture.
+    await adoptCreatedKey('thread', thread.id, threadKey).catch(() => {});
     return space ? { id: thread.id, spaceId: space.id } : { id: thread.id };
 }
 
