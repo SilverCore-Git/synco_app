@@ -42,7 +42,8 @@ export function useStaffKeyAdmin() {
 
     /**
      * À l'ouverture du panel : pour le super-admin seulement, crée la clé
-     * d'équipe (v1) si elle n'existe pas, puis comble les copies manquantes.
+     * d'équipe (v1) si elle n'existe pas, la renouvelle si l'API la dit à
+     * passer en post-quantique, puis comble les copies manquantes.
      */
     const ensureSetup = async () => {
         if (state.value === 'checking' || state.value === 'creating') return;
@@ -64,6 +65,11 @@ export function useStaffKeyAdmin() {
                 toast.show("Clé de chiffrement du support créée et partagée à l'équipe.", 'success');
             } else if (status === 'error' || status === 'not-shared') {
                 throw new Error(staffKey.error.value ?? "Votre copie de la clé du support est introuvable.");
+            } else if (staffKey.current.value?.upgradeDue) {
+                // E2EE v5 (D14) : l'équipe est passée à la nouvelle version, sa clé aussi.
+                state.value = 'rotating';
+                await staffKey.createNextVersion();
+                toast.show("Clé du support renouvelée avec la nouvelle version du chiffrement.", 'success');
             }
             state.value = 'ready';
         } catch (e) {

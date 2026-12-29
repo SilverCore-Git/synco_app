@@ -19,6 +19,7 @@ import {
     signStaffKey,
     signTicketKey,
     verifyStaffKey,
+    type StaffPrivateKey,
 } from '@/assets/utils/supportCrypto';
 import {
     isStaffTicket,
@@ -113,7 +114,7 @@ const isSameInfo = (a: SupportStaffKeyInfo, b: SupportStaffKeyInfo) =>
 
 async function verifyAndRemember(info: SupportStaffKeyInfo): Promise<SupportStaffKeyInfo> {
     const known = verifiedStaffKeys.get(info.version);
-    if (known && isSameInfo(known, info)) return known;
+    if (known && isSameInfo(known, info)) return info;
     await verifyStaffKey(info);
     verifiedStaffKeys.set(info.version, info);
     return info;
@@ -178,7 +179,7 @@ export function unlockStaffKeys(force = false): Promise<number[]> {
 }
 
 /** Clé privée d'équipe d'une version (équipe) ; StaffKeyNotSharedError si aucune copie. */
-export async function getStaffPrivateKey(version: number): Promise<CryptoKey> {
+export async function getStaffPrivateKey(version: number): Promise<StaffPrivateKey> {
     const cached = getCachedStaffPrivateKey(version);
     if (cached) return cached;
     await unlockStaffKeys();
@@ -287,7 +288,7 @@ export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
 
     const keys = await fetchStaffPublicKeys();
 
-    const pair = await generateStaffKeyPair();
+    const pair = generateStaffKeyPair();
     const signature = await signStaffKey(version, pair.publicKey);
 
     const shares: { userId: string; encryptedPrivateKey: string }[] = [];
@@ -339,6 +340,22 @@ export async function ensureStaffKeyExists(): Promise<SupportStaffKeyInfo | null
     return createStaffKeyVersion();
 }
 
+/**
+ * Après un renouvellement de l'identité du super-admin : il signe à nouveau toutes les versions (les clés d'équipe ne
+ * changent pas), sinon un appareil neuf, qui ne connaît que sa nouvelle clé de signature, les refuserait. Seules les
+ * versions dont la signature actuelle est vérifiée sont signées.
+ */
+export async function resignStaffKeys(): Promise<void> {
+    requireUnlocked();
+    verifiedStaffKeys.clear();
+    const signatures: { version: number; signature: string }[] = [];
+    for (const info of await fetchVerifiedStaffKeyVersions()) {
+        if (info.signerId === user.value?.id) signatures.push({ version: info.version, signature: await signStaffKey(info.version, info.publicKey) });
+    }
+    if (signatures.length) await supportApi.putStaffKeySignatures(signatures);
+    verifiedStaffKeys.clear();
+}
+
 // ---------------------------------------------------------------------------
 // Annuaire des clés de signature (enveloppes FC4 des clés de ticket)
 // ---------------------------------------------------------------------------
@@ -373,11 +390,11 @@ async function primeSignKey(userId: string | null | undefined): Promise<void> {
 // Clés de ticket
 // ---------------------------------------------------------------------------
 
-async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, rsa: CryptoKey | null): Promise<CryptoKey> {
+async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, opener: StaffPrivateKey | null): Promise<CryptoKey> {
     const cached = getCachedTicketKey(ticketId, channel, dto.encryptedKey);
     if (cached) return cached;
     await primeSignKey(dto.creatorId);
-    const key = await openTicketKey(dto.encryptedKey, rsa, ticketId, channel, dto, signKeyOf);
+    const key = await openTicketKey(dto.encryptedKey, opener, ticketId, channel, dto, signKeyOf);
     setCachedTicketKey(ticketId, channel, dto.encryptedKey, key);
     return key;
 }

@@ -18,8 +18,7 @@ const {
 } = await import("./supportCrypto");
 
 const newSigningPair = () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-// Clé « utilisateur » : 2048 bits suffisent pour les tests (paramètres
-// OAEP/SHA-256 identiques), la clé d'équipe reste en 4096.
+// 2048 bits suffisent pour les tests (paramètres OAEP/SHA-256 identiques).
 const newUserPair = () => crypto.subtle.generateKey(
     { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true, ["encrypt", "decrypt"]
@@ -36,14 +35,22 @@ const asUser = async (id: string) => {
     return { id, sign, rsa, publicKey, publicSignKey };
 };
 
-// Une seule paire 4096 pour tout le fichier : la génération est lente.
-const staffPair = await generateStaffKeyPair();
+const staffPair = generateStaffKeyPair();
+/** Version d'avant l'E2EE v5 : RSA, toujours lue. */
+const legacy = await newUserPair();
+const legacyPair = { publicKey: await jwkString(legacy.publicKey), privateKey: legacy.privateKey };
 
 beforeEach(() => store.clear());
 
 describe("clé d'équipe du support", () => {
 
-    test("aller-retour : copie scellée pour un membre, déchiffrement d'une clé de ticket", async () => {
+    test("clé neuve : ML-KEM-1024, clé de ticket scellée en pq1", async () => {
+        expect(JSON.parse(staffPair.publicKey)).toMatchObject({ kty: "AKP", alg: "ML-KEM-1024" });
+        expect((await sealTicketKey(await generateTicketKey(), staffPair.publicKey, "t", "PUBLIC")).startsWith("pq1:")).toBe(true);
+    });
+
+    for (const [name, staffPair] of [["ML-KEM", generateStaffKeyPair()], ["RSA (ancienne version)", legacyPair]] as const)
+    test(`aller-retour ${name} : copie scellée pour un membre, déchiffrement d'une clé de ticket`, async () => {
         const member = await asUser("member");
 
         const share = await encryptStaffKeyShare(staffPair.privateKey, member.publicKey, staffShareSeal('m1', 1));
@@ -106,6 +113,21 @@ describe("clé d'équipe du support", () => {
         (user as any).value = me;
         await expect(verifyStaffKey({ version: 2, publicKey: staffPair.publicKey, signature: sig2, signerId: "rogue", signerPublicSignKey: await jwkString(rogue.publicKey) }))
             .rejects.toMatchObject({ reason: "signer-changed" });
+    });
+
+    test("identité du signataire renouvelée : une ancienne version reste valable si sa clé est prouvée ici, sinon refusée", async () => {
+        const admin = await asUser("super");
+        const signature = await signStaffKey(1, staffPair.publicKey);
+        const next = await newSigningPair();
+        const nextPub = await jwkString(next.publicKey);
+        const { canonicalSignJwk } = await import("./keyTrust");
+        const info = { version: 1, publicKey: staffPair.publicKey, signature, signerId: "super", signerPublicSignKey: nextPub };
+        // Appareil qui ne connaît que la nouvelle clé : pas de preuve, refus.
+        store.set("trusted-signkey:super:super", canonicalSignJwk(nextPub));
+        await expect(verifyStaffKey(info)).rejects.toMatchObject({ reason: "bad-signature" });
+        // Ancienne clé prouvée (chaîne de transitions suivie).
+        store.set("trusted-signkey-history:super:super", [canonicalSignJwk(admin.publicSignKey)]);
+        await verifyStaffKey(info);
     });
 
     test("le signataire épinglé change de clé de signature : refus", async () => {
