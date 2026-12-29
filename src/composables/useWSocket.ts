@@ -4,6 +4,7 @@ import { ref, type Ref } from "vue";
 import { debugLog, debugWarn } from "@/assets/utils/debugLog";
 import { banned, setBanned } from "./useBanStatus";
 import { setOrgBanned, setOrgUnbanned } from "./useOrgBanStatus";
+import { noteAppRefusal } from "./useMinAppVersion";
 
 const socket = ref<Socket | null>(null);
 const isConnecting = ref<boolean>(false);
@@ -141,7 +142,7 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
             path: socketPath,
             auth: (cb) => {
                 const t = getToken();
-                cb({ token: t });
+                cb({ token: t, appVersion: __APP_BUILD__.version });
             },
             reconnection: true,
             reconnectionAttempts: Infinity,
@@ -214,6 +215,8 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
 
         socket.value.on("connect_error", async (err) => {
             isConnected.value = false;
+            // App trop ancienne (D59) : l'écran de mise à jour prend le relais, aucune reconnexion.
+            if (noteAppRefusal((err as Error & { data?: unknown }).data)) return;
             console.error("[WS] ❌ Connection Error:", err.message);
             console.error("[WS] Token present:", !!getToken());
 

@@ -5,6 +5,7 @@ import { reportRateLimited } from "@/composables/useRateLimit";
 import { setBanned } from "@/composables/useBanStatus";
 import { shouldShowRateLimitOverlay } from "./rateLimitPolicy";
 import { setOrgBanned } from "@/composables/useOrgBanStatus";
+import { noteAppRefusal } from "@/composables/useMinAppVersion";
 
 // Un compte banni reçoit un 403 portant ce code sur CHAQUE route de l'API
 // (banMiddleware côté synco_api). On le détecte ici, au seul endroit par
@@ -58,6 +59,9 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         headers['Authorization'] = `Bearer ${keycloak.token}`;
     }
 
+    // Version de l'app : l'API refuse une app trop ancienne (426, D59).
+    headers['X-Synco-App-Version'] = __APP_BUILD__.version;
+
     if (arg?.body instanceof FormData) {
         delete headers['Content-Type'];
     } else {
@@ -91,6 +95,11 @@ export default async function sfetch(url: string, arg?: any, retryCount = 0): Pr
         reportApiFailure();
     } else {
         reportApiSuccess();
+    }
+
+    // App trop ancienne : l'écran de mise à jour remplace l'app, rejouer la requête ne servirait à rien.
+    if (response.status === 426 && noteAppRefusal(await response.clone().json().catch(() => null))) {
+        return response;
     }
 
     // 429 : quota de requêtes dépassé côté API. On bloque l'UI avec un

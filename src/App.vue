@@ -19,6 +19,8 @@ import MultiToolBar from './components/multiTool/MultiToolBar.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
+import OutdatedAppScreen from './components/OutdatedAppScreen.vue';
+import useMinAppVersion, { appOutdated } from './composables/useMinAppVersion';
 import V4MigrationDialog from './components/e2ee/V4MigrationDialog.vue';
 import V5MigrationDialog from './components/e2ee/V5MigrationDialog.vue';
 import useE2eeMigration from './composables/useE2eeMigration';
@@ -60,6 +62,9 @@ import useDesktopCallPopup from './composables/useDesktopCallPopup';
 import { useNotification, type AppNotification } from './composables/useNotification';
 
 const toast = useToast();
+
+// Version exigée (D59) lue dès l'ouverture, sans attendre la connexion ni le code PIN.
+void useMinAppVersion().load();
 
 // Notifications push de l'app mobile (Capacitor) : une fois l'utilisateur chargé, on enregistre
 // l'appareil auprès de synco_api ; le tap sur une notification ouvre l'écran correspondant.
@@ -558,7 +563,7 @@ const finishAuthInit = async () => {
   // Compte banni : l'API a refusé chaque requête d'init, il n'y a ni
   // utilisateur ni organisation à attendre. Ouvrir le pair P2P et la présence
   // pour un compte qui n'a plus le droit d'être joint n'aurait aucun sens.
-  if (banned.value) {
+  if (banned.value || appOutdated.value) {
     bootProgress.value = 100;
     return;
   }
@@ -902,18 +907,23 @@ onMounted(async () => {
     >
       <!-- Seulement après le code PIN (E2EEUnloked) : avant, le dock montrait déjà les conversations et les tâches
            (titres, bulles « en attente »), et sa synchro tournait sur une session verrouillée. -->
-      <TaskPanelDock v-if="authenticated && user && E2EEUnloked" />
-      <WhiteboardDockBar v-if="authenticated && user && E2EEUnloked" />
-      <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
+      <TaskPanelDock v-if="authenticated && user && E2EEUnloked && !appOutdated" />
+      <WhiteboardDockBar v-if="authenticated && user && E2EEUnloked && !appOutdated" />
+      <AgentDockColumn v-if="authenticated && user && E2EEUnloked && !appOutdated" />
       <TransfersPanel />
     </div>
     <!-- Tableaux blancs personnels : raccourci Ctrl/Cmd+Maj+B et fenêtre flottante (après le PIN, comme le dock). -->
-    <WhiteboardHost v-if="authenticated && user && E2EEUnloked" />
+    <WhiteboardHost v-if="authenticated && user && E2EEUnloked && !appOutdated" />
     <!-- Multi-outil : maintenir Maj fait monter la barre d'actions rapides (tâche, évènement, IA, tableau blanc). -->
-    <MultiToolBar v-if="authenticated && user && E2EEUnloked" />
+    <MultiToolBar v-if="authenticated && user && E2EEUnloked && !appOutdated" />
     <ConnectionStatusBanner />
     <RateLimitOverlay />
     <AiGatewayConsent />
+
+    <!-- App trop ancienne pour ce serveur (D59) : avant tout le reste, l'API refuse déjà chaque requête. -->
+    <div v-if="appOutdated" class="flex-1 min-h-0 w-full">
+      <OutdatedAppScreen />
+    </div>
 
     <!-- Compte banni : prioritaire sur tout le reste. Un compte banni ne
          charge jamais `user` (l'API refuse chaque requête, cf. banMiddleware
@@ -921,7 +931,7 @@ onMounted(async () => {
          resterait bloqué sur l'écran de chargement sans explication — et s'il
          est banni en cours de session, cet écran remplace immédiatement
          l'app. Il arrive donc bien avant l'écran de code PIN. -->
-    <div v-if="banned" class="flex-1 min-h-0 w-full">
+    <div v-else-if="banned" class="flex-1 min-h-0 w-full">
       <!-- PC123 : la seule page qu'un compte banni peut ouvrir est « Mes données » (droit d'accès, d'export et d'effacement). -->
       <RouterView v-if="bannedShowsRoute" />
       <BannedScreen v-else />
