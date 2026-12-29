@@ -4,7 +4,7 @@ import { registerKeyCache } from './keyCaches';
 import { resolveRecipientKey } from './keyTrust';
 import { pinOrCheckKey } from './keyPinning';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
-import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, spaceMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, acceptServedCurrentKey, spaceMemberIds } from './keyVersions';
 import { ChainInvalidError } from './keyChain';
 
 // Cache for Workspace keys
@@ -105,13 +105,9 @@ async function fetchWorkspaceKey(workspaceId: string, response?: Response): Prom
     if (!res.ok) return null;
     const data = await res.json();
     const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value!);
-    // FC4 §2 : vérifie l'origine signée avant de faire confiance à la clé,
-    // si une enveloppe accompagne cette copie.
-    // Version ≥ 2 (rotation, 14 §3.4) : enveloppe obligatoire, signée par un membre ; version 1 : TOFU de FC4.
-    await verifyServedKeyEnvelope(decryptedKey, `space:${workspaceId}`, data.version, data, spaceMemberIds(workspaceId));
-    // Une clé différente de celle épinglée pour cette version est refusée
-    // (audit FC4 §1).
-    await pinOrCheckKey(decryptedKey, `space:${workspaceId}`, data.version);
+    // FC4 §1-2, 14 §3.4 : jamais plus ancienne que la dernière version utilisée ici ; enveloppe obligatoire et signée par
+    // un membre dès la version 2 ; une clé différente de celle épinglée pour cette version est refusée.
+    await acceptServedCurrentKey(decryptedKey, `space:${workspaceId}`, data.version, data, spaceMemberIds(workspaceId));
     workspaceKeyCache.set(workspaceId, decryptedKey);
     workspaceKeyVersionCache.set(workspaceId, data.version);
     return { key: decryptedKey, version: data.version };

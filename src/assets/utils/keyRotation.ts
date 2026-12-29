@@ -3,7 +3,7 @@ import { encryptSpaceKeyForMember, encryptThreadKeyForMember, generateSpaceKey, 
 import { resolveRecipientKey } from './keyTrust';
 import { signKeyEnvelope } from './keyEnvelope';
 import { sealKeyChainLink, type ChainContext } from './keyChain';
-import type { KeyContext } from './keyPinning';
+import { noteCurrentVersion, pinOrCheckKey, type KeyContext } from './keyPinning';
 
 /**
  * Renouvellement d'une clé de salon ou d'espace après un retrait (synco_ai_runtime/docs/plan/14 §4).
@@ -159,6 +159,10 @@ export async function rotateKey(
     const commit = await api.request('POST', `/api/e2ee/key-rotations/${rotationId}/commit`, { epoch, ...envelope, chain });
     if (commit.status === 409) throw new RotationLostError();
     if (commit.status !== 200) throw new RotationFailedError(String(commit.body?.error ?? 'commit_failed'), commit.status);
+    // Clé tirée ici : épinglée tout de suite, le serveur ne peut plus en présenter une autre ni revenir à l'ancienne. La
+    // rotation est déjà faite : un stockage local indisponible ne la fait pas échouer.
+    await pinOrCheckKey(next, ctx as KeyContext, toVersion).then(() => noteCurrentVersion(ctx as KeyContext, toVersion))
+        .catch((e) => console.warn('[E2EE] Épinglage de la clé renouvelée impossible :', e));
     return { version: Number(commit.body?.version ?? toVersion), key: next, ownEncryptedKey: own };
 }
 

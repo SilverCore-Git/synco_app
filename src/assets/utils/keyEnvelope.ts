@@ -50,8 +50,8 @@ export async function signKeyEnvelope(
 }
 
 export class KeyEnvelopeError extends Error {
-    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator';
-    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator') {
+    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back';
+    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back') {
         super("L'origine de cette clé de chiffrement n'a pas pu être vérifiée.");
         this.name = 'KeyEnvelopeError';
         this.reason = reason;

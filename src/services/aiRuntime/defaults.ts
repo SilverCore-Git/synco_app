@@ -9,7 +9,7 @@ import { openedOrg, user } from '@/assets/var';
 import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
 import { lookupCreatorSignKey, verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
-import { threadMemberIds, verifyServedKeyEnvelope } from '@/assets/utils/keyVersions';
+import { acceptServedCurrentKey, spaceMemberIds, threadMemberIds } from '@/assets/utils/keyVersions';
 import { classifyConversationKey, conversationContextV1, conversationContextV2 } from './conversationKeyBinding';
 import { pinOrCheckKey, type KeyContext } from '@/assets/utils/keyPinning';
 import useWSocket from '@/composables/useWSocket';
@@ -66,15 +66,20 @@ interface ServedKey {
     error?: string;
 }
 
-/** Scellé RSA → octets ; enveloppe FC4 vérifiée si présente ; épinglage FC4 ; sinon `null`. */
-async function openSealed(data: ServedKey, ctx: KeyContext, version: number): Promise<Uint8Array | null> {
+/** Vérification par défaut : enveloppe FC4 si présente, puis épinglage. */
+const checkOptionalEnvelope = async (raw: ArrayBuffer, ctx: KeyContext, version: number, data: ServedKey): Promise<void> => {
+    await verifyKeyEnvelopeIfPresent(raw, ctx, version, data);
+    await pinOrCheckKey(raw, ctx, version);
+};
+
+/** Scellé RSA → octets, une fois la clé acceptée par `check` ; sinon `null`. */
+async function openSealed(data: ServedKey, ctx: KeyContext, version: number, check = checkOptionalEnvelope): Promise<Uint8Array | null> {
     if (typeof data.encryptedKey !== 'string' || !privateKey.value) return null;
     const raw = await unwrapAiSessionKey(data.encryptedKey, privateKey.value);
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
-        await verifyKeyEnvelopeIfPresent(raw, ctx, version, data);
-        await pinOrCheckKey(raw, ctx, version);
+        await check(raw, ctx, version, data);
         return bytes;
     } catch (e) {
         bytes.fill(0);
@@ -99,8 +104,7 @@ async function openThreadKey(threadId: string, wanted: number): Promise<Uint8Arr
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
-        await verifyServedKeyEnvelope(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
-        await pinOrCheckKey(raw, `thread:${threadId}`, version);
+        await acceptServedCurrentKey(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
         return bytes;
     } catch (e) {
         bytes.fill(0);
@@ -114,7 +118,8 @@ async function openSpaceKey(spaceId: string, version: number): Promise<Uint8Arra
     const data = (await readJson(res)) as ServedKey | null;
     // Seule la version la plus récente détenue est servie : une version antérieure n'est pas ouvrable ici.
     if (!data || data.version !== version) return null;
-    return openSealed(data, `space:${spaceId}`, version);
+    // Mêmes règles que l'espace ouvert dans l'app : enveloppe obligatoire dès la version 2, pas de retour en arrière.
+    return openSealed(data, `space:${spaceId}`, version, (raw, ctx, v, served) => acceptServedCurrentKey(raw, ctx, v, served, spaceMemberIds(spaceId)));
 }
 
 async function openConversationKeyBytes(orgId: string, sessionId: string, version: number, inRegistry: boolean): Promise<Uint8Array | null> {

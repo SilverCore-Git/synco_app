@@ -1,7 +1,6 @@
 import { decryptThreadKeyWithRsa, privateKey } from './crypto';
 import { getCachedThreadKey, setCachedThreadKey } from './threadKeyCache';
-import { pinOrCheckKey } from './keyPinning';
-import { threadMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+import { acceptServedCurrentKey, threadMemberIds } from './keyVersions';
 
 /**
  * Clé d'un salon servie par `get-thread-access` (synco_ai_runtime/docs/plan/14 §3, §5.2) : version, enveloppe FC4,
@@ -49,10 +48,12 @@ export async function openServedThreadKey(threadId: string, access: ServedThread
     const version = servedVersion(access);
     const cached = getCachedThreadKey(threadId);
     if (cached && cached.encryptedKey === access.encryptedKey && cached.version === version) return { key: cached.key, version };
+    // Réponse en retard sur un renouvellement déjà adopté : la clé plus récente reste la bonne.
+    if (cached && cached.version > version) return { key: cached.key, version: cached.version };
     if (!privateKey.value) throw new Error('Chiffrement de bout en bout verrouillé.');
     const key = await decryptThreadKeyWithRsa(access.encryptedKey, privateKey.value);
-    await verifyServedKeyEnvelope(key, `thread:${threadId}`, version, access, threadMemberIds(threadId)); // FC4 §2, 14 §3.4
-    await pinOrCheckKey(key, `thread:${threadId}`, version); // FC4 §1
+    // FC4 §1-2, 14 §3.4 : pas de retour en arrière, enveloppe, épingle.
+    await acceptServedCurrentKey(key, `thread:${threadId}`, version, access, threadMemberIds(threadId));
     setCachedThreadKey(threadId, access.encryptedKey, key, version);
     return { key, version };
 }

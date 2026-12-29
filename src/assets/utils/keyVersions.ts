@@ -1,5 +1,5 @@
 import { openedOrg } from '@/assets/var';
-import { KeyChangedError, pinOrCheckKey, type KeyContext } from './keyPinning';
+import { highestSeenVersion, KeyChangedError, noteCurrentVersion, pinOrCheckKey, type KeyContext } from './keyPinning';
 import { KeyEnvelopeError, verifyKeyEnvelopeFrom, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
 import { lookupCreatorSignKey } from './keyTrust';
 import { ChainInvalidError, isChainShape, openKeyChainLink, type ChainContext } from './keyChain';
@@ -47,6 +47,24 @@ export async function verifyServedKeyEnvelope(
     if (!signKey) throw new KeyEnvelopeError('untrusted-creator');
     // `trusted` ou `history` : accepté (verifyKeyEnvelopeFrom) ; toute autre issue lève.
     await verifyKeyEnvelopeFrom(rawKey, { ctx, version, commitment, signature }, creatorId, signKey);
+}
+
+/**
+ * Point de passage unique d'une clé COURANTE servie (salon, espace) : jamais plus ancienne que la plus haute version déjà
+ * acceptée ici, enveloppe vérifiée, épinglée à sa version, puis version mémorisée. Une ANCIENNE version demandée pour
+ * relire l'historique ne passe pas par ici (deriveKeyAtVersion).
+ */
+export async function acceptServedCurrentKey(
+    rawKey: CryptoKey | ArrayBuffer,
+    ctx: KeyContext,
+    version: number,
+    data: ServedEnvelope,
+    memberIds: readonly string[],
+): Promise<void> {
+    if (version < await highestSeenVersion(ctx)) throw new KeyEnvelopeError('rolled-back');
+    await verifyServedKeyEnvelope(rawKey, ctx, version, data, memberIds);
+    await pinOrCheckKey(rawKey, ctx, version);
+    await noteCurrentVersion(ctx, version);
 }
 
 /** Membres connus d'un salon (liste servie) : ses membres, sinon ceux de l'organisation ouverte. */

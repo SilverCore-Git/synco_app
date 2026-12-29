@@ -65,6 +65,42 @@ export async function pinOrCheckKey(key: CryptoKey | ArrayBuffer, ctx: KeyContex
     if (pinned !== commit) throw new KeyChangedError(ctx, version);
 }
 
+// ── Plus haute version vue ────────────────────────────────────────────
+// Une clé COURANTE servie dans une version plus ancienne que celle déjà utilisée ici est un retour en arrière : le
+// serveur ferait écrire avec une clé qu'un membre retiré détient encore, ou qu'il a choisie.
+
+// Import à la demande : les tests qui remplacent `idb-keyval` par { get, set } n'ont pas `keys` ; ils passent leur liste.
+const storedKeys = async (): Promise<readonly unknown[]> => {
+    const { keys } = await import('idb-keyval');
+    return typeof keys === 'function' ? keys() : [];
+};
+
+const topSlot = (ctx: KeyContext) => `key-top:${user.value?.id ?? 'anon'}:${ctx}`;
+
+/** Plus haute version épinglée d'un contexte (appareil d'avant ce contrôle : les épingles font foi). */
+async function highestPinnedVersion(ctx: KeyContext, list: typeof storedKeys): Promise<number> {
+    const prefix = `key-pin:${user.value?.id ?? 'anon'}:${ctx}:v`;
+    let top = 0;
+    for (const k of await list()) {
+        if (typeof k !== 'string' || !k.startsWith(prefix)) continue;
+        const version = Number(k.slice(prefix.length));
+        if (Number.isSafeInteger(version) && version > top) top = version;
+    }
+    return top;
+}
+
+/** Plus haute version acceptée comme clé courante sur cet appareil (0 : aucune). */
+export async function highestSeenVersion(ctx: KeyContext, list = storedKeys): Promise<number> {
+    return (await get<number>(topSlot(ctx))) ?? highestPinnedVersion(ctx, list);
+}
+
+/** À appeler APRÈS la vérification et l'épinglage : jamais pour une version seulement annoncée par le serveur. */
+export async function noteCurrentVersion(ctx: KeyContext, version: number): Promise<void> {
+    const stored = await get<number>(topSlot(ctx));
+    if (stored !== undefined && stored >= version) return;
+    await set(topSlot(ctx), Math.max(version, await highestSeenVersion(ctx)));
+}
+
 /** Accepte explicitement une nouvelle clé (décision de l'utilisateur, après vérification). */
 export async function repinKey(key: CryptoKey | ArrayBuffer, ctx: KeyContext, version: number): Promise<void> {
     await set(slot(ctx, version), await keyCommitment(key, ctx, version));
@@ -74,11 +110,11 @@ export async function repinKey(key: CryptoKey | ArrayBuffer, ctx: KeyContext, ve
  * Oublie toutes les épingles d'un contexte, toutes versions confondues (mémoire de l'agent : départ de l'org, clé
  * disparue côté API). Le préfixe se termine par `:v` : `aimem:o:u` n'emporte pas `aimem:o:u2`.
  */
-export async function forgetKeyPins(ctx: KeyContext): Promise<void> {
-    // Import à la demande : les tests qui remplacent `idb-keyval` par { get, set } n'ont pas `keys` ni `del`.
-    const { del, keys } = await import('idb-keyval');
+export async function forgetKeyPins(ctx: KeyContext, list = storedKeys): Promise<void> {
+    const { del } = await import('idb-keyval');
     const prefix = `key-pin:${user.value?.id ?? 'anon'}:${ctx}:v`;
-    for (const k of await keys()) {
+    for (const k of await list()) {
         if (typeof k === 'string' && k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length))) await del(k);
     }
+    await del(topSlot(ctx));
 }
