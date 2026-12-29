@@ -16,7 +16,7 @@
 
             <div v-else-if="state.step === 'choose-pin'" class="flex flex-col items-center">
                 <p class="text-sm text-(--text2) mb-6 text-center max-w-sm">
-                    {{ state.firstPin ? 'Saisissez-le une seconde fois.' : "Ce navigateur n'a pas de passkey compatible. Choisissez 4 chiffres pour déverrouiller cet appareil." }}
+                    {{ state.firstPin ? 'Saisissez-le une seconde fois.' : state.pinOnly ? 'La demande a été annulée. Choisissez 4 chiffres pour déverrouiller cet appareil, ou réessayez.' : "Ce navigateur n'a pas de passkey compatible. Choisissez 4 chiffres pour déverrouiller cet appareil." }}
                 </p>
                 <PinPad v-model="state.pin" :error-tick="state.errorTick" @submit="submitLocalPin" />
             </div>
@@ -33,6 +33,7 @@
 
             <template #footer>
                 <button class="default" :disabled="state.busy" @click="close">Annuler</button>
+                <button v-if="state.step === 'choose-pin' && state.pinOnly" class="second" :disabled="state.busy" @click="retryVaults">Réessayer</button>
                 <button v-if="state.step === 'pin' && longPin" class="primary" :class="{ loader: state.busy }" :disabled="state.busy || !pinComplete" @click="submitPin">Continuer</button>
                 <template v-if="state.step === 'recovery'">
                     <!-- Une seule action principale : Terminer n'apparaît qu'une fois la clé gardée -->
@@ -105,6 +106,8 @@ const state = reactive({
     step: 'pin' as 'pin' | 'choose-pin' | 'working' | 'recovery',
     pin: '',
     firstPin: '',
+    /** Passkey ou extension refusée : le code PIN local est le seul verrou essayé. */
+    pinOnly: false,
     errorTick: 0,
     busy: false,
     recoveryText: '',
@@ -128,7 +131,7 @@ function wipeSource() {
 }
 
 function open() {
-    Object.assign(state, { open: true, step: 'pin', pin: '', firstPin: '', busy: false, recoveryText: '', saved: false, skipConfirm: false });
+    Object.assign(state, { open: true, step: 'pin', pin: '', firstPin: '', pinOnly: false, busy: false, recoveryText: '', saved: false, skipConfirm: false });
 }
 
 // Clés v3 déjà ouvertes par le déverrouillage (proposition à l'ouverture) : pas de PIN à redemander.
@@ -142,7 +145,7 @@ function openFromHandoff() {
     }
     wipeSource();
     source = handed;
-    Object.assign(state, { open: true, step: 'working', pin: '', firstPin: '', busy: false, recoveryText: '', saved: false, skipConfirm: false });
+    Object.assign(state, { open: true, step: 'working', pin: '', firstPin: '', pinOnly: false, busy: false, recoveryText: '', saved: false, skipConfirm: false });
     void enroll();
 }
 
@@ -208,7 +211,8 @@ async function enroll(localPin?: string) {
     try {
         dev ??= await deviceContext();
         const platform = await detectPlatform();
-        const vaults = await enrollmentVaults();
+        const offered = await enrollmentVaults();
+        const vaults = localPin && state.pinOnly ? offered.filter(v => v.capabilities.kind === 'web-pin') : offered;
         const opts: EnrollOptions = { name: defaultDeviceName(platform), platform, vaults, ...(localPin ? { ctx: { pin: localPin } } : {}) };
         // Copies : prepareV4Account efface les octets qu'on lui passe ; on garde l'original pour
         // pouvoir réessayer (PIN local à choisir, invite annulée) sans redemander le PIN v3.
@@ -225,6 +229,9 @@ async function enroll(localPin?: string) {
             state.firstPin = '';
             state.pin = '';
             state.step = 'choose-pin';
+        } else if (e instanceof VaultError && e.code === 'cancelled' && !localPin && (await enrollmentVaults()).some(v => v.capabilities.kind === 'web-pin')) {
+            // Web : une passkey refusée, ou impossible à créer, ne doit pas bloquer la migration (elle peut être imposée).
+            Object.assign(state, { firstPin: '', pin: '', pinOnly: true, step: 'choose-pin' });
         } else if (e instanceof VaultError && e.code === 'cancelled') {
             toast.show('Opération annulée.', 'info');
             await close();
@@ -239,6 +246,12 @@ async function enroll(localPin?: string) {
     } finally {
         state.busy = false;
     }
+}
+
+/** Après un refus : repropose la passkey ou l'extension. */
+function retryVaults() {
+    Object.assign(state, { firstPin: '', pin: '', pinOnly: false });
+    void enroll();
 }
 
 function submitLocalPin() {
