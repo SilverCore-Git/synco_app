@@ -380,7 +380,7 @@ import { refetchUser } from '@/assets/init';
 import { E2EEUnloked, kemUnlocked, lockSecurity } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
 import useE2eeMigration from '@/composables/useE2eeMigration';
-import { renewIdentity } from '@/services/e2eeIdentity';
+import { recoveryKeySaved, renewIdentity } from '@/services/e2eeIdentity';
 import { explainProtectedError } from '@/assets/e2eeV4/protectedErrors';
 import { getLocalDevice, idbStore, switchVault, VaultError, type VaultContext, type VaultKind } from '@/assets/deviceVault';
 import { PinVault } from '@/assets/deviceVault/pinVault';
@@ -725,6 +725,7 @@ async function disablePin() {
 let pendingLockAfterRecovery = false;
 function closeNewRecovery() {
     if (!recoveryAck.value) return;
+    recoveryKeySaved();
     newRecovery.value = '';
     if (pendingLockAfterRecovery) { pendingLockAfterRecovery = false; lockSecurity(); }
 }
