@@ -13,7 +13,7 @@ import { createPeerReconnector } from '@/assets/utils/peerReconnect';
 import { normalizeSas } from '@/assets/utils/sas';
 import { CallKeyAgreement, isCallKeyMessage, type CallKeyMessage } from '@/assets/utils/callKeyAgreement';
 import sfetch from '@/assets/utils/sfetch';
-import { createFrameTransform } from '@/assets/utils/frameCrypto';
+import { createFrameTransform, preferVp8 } from '@/assets/utils/frameCrypto';
 import { SoundService } from '@/services/SoundService';
 import waitFor from '@/assets/utils/waitfor';
 import { nativeRingsInstead } from '@/assets/nativeCalls';
@@ -542,6 +542,8 @@ export default function useSecurePeer() {
                         debugLog('[SECURE-PEER] RENEGOTIATE_OFFER reçue de', peerId, '— signalingState avant:', session.call.peerConnection.signalingState);
                         const pc = session.call.peerConnection;
                         await pc.setRemoteDescription(message.sdp);
+                        // La piste ajoutée en face a son propre receiver : à surchiffrer aussi (D58).
+                        protectAddedTracks(session);
                         const answer = await pc.createAnswer();
                         await pc.setLocalDescription(answer);
                         channel.send(JSON.stringify({
@@ -777,7 +779,7 @@ export default function useSecurePeer() {
             if (!target.track || target._e2eeSetup) return;
             if (chrome) {
                 const streams = target.createEncodedStreams();
-                streams.readable.pipeThrough(createFrameTransform(side, () => session.e2eeKey)).pipeTo(streams.writable);
+                streams.readable.pipeThrough(createFrameTransform(side, () => session.e2eeKey, target.track.kind)).pipeTo(streams.writable);
             } else {
                 // Standard (Firefox, Safari) : transform dans un worker, même format de trame
                 // (cf. assets/utils/frameCrypto.ts). Un seul worker par appel.
@@ -785,7 +787,7 @@ export default function useSecurePeer() {
                     session.frameWorker = new Worker(new URL('../workers/frameCrypto.worker.ts', import.meta.url), { type: 'module' });
                     if (session.e2eeKey) session.frameWorker.postMessage({ type: 'key', key: session.e2eeKey });
                 }
-                target.transform = new (window as any).RTCRtpScriptTransform(session.frameWorker, { side });
+                target.transform = new (window as any).RTCRtpScriptTransform(session.frameWorker, { side, kind: target.track.kind });
             }
             target._e2eeSetup = true;
         };
@@ -799,6 +801,16 @@ export default function useSecurePeer() {
             console.error('[SECURE-PEER] Erreur setup E2EE:', e);
             setMediaE2EE(false);
         }
+    };
+
+    /**
+     * Surchiffre une piste ajoutée en cours d'appel (caméra, partage d'écran ; D58). Pas face à une
+     * app ancienne : elle ne surchiffre que l'audio de départ, et ne saurait pas lire cette vidéo.
+     */
+    const protectAddedTracks = (session: ActiveSession) => {
+        if (session.keyState === 'legacy') return;
+        preferVp8(session.call.peerConnection);
+        setupMediaEncryption(session);
     };
 
     /**
@@ -942,6 +954,7 @@ export default function useSecurePeer() {
             } else {
                 debugLog('[SECURE-PEER] publishVideoTrack: aucun sender vidéo, addTrack + renégociation pour', session.peerId);
                 session.call.peerConnection.addTrack(track, stream);
+                protectAddedTracks(session);
                 triggerRenegotiation(session.peerId);
             }
         });
