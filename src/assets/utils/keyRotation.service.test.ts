@@ -34,6 +34,7 @@ function fakeApi(opts: { members: number; claim?: { status: number; body?: unkno
             signEnvelope: async (_key, ctx, version) => ({ commitment: `c-${ctx}-${version}`, signature: 's' }),
             exportRaw: (key) => crypto.subtle.exportKey('raw', key),
         },
+        recipients: { isShown: async () => true, isFirstSeen: async () => false, noteGrants: async () => {} },
     };
     return { deps, log, members };
 }

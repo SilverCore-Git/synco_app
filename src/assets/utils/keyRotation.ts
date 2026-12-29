@@ -1,6 +1,7 @@
 import sfetch from './sfetch';
 import { encryptSpaceKeyForMember, encryptThreadKeyForMember, generateSpaceKey, generateThreadKey } from './crypto';
 import { resolveRecipientKey } from './keyTrust';
+import { isFirstSeen, isShownMember, noteAccessGrants, UnknownRecipientError } from './keyRecipients';
 import { signKeyEnvelope } from './keyEnvelope';
 import { sealKeyChainLink, type ChainContext } from './keyChain';
 import { noteCurrentVersion, pinOrCheckKey, type KeyContext } from './keyPinning';
@@ -30,9 +31,17 @@ export interface RotationCrypto {
     exportRaw(key: CryptoKey): Promise<ArrayBuffer>;
 }
 
+/** Contrôle et trace des destinataires listés par le serveur (keyRecipients.ts). */
+export interface RotationRecipients {
+    isShown(kind: RotationKind, ref: string, userId: string): Promise<boolean>;
+    isFirstSeen(userId: string, publicKey: string): Promise<boolean>;
+    noteGrants(kind: RotationKind, ref: string, userIds: readonly string[]): Promise<void>;
+}
+
 export interface RotationDeps {
     api: RotationApi;
     crypto: RotationCrypto;
+    recipients: RotationRecipients;
 }
 
 export const defaultRotationDeps = (): RotationDeps => ({
@@ -51,6 +60,7 @@ export const defaultRotationDeps = (): RotationDeps => ({
         signEnvelope: (key, ctx, version) => signKeyEnvelope(key, ctx, version),
         exportRaw: (key) => crypto.subtle.exportKey('raw', key),
     },
+    recipients: { isShown: isShownMember, isFirstSeen, noteGrants: noteAccessGrants },
 });
 
 /** Un autre appareil tient le bail : attendre l'évènement de rotation (au plus `retryAfter` secondes), puis réessayer. */
@@ -116,7 +126,7 @@ export async function rotateKey(
     options: { selfId: string; manual?: boolean; onProgress?: (p: RotationProgress) => void },
     deps: RotationDeps = defaultRotationDeps(),
 ): Promise<RotationResult> {
-    const { api, crypto: c } = deps;
+    const { api, crypto: c, recipients: known } = deps;
     const claim = await api.request('POST', `/api/e2ee/key-rotations/${kind}/${encodeURIComponent(ref)}/claim`, options.manual ? { manual: true } : {});
     if (claim.status === 404) throw new NoRotationError();
     if (claim.status === 409) throw new RotationClaimedError(Number(claim.body?.retryAfter) || 5);
@@ -129,6 +139,7 @@ export async function rotateKey(
     const next = await c.generate(kind);
     let done = 0;
     let own: string | null = null;
+    const firstSeen: string[] = [];
     let cursor: string | null = null;
     options.onProgress?.({ done, total: recipientCount });
     do {
@@ -138,6 +149,9 @@ export async function rotateKey(
         const recipients = page.body.recipients as Array<{ userId: string; publicKey: string }>;
         const copies: Array<{ userId: string; encryptedKey: string }> = [];
         for (const r of recipients) {
+            // Personne absente de la liste des membres affichée : la rotation s'arrête, rien n'est encore utilisable.
+            if (r.userId !== options.selfId && !await known.isShown(kind, ref, r.userId)) throw new UnknownRecipientError();
+            if (r.userId !== options.selfId && await known.isFirstSeen(r.userId, r.publicKey)) firstSeen.push(r.userId);
             // Clé publique non vérifiée : la rotation s'arrête (jamais une clé scellée pour une clé inconnue).
             const sealed = await c.sealFor(kind, next, r.userId, r.publicKey);
             if (r.userId === options.selfId) own = sealed;
@@ -146,6 +160,8 @@ export async function rotateKey(
             if (done % 50 === 0) options.onProgress?.({ done, total: Math.max(recipientCount, done) });
         }
         if (copies.length > 0) {
+            // Noté avant l'envoi : une copie partie donne l'accès, que la rotation aboutisse ou non.
+            await known.noteGrants(kind, ref, firstSeen.splice(0));
             const staged = await api.request('POST', `/api/e2ee/key-rotations/${rotationId}/copies`, { epoch, copies });
             if (staged.status === 409) throw new RotationLostError();
             if (staged.status !== 201) throw new RotationFailedError(String(staged.body?.error ?? 'copies_failed'), staged.status);

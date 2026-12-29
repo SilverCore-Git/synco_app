@@ -35,9 +35,11 @@
 
         <template #composer-top>
 
+            <AccessGrantsNotice :thread-id="thread?.id" :space-id="spaceIdOfRoute" />
+
             <!-- Renouvellement de la clé : une seule ligne, jamais une rangée par membre. -->
             <div v-if="rotationUi" class="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-(--text)/5 text-xs text-(--text2)" role="status">
-                <i :class="rotationUi.state === 'failed' ? 'bi bi-exclamation-triangle text-yellow-500' : 'bi bi-arrow-repeat animate-spin'" />
+                <i :class="rotationUi.state === 'failed' || rotationUi.state === 'unknown' ? 'bi bi-exclamation-triangle text-yellow-500' : 'bi bi-arrow-repeat animate-spin'" />
                 <span>{{ rotationLabel }}</span>
             </div>
 
@@ -108,6 +110,7 @@ import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/a
 import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
 import ChatTimeline from '../components/common/ChatTimeline.vue';
+import AccessGrantsNotice from '@/components/security/AccessGrantsNotice.vue';
 import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
@@ -116,6 +119,7 @@ import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
 import { openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { rotateKey, RotationClaimedError, RotationLostError, NoRotationError, type RotationProgress } from '@/assets/utils/keyRotation';
+import { UnknownRecipientError } from '@/assets/utils/keyRecipients';
 import { createThreadMessageChannel } from '@/composables/messageChannel';
 import { registerPinnedHost } from '@/composables/usePinnedMessages';
 
@@ -135,6 +139,7 @@ const toast = useToast();
 const { markThreadAsRead } = useNotification();
 
 const thread = computed(() => props.thread);
+const spaceIdOfRoute = computed(() => (route.params.spaceId && route.params.spaceId !== 'home' ? String(route.params.spaceId) : undefined));
 const selectedMessage = computed<string>(() => String(route.query.select));
 watch(() => selectedMessage.value, async (newId) => {
     if (newId && newId !== 'undefined') 
@@ -167,12 +172,13 @@ const messageKeys = computed<MessageKeyResolver | null>(() => {
 });
 
 // Renouvellement de la clé (14 §4.2, §4.5) : UNE ligne de progression, jamais une rangée par membre.
-type RotationUi = { state: 'running'; progress: RotationProgress } | { state: 'waiting' } | { state: 'failed' } | null;
+type RotationUi = { state: 'running'; progress: RotationProgress } | { state: 'waiting' } | { state: 'failed' } | { state: 'unknown' } | null;
 const rotationUi = ref<RotationUi>(null);
 const rotationLabel = computed(() => {
     const r = rotationUi.value;
     if (!r) return '';
     if (r.state === 'waiting') return 'Renouvellement de la clé du salon par un autre appareil…';
+    if (r.state === 'unknown') return 'Renouvellement de la clé arrêté : un destinataire n\'est pas dans la liste des membres. Prévenez un administrateur.';
     if (r.state === 'failed') return 'Le renouvellement de la clé du salon a échoué : il sera repris au prochain envoi.';
     return r.progress.total > 0 ? `Renouvellement de la clé · ${r.progress.done.toLocaleString('fr-FR')} / ${r.progress.total.toLocaleString('fr-FR')}` : 'Renouvellement de la clé du salon…';
 });
@@ -579,7 +585,7 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
             joinThread(id, true);
         } else {
             console.error('[E2EE] Renouvellement de la clé du salon impossible :', e);
-            rotationUi.value = { state: 'failed' };
+            rotationUi.value = { state: e instanceof UnknownRecipientError ? 'unknown' : 'failed' };
         }
     } finally {
         rotating = false;

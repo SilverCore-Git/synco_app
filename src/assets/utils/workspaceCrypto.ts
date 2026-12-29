@@ -7,6 +7,7 @@ import { signKeyEnvelope } from './keyEnvelope';
 import { adoptCreatedKey, attestKey } from './keyAttestation';
 import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, acceptServedCurrentKey, spaceMemberIds, UnprovenKeyError, verifyServedKeyEnvelope, type KeyOrigin, type ServedEnvelope } from './keyVersions';
 import { ChainInvalidError } from './keyChain';
+import { isFirstSeen, isShownMember, noteAccessGrants } from './keyRecipients';
 
 export interface OpenedWorkspaceKey {
     key: CryptoKey;
@@ -91,12 +92,17 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
         if (missing.members.length === 0) return;
 
         const keys = [];
+        const firstSeen: string[] = [];
         for (const member of missing.members) {
             try {
+                // Absente de la liste affichée : elle ne reçoit rien (keyRecipients.ts).
+                if (!await isShownMember('space', workspaceId, member.id)) throw new Error('hors de la liste des membres');
+                const unseen = await isFirstSeen(member.id, member.publicKey);
                 // Clé épinglée uniquement : une clé substituée par le serveur
                 // pour un membre connu ne reçoit rien (audit FC1).
                 const pk = await resolveRecipientKey(member.id, member.publicKey);
                 keys.push({ userId: member.id, encryptedKey: await encryptSpaceKeyForMember(key, pk) });
+                if (unseen) firstSeen.push(member.id);
             } catch {
                 console.warn(`[E2EE] Clé publique inutilisable ou non vérifiée pour ${member.id} : clé d'espace non transmise.`);
             }
@@ -109,6 +115,8 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
         // non vérifiable, pas comme invalide.
         const envelope = await signKeyEnvelope(key, `space:${workspaceId}`, version).catch(() => null);
 
+        // Noté avant l'envoi : une copie partie donne l'accès, même si la réponse se perd.
+        await noteAccessGrants('space', workspaceId, firstSeen);
         await sfetch(`/api/spaces/${workspaceId}/key/share`, {
             method: 'POST',
             body: JSON.stringify({ version, keys, ...envelope }),
@@ -178,10 +186,13 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<OpenedWorkspace
             const version = 1;
             
             const keysToDistribute = [];
+            const firstSeen: string[] = [];
             for (const member of members) {
                 if (!member.publicKey) continue; // Skip users who haven't generated their keypair yet
                 
                 try {
+                    if (!await isShownMember('space', workspaceId, member.id)) throw new Error('hors de la liste des membres');
+                    const unseen = await isFirstSeen(member.id, member.publicKey);
                     // encryptSpaceKeyForMember() already imports the JWK itself
                     // (crypto.ts:313-335) — passing it an already-imported
                     // CryptoKey here made it re-run importKey("jwk", ...) on a
@@ -193,6 +204,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<OpenedWorkspace
                         userId: member.id,
                         encryptedKey: encryptedKeyBase64
                     });
+                    if (unseen) firstSeen.push(member.id);
                 } catch (e) {
                     console.warn(`Could not encrypt WorkspaceKey for user ${member.id}`);
                 }
@@ -200,6 +212,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<OpenedWorkspace
             
             if (keysToDistribute.length > 0) {
                 const envelope = await signKeyEnvelope(newSpaceKey, `space:${workspaceId}`, version).catch(() => null);
+                await noteAccessGrants('space', workspaceId, firstSeen);
                 const saveResponse = await sfetch(`/api/spaces/${workspaceId}/key`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

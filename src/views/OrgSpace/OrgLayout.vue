@@ -29,6 +29,7 @@ import { useToast } from '@/composables/useToast';
 import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
+import { isFirstSeen, isShownMember, noteAccessGrants } from '@/assets/utils/keyRecipients';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { usePermissions } from '@/composables/usePermissions';
@@ -343,7 +344,11 @@ const initSocketListener = async () => {
         // signalée à l'utilisateur (audit FC1).
         const announced = openedOrg.value?.members?.find((m: OrgMember) => m.userId === requesterId)?.user?.publicKey;
         let trustedKey: string;
+        let unseen = false;
         try {
+            // Demandeur désigné par le serveur : il doit être un membre affiché de CE salon, et un inconnu est annoncé.
+            if (!announced || !await isShownMember('thread', threadId, requesterId)) return;
+            unseen = await isFirstSeen(requesterId, announced);
             trustedKey = await requireTrustedKey(requesterId, announced);
         } catch {
             return;
@@ -361,6 +366,7 @@ const initSocketListener = async () => {
                         const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey);
                         const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
+                        if (unseen) await noteAccessGrants('thread', threadId, [requesterId]);
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
                             targetUserId: requesterId,
