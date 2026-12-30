@@ -270,10 +270,14 @@ const canonOrNull = (canon: (jwk: string | object) => string, jwk: string | obje
     try { return canon(jwk); } catch { return null; }
 };
 
+/** Clé de signature annoncée pour un membre (`signIdentity` avec l'organisation, `publicSignKey` ailleurs). */
+export const servedSignKey = (u: { publicSignKey?: string; signIdentity?: { publicSignKey: string } } | null | undefined): string | undefined =>
+    u?.signIdentity?.publicSignKey ?? u?.publicSignKey;
+
 /** Les deux clés annoncées pour ce membre par l'annuaire de l'org ouverte. */
 function servedKeysOf(userId: string): { rsa: string | null; sign: string | null } {
-    const member = openedOrg.value?.members?.find((m: any) => m.userId === userId)?.user as { publicKey?: string; publicSignKey?: string } | undefined;
-    return { rsa: canonOrNull(canonicalRsaJwk, member?.publicKey), sign: canonOrNull(canonicalEcJwk, member?.publicSignKey) };
+    const member = openedOrg.value?.members?.find((m: any) => m.userId === userId)?.user;
+    return { rsa: canonOrNull(canonicalRsaJwk, member?.publicKey), sign: canonOrNull(canonicalEcJwk, servedSignKey(member)) };
 }
 
 /** À appeler juste avant d'épingler une première clé. Sans effet si une des deux clés est déjà connue. */
@@ -523,5 +527,16 @@ export async function verifyWithSignKeys(
 export function lookupCreatorSignKey(creatorId: string): string | null {
     if (creatorId === user.value?.id) return user.value?.publicSignKey ?? null;
     const member = openedOrg.value?.members?.find((m: any) => m.userId === creatorId);
-    return member?.user?.publicSignKey ?? null;
+    return servedSignKey(member?.user) ?? null;
+}
+
+/**
+ * Ce contenu est-il antérieur à l'identité actuelle de son auteur ? Après une réinitialisation, aucune chaîne ne mène à
+ * l'ancienne clé : ce qu'elle a signé n'est plus vérifiable par qui ne l'a jamais connue, sans être faux pour autant.
+ * Date inconnue : non. La date est celle du serveur : elle ne prouve rien, elle évite seulement de masquer un ancien message.
+ */
+export function predatesIdentity(authorId: string, createdAt: string | Date | null | undefined): boolean {
+    const since = openedOrg.value?.members?.find((m: any) => m.userId === authorId)?.user?.signIdentity?.since;
+    if (since === undefined || !createdAt) return false;
+    return since === null || new Date(createdAt).getTime() < new Date(since).getTime();
 }

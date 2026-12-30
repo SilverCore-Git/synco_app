@@ -420,7 +420,7 @@ import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/
 import { decryptDmV2, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } from '@/assets/utils/messageAuth';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { identityCodeWith } from '@/assets/utils/identityCode';
-import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import { processPendingKeyRequestsSoon } from '@/services/e2ee/pendingKeyRequests';
 import Popup from '@/components/Popup.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
@@ -754,7 +754,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
                 // Les citations (replyMessage) n'embarquent pas recipientId : c'est l'autre participant.
                 const recipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
                 if (!recipientId) throw new Error('DM recipient unknown');
-                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId }, replayed);
+                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId, createdAt: msg.createdAt }, replayed);
                 if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
                 setCachedPlaintext(msg.id, msg.nonce, text, auth === 'legacy' ? undefined : auth);
                 return { ...msg, content: text, authState: auth };
@@ -1132,7 +1132,7 @@ const keyVerified = ref<boolean>(false);
 // Clés dont le code est affiché : c'est cette paire, et aucune autre reçue entre-temps, que l'utilisateur valide.
 let shownKeys: { userId: string; publicKey: string; publicSignKey: string | null } | null = null;
 const showCode = async (contact: User) => {
-    shownKeys = { userId: contact.id, publicKey: contact.publicKey!, publicSignKey: contact.publicSignKey ?? null };
+    shownKeys = { userId: contact.id, publicKey: contact.publicKey!, publicSignKey: servedSignKey(contact) ?? null };
     keyFingerprint.value = '';
     keyFingerprint.value = await identityCodeWith(shownKeys).catch(() => '—');
 };
@@ -1140,7 +1140,7 @@ const showCode = async (contact: User) => {
 const openKeyPanel = async () => {
     if (!recipient.value?.publicKey) return;
     await showCode(recipient.value);
-    ({ state: keyTrustState.value, verified: keyVerified.value } = await checkIdentity(recipient.value.id, recipient.value.publicKey, recipient.value.publicSignKey));
+    ({ state: keyTrustState.value, verified: keyVerified.value } = await checkIdentity(recipient.value.id, recipient.value.publicKey, servedSignKey(recipient.value)));
     showKeyPanel.value = true;
 };
 

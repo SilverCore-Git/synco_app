@@ -1,6 +1,6 @@
 import { decryptFromPeer, encryptForPeer, privateSignKey } from './crypto';
 import { noteMessageRevision } from './messageRevisions';
-import { lookupCreatorSignKey, readPinnedSignKey, verifyWithSignKeys, type SignatureTrust } from './keyTrust';
+import { lookupCreatorSignKey, predatesIdentity, readPinnedSignKey, verifyWithSignKeys, type SignatureTrust } from './keyTrust';
 import {
     dmAadV3, dmSignedV3, formatD3Nonce, formatM3Iv, isD3Nonce, isM3Iv, isRt1Author, parseD3Nonce, parseM3Iv, rt1DelegationOf, threadAadV3,
     threadSignedV3, verifyTextDeclaration, type DeclarationSignerTrust, type ParsedM3, type TextUnverifiedReason,
@@ -72,6 +72,8 @@ const signedBytes = (threadId: string, senderId: string, clientMsgId: string, iv
 export interface MessageContext {
     threadId: string;
     senderId: string;
+    /** Date du message selon le serveur (cf. predatesIdentity). */
+    createdAt?: string | Date;
     /** Lecture d'un `m3` `rt1:` (12 §10.7) : org du salon et identité du message, pour la déclaration du texte. */
     reader?: ThreadReaderContext;
 }
@@ -129,7 +131,8 @@ export const revisionOf = (ivField: string | null | undefined): number => {
 /**
  * Clé épinglée, anciennes clés prouvées, puis anciennes clés désignées par la chaîne de transitions
  * (cf. verifyWithSignKeys) : un message signé avant un renouvellement de clés de son expéditeur reste
- * affiché. Une signature qu'aucune de ces clés ne valide reste 'invalid' (message masqué).
+ * affiché. Une signature qu'aucune de ces clés ne valide reste 'invalid' (message masqué), sauf pour un message antérieur
+ * à l'identité actuelle de l'expéditeur (compte réinitialisé) : affiché, jamais comme vérifié.
  */
 const AUTH_BY_TRUST: Record<SignatureTrust, MessageAuthState> = {
     trusted: 'verified',
@@ -138,17 +141,18 @@ const AUTH_BY_TRUST: Record<SignatureTrust, MessageAuthState> = {
     none: 'invalid',
 };
 
-async function verifySenderSignature(senderId: string, signatureB64: string, signed: Uint8Array): Promise<MessageAuthState> {
+async function verifySenderSignature(senderId: string, signatureB64: string, signed: Uint8Array, createdAt?: string | Date): Promise<MessageAuthState> {
+    const refused = (): MessageAuthState => predatesIdentity(senderId, createdAt) ? 'unsigned' : 'invalid';
     const signKeyJwk = await senderSignKey(senderId);
     // Pas de signature alors que l'expéditeur a une clé d'identité : signature retirée.
-    if (!signatureB64) return signKeyJwk ? 'invalid' : 'unsigned';
+    if (!signatureB64) return signKeyJwk ? refused() : 'unsigned';
     if (!signKeyJwk) return 'unsigned'; // clé d'identité introuvable localement : non vérifiable
     try {
         const trust = await verifyWithSignKeys(senderId, lookupCreatorSignKey(senderId), async (jwk) => {
             const key = await crypto.subtle.importKey('jwk', JSON.parse(jwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
             return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64(signatureB64) as BufferSource, signed as BufferSource);
         });
-        return AUTH_BY_TRUST[trust];
+        return trust === 'none' ? refused() : AUTH_BY_TRUST[trust];
     } catch {
         return 'invalid';
     }
@@ -158,7 +162,8 @@ async function verifySignature(parsed: ParsedIv, ctx: MessageContext, ciphertext
     return verifySenderSignature(
         ctx.senderId,
         parsed.signature,
-        signedBytes(ctx.threadId, ctx.senderId, parsed.clientMsgId, parsed.iv, ciphertextB64, parsed.rev)
+        signedBytes(ctx.threadId, ctx.senderId, parsed.clientMsgId, parsed.iv, ciphertextB64, parsed.rev),
+        ctx.createdAt
     );
 }
 
@@ -220,7 +225,7 @@ export function findReplayedMessages(msgs: Array<{ id: string; threadId: string;
 
 const DM_V2_PREFIX = 'd2.';
 
-export interface DmContext { senderId: string; recipientId: string }
+export interface DmContext { senderId: string; recipientId: string; createdAt?: string | Date }
 
 export const isAuthenticatedDmNonce = (nonce: string | null | undefined): boolean => !!nonce && (nonce.startsWith(DM_V2_PREFIX) || isD3Nonce(nonce));
 
@@ -280,7 +285,8 @@ async function verifyDmSignature(
     return verifySenderSignature(
         ctx.senderId,
         parsed.signature,
-        dmSignedBytes(ctx, parsed.clientMsgId, parsed.iv, ciphertext, encryptedAesKey, selfEncryptedAesKey, parsed.rev)
+        dmSignedBytes(ctx, parsed.clientMsgId, parsed.iv, ciphertext, encryptedAesKey, selfEncryptedAesKey, parsed.rev),
+        ctx.createdAt
     );
 }
 
@@ -438,7 +444,7 @@ async function decryptThreadMessageV3(
     const noteKey = `thread|${ctx.threadId}|${ctx.senderId}|${p.clientMsgId}`;
 
     if (!isRt1Author(p.author)) {
-        let auth: MessageAuthState = replayed || !p.signature ? 'invalid' : await verifySenderSignature(ctx.senderId, p.signature, enc.encode(signed));
+        let auth: MessageAuthState = replayed || !p.signature ? 'invalid' : await verifySenderSignature(ctx.senderId, p.signature, enc.encode(signed), ctx.createdAt);
         if (auth !== 'invalid' && !await noteMessageRevision(noteKey, p.rev)) auth = 'invalid';
         return { text: plaintext, auth, agent: { author: 'ai' } };
     }
@@ -502,7 +508,7 @@ async function decryptDmV3(
     let auth: MessageAuthState = replayed || !p.signature
         ? 'invalid'
         : await verifySenderSignature(ctx.senderId, p.signature,
-            enc.encode(dmSignedV3(ctx.senderId, ctx.recipientId, p.clientMsgId, p.iv, msg.content, msg.encryptedAesKey ?? '', msg.selfEncryptedAesKey ?? '', p.rev)));
+            enc.encode(dmSignedV3(ctx.senderId, ctx.recipientId, p.clientMsgId, p.iv, msg.content, msg.encryptedAesKey ?? '', msg.selfEncryptedAesKey ?? '', p.rev)), ctx.createdAt);
     if (auth !== 'invalid' && !await noteMessageRevision(`dm|${ctx.senderId}|${ctx.recipientId}|${p.clientMsgId}`, p.rev)) auth = 'invalid';
     return { text, auth, agent: { author: 'ai' } };
 }

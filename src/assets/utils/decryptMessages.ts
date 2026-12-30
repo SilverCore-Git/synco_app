@@ -65,7 +65,7 @@ const decryptContent = async (
         // Message de l'agent (m3, 12 §4.3) : la déclaration du texte se contrôle contre l'org du salon ouvert.
         const orgId = openedOrg.value?.id;
         const reader = orgId ? { orgId, messageId: msg.id, replyToId: msg.replyToId ?? null } : undefined;
-        const { text, auth, agent } = await decryptThreadMessageV2(msg.content, vectorInit, key, { threadId: msg.threadId, senderId: msg.senderId, reader }, replayed);
+        const { text, auth, agent } = await decryptThreadMessageV2(msg.content, vectorInit, key, { threadId: msg.threadId, senderId: msg.senderId, createdAt: msg.createdAt, reader }, replayed);
         if (auth === 'invalid') return { text: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
         return agent ? { text, authState: auth, agentMark: agent } : { text, authState: auth };
     }

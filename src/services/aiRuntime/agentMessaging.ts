@@ -345,7 +345,7 @@ export async function readDm(args: { orgId: string; peerId: string; before?: str
         let agentMark: AgentMark | undefined;
         try {
             if (aesKey && isAuthenticatedDmNonce(m.nonce)) {
-                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId });
+                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId, createdAt: m.createdAt });
                 content = r.auth === 'invalid' ? '[expéditeur non vérifié]' : r.text;
                 agentMark = r.auth === 'invalid' ? undefined : r.agent;
             } else if (aesKey) {

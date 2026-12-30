@@ -17,7 +17,7 @@ async function decryptOne(msg: RawDm, replayed: boolean): Promise<{ text: string
     if (!key) return { text: '', ok: false };
     try {
         if (isAuthenticatedDmNonce(msg.nonce)) {
-            const { text, auth } = await decryptDmV2({ ...msg, nonce: msg.nonce }, key, privateKey.value, { senderId: msg.senderId, recipientId: msg.recipientId }, replayed);
+            const { text, auth } = await decryptDmV2({ ...msg, nonce: msg.nonce }, key, privateKey.value, { senderId: msg.senderId, recipientId: msg.recipientId, createdAt: msg.createdAt }, replayed);
             return { text, ok: auth !== 'invalid' };
         }
         return { text: await decryptFromPeer(msg.content, key, msg.nonce, privateKey.value), ok: true };
