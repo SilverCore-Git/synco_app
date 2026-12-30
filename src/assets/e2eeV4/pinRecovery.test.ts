@@ -3,6 +3,7 @@ import { p256_oprf } from "@noble/curves/nist.js";
 import { getLocalDevice } from "../deviceVault/localDevice";
 import { prepareV4Account, removeDevices, unlockV4 } from "./session";
 import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus, recoverWithPin, type OprfActor, type PinRecoveryActors } from "./pinRecovery";
+import { KeyguardLoginNeeded } from "./keyguardAuth";
 import { U, device, errName, fakeServer, sealedOf, served, trustStore } from "./testkit";
 import { actionProofMessage } from "../utils/e2eeV4";
 
@@ -13,12 +14,12 @@ const MAX = 10;
 
 /** Acteur OPRF simulé, mêmes règles que synco_api et synco_keyguard. */
 function fakeActor(envelopeStore?: { get(): string | null; set(v: string | null): void }) {
-    const st = { key: null as Uint8Array | null, verifyHash: null as string | null, failures: 0, pending: null as null | { id: string; key: Uint8Array }, seen: [] as string[] };
+    const st = { key: null as Uint8Array | null, verifyHash: null as string | null, version: 1, failures: 0, pending: null as null | { id: string; key: Uint8Array }, seen: [] as string[], tokens: [] as string[] };
     const err = (status: number) => Object.assign(new Error(String(status)), { status });
-    const actor: OprfActor & { commit(id: string, h: string, env?: string): Promise<void> } = {
-        async status() { const enabled = !!st.key && (!envelopeStore || !!envelopeStore.get()); return { enabled, attemptsLeft: enabled ? MAX - st.failures : 0, locked: enabled && st.failures >= MAX }; },
+    const actor: OprfActor & { commit(id: string, h: string, env?: string, proof?: string): Promise<void> } = {
+        async status() { const enabled = !!st.key && (!envelopeStore || !!envelopeStore.get()); return { enabled, attemptsLeft: enabled ? MAX - st.failures : 0, locked: enabled && st.failures >= MAX, separateProof: enabled && st.version === 2 }; },
         async begin(blinded) { st.seen.push(blinded); const { secretKey } = oprf.generateKeyPair(); st.pending = { id: crypto.randomUUID(), key: secretKey }; return { setupId: st.pending.id, evaluated: toB64(oprf.blindEvaluate(secretKey, fromB64(blinded))) }; },
-        async commit(id, h, env, _proof?: string) { if (st.pending?.id !== id) throw err(409); st.key = st.pending.key; st.verifyHash = h; st.failures = 0; st.pending = null; if (envelopeStore && env) envelopeStore.set(env); },
+        async commit(id, h, env, _proof?: string) { if (st.pending?.id !== id) throw err(409); st.key = st.pending.key; st.verifyHash = h; st.version = 2; st.failures = 0; st.pending = null; if (envelopeStore && env) envelopeStore.set(env); },
         async evaluate(blinded) {
             st.seen.push(blinded);
             if (!st.key || (envelopeStore && !envelopeStore.get())) throw err(404);
@@ -26,7 +27,7 @@ function fakeActor(envelopeStore?: { get(): string | null; set(v: string | null)
             st.failures++;
             return { evaluated: toB64(oprf.blindEvaluate(st.key, fromB64(blinded))), attemptsLeft: MAX - st.failures, ...(envelopeStore ? { envelope: envelopeStore.get()! } : {}) };
         },
-        async verify(token) { const h = toB64(new Uint8Array(await crypto.subtle.digest("SHA-256", fromB64(token)))); if (h !== st.verifyHash) throw err(422); st.failures = 0; },
+        async verify(token, next) { st.tokens.push(token); const h = toB64(new Uint8Array(await crypto.subtle.digest("SHA-256", fromB64(token)))); if (h !== st.verifyHash) throw err(422); if (next !== undefined) { if (st.version !== 1) throw err(409); st.verifyHash = next; st.version = 2; } st.failures = 0; },
         async disable(_proof?: string) { st.key = null; st.verifyHash = null; envelopeStore?.set(null); },
     };
     return { actor, st };
@@ -143,7 +144,7 @@ describe("preuve d'identité (V4A1)", () => {
         const { server, a, actors } = await setup();
         const proofs: Array<{ action: "pin-commit" | "pin-delete"; body: Record<string, unknown> }> = [];
         const commit = actors.server.commit;
-        actors.server.commit = async (setupId, verifyHash, envelope, proof) => { proofs.push({ action: "pin-commit", body: { setupId, verifyHash, envelope, proof } }); return commit(setupId, verifyHash, envelope, proof); };
+        actors.server.commit = async (setupId, verifyHash, envelope, proof) => { proofs.push({ action: "pin-commit", body: { setupId, verifyHash, verifyVersion: 2, envelope, proof } }); return commit(setupId, verifyHash, envelope, proof); };
         const disable = actors.server.disable;
         actors.server.disable = async (proof) => { proofs.push({ action: "pin-delete", body: { proof } }); return disable(proof); };
         await enablePinRecovery(a.dev, actors, "4821", a.ctx);
@@ -157,3 +158,120 @@ describe("preuve d'identité (V4A1)", () => {
     });
 });
 
+
+/** Remet les acteurs dans l'état d'un compte activé avant la séparation : une seule empreinte, commune. */
+async function legacyToken(pin: string, a: ReturnType<typeof fakeActor>, b: ReturnType<typeof fakeActor>) {
+    const x = new TextEncoder().encode(`synco-e4-pinrec|${U}|${pin}`);
+    const out = [a, b].map(({ st }) => { const { blind, blinded } = oprf.blind(x); return oprf.finalize(x, blind, oprf.blindEvaluate(st.key!, blinded)); });
+    const ikm = await crypto.subtle.importKey("raw", new Uint8Array([...out[0]!, ...out[1]!]), "HKDF", false, ["deriveBits"]);
+    const enc = new TextEncoder();
+    const token = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: enc.encode(`synco-e4-pinrec|${U}`), info: enc.encode("synco-e4-pinrec-verify") }, ikm, 256));
+    const hash = toB64(new Uint8Array(await crypto.subtle.digest("SHA-256", token)));
+    for (const { st } of [a, b]) { st.verifyHash = hash; st.version = 1; }
+    return toB64(token);
+}
+
+describe("jeton de réussite propre à chaque acteur", () => {
+    const recover = async (server: Awaited<ReturnType<typeof setup>>["server"], actors: PinRecoveryActors, local: string) => {
+        const b = device(server.api, local);
+        await recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts);
+    };
+
+    test("le jeton reçu par synco_api est refusé par le keyguard, et inversement", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        expect(apiActor.st.verifyHash).not.toBe(guardActor.st.verifyHash);
+        await recover(server, actors, "1111");
+        const [toApi, toGuard] = [apiActor.st.tokens, guardActor.st.tokens].map(t => [...t]);
+        expect(toApi!.length).toBe(1);
+        expect(toGuard!.length).toBe(1);
+        expect(((await guardActor.actor.verify(toApi![0]!).catch(e => e)) as { status: number }).status).toBe(422);
+        expect(((await apiActor.actor.verify(toGuard![0]!).catch(e => e)) as { status: number }).status).toBe(422);
+    });
+
+    test("compte existant : la récupération marche, puis l'ancien jeton commun ne vaut plus rien", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const old = await legacyToken("4821", apiActor, guardActor);
+        const keys = [apiActor.st.key, guardActor.st.key, server.state.pinRecovery];
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(true);
+
+        await recover(server, actors, "1111");
+        expect([apiActor.st.version, guardActor.st.version]).toEqual([2, 2]);
+        expect([apiActor.st.failures, guardActor.st.failures]).toEqual([0, 0]);
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(false);
+        for (const { actor } of [apiActor, guardActor]) expect(((await actor.verify(old).catch(e => e)) as { status: number }).status).toBe(422);
+        // ni les clés ni l'enveloppe n'ont bougé : une coupure en route ne peut rien casser
+        expect([apiActor.st.key, guardActor.st.key, server.state.pinRecovery]).toEqual(keys);
+        await recover(server, actors, "2222");
+    });
+
+    test("l'ancien jeton n'est jamais donné à synco_api tant que le keyguard l'accepte encore", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const old = await legacyToken("4821", apiActor, guardActor);
+        const verify = guardActor.actor.verify;
+        guardActor.actor.verify = async () => { throw new Error("réseau"); };
+        await recover(server, actors, "1111");                      // la récupération elle-même réussit
+        expect(apiActor.st.tokens).not.toContain(old);
+        expect(apiActor.st.version).toBe(1);
+        guardActor.actor.verify = verify;
+        await recover(server, actors, "2222");                      // conversion à la saisie suivante
+        expect([apiActor.st.version, guardActor.st.version]).toEqual([2, 2]);
+    });
+
+    test("synco_api qui prétend ne pas connaître son jeton n'obtient rien d'utilisable au keyguard", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const given: string[] = [];
+        apiActor.actor.verify = async (token) => { given.push(token); throw Object.assign(new Error("422"), { status: 422 }); };
+        await recover(server, actors, "1111");
+        expect(given.length).toBeGreaterThan(0);
+        for (const t of given) expect(((await guardActor.actor.verify(t).catch(e => e)) as { status: number }).status).toBe(422);
+    });
+});
+
+describe("empreinte du keyguard remplacée par un tiers", () => {
+    test("la récupération marche, et l'app propose de réactiver ; la réactivation remet tout d'aplomb", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const old = await legacyToken("4821", apiActor, guardActor);
+        // détenteur de l'ancien jeton : il pose sa propre empreinte avant l'app
+        await guardActor.actor.verify(old, toB64(new Uint8Array(32)));
+        const b = device(server.api, "1111");
+        await recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts);
+        expect(apiActor.st.tokens).not.toContain(old);
+        apiActor.st.version = 2;                                    // synco_api complice : elle dit que tout est à jour
+        expect(await pinRecoveryStatus(actors)).toMatchObject({ enabled: true, upgradeSuggested: true });
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(false);
+    });
+
+    test("keyguard qui croit l'empreinte déjà remplacée : réactivation proposée", async () => {
+        const { server, a, actors, apiActor, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        await legacyToken("4821", apiActor, guardActor);
+        apiActor.st.version = guardActor.st.version = 2;
+        const b = device(server.api, "1111");
+        await recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts);
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(true);
+    });
+
+    test("panne du keyguard : ce n'est pas un refus, rien n'est signalé", async () => {
+        const { server, a, actors, guardActor } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        guardActor.actor.verify = async () => { throw new Error("réseau"); };
+        const b = device(server.api, "1111");
+        await recoverWithPin(b.dev, actors, "4821", sealedOf(server.state), served(server.state), b.opts);
+        expect((await pinRecoveryStatus(actors)).upgradeSuggested).toBe(false);
+    });
+});
+
+describe("accès au keyguard en attente", () => {
+    test("état connu par synco_api seul : proposé, sans être annoncé injoignable", async () => {
+        const { a, actors } = await setup();
+        await enablePinRecovery(a.dev, actors, "4821", a.ctx);
+        const waiting = { ...actors, guard: { ...actors.guard, status: async () => { throw new KeyguardLoginNeeded(); } } } as PinRecoveryActors;
+        expect(await pinRecoveryStatus(waiting)).toMatchObject({ enabled: true, guardReachable: true, guardPending: true });
+    });
+});

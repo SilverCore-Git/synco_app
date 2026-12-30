@@ -5,7 +5,7 @@ import {
     E2EEUnloked,
 } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
-import { loadThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openServedThreadKey, THREAD_ACCESS_PAYLOAD, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { encryptDm, encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { buildReferenceToken, extractReferenceTokens, type ReferenceKind } from '@/composables/useReferences';
@@ -58,8 +58,8 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     let key: CryptoKey;
     let keyVersion: number;
     try {
-        ({ key, version: keyVersion } = await loadThreadKey(threadId, (payload) => new Promise((resolve) => {
-            socket.timeout(10000).emit('get-thread-access', payload, (err: Error | null, res: ServedThreadAccess) => {
+        ({ key, version: keyVersion } = await openServedThreadKey(threadId, await new Promise<ServedThreadAccess>((resolve) => {
+            socket.timeout(10000).emit('get-thread-access', THREAD_ACCESS_PAYLOAD(threadId), (err: Error | null, res: ServedThreadAccess) => {
                 resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
             });
         })));

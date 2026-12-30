@@ -12,12 +12,13 @@ import { user, openedOrg } from '@/assets/var';
 import { privateKey, E2EEUnloked, decryptFromPeer } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
-import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openServedThreadKey, openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
 import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptAgentDm, encryptAgentThreadMessage, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import { buildForwardToken, extractForwardedPayload } from '@/composables/useForwardedContent';
@@ -28,7 +29,7 @@ import { assertPeerInOrg, assertThreadInOrg } from './orgGuard';
 
 /** Échec métier d'une action de message (codes de 12 §4.2) : `failed` avec ce code. */
 export class AgentMessageError extends DeviceNotSentError {
-    readonly code: 'not_own_message' | 'message_too_long' | 'no_thread_key' | 'peer_key_untrusted';
+    readonly code: 'not_own_message' | 'message_too_long' | 'no_thread_key' | 'key_unproven' | 'peer_key_untrusted';
     constructor(code: AgentMessageError['code']) {
         super(code);
         this.code = code;
@@ -68,24 +69,32 @@ export interface ThreadAccess {
     envelopeResetAt?: string | null;
 }
 
-/** Clé du salon (cache, sinon accès socket `v: 2` + ouverture du scellé + enveloppe FC4 + épinglage), avec l'accès lu et sa version. */
-export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
+/**
+ * Clé du salon pour ÉCRIRE ou la partager (cache, sinon accès socket `v: 2` + ouverture du scellé + enveloppe FC4 +
+ * épinglage), avec l'accès lu et sa version. Origine non prouvée sur cet appareil : `key_unproven`, rien n'est envoyé.
+ */
+export const resolveThreadKeyAccess = (threadId: string) => openThreadAccess(threadId, openServedThreadKey);
+
+async function openThreadAccess(
+    threadId: string, open: (threadId: string, access: ServedThreadAccess) => Promise<OpenedThreadKey>,
+): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
     const socket = await socketOrFail();
     const access = await emitAck<ServedThreadAccess>(socket, 'get-thread-access', { threadId, v: 2 });
     if (access?.error || !access?.encryptedKey) throw new DeviceHttpError(403);
     if (!E2EEUnloked.value) throw new AgentMessageError('no_thread_key');
     try {
-        const { key, version } = await openServedThreadKey(threadId, access);
+        const { key, version } = await open(threadId, access);
         return { key, access: access as ThreadAccess, version };
     } catch (e) {
         if (e instanceof KeyChangedError || e instanceof KeyEnvelopeError || e instanceof ThreadUpdateRequiredError) throw new AgentMessageError('no_thread_key');
+        if (e instanceof UnprovenKeyError) throw new AgentMessageError('key_unproven');
         throw e;
     }
 }
 
 /** Clé de déchiffrement par message : la courante, ou une ancienne version dérivée par la chaîne (14 §3.3). */
 export async function resolveThreadMessageKeys(threadId: string): Promise<MessageKeyResolver> {
-    const { key, version } = await resolveThreadKeyAccess(threadId);
+    const { key, version } = await openThreadAccess(threadId, openThreadKeyForReading);
     return async (m) => (messageKeyVersion(m) === version ? key : getThreadKeyAtVersion(threadId, messageKeyVersion(m)));
 }
 

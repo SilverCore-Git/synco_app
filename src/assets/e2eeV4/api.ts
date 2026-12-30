@@ -38,6 +38,7 @@ export const httpV4Api: V4Api = {
     rotateIdentity: (body) => call<{ pinRecoveryDisabled?: boolean }>('POST', '/rotate-identity', body),
     getIdentityArchive: async () => (await call<{ identityArchive: string | null }>('GET', '/identity/archive')).identityArchive,
     getTransitions: (userId) => call('GET', `/users/${encodeURIComponent(userId)}/transitions`),
+    putPredecessors: (list) => call('PUT', '/identity/predecessors', list),
     getRecovery: async () => (await orNull(call<{ recoveryEnvelope: string }>('GET', '/recovery')))?.recoveryEnvelope ?? null,
     putRecovery: (recoveryEnvelope, proof) => call('PUT', '/recovery', { recoveryEnvelope, proof }),
     deleteRecovery: (proof) => call('DELETE', '/recovery', { proof }),

@@ -1,19 +1,28 @@
 import sfetch from './sfetch';
 import { privateKey, E2EEUnloked, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
 import { registerKeyCache } from './keyCaches';
-import { resolveRecipientKey } from './keyTrust';
-import { pinOrCheckKey } from './keyPinning';
-import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from './keyEnvelope';
-import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, spaceMemberIds, verifyServedKeyEnvelope } from './keyVersions';
+import { lookupCreatorSignKey, resolveRecipientKey } from './keyTrust';
+import { isPinnedKey, pinOrCheckKey } from './keyPinning';
+import { signKeyEnvelope } from './keyEnvelope';
+import { adoptCreatedKey, attestKey } from './keyAttestation';
+import { chainPageFetcher, deriveKeyAtVersion, legacyCopyFallbackAllowed, acceptServedCurrentKey, spaceMemberIds, UnprovenKeyError, verifyServedKeyEnvelope, type KeyOrigin, type ServedEnvelope } from './keyVersions';
 import { ChainInvalidError } from './keyChain';
+import { isFirstSeen, isShownMember, noteAccessGrants } from './keyRecipients';
 
-// Cache for Workspace keys
+export interface OpenedWorkspaceKey {
+    key: CryptoKey;
+    version: number;
+    /** Faux : lecture seule, l'origine de la clé n'est pas prouvée sur cet appareil (KeyStanding, keyVersions.ts). */
+    writable: boolean;
+}
+
+// Cache for Workspace keys (clés utilisables en écriture seulement : une clé en lecture seule est revérifiée à chaque usage)
 const workspaceKeyCache = new Map<string, CryptoKey>();
 const workspaceKeyVersionCache = new Map<string, number>();
 // Appels en cours : N uploads lancés en même temps dans un espace partagent
 // la même résolution de clé au lieu de faire N GET (et, si la clé n'existe
 // pas encore, N générations concurrentes de clés différentes).
-const workspaceKeyInflight = new Map<string, Promise<{ key: CryptoKey, version: number }>>();
+const workspaceKeyInflight = new Map<string, Promise<OpenedWorkspaceKey>>();
 
 // Ces clés déchiffrées restaient utilisables après un verrouillage manuel de
 // l'E2EE, contrairement à threadKeyCache (audit FC10).
@@ -24,18 +33,26 @@ registerKeyCache(() => {
     lastShareAttempt.clear();
 });
 
+/** Clé courante de l'espace, pour ÉCRIRE ou la partager. Lève UnprovenKeyError si son origine n'est pas prouvée ici. */
+export async function getWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKey, version: number }> {
+    const { key, version, writable } = await readWorkspaceKey(workspaceId);
+    if (!writable) throw new UnprovenKeyError();
+    return { key, version };
+}
+
 /**
+ * Même clé, pour LIRE seulement (`writable` faux tant que son origine n'est pas prouvée).
  * Gets the WorkspaceKey for the given workspaceId.
  * If the key doesn't exist yet, it fetches all members' public keys,
  * generates a new WorkspaceKey (v1), encrypts it for everyone, and saves it.
  */
-export function getWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKey, version: number }> {
+export function readWorkspaceKey(workspaceId: string): Promise<OpenedWorkspaceKey> {
     const inflight = workspaceKeyInflight.get(workspaceId);
     if (inflight) return inflight;
     const promise = resolveWorkspaceKey(workspaceId).finally(() => workspaceKeyInflight.delete(workspaceId));
     workspaceKeyInflight.set(workspaceId, promise);
     // Qui détient la clé la transmet aux membres qui ne l'ont pas encore.
-    promise.then(({ key, version }) => { void shareWorkspaceKeyWithMissingMembers(workspaceId, key, version); }, () => {});
+    promise.then(({ key, version, writable }) => { if (writable) void shareWorkspaceKeyWithMissingMembers(workspaceId, key, version); }, () => {});
     return promise;
 }
 
@@ -69,16 +86,23 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
     try {
         const res = await sfetch(`/api/spaces/${workspaceId}/key/missing`, { method: 'GET' });
         if (!res.ok) return;
-        const missing: { version: number; members: { id: string; publicKey: string }[] } = await res.json();
-        if (missing.version !== version || missing.members.length === 0) return;
+        const missing: { version: number; members: { id: string; publicKey: string }[]; unsigned?: boolean } = await res.json();
+        if (missing.version !== version) return;
+        if (missing.unsigned) void attestKey('space', workspaceId, key, version);
+        if (missing.members.length === 0) return;
 
         const keys = [];
+        const firstSeen: string[] = [];
         for (const member of missing.members) {
             try {
+                // Absente de la liste affichée : elle ne reçoit rien (keyRecipients.ts).
+                if (!await isShownMember('space', workspaceId, member.id)) throw new Error('hors de la liste des membres');
+                const unseen = await isFirstSeen(member.id, member.publicKey);
                 // Clé épinglée uniquement : une clé substituée par le serveur
                 // pour un membre connu ne reçoit rien (audit FC1).
                 const pk = await resolveRecipientKey(member.id, member.publicKey);
                 keys.push({ userId: member.id, encryptedKey: await encryptSpaceKeyForMember(key, pk, { ctx: `space:${workspaceId}`, version }) });
+                if (unseen) firstSeen.push(member.id);
             } catch {
                 console.warn(`[E2EE] Clé publique inutilisable ou non vérifiée pour ${member.id} : clé d'espace non transmise.`);
             }
@@ -91,6 +115,8 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
         // non vérifiable, pas comme invalide.
         const envelope = await signKeyEnvelope(key, `space:${workspaceId}`, version).catch(() => null);
 
+        // Noté avant l'envoi : une copie partie donne l'accès, même si la réponse se perd.
+        await noteAccessGrants('space', workspaceId, firstSeen);
         await sfetch(`/api/spaces/${workspaceId}/key/share`, {
             method: 'POST',
             body: JSON.stringify({ version, keys, ...envelope }),
@@ -100,30 +126,29 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
     }
 }
 
-async function fetchWorkspaceKey(workspaceId: string, response?: Response): Promise<{ key: CryptoKey, version: number } | null> {
+async function fetchWorkspaceKey(workspaceId: string, response?: Response): Promise<OpenedWorkspaceKey | null> {
     const res = response ?? await sfetch(`/api/spaces/${workspaceId}/key`, { method: 'GET' });
     if (!res.ok) return null;
     const data = await res.json();
     const decryptedKey = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: `space:${workspaceId}`, version: data.version });
-    // FC4 §2 : vérifie l'origine signée avant de faire confiance à la clé,
-    // si une enveloppe accompagne cette copie.
-    // Version ≥ 2 (rotation, 14 §3.4) : enveloppe obligatoire, signée par un membre ; version 1 : TOFU de FC4.
-    await verifyServedKeyEnvelope(decryptedKey, `space:${workspaceId}`, data.version, data, spaceMemberIds(workspaceId));
-    // Une clé différente de celle épinglée pour cette version est refusée
-    // (audit FC4 §1).
-    await pinOrCheckKey(decryptedKey, `space:${workspaceId}`, data.version);
+    // FC4 §1-2, 14 §3.4 : jamais plus ancienne que la dernière version utilisée ici ; enveloppe obligatoire et signée par
+    // un membre dès la version 2 ; une clé différente de celle épinglée pour cette version est refusée.
+    const { writable, needsEnvelope } = await acceptServedCurrentKey(decryptedKey, `space:${workspaceId}`, data.version, data, spaceMemberIds(workspaceId));
+    if (!writable) return { key: decryptedKey, version: data.version, writable };
+    if (needsEnvelope) void attestKey('space', workspaceId, decryptedKey, data.version);
     workspaceKeyCache.set(workspaceId, decryptedKey);
     workspaceKeyVersionCache.set(workspaceId, data.version);
-    return { key: decryptedKey, version: data.version };
+    return { key: decryptedKey, version: data.version, writable };
 }
 
-async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKey, version: number }> {
+async function resolveWorkspaceKey(workspaceId: string): Promise<OpenedWorkspaceKey> {
     
     // 1. Check cache
     if (workspaceKeyCache.has(workspaceId)) {
         return {
             key: workspaceKeyCache.get(workspaceId)!,
-            version: workspaceKeyVersionCache.get(workspaceId)!
+            version: workspaceKeyVersionCache.get(workspaceId)!,
+            writable: true,
         };
     }
 
@@ -161,10 +186,13 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
             const version = 1;
             
             const keysToDistribute = [];
+            const firstSeen: string[] = [];
             for (const member of members) {
                 if (!member.publicKey) continue; // Skip users who haven't generated their keypair yet
                 
                 try {
+                    if (!await isShownMember('space', workspaceId, member.id)) throw new Error('hors de la liste des membres');
+                    const unseen = await isFirstSeen(member.id, member.publicKey);
                     // encryptSpaceKeyForMember() already imports the JWK itself
                     // (crypto.ts:313-335) — passing it an already-imported
                     // CryptoKey here made it re-run importKey("jwk", ...) on a
@@ -176,6 +204,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
                         userId: member.id,
                         encryptedKey: encryptedKeyBase64
                     });
+                    if (unseen) firstSeen.push(member.id);
                 } catch (e) {
                     console.warn(`Could not encrypt WorkspaceKey for user ${member.id}`);
                 }
@@ -183,6 +212,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
             
             if (keysToDistribute.length > 0) {
                 const envelope = await signKeyEnvelope(newSpaceKey, `space:${workspaceId}`, version).catch(() => null);
+                await noteAccessGrants('space', workspaceId, firstSeen);
                 const saveResponse = await sfetch(`/api/spaces/${workspaceId}/key`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -192,7 +222,8 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<{ key: CryptoKe
                 if (saveResponse.ok) {
                     workspaceKeyCache.set(workspaceId, newSpaceKey);
                     workspaceKeyVersionCache.set(workspaceId, version);
-                    return { key: newSpaceKey, version };
+                    await adoptCreatedKey('space', workspaceId, newSpaceKey, !envelope);
+                    return { key: newSpaceKey, version, writable: true };
                 } else if (saveResponse.status === 409) {
                     // Un autre client a persisté sa clé avant nous : c'est
                     // elle qui fait foi, la nôtre est jetée.
@@ -221,12 +252,20 @@ export function adoptWorkspaceKey(workspaceId: string, key: CryptoKey, version: 
     workspaceKeyVersionCache.set(workspaceId, version);
 }
 
+/** Origine d'une ancienne copie : une enveloppe absente ou d'un ex-membre est tolérée (`unproven`), une fausse est refusée. */
+async function oldCopyOrigin(key: CryptoKey, ctx: `space:${string}`, version: number, data: ServedEnvelope, workspaceId: string): Promise<KeyOrigin> {
+    if (!data.creatorId || !data.commitment || !data.signature || !lookupCreatorSignKey(data.creatorId)) return 'unproven';
+    return verifyServedKeyEnvelope(key, ctx, version, data, [...spaceMemberIds(workspaceId), data.creatorId]);
+}
+
 /**
  * Clé d'espace en une version donnée (14 §3.3, §5.2) : la courante, sinon dérivée par la chaîne `skc1` ; une ancienne
  * version sans maillon (rotation d'avant la chaîne) est lue par sa copie (`GET …/key?version=n`). Épinglée à sa version.
+ * `forWriting` : la clé servira à écrire (fichier existant modifié sous sa clé) ; une origine non prouvée est refusée.
  */
-export async function getWorkspaceKeyAtVersion(workspaceId: string, version: number): Promise<CryptoKey> {
-    const current = await getWorkspaceKey(workspaceId);
+export async function getWorkspaceKeyAtVersion(workspaceId: string, version: number, forWriting = false): Promise<CryptoKey> {
+    const current = await readWorkspaceKey(workspaceId);
+    if (forWriting && !current.writable) throw new UnprovenKeyError();
     if (version === current.version) return current.key;
     if (version > current.version || version < 1) throw new Error('Version de clé d\'espace inconnue.');
     const fetchPage = chainPageFetcher('space', workspaceId);
@@ -242,7 +281,9 @@ export async function getWorkspaceKeyAtVersion(workspaceId: string, version: num
     const data = await res.json();
     if (data.version !== version || !E2EEUnloked.value) throw new Error('Ancienne clé de l\'espace illisible.');
     const key = await decryptSpaceKeyWithRsa(data.encryptedKey, privateKey.value, { ctx: `space:${workspaceId}`, version });
-    await verifyKeyEnvelopeIfPresent(key, `space:${workspaceId}`, version, data);
-    await pinOrCheckKey(key, `space:${workspaceId}`, version);
+    // Une ancienne copie d'origine non prouvée se lit, sans épingle ; elle ne sert à écrire que si elle était déjà épinglée.
+    const ctx = `space:${workspaceId}` as const;
+    if (current.writable && await oldCopyOrigin(key, ctx, version, data, workspaceId) === 'proven') await pinOrCheckKey(key, ctx, version);
+    else if (!await isPinnedKey(key, ctx, version) && forWriting) throw new UnprovenKeyError();
     return key;
 }

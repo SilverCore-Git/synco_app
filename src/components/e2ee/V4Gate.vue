@@ -319,6 +319,7 @@ import {
 import { E2eeV4Error } from '@/assets/utils/e2eeV4';
 import { PinRecoveryFailure, pinRecoveryStatus, recoverWithPin } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
+import { useKeyguardAccess } from '@/composables/useKeyguardAccess';
 import {
     applyIdentityKeys, autoUnlock, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, freshIdentity, servedFrom,
 } from '@/assets/e2eeV4/runtime';
@@ -894,7 +895,8 @@ function onRecoveryInput(e: Event) {
 
 // --- récupération par PIN -----------------------------------------------------
 
-const pinRecovery = reactive({ enabled: false, locked: false, attemptsLeft: 0, checked: false, reachable: true });
+const { openKeyguardAccess } = useKeyguardAccess();
+const pinRecovery = reactive({ enabled: false, locked: false, attemptsLeft: 0, checked: false, reachable: true, pending: false });
 const pinRecoveryUnavailableText = computed(() => {
     if (!pinRecoveryConfigured) return 'Non proposée sur ce serveur.';
     if (!pinRecovery.checked) return 'Vérification…';
@@ -907,7 +909,7 @@ async function refreshPinRecovery() {
     if (!pinRecoveryConfigured || props.mode !== 'unlock') return;
     try {
         const st = await pinRecoveryStatus(pinRecoveryActors);
-        Object.assign(pinRecovery, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable });
+        Object.assign(pinRecovery, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable, pending: st.guardPending });
     } catch {
         pinRecovery.enabled = false;
     } finally {
@@ -915,7 +917,13 @@ async function refreshPinRecovery() {
     }
 }
 
-function openPinRecovery() {
+async function openPinRecovery() {
+    if (!(await openKeyguardAccess())) return;
+    if (step.value !== 'connect') return;
+    if (pinRecovery.pending) {
+        await refreshPinRecovery();
+        if (step.value !== 'connect' || !pinRecovery.enabled || pinRecovery.locked) return;
+    }
     pin.value = '';
     step.value = 'pin-recovery';
 }

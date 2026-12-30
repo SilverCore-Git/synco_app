@@ -185,6 +185,7 @@
 
                 <ComposerPlusMenu
                     v-if="!voiceActive"
+                    :disabled="!channel.encryptionKey.value"
                     :polls="!!channel.polls"
                     @upload="triggerFileSearch"
                     @poll="openPollDialog"
@@ -209,8 +210,9 @@
                 <div v-if="!voiceActive" class="flex gap-3 ml-3">
                     <button
                         ref="emojiButtonRef"
+                        :disabled="!channel.encryptionKey.value"
                         @click="showEmojiPicker = !showEmojiPicker"
-                        class="text-(--text2) hover:text-(--primary) transition-colors"
+                        class="text-(--text2) hover:text-(--primary) transition-colors disabled:opacity-50 disabled:pointer-events-none"
                         title="Ajouter un emoji"
                     >
                         <i class="bi bi-emoji-smile-fill text-xl" />

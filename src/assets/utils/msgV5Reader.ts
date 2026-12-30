@@ -1,6 +1,6 @@
 import sfetch from './sfetch';
 import { registerKeyCache } from './keyCaches';
-import { lookupCreatorSignKey, readPinnedSignKey, verifyWithSignKeys, type SignatureTrust } from './keyTrust';
+import { lookupCreatorSignKey, predatesIdentity, readPinnedSignKey, verifyWithSignKeys, type SignatureTrust } from './keyTrust';
 import { messageKeyValidAt, verifyMessageSignature, verifyMkc1, type MessageKeyCert } from './msgV5';
 
 /**
@@ -134,7 +134,8 @@ export async function verifyV5Message(
     if (!served && !(await readPinnedSignKey(senderId))) return 'invalid';
     try {
         const trust = await verifyWithSignKeys(senderId, served, (jwk) => verifyMkc1(cert, jwk));
-        return AUTH_BY_TRUST[trust];
+        // Compte réinitialisé depuis : son ancienne identité n'est plus vérifiable ici, le message reste affiché sans l'être.
+        return trust === 'none' && predatesIdentity(senderId, createdAt) ? 'unsigned' : AUTH_BY_TRUST[trust];
     } catch {
         return 'invalid';
     }

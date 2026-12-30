@@ -1,0 +1,178 @@
+{
+  "description": "synco-e4-identity-predecessors : la clé de signature actuelle reconnaît les anciennes (ECDSA P-256). Clés d'essai.",
+  "accepted": [
+    {
+      "name": "une ancienne clé",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+      "keys": [
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA==",
+          "predecessors": [
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2"
+          ],
+          "predecessorsSignature": "aMusA7yEFQ2tTWqvv6dEGuZKEfxSqzuxH04m43tFywZVBxjYjyrbexBeMn7zFTHuQSOvPHTV+VzX1WWL3VqjVg=="
+        }
+      ]
+    },
+    {
+      "name": "deux anciennes clés",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+      "keys": [
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+        "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA=="
+        },
+        {
+          "seq": 1,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+          "signature": "+0EXwjT299p195mTDiphA6T33UcsiPVhxVHEev0+FB8o+3XIJs+pFpEGJe1aVYkgjl2zy8/w6MJ/OtHO5jAq4w==",
+          "predecessors": [
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+            "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+          ],
+          "predecessorsSignature": "3KlY7UtDTb+x+22+BjC5G1kAFuEv5PSY+cgGfaKseS0Upwi806U3F9E0ZXog4cGlo9BuWwjfuyFvG0EvoSf1+Q=="
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "ordre changé",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+      "keys": [
+        "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845",
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA=="
+        },
+        {
+          "seq": 1,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+          "signature": "+0EXwjT299p195mTDiphA6T33UcsiPVhxVHEev0+FB8o+3XIJs+pFpEGJe1aVYkgjl2zy8/w6MJ/OtHO5jAq4w==",
+          "predecessors": [
+            "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845",
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2"
+          ],
+          "predecessorsSignature": "3KlY7UtDTb+x+22+BjC5G1kAFuEv5PSY+cgGfaKseS0Upwi806U3F9E0ZXog4cGlo9BuWwjfuyFvG0EvoSf1+Q=="
+        }
+      ]
+    },
+    {
+      "name": "autre compte",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+      "keys": [
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+        "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA=="
+        },
+        {
+          "seq": 1,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+          "signature": "+0EXwjT299p195mTDiphA6T33UcsiPVhxVHEev0+FB8o+3XIJs+pFpEGJe1aVYkgjl2zy8/w6MJ/OtHO5jAq4w==",
+          "predecessors": [
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+            "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+          ],
+          "predecessorsSignature": "4eEYXm0u9ylagkmu745vfpRKhAZE5GJgrGkFyxrTA9S4/EmeZnT7keLRZUeRzDyHr5wj42PjTSqHW5yaB+BwbA=="
+        }
+      ]
+    },
+    {
+      "name": "autre signataire",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+      "keys": [
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+        "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA=="
+        },
+        {
+          "seq": 1,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+          "signature": "+0EXwjT299p195mTDiphA6T33UcsiPVhxVHEev0+FB8o+3XIJs+pFpEGJe1aVYkgjl2zy8/w6MJ/OtHO5jAq4w==",
+          "predecessors": [
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+            "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+          ],
+          "predecessorsSignature": "rD7FLX6nWsy5qmnTnY+NP99u7fEuvHApvDlmk6SQygRN3Ie8WDO6m8jplLQGb9VR/KjffpwWGhMc4BAzN5kgHg=="
+        }
+      ]
+    },
+    {
+      "name": "autre domaine",
+      "userId": "user-1",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+      "keys": [
+        "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+        "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+      ],
+      "transitions": [
+        {
+          "seq": 0,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"7_D-2ruxJrb67-zr5w4ZODRS86VrhsGVZvhQixUOYrM\",\"y\":\"SZyMvqAvnNC7fGb7ph2MHPS0g4FKy6kyiS8Ve_IwSDQ\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "signature": "nr5/jPPqR4X9T5faLfFwLQKVhfVhheK8rIC+DWHXcEFqSRdZkQ6GnrjKSvhwVvmxs6DKNC7+pSlUX0+J68ABFA=="
+        },
+        {
+          "seq": 1,
+          "oldPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"zmC_L6XGRubeury9doMOgfNXjjJF98KP2E8aELjzJo8\",\"y\":\"25HgHvOVGikv5jPb2QyoXKeaLfA7CXBtiiKIl8jCcWM\"}",
+          "newPublicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"abcd\"}",
+          "newPublicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"WyGcyvjxITpS9OdCQuPuRqcJfzd_AkzWYb-fFs-GAjM\",\"y\":\"ffA_ypBhdO-ERsga97OjP1lak2mJytper09vIDq1DX8\"}",
+          "signature": "+0EXwjT299p195mTDiphA6T33UcsiPVhxVHEev0+FB8o+3XIJs+pFpEGJe1aVYkgjl2zy8/w6MJ/OtHO5jAq4w==",
+          "predecessors": [
+            "2ac3651177cf17cba7f3eebb2ff2806dd11ba569522d5397077b3673d0879ba2",
+            "9d6d6f2b484a7640ac9c1be0e738781e0f8e50a98260f4e301ee53ee723ed845"
+          ],
+          "predecessorsSignature": "DoU7Y9nluvaqdLEiSEiNi8zTe0S7lg5SCmAZ6EBtWcezFPZ8Lo2NU9cmgYc1WY2Uce4pxPj1/ogYxVPyOW42kQ=="
+        }
+      ]
+    }
+  ]
+}

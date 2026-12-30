@@ -130,6 +130,7 @@
                                 <template v-if="!pinRecoveryConfigured">Non proposé sur ce serveur.</template>
                                 <template v-else-if="!pinRec.reachable">Le service de récupération ne répond pas pour le moment.</template>
                                 <template v-else-if="pinRec.enabled && pinRec.locked">Trop d'essais. Réactivez-le depuis cet appareil.</template>
+                                <template v-else-if="pinRec.enabled && pinRec.upgrade">Réactivez-le pour profiter d'une protection renforcée. Vous pouvez garder le même code.</template>
                                 <template v-else-if="pinRec.enabled">{{ pinRec.attemptsLeft }} essai(s) avant blocage.</template>
                                 <template v-else>4 chiffres, si vous n'avez plus ni appareil ni clé. Moins sûr.</template>
                             </p>
@@ -140,7 +141,7 @@
                         </div>
                         <div v-if="pinRecoveryConfigured && pinRec.reachable" class="flex gap-2">
                             <button class="text-sm whitespace-nowrap" :class="pinRec.enabled ? 'second' : 'primary'" :disabled="!E2EEUnloked || pinRec.busy" @click="openEnablePin">
-                                {{ pinRec.enabled ? (pinRec.locked ? 'Réactiver' : 'Changer') : 'Activer' }}
+                                {{ pinRec.enabled ? (pinRec.locked || pinRec.upgrade ? 'Réactiver' : 'Changer') : 'Activer' }}
                             </button>
                             <button v-if="pinRec.enabled" class="quiet-btn" :disabled="pinRec.busy" @click="confirmDisablePin = true">Désactiver</button>
                         </div>
@@ -164,6 +165,16 @@
                         </div>
                         <button v-if="mustMigrate" class="primary text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="requestMigration">Migrer</button>
                         <button v-else class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
+                    </div>
+                    <div v-if="keyTrustAlerts.length" class="setting-row">
+                        <i class="bi bi-shield-exclamation row-ico" aria-hidden="true" />
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-bold text-(--text) flex items-center gap-2 flex-wrap">
+                                Contacts à vérifier <span class="pill pill-warn">{{ keyTrustAlerts.length.toLocaleString('fr-FR') }}</span>
+                            </p>
+                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">Leurs clés ont changé. Aucune clé ne leur est transmise tant que vous n'avez pas comparé leur code.</p>
+                        </div>
+                        <button class="second text-sm whitespace-nowrap" @click="keyTrustPanelOpen = true">Vérifier</button>
                     </div>
                 </div>
             </div>
@@ -291,7 +302,7 @@
             </div>
             <template #footer>
                 <button class="default" :disabled="pinRec.busy" @click="closeEnablePin">Annuler</button>
-                <button v-if="enablePin.step === 'warn'" class="primary" :disabled="!enablePin.ack" @click="enablePin.step = 'choose'">Continuer</button>
+                <button v-if="enablePin.step === 'warn'" class="primary" :disabled="!enablePin.ack" @click="acceptPinWarning">Continuer</button>
             </template>
         </Popup>
 
@@ -366,6 +377,7 @@
 
 <script setup lang="ts">
 
+import { keyTrustAlerts, keyTrustPanelOpen } from '@/assets/utils/keyTrust';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import DropDown from '../DropDown.vue';
 import Popup from '../Popup.vue';
@@ -392,6 +404,7 @@ import {
 } from '@/assets/e2eeV4/session';
 import { disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
+import { useKeyguardAccess } from '@/composables/useKeyguardAccess';
 import { PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, sealedFrom, vaultFor } from '@/assets/e2eeV4/runtime';
 
 /**
@@ -613,6 +626,7 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         if (pinRec.enabled && !pinRec.locked) {
             const recPin = await vaultConfirm.value!.askRecoveryPin();
             if (recPin === undefined) return;
+            if (recPin && !(await openKeyguardAccess())) return;
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, dev.userId, recPin);
         }
         const fetchSealed = async () => { await refetchUser({ required: true }); return sealedFrom(user.value); };
@@ -651,14 +665,15 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
 
 // --- récupération par code PIN ------------------------------------------------------
 
-const pinRec = reactive({ enabled: false, locked: false, attemptsLeft: 0, reachable: true, busy: false });
+const { openKeyguardAccess } = useKeyguardAccess();
+const pinRec = reactive({ enabled: false, locked: false, attemptsLeft: 0, reachable: true, upgrade: false, busy: false });
 const confirmDisablePin = ref(false);
 
 async function refreshPinRec() {
     if (!pinRecoveryConfigured) return;
     try {
         const st = await pinRecoveryStatus(pinRecoveryActors);
-        Object.assign(pinRec, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable });
+        Object.assign(pinRec, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable, upgrade: st.upgradeSuggested });
     } catch {
         pinRec.reachable = false;
     }
@@ -666,8 +681,13 @@ async function refreshPinRec() {
 
 const enablePin = reactive({ open: false, step: 'warn' as 'warn' | 'choose' | 'confirm', ack: false, pin: '', first: '', errorTick: 0 });
 
-function openEnablePin() {
+async function openEnablePin() {
+    if (pinRec.enabled && !(await openKeyguardAccess())) return;
     Object.assign(enablePin, { open: true, step: pinRec.enabled ? 'choose' : 'warn', ack: false, pin: '', first: '' });
+}
+
+async function acceptPinWarning() {
+    if (await openKeyguardAccess()) enablePin.step = 'choose';
 }
 
 function closeEnablePin() {
@@ -708,6 +728,8 @@ async function submitEnablePin() {
 
 async function disablePin() {
     if (!dev) return;
+    // Pour effacer aussi la clé du keyguard. En cas de refus, la désactivation chez synco_api a lieu quand même.
+    await openKeyguardAccess();
     pinRec.busy = true;
     try {
         const ctx = await vaultCtx('Confirmez la désactivation de la récupération par code PIN.');

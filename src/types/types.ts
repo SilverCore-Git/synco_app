@@ -154,6 +154,7 @@ export interface User {
 
   publicKey?: string; // Format JWK (string JSON)
   publicSignKey?: string; // Format JWK (string JSON) — clé d'identité ECDSA P-256, FC4 §2
+  signIdentity?: { publicSignKey: string; since?: string | null }; // même clé, servie avec l'organisation, et date depuis laquelle elle peut exister
   encryptedPrivateKey?: string; // Base64
   keyIv?: string;           // Base64
   pinSalt?: string;           // String aléatoire

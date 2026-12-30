@@ -22,6 +22,7 @@ export const IDENTITY_DOMAINS = {
     rtCert: 'synco-e5-rt-cert',
     rtEntry: 'synco-e5-rt-entry',
     msgKeyCert: 'synco-e5-msgkey-cert',
+    identityPredecessors: 'synco-e5-identity-predecessors',
 } as const;
 export type IdentityFamily = keyof typeof IDENTITY_DOMAINS;
 

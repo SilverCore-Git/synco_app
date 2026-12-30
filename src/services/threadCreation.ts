@@ -2,6 +2,7 @@ import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
 import { newThreadId, ownE2eeProblem, sealNewThreadKey, type KeyRecipient } from '@/assets/utils/threadKeySealing';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { apiErrorMessage } from '@/composables/useCreateForm';
 import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches';
 import type { Thread } from '@/types/types';
@@ -76,6 +77,8 @@ export async function createEncryptedThread(t: NewThread): Promise<{ thread: Thr
         const r = await sfetch(`/api/threads/${thread.id}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch, ...(envelope ?? {}) }) });
         return r.status;
     });
+    // Création non signée : une seule enveloppe, après les lots, couvre toutes les copies. Sans elle, les autres membres restent en lecture seule.
+    await adoptCreatedKey('thread', thread.id, threadKey, !envelope);
     return { thread, skipped, undelivered };
 }
 

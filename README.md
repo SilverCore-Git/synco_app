@@ -77,6 +77,7 @@ Toutes les variables `VITE_*` sont figées dans le bundle au build. Voir [.env.e
 | `VITE_LIVEKIT_URL` | Salons vocaux et visio |
 | `VITE_PEER_*` | Serveur PeerJS (appels et sessions P2P) |
 | `VITE_KEYGUARD_URL` | Récupération par PIN (E2EE v4). Vide : option masquée |
+| `VITE_KEYGUARD_CLIENT_ID` | Client Keycloak réservé au keyguard (README de synco_keyguard). Vide : le jeton de l'app lui est envoyé, ce qu'un keyguard de production refuse |
 | `VITE_FIREBASE_*` | Notifications push |
 | `VITE_AI_GATEWAY_ALLOWED_ORIGINS` | Passerelles IA autorisées sans confirmation |
 | `VITE_LOCAL_AI_MODELS_URL` | Miroir des modèles IA locaux (vide : HuggingFace) |

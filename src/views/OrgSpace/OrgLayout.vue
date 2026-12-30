@@ -29,10 +29,12 @@ import { useToast } from '@/composables/useToast';
 import { privateKey, E2EEUnloked, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
+import { currentMemberKey, isFirstSeen, isShownMember, noteAccessGrants } from '@/assets/utils/keyRecipients';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
+import VoiceKeyRenewal from '@/components/security/VoiceKeyRenewal.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
 import { rotationQueue, scheduleBackgroundRotations } from '@/services/keyRotationRunner';
@@ -334,16 +336,19 @@ const initSocketListener = async () => {
         }
     });
 
-    socket.value?.on('key-requested', async ({ threadId, requesterId }: { threadId: string, requesterId: string }) => {
+    socket.value?.on('key-requested', async ({ threadId, requesterId, publicKey }: { threadId: string, requesterId: string, publicKey?: string }) => {
         if (!E2EEUnloked.value || !requesterId) return;
 
-        // La clé publique du demandeur n'est plus prise dans l'événement
-        // (recopiée du payload par le serveur) : on scelle uniquement pour la
-        // clé épinglée de ce membre ; une clé changée n'obtient rien et est
+        // La clé de l'événement sert seulement à voir que la liste en mémoire est en retard (currentMemberKey) :
+        // on scelle uniquement pour la clé épinglée de ce membre ; une clé changée n'obtient rien et est
         // signalée à l'utilisateur (audit FC1).
-        const announced = openedOrg.value?.members?.find((m: OrgMember) => m.userId === requesterId)?.user?.publicKey;
+        const announced = await currentMemberKey(requesterId, publicKey);
         let trustedKey: string;
+        let unseen = false;
         try {
+            // Demandeur désigné par le serveur : il doit être un membre affiché de CE salon, et un inconnu est annoncé.
+            if (!announced || !await isShownMember('thread', threadId, requesterId)) return;
+            unseen = await isFirstSeen(requesterId, announced);
             trustedKey = await requireTrustedKey(requesterId, announced);
         } catch {
             return;
@@ -361,6 +366,7 @@ const initSocketListener = async () => {
                         const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey, { ctx: `thread:${threadId}`, version });
                         const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
+                        if (unseen) await noteAccessGrants('thread', threadId, [requesterId]);
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
                             targetUserId: requesterId,
@@ -952,6 +958,7 @@ onBeforeUnmount(async () => {
             </template>
 
             <KeyTrustAlerts />
+            <VoiceKeyRenewal />
 
         </div>
 

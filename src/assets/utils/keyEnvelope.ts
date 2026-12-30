@@ -49,8 +49,8 @@ export async function signKeyEnvelope(
 }
 
 export class KeyEnvelopeError extends Error {
-    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator';
-    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator') {
+    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back';
+    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back') {
         super("L'origine de cette clé de chiffrement n'a pas pu être vérifiée.");
         this.name = 'KeyEnvelopeError';
         this.reason = reason;
@@ -100,13 +100,25 @@ export async function verifyKeyEnvelopeFrom(
     creatorId: string,
     servedSignKey: string | object
 ): Promise<void> {
+    if (await keyEnvelopeOrigin(rawKey, envelope, creatorId, servedSignKey) === 'unproven') {
+        console.warn(`[E2EE] Clé ${envelope.ctx} signée par une ancienne clé de ${creatorId} (avant renouvellement), non prouvée sur cet appareil : acceptée comme sans enveloppe.`);
+    }
+}
+
+/**
+ * Ce que l'enveloppe prouve : `proven` (signée par une clé de confiance de `creatorId`) ou `unproven` (ancienne clé que sa
+ * clé actuelle n'a pas reconnue). Lève KeyEnvelopeError si l'engagement ou la signature sont faux.
+ */
+export async function keyEnvelopeOrigin(
+    rawKey: CryptoKey | ArrayBuffer,
+    envelope: { ctx: KeyContext; version: number; commitment: string; signature: string },
+    creatorId: string,
+    servedSignKey: string | object | null
+): Promise<'proven' | 'unproven'> {
     await assertCommitment(rawKey, envelope);
     const trust = await verifyWithSignKeys(creatorId, servedSignKey, (jwk) => envelopeSignedBy(envelope, jwk));
-    if (trust === 'trusted') return;
-    if (trust === 'history') {
-        console.warn(`[E2EE] Clé ${envelope.ctx} signée par une ancienne clé de ${creatorId} (avant renouvellement), non prouvée sur cet appareil : acceptée comme sans enveloppe.`);
-        return;
-    }
+    if (trust === 'trusted') return 'proven';
+    if (trust === 'history') return 'unproven';
     throw new KeyEnvelopeError('bad-signature');
 }
 

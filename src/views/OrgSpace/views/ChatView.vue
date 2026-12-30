@@ -342,18 +342,23 @@
             </div>
             <p v-else class="text-sm text-(--text2) mb-4 leading-relaxed">
                 Comparez ce code avec {{ $p(recipient?.name) }} par un autre moyen (appel, en personne) pour
-                confirmer que vos messages sont chiffrés uniquement entre vous deux.
+                confirmer que vos messages sont chiffrés uniquement entre vous deux. Vous voyez tous les deux le même,
+                avec une version à jour de Synco.
             </p>
 
             <div class="px-4 py-3 rounded-xl bg-(--bg2) border border-(--border-color) text-center">
-                <!-- Empreinte complète (SHA-256, RFC 7638), en groupes de 4 (audit FC1) -->
+                <!-- Code commun aux deux personnes : SHA-256 des deux clés de chacune, en groupes de 4 (keyTrust.ts) -->
                 <span class="text-sm font-mono tracking-wider break-all text-(--text)">{{ keyFingerprint }}</span>
             </div>
 
+            <p v-if="keyVerified && keyTrustState === 'match'" class="mt-3 text-xs text-(--text2)">
+                <i class="bi bi-check-lg mr-1" />Vous avez vérifié ce code sur cet appareil.
+            </p>
+
             <template #footer>
                 <button @click="showKeyPanel = false" class="default">Fermer</button>
-                <button v-if="keyTrustState === 'changed'" @click="trustCurrentKey" class="danger">
-                    Faire confiance à cette clé
+                <button v-if="keyFingerprint && keyFingerprint !== '—' && (keyTrustState === 'changed' || !keyVerified)" @click="trustCurrentKey" :class="keyTrustState === 'changed' ? 'danger' : 'primary'">
+                    Le code est identique
                 </button>
             </template>
         </Popup>
@@ -415,7 +420,9 @@ import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/
 import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
 import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
-import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { identityCodeWith } from '@/assets/utils/identityCode';
+import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { processPendingKeyRequestsSoon } from '@/services/e2ee/pendingKeyRequests';
 import Popup from '@/components/Popup.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
 import { registerPinnedHost, revealByPaging } from '@/composables/usePinnedMessages';
@@ -1126,20 +1133,32 @@ const scrollToSelectedMessage = async () => {
 const showKeyPanel = ref<boolean>(false);
 const keyTrustState = ref<KeyTrustResult | null>(null);
 const keyFingerprint = ref<string>('');
+// L'utilisateur a déjà comparé le code de ces deux clés sur cet appareil.
+const keyVerified = ref<boolean>(false);
+
+// Clés dont le code est affiché : c'est cette paire, et aucune autre reçue entre-temps, que l'utilisateur valide.
+let shownKeys: { userId: string; publicKey: string; publicSignKey: string | null } | null = null;
+const showCode = async (contact: User) => {
+    shownKeys = { userId: contact.id, publicKey: contact.publicKey!, publicSignKey: servedSignKey(contact) ?? null };
+    keyFingerprint.value = '';
+    keyFingerprint.value = await identityCodeWith(shownKeys).catch(() => '—');
+};
 
 const openKeyPanel = async () => {
     if (!recipient.value?.publicKey) return;
-    keyFingerprint.value = await computeKeyFingerprint(recipient.value.publicKey);
-    keyTrustState.value = await checkKeyTrust(recipient.value.id, recipient.value.publicKey);
+    await showCode(recipient.value);
+    ({ state: keyTrustState.value, verified: keyVerified.value } = await checkIdentity(recipient.value.id, recipient.value.publicKey, servedSignKey(recipient.value)));
     showKeyPanel.value = true;
 };
 
 const trustCurrentKey = async () => {
-    if (!recipient.value?.publicKey) return;
-    await trustKey(recipient.value.id, recipient.value.publicKey);
-    dismissKeyTrustAlert(recipient.value.id);
+    if (!shownKeys || shownKeys.userId !== recipient.value?.id) return;
+    await trustVerifiedIdentity(shownKeys.userId, shownKeys.publicKey, shownKeys.publicSignKey);
+    dismissKeyTrustAlert(shownKeys.userId);
     keyTrustState.value = 'match';
-    toast.show('Nouvelle clé de sécurité approuvée.', 'warning');
+    keyVerified.value = true;
+    processPendingKeyRequestsSoon(0);
+    toast.show('Code de sécurité vérifié.', 'success');
 };
 
 const sendMessage = async () => {
@@ -1209,8 +1228,9 @@ const sendMessage = async () => {
             );
             messages.value = messages.value.filter(m => m.id !== tempId);
             newMessage.value = clearContent;
-            keyFingerprint.value = await computeKeyFingerprint(recipientPubKey);
+            await showCode(recipient.value);
             keyTrustState.value = trust;
+            keyVerified.value = false;
             showKeyPanel.value = true;
             return;
         }
@@ -1315,8 +1335,9 @@ const sendPoll = async (draft: PollDraft) => {
     catch {
         dismissKeyTrustAlert(recipient.value.id);
         pollDialog.error = `La clé de sécurité de ${recipient.value.name} a changé : vérifiez le code de sécurité avant de continuer.`;
-        keyFingerprint.value = await computeKeyFingerprint(recipientPubKey);
+        await showCode(recipient.value);
         keyTrustState.value = 'changed';
+        keyVerified.value = false;
         return;
     }
 

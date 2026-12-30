@@ -65,7 +65,7 @@ app.config.errorHandler = (err, _instance, info) => {
 };
 
 import useSettingsItem from './composables/useSettingsItem';
-import { installRt1AuthorVerifier } from './services/aiRuntime/rt1VerifierInstall';
+import { installRt1AuthorVerifier, installRt1EnvelopeVerifier } from './services/aiRuntime/rt1VerifierInstall';
 import { maskFileName } from './assets/utils/privacyMask';
 const { Item: privacyMode } = useSettingsItem('privacyMode', false);
 app.config.globalProperties.$p = ((name: any) => {
@@ -86,4 +86,5 @@ app.use(FloatingVue)
 
 // Messages écrits par l'agent autonome (`m3` `rt1:`) : vérifiés (mandat, certificat, csk), sinon masqués (12 §4.3).
 installRt1AuthorVerifier();
+installRt1EnvelopeVerifier();
 app.mount('#app');

@@ -15,6 +15,7 @@ const { user, openedOrg } = await import("@/assets/var");
 const {
     canonicalRsaJwk, computeKeyFingerprint, requireTrustedKey, checkKeyTrust, keyTrustAlerts, UntrustedKeyError,
     canonicalEcJwk, requireTrustedSignKey, lookupCreatorSignKey, isVerifiedKey, pinDirectorySignKeys, readPinnedSignKey, trustKey, verifyWithSignKeys,
+    checkIdentity, dismissKeyTrustAlert, trustVerifiedIdentity,
 } = await import("./keyTrust");
 
 const keyA = JSON.stringify({ kty: "RSA", n: "aaaa", e: "AQAB", alg: "RSA-OAEP-256", ext: true });
@@ -131,16 +132,31 @@ describe("migration d'un contact, vue par les autres", async () => {
     const newSign = pqSignPublicKeyFromSeed("ML-DSA-87", crypto.getRandomValues(new Uint8Array(32)));
     const transition = (userId: string) => signIdentityTransition(pair.privateKey, userId, 0, oldSign, newPub, newSign);
 
-    test("clé de signature épinglée à l'ouverture de l'org : la migration passe sans alerte", async () => {
+    test("contact vu avec ses deux clés dès l'ouverture de l'org : la migration passe sans alerte", async () => {
         (user as any).value = { id: "lecteur-1" };
-        await trustKey("gina", keyA);
-        await pinDirectorySignKeys([{ user: { id: "gina", publicKey: keyA, publicSignKey: oldSign } }]);
+        (openedOrg as any).value = { members: [{ userId: "gina", user: { publicKey: keyA, signIdentity: { publicSignKey: oldSign } } }] };
+        await pinDirectorySignKeys([{ user: { id: "gina", publicKey: keyA, signIdentity: { publicSignKey: oldSign } } }]);
+        await requireTrustedKey("gina", keyA);
         served = [await transition("gina")];
         expect(await requireTrustedKey("gina", newPub)).toBe(newPub);
         expect(keyTrustAlerts.value.map(a => a.userId)).not.toContain("gina");
         // Jamais remplacée par l'annuaire.
         await pinDirectorySignKeys([{ user: { id: "gina", publicKey: newPub, publicSignKey: oldSign } }]);
         expect(await readPinnedSignKey("gina")).toBe(newSign);
+        (openedOrg as any).value = null;
+    });
+
+    test("ancien contact, clé de signature apprise plus tard de l'annuaire : la migration demande une vérification", async () => {
+        (user as any).value = { id: "lecteur-1b" };
+        await trustKey("gaia", keyA);
+        await pinDirectorySignKeys([{ user: { id: "gaia", publicKey: keyA, signIdentity: { publicSignKey: oldSign } } }]);
+        served = [await transition("gaia")];
+        await expect(requireTrustedKey("gaia", newPub)).rejects.toBeInstanceOf(UntrustedKeyError);
+        expect(keyTrustAlerts.value.find(a => a.userId === "gaia")?.reason).toBe("unproven");
+        // Vérifiée à la main : les deux clés neuves sont épinglées ensemble, le renouvellement suivant passera seul.
+        await trustVerifiedIdentity("gaia", newPub, newSign);
+        expect(await checkIdentity("gaia", newPub, newSign)).toEqual({ state: "match", verified: true });
+        dismissKeyTrustAlert("gaia");
     });
 
     test("rien n'est épinglé pour un membre dont la clé de chiffrement a changé", async () => {

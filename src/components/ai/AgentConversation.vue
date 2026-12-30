@@ -319,6 +319,7 @@ import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches'
 import { searchLocalIndex } from '@/services/agent/localMessageSearch';
 import { newThreadId, sealNewThreadKey } from '@/assets/utils/threadKeySealing';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import { planClientTool } from '@/services/aiRuntime/planKinds';
@@ -600,6 +601,9 @@ const createThreadHelper = async (orgId: string, spaceId: string | undefined, na
       (await sfetch(`/api/threads/${threadId}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch, ...(envelope ?? {}) }) })).status);
     if (undelivered.length) toast.show(`Salon créé, mais l'envoi de la clé a échoué pour ${undelivered.length.toLocaleString('fr-FR')} membre${undelivered.length > 1 ? 's' : ''}.`, 'warning', 10000);
   }
+
+  // Une seule enveloppe signée couvre toutes les copies ; sans elle, les autres membres restent en lecture seule.
+  if (threadId) await adoptCreatedKey('thread', threadId, newThreadKey, !envelope);
 
   if (!isHome && actualSpaceId) data.workspaceId = actualSpaceId;
   if (isHome) {
