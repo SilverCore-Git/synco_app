@@ -4,8 +4,8 @@
  *
  * ENVELOPPE de `MK` (AES-256, une par (userId, orgId), version `mkVersion` >= 1) :
  * - contexte FC4 `aimem:<orgId>:<userId>` ; engagement `b64(SHA-256("synco-key-commit-v1|" ctx "|" version "|" ‖ MK))` ;
- * - octets signés `synco-key-envelope-v1|<ctx>|<version>|<engagement>` (ECDSA P-256, signature P1363, clé d'identité de l'utilisateur) ;
- * - `MK` scellée RSA-OAEP-SHA256 pour la clé publique d'identité de l'utilisateur lui-même.
+ * - octets signés `synco-key-envelope-v1|<ctx>|<version>|<engagement>` (clé d'identité de l'utilisateur : ECDSA P-256 P1363, ou ML-DSA-87 en v5) ;
+ * - `MK` scellée pour la clé publique d'identité de l'utilisateur lui-même (RSA-OAEP-SHA256, ou `pq1` en v5).
  * - À l'ouverture : l'engagement est RECALCULÉ sur le contexte ATTENDU (org courante, utilisateur courant, version servie)
  *   et la signature doit être valide pour la clé de signature de SOI (`trusted` : ni historique d'un autre, ni TOFU).
  *   Pas d'ancien format : aucune enveloppe absente ou partielle n'est tolérée.
@@ -19,6 +19,7 @@ import { jcs, type JsonObject } from '@/assets/utils/aiActionPlan';
 import { signKeyEnvelope, envelopeSignedBy } from '@/assets/utils/keyEnvelope';
 import { keyCommitment, type KeyContext } from '@/assets/utils/keyPinning';
 import { wrapAiSessionKeyForMember } from '@/assets/utils/crypto';
+import type { IdentitySigner } from '@/assets/utils/identitySigner';
 
 export const MEMORY_TEXT_MAX = 500;
 export const MEMORY_MAX_ENTRIES = 100;
@@ -91,13 +92,13 @@ export async function sealMemoryKey(input: {
     orgId: string;
     userId: string;
     mkVersion: number;
-    ownRsaPublicKey: string | object;
-    signKey: CryptoKey;
+    ownPublicKey: string | object;
+    signKey: CryptoKey | IdentitySigner;
 }, ops: SealOps = defaultSealOps): Promise<MemoryEnvelope> {
     const { raw, orgId, userId, mkVersion } = input;
     if (raw.length !== 32 || !Number.isSafeInteger(mkVersion) || mkVersion < 1) throw new MemoryCryptoError('bad-key');
     const { commitment, signature } = await withKeyCopy(raw, copy => ops.sign(copy, memoryContext(orgId, userId), mkVersion, input.signKey));
-    const encryptedKey = await withKeyCopy(raw, copy => ops.wrap(copy, input.ownRsaPublicKey));
+    const encryptedKey = await withKeyCopy(raw, copy => ops.wrap(copy, input.ownPublicKey, { ctx: memoryContext(orgId, userId), version: mkVersion }));
     return { mkVersion, encryptedKey, commitment, signature };
 }
 

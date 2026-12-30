@@ -97,7 +97,8 @@ describe("messages de salon authentifiés (audit FC7)", () => {
         expect(out[1]!.content).toBe("nouveau");
         expect(out[1]!.authState).toBe("verified");
         expect(out[2]!.authState).toBe("invalid");
-        expect(out[2]!.content).toContain("Expéditeur non vérifié");
+        expect(out[2]!.content).toContain("expéditeur non vérifié");
+        expect(out[2]!.cryptoError?.title).toBe("Message masqué");
     });
 });
 
@@ -181,10 +182,11 @@ describe("anciens DM (compatibilité FC7)", () => {
         const rsa = await crypto.subtle.generateKey(
             { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["encrypt", "decrypt"]);
         const pub = JSON.stringify(await crypto.subtle.exportKey("jwk", rsa.publicKey));
-        const old = await encryptForPeer("ancien DM", pub, pub);
+        const seal = { ctx: "msg:alice:bob", version: 0 } as const;
+        const old = await encryptForPeer("ancien DM", pub, seal, pub);
         expect(isAuthenticatedDmNonce(old.iv)).toBe(false);
-        expect(await decryptFromPeer(old.ciphertext, old.encryptedAesKey, old.iv, rsa.privateKey)).toBe("ancien DM");
-        expect(await decryptFromPeer(old.ciphertext, old.selfEncryptedAesKey!, old.iv, rsa.privateKey)).toBe("ancien DM");
+        expect(await decryptFromPeer(old.ciphertext, old.encryptedAesKey, old.iv, rsa.privateKey, seal)).toBe("ancien DM");
+        expect(await decryptFromPeer(old.ciphertext, old.selfEncryptedAesKey!, old.iv, rsa.privateKey, seal)).toBe("ancien DM");
     });
 });
 
@@ -233,5 +235,48 @@ describe("révisions d'édition (rejeu d'une ancienne version)", () => {
         const asMsg = (e: any) => ({ content: e.ciphertext, nonce: e.iv, encryptedAesKey: e.encryptedAesKey, selfEncryptedAesKey: undefined });
         expect((await decryptDmV2(asMsg(m1), m1.encryptedAesKey, rsa.privateKey, ctx)).auth).toBe("verified");
         expect((await decryptDmV2(asMsg(m0), m0.encryptedAesKey, rsa.privateKey, ctx)).auth).toBe("invalid");
+    });
+});
+
+describe("expéditeur dont le compte a été réinitialisé (aucune chaîne vers l'ancienne clé)", () => {
+    const since = "2026-06-01T00:00:00.000Z";
+    /** Message d'Alice signé par une clé que son identité actuelle ne connaît pas. */
+    async function signedByOldKey(served: object) {
+        await asAlice();
+        (openedOrg as any).value.members[0].user = { signIdentity: { publicSignKey: (openedOrg as any).value.members[0].user.publicSignKey, ...served } };
+        privateSignKey.value = (await signingPair()).privateKey;
+        const key = await threadKey();
+        const { ciphertext, iv } = await encryptThreadMessageV2("avant", key, { threadId: "t1", senderId: "alice" });
+        return async (createdAt?: string) => (await decryptThreadMessageV2(ciphertext, iv, key, { threadId: "t1", senderId: "alice", createdAt })).auth;
+    }
+
+    test("message antérieur à l'identité actuelle : affiché, jamais vérifié", async () => {
+        const read = await signedByOldKey({ since });
+        expect(await read("2026-05-31T23:59:59.000Z")).toBe("unsigned");
+    });
+
+    test("message postérieur, ou de date inconnue : toujours masqué", async () => {
+        const read = await signedByOldKey({ since });
+        expect(await read("2026-06-01T00:00:01.000Z")).toBe("invalid");
+        expect(await read()).toBe("invalid");
+    });
+
+    test("date non servie : masqué ; compte sans appareil enregistré : affiché", async () => {
+        expect(await (await signedByOldKey({}))("2020-01-01T00:00:00.000Z")).toBe("invalid");
+        expect(await (await signedByOldKey({ since: null }))("2026-06-02T00:00:00.000Z")).toBe("unsigned");
+    });
+
+    test("message privé : même règle", async () => {
+        await asAlice();
+        (openedOrg as any).value.members[0].user = { signIdentity: { publicSignKey: (openedOrg as any).value.members[0].user.publicSignKey, since } };
+        privateSignKey.value = (await signingPair()).privateKey;
+        const rsa = await crypto.subtle.generateKey({ name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["encrypt", "decrypt"]);
+        const pub = JSON.stringify(await crypto.subtle.exportKey("jwk", rsa.publicKey));
+        const ctx = { senderId: "alice", recipientId: "bob" };
+        const r = await encryptDmV2("avant", pub, pub, ctx);
+        const read = async (createdAt: string) => (await decryptDmV2(
+            { content: r.ciphertext, nonce: r.iv, encryptedAesKey: r.encryptedAesKey, selfEncryptedAesKey: r.selfEncryptedAesKey }, r.encryptedAesKey, rsa.privateKey, { ...ctx, createdAt })).auth;
+        expect(await read("2026-05-01T00:00:00.000Z")).toBe("unsigned");
+        expect(await read("2026-07-01T00:00:00.000Z")).toBe("invalid");
     });
 });

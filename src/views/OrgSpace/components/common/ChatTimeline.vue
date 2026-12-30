@@ -185,6 +185,7 @@
 
                 <ComposerPlusMenu
                     v-if="!voiceActive"
+                    :disabled="!channel.encryptionKey.value"
                     :polls="!!channel.polls"
                     @upload="triggerFileSearch"
                     @poll="openPollDialog"
@@ -209,8 +210,9 @@
                 <div v-if="!voiceActive" class="flex gap-3 ml-3">
                     <button
                         ref="emojiButtonRef"
+                        :disabled="!channel.encryptionKey.value"
                         @click="showEmojiPicker = !showEmojiPicker"
-                        class="text-(--text2) hover:text-(--primary) transition-colors"
+                        class="text-(--text2) hover:text-(--primary) transition-colors disabled:opacity-50 disabled:pointer-events-none"
                         title="Ajouter un emoji"
                     >
                         <i class="bi bi-emoji-smile-fill text-xl" />
@@ -270,7 +272,7 @@ import type { Message } from '@/types/types';
 import { user } from '@/assets/var';
 import { useToast } from '@/composables/useToast';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
-import { encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
+import { encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { useMessageDraft, channelKeyCipher } from '@/composables/useMessageDraft';
 import { decryptMessages, decryptEditedMessage, markReplayedDeclarations } from '@/assets/utils/decryptMessages';
 import { revealByPaging } from '@/composables/usePinnedMessages';
@@ -642,7 +644,7 @@ const sendMessage = async () => {
 
         const threadId = props.channel.id.value;
         const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
-            ? await encryptThreadMessageV2(newMessage.value, key, { threadId, senderId: user.value.id })
+            ? await encryptThreadMessage(newMessage.value, key, { threadId, senderId: user.value.id })
             : await encryptMessageWithContentKey(newMessage.value, key);
 
         const confirmedMessage = await props.channel.send({
@@ -673,7 +675,7 @@ const sendMessage = async () => {
 
     } catch (err) {
         console.error("Erreur lors de l'envoi du message :", err);
-        toast.show('Une erreur est survenue lors de l\'envoi du message.', 'error');
+        toast.showError(err, 'Une erreur est survenue lors de l\'envoi du message.', 'send');
         fileSendProgress.value = null;
     }
 
@@ -719,7 +721,7 @@ const sendPoll = async (draft: PollDraft) => {
     pollDialog.error = null;
     try {
         const { ciphertext, iv } = props.channel.authenticatedMessages && threadId && user.value?.id
-            ? await encryptThreadMessageV2(draft.question, key, { threadId, senderId: user.value.id })
+            ? await encryptThreadMessage(draft.question, key, { threadId, senderId: user.value.id })
             : await encryptMessageWithContentKey(draft.question, key);
         const confirmedMessage = await props.channel.send({
             content: ciphertext,

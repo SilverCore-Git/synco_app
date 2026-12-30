@@ -53,3 +53,40 @@ describe("preuve de possession de l'identité (V4A1)", () => {
             .toBe("synco-e4-proof|u1|rotate|2OKD2VnXWQNiCehoyksY+wMGu+nwTBNSZ+ARMa2lZsw=|YDtxW4uHng0daBbeos3jsiQvIUkytfn+YGxT46AdEEI=");
     });
 });
+
+import { createDeviceEnvelope, createDeviceEnvelopePq, openDeviceEnvelopePq, openIdentityArchiveEntries } from "./e2eeV4";
+import { generateKemSeed, kemPublicKeyFromSeed } from "./pqKem";
+
+describe("E2EE v5 : archive v2 et enveloppes d'appareil pq1 (spéc §9.3, D15)", () => {
+    test("archive RSA seule : ancien format (lisible par un client pré-P1)", async () => {
+        const ak = await importAccountKey(generateAccountKeyBytes());
+        const rsaKey = crypto.getRandomValues(new Uint8Array(40));
+        const sealed = await sealIdentityArchive(ak, U, [{ kind: "rsa", pkcs8: rsaKey }]);
+        expect(await openIdentityArchiveEntries(ak, U, sealed)).toEqual([{ kind: "rsa", pkcs8: rsaKey }]);
+        expect(await openIdentityArchive(ak, U, sealed)).toEqual([rsaKey]);
+    });
+
+    test("archive avec graine ML-KEM : v2, entrées conservées dans l'ordre", async () => {
+        const ak = await importAccountKey(generateAccountKeyBytes());
+        const entries = [
+            { kind: "rsa" as const, pkcs8: crypto.getRandomValues(new Uint8Array(40)) },
+            { kind: "ml-kem-1024" as const, seed: generateKemSeed() },
+        ];
+        const sealed = await sealIdentityArchive(ak, U, entries);
+        expect(await openIdentityArchiveEntries(ak, U, sealed)).toEqual(entries);
+        expect(await openIdentityArchive(ak, U, sealed)).toEqual([entries[0]!.pkcs8]);
+        await expect(sealIdentityArchive(ak, U, [{ kind: "ml-kem-1024", seed: new Uint8Array(10) }]).then((s) => openIdentityArchiveEntries(ak, U, s))).rejects.toThrow();
+    });
+
+    test("enveloppe d'appareil pq1 : aller-retour, liée à l'utilisateur et à l'appareil", async () => {
+        const seed = generateKemSeed();
+        const pub = kemPublicKeyFromSeed(seed);
+        const ak = generateAccountKeyBytes();
+        const env = await createDeviceEnvelope(JSON.parse(pub), ak, U, "d1");
+        expect(env.startsWith("pq1:")).toBe(true);
+        expect(await openDeviceEnvelopePq(seed, env, U, "d1")).toEqual(ak);
+        await expect(openDeviceEnvelopePq(seed, env, U, "d2")).rejects.toThrow();
+        await expect(openDeviceEnvelopePq(seed, env, "user-2", "d1")).rejects.toThrow();
+        await expect(openDeviceEnvelopePq(generateKemSeed(), await createDeviceEnvelopePq(pub, ak, U, "d1"), U, "d1")).rejects.toThrow();
+    });
+});

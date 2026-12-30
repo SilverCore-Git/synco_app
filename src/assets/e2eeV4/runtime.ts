@@ -1,13 +1,13 @@
 import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import type { User } from '@/types/types';
-import { archivedPrivateKeys, privateKey, privateSignKey } from '../utils/crypto';
-import { canonicalEcJwk, checkKeyTrust, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
+import { archivedPrivateKeys, kemPublicKey, messageKeyId, privateKey, privateSignKey, sessionIdentitySigner } from '../utils/crypto';
+import { canonicalSignJwk, checkKeyTrust, readFormerSignKeys, readPinnedSignKey, trustKey, trustSignKey } from '../utils/keyTrust';
 import { detectPlatform, getLocalDevice, idbStore, preferredVaults, vaultOfKind } from '../deviceVault';
 import type { DevicePlatform } from '../deviceVault/localDevice';
 import type { DeviceVault, VaultKind } from '../deviceVault/types';
 import { httpV4Api } from './api';
-import { IdentityCheckUnavailableError, IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
+import { acknowledgeFormerKeys, IdentityCheckUnavailableError, IdentityMismatchError, type DeviceContext, type IdentityKeys, type OwnIdentityTrust, type SealedIdentity, type ServedIdentity } from './session';
 
 /**
  * Liaison de l'orchestration v4 (session.ts) avec l'application : utilisateur courant, IndexedDB,
@@ -29,12 +29,13 @@ const keyTrustAdapter = (userId: string): OwnIdentityTrust => ({
         if (!opts?.replace) {
             if (await checkKeyTrust(userId, identity.publicKey) === 'changed') throw new IdentityMismatchError('pinned');
             const sign = await readPinnedSignKey(userId);
-            if (sign && sign !== canonicalEcJwk(identity.publicSignKey)) throw new IdentityMismatchError('pinned');
+            if (sign && sign !== canonicalSignJwk(identity.publicSignKey)) throw new IdentityMismatchError('pinned');
         }
         await trustKey(userId, identity.publicKey);
         await trustSignKey(userId, identity.publicSignKey);
     },
     pinnedSignKey: () => readPinnedSignKey(userId),
+    formerSignKeys: () => readFormerSignKeys(userId),
 });
 
 const vaults = new Map<VaultKind, DeviceVault>();
@@ -101,11 +102,20 @@ export async function freshIdentity(): Promise<{ sealed: SealedIdentity; served:
     return { sealed: sealedFrom(user.value), served: servedFrom(user.value) };
 }
 
-/** Arme la session déverrouillée (comme unlockSecurity*). */
+/**
+ * Arme la session déverrouillée (comme unlockSecurity*). v4 : CryptoKey RSA / ECDSA ; v5 : identité
+ * dans le Worker de clé, la page ne garde que la clé publique ML-KEM et le `mkid` de la clé de messages.
+ */
 export function applyIdentityKeys(keys: IdentityKeys) {
     archivedPrivateKeys.value = keys.archivedKeys;
     privateSignKey.value = keys.privateSignKey;
     privateKey.value = keys.privateKey;
+    messageKeyId.value = keys.messageKeyId;
+    kemPublicKey.value = keys.kemPublicKey;
+    // En arrière-plan, sans jamais gêner le déverrouillage : réessayé au suivant en cas d'échec.
+    const userId = user.value?.id;
+    const signer = sessionIdentitySigner();
+    if (userId && signer) acknowledgeFormerKeys({ userId, api: httpV4Api, trust: keyTrustAdapter(userId) }, signer).catch(() => {});
 }
 
 export const PLATFORM_LABELS: Record<DevicePlatform, string> = {

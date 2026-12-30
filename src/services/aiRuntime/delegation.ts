@@ -1,6 +1,7 @@
 /**
  * Délégation des clés de l'org au runtime (03 §7) : enveloppe de tête vers la `kex` du certificat
- * vérifié, mandat v2 signé (03 §4.1), entrées rechiffrées sous `DK` avec l'AAD de contexte.
+ * vérifié, mandat signé, entrées rechiffrées sous `DK` avec l'AAD de contexte. Runtime v1 : `srd1` et
+ * mandat v2 (03 §4.1), compte v4 seulement ; runtime v2 : `srd2` et mandat v3, tout compte (E2EE v5, D43).
  *
  * Invariants :
  * - rien n'est déposé sans `verifyRuntimeForDelegation` réussi (certificat, signataire, épingle, défi) ;
@@ -16,8 +17,11 @@ import { isValidId, toHex, sha256 } from '@/assets/utils/runtimeCert';
 import {
     isDelegationEntryKind,
     sealDelegationEntry,
+    ownerEncKeyFp,
     sealDelegationWrap,
+    sealDelegationWrapV2,
     signMandateV2,
+    signMandateV3,
     verifyMandateVersionedOfflineFromWrapHash,
     type DelegationContext,
     type DelegationEntryKind,
@@ -25,7 +29,7 @@ import {
     type VerifiedMandate,
 } from '@/assets/utils/runtimeDelegation';
 import { AiRuntimeError, apiError, fromFormatError } from './errors';
-import type { AiRuntimeDeps, KeyRef } from './ports';
+import { signerGeneration, type AiRuntimeDeps, type KeyRef } from './ports';
 import { archiveRuntimePin } from './runtimePin';
 import { fetchRuntimeRegistry, requireUserId, verifyRuntimeForDelegation, type VerifiedRuntime, type VerifyOptions } from './runtimeTrust';
 
@@ -202,19 +206,31 @@ async function rsaSpki(jwk: string): Promise<Uint8Array> {
     return new Uint8Array(await crypto.subtle.exportKey('spki', key));
 }
 
-/** `ownerRsaSpkiHex` = `hex(SHA-256(SPKI DER))` de la clé RSA locale vérifiée. */
+/** `ownerRsaSpkiHex` = `hex(SHA-256(SPKI DER))` de la clé RSA locale vérifiée (mandat v2, compte v4). */
 export async function ownerRsaSpkiHexOf(deps: AiRuntimeDeps): Promise<string> {
-    const jwk = await deps.identity.verifiedRsaPublicKey();
+    const jwk = await deps.identity.verifiedEncryptionKey();
     if (!jwk) throw new AiRuntimeError('e2ee_locked');
-    return toHex(await sha256(await rsaSpki(jwk)));
+    try {
+        return toHex(await sha256(await rsaSpki(jwk)));
+    } catch {
+        throw new AiRuntimeError('runtime_update_required');
+    }
+}
+
+/** `ownerEncKeyFp` (mandat v3, D41) de la clé de chiffrement locale vérifiée, RSA ou ML-KEM-1024. */
+export async function ownerEncKeyFpOf(deps: AiRuntimeDeps): Promise<string> {
+    const jwk = await deps.identity.verifiedEncryptionKey();
+    if (!jwk) throw new AiRuntimeError('e2ee_locked');
+    return ownerEncKeyFp(jwk);
 }
 
 /**
- * Empreinte RFC 7638 de la clé RSA locale du membre (PC27 a), formatée comme `computeKeyFingerprint`,
- * pour la vérification hors bande avec le tableau de bord du runtime. `null` si verrouillé.
+ * Empreinte de la clé de chiffrement locale du membre (PC27 a ; RFC 7638 pour RSA), formatée comme
+ * `computeKeyFingerprint`, pour la vérification hors bande avec le tableau de bord du runtime. `null`
+ * si verrouillé.
  */
 export async function ownRsaThumbprint(deps: AiRuntimeDeps): Promise<string | null> {
-    const jwk = await deps.identity.verifiedRsaPublicKey();
+    const jwk = await deps.identity.verifiedEncryptionKey();
     return jwk ? computeKeyFingerprint(jwk) : null;
 }
 
@@ -429,8 +445,12 @@ export async function createDelegation(deps: AiRuntimeDeps, orgId: string, optio
     const userId = requireUserId(deps);
     const signKey = deps.identity.signKey();
     if (!signKey) throw new AiRuntimeError('e2ee_locked');
+    // D43 : un compte v5 n'a rien à confier à un runtime v1 (ni srd1 lisible avec sa clé, ni mandat v2).
+    if (signerGeneration(signKey) === 'v5' && options.verified?.generation === 1) throw new AiRuntimeError('runtime_update_required');
     const runtime = options.verified ?? (await verifyRuntimeForDelegation(deps, orgId, { confirmFirstSeen: options.confirmFirstSeen, confirmedFingerprint: options.confirmedFingerprint }));
-    const owner = await ownerRsaSpkiHexOf(deps);
+    const v2 = runtime.generation === 2;
+    if (!v2 && signerGeneration(signKey) === 'v5') throw new AiRuntimeError('runtime_update_required');
+    const owner = v2 ? await ownerEncKeyFpOf(deps) : await ownerRsaSpkiHexOf(deps);
 
     const maxSecs = runtime.maxDelegationDays ? runtime.maxDelegationDays * 86_400 : DEFAULT_DELEGATION_SECS;
     // Plafond de l'org sous le minimum de l'API (1 h) : refus typé local, sans solliciter l'API.
@@ -443,7 +463,7 @@ export async function createDelegation(deps: AiRuntimeDeps, orgId: string, optio
     let wrap: string;
     let dk: CryptoKey;
     try {
-        wrap = await sealDelegationWrap(ctx, runtime.keys.kex, dkRaw);
+        wrap = v2 ? await sealDelegationWrapV2(ctx, runtime.keys.kex, dkRaw) : await sealDelegationWrap(ctx, runtime.keys.kex, dkRaw);
         dk = await crypto.subtle.importKey('raw', dkRaw as BufferSource, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
     } catch (e) {
         throw fromFormatError(e, 'delegation_invalid');
@@ -452,15 +472,17 @@ export async function createDelegation(deps: AiRuntimeDeps, orgId: string, optio
     }
     let mandateSignature: string;
     try {
-        mandateSignature = await signMandateV2(signKey, ctx, runtime.fprHex, wrap, owner, options.mode);
+        mandateSignature = v2
+            ? await signMandateV3(signKey, ctx, runtime.fprHex, wrap, owner, options.mode)
+            : await signMandateV2(signKey as CryptoKey, ctx, runtime.fprHex, wrap, owner, options.mode);
     } catch (e) {
         throw fromFormatError(e, 'delegation_invalid');
     }
 
     const res = await deps.api.request('POST', base(orgId), {
-        mandateVersion: 2,
+        mandateVersion: v2 ? 3 : 2,
         mode: options.mode,
-        ownerRsaSpkiHex: owner,
+        ...(v2 ? { ownerEncKeyFp: owner } : { ownerRsaSpkiHex: owner }),
         delegationId: ctx.delegationId,
         runtimeId: ctx.runtimeId,
         scope: ctx.scope,
@@ -511,6 +533,7 @@ export async function readVerifiedMandate(deps: AiRuntimeDeps, orgId: string, de
         mandateVersion: typeof m.version === 'number' ? m.version : undefined,
         mode: typeof m.mode === 'string' ? m.mode : undefined,
         ownerRsaSpkiHex: typeof m.ownerRsaSpkiHex === 'string' ? m.ownerRsaSpkiHex : undefined,
+        ownerEncKeyFp: typeof m.ownerEncKeyFp === 'string' ? m.ownerEncKeyFp : undefined,
     };
     const wrapHash = m.wrapHash;
     const signature = m.signature;

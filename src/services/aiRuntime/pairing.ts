@@ -1,16 +1,18 @@
 /**
  * Appairage par un admin (01 §7) : fiche publique lue en direct, code d'appairage comparé à
  * l'empreinte recalculée, défi `pair`, certificat signé avec la clé de signature d'identité, dépôt,
- * puis épinglage (l'admin est le premier témoin).
+ * puis épinglage (l'admin est le premier témoin). Certificat v1 ou v2 selon les clés du runtime (D38) ;
+ * un admin v5 ne peut certifier qu'un runtime v2 (D43).
  */
 import {
     checkPairingCode,
     formatRuntimeFingerprint,
+    runtimeKeyGeneration,
     signRuntimeCertificate,
     type RuntimeCertificate,
 } from '@/assets/utils/runtimeCert';
 import { AiRuntimeError, apiError, fromFormatError } from './errors';
-import type { AiRuntimeDeps } from './ports';
+import { signerGeneration, type AiRuntimeDeps } from './ports';
 import { pinRuntime } from './runtimePin';
 import { canonicalUrlOrThrow, fetchRuntimeIdentity, fetchRuntimeRegistry, requireUserId, runChallenge, type RuntimeIdentity } from './runtimeTrust';
 
@@ -30,6 +32,9 @@ export async function previewPairing(deps: AiRuntimeDeps, orgId: string, urlInpu
         throw fromFormatError(e, 'pair_code_mismatch');
     }
     if (identity.orgId !== null && identity.orgId !== orgId) throw new AiRuntimeError('runtime_already_paired');
+    // D43 : un admin v5 ne certifie qu'un runtime v2 (un runtime v1 ne lirait ni sa signature ni ses mandats).
+    const signer = deps.identity.signKey();
+    if (signer && signerGeneration(signer) === 'v5' && runtimeKeyGeneration(identity.keys) === 1) throw new AiRuntimeError('runtime_update_required');
     await runChallenge(deps, 'pair', orgId, identity);
     return { identity, fingerprint: formatRuntimeFingerprint(identity.fprHex) };
 }
@@ -50,6 +55,7 @@ export async function pairRuntime(deps: AiRuntimeDeps, orgId: string, urlInput: 
     const signKey = deps.identity.signKey();
     if (!signKey) throw new AiRuntimeError('e2ee_locked');
     const { identity, fingerprint } = await previewPairing(deps, orgId, urlInput, pairingCode);
+    const generation = runtimeKeyGeneration(identity.keys);
     // L'admin certifie l'empreinte qu'il a COMPARÉE à l'aperçu : si le runtime en présente une autre, refus.
     if (expectedFingerprint !== undefined && expectedFingerprint !== fingerprint) throw new AiRuntimeError('pair_code_mismatch');
 
@@ -72,7 +78,7 @@ export async function pairRuntime(deps: AiRuntimeDeps, orgId: string, urlInput: 
         throw fromFormatError(e, 'cert_invalid');
     }
     const certificate = {
-        v: 1,
+        v: generation,
         orgId: cert.orgId,
         runtimeId: cert.runtimeId,
         url: cert.url,

@@ -1,13 +1,15 @@
 import { user } from '@/assets/var';
 import useWSocket from '@/composables/useWSocket';
 import {
-    encryptMessageWithContentKey, encryptForPeer,
-    privateKey, E2EEUnloked,
+    encryptMessageWithContentKey,
+    E2EEUnloked,
 } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
-import { loadThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openServedThreadKey, THREAD_ACCESS_PAYLOAD, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { encryptDmV2, encryptThreadMessageV2 } from '@/assets/utils/messageAuth';
+import { DmKeyUnusableError } from '@/assets/utils/dmCrypto';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
+import { encryptDm, encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { buildReferenceToken, extractReferenceTokens, type ReferenceKind } from '@/composables/useReferences';
 
 /**
@@ -54,12 +56,12 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     const socket = socketRef.value;
     if (!socket) return { ok: false, error: 'Non connecté au serveur.' };
 
-    if (!privateKey.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
+    if (!E2EEUnloked.value) return { ok: false, error: 'Déverrouillez le chiffrement (code PIN) pour partager ce fichier.' };
     let key: CryptoKey;
     let keyVersion: number;
     try {
-        ({ key, version: keyVersion } = await loadThreadKey(threadId, (payload) => new Promise((resolve) => {
-            socket.timeout(10000).emit('get-thread-access', payload, (err: Error | null, res: ServedThreadAccess) => {
+        ({ key, version: keyVersion } = await openServedThreadKey(threadId, await new Promise<ServedThreadAccess>((resolve) => {
+            socket.timeout(10000).emit('get-thread-access', THREAD_ACCESS_PAYLOAD(threadId), (err: Error | null, res: ServedThreadAccess) => {
                 resolve(err ? { error: "Le serveur n'a pas répondu." } : res);
             });
         })));
@@ -73,7 +75,7 @@ async function sendToThread(threadId: string, spaceId: string | undefined, conte
     }
 
     const { ciphertext, iv } = user.value?.id
-        ? await encryptThreadMessageV2(content, key, { threadId, senderId: user.value.id })
+        ? await encryptThreadMessage(content, key, { threadId, senderId: user.value.id })
         : await encryptMessageWithContentKey(content, key);
     const references = extractReferenceTokens(content);
 
@@ -108,12 +110,11 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
 
     let encrypted;
     try {
-        encrypted = user.value?.id
-            ? await encryptDmV2(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId })
-            : await encryptForPeer(content, recipientPublicKey, user.value?.publicKey || undefined);
+        if (!user.value?.id) throw new Error('Session introuvable.');
+        encrypted = await encryptDm(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId });
     } catch (e) {
         console.error('[useShareReference] DM encryption failed:', e);
-        return { ok: false, error: 'Erreur lors du chiffrement.' };
+        return { ok: false, error: e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError ? e.message : 'Erreur lors du chiffrement.' };
     }
 
     const references = extractReferenceTokens(content);
@@ -121,7 +122,7 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
         recipientId,
         content: encrypted.ciphertext,
         encryptedAesKey: encrypted.encryptedAesKey,
-        selfEncryptedAesKey: encrypted.selfEncryptedAesKey || null,
+        selfEncryptedAesKey: encrypted.selfEncryptedAesKey || undefined,
         nonce: encrypted.iv,
         isE2EE: true,
         references,

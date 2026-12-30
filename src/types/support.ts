@@ -159,6 +159,8 @@ export interface SupportStaffKeyInfo {
     signature: string;
     signerId: string;
     signerPublicSignKey: string | null;
+    /** Super-admin seulement : une version post-quantique est à créer (E2EE v5, D14). */
+    upgradeDue?: boolean;
 }
 
 export interface SupportStaffKeyShareDTO {

@@ -11,6 +11,7 @@
  * Le validateur général (`validatePlan`, aiActionPlan.ts) doit appeler ces fonctions pour ces kinds :
  * intégration hors du périmètre de L15f (fichier commun), signalée au compte rendu.
  */
+import type { IdentitySigner } from './identitySigner';
 import { parseArgRef, type JsonObject, type JsonValue } from './aiActionPlan';
 import { isValidId, toHex } from './runtimeCert';
 import { hasHiddenChars } from './hiddenChars';
@@ -156,7 +157,8 @@ export interface DeclarationInput {
     planId: string;
     orgId: string;
     userId: string;
-    userSignKey: CryptoKey;
+    /** Identité de l'utilisateur : clé ECDSA (v4) ou signataire ML-DSA-87 (v5). */
+    userSignKey: CryptoKey | IdentitySigner;
 }
 
 /**

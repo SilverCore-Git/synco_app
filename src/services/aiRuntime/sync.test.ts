@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { clearDelegationKeys, createDelegation } from './delegation';
 import { verifyRuntimeForDelegation } from './runtimeTrust';
-import { RuntimeKeySync, SYNC_MAX_FAILURES } from './sync';
+import { RuntimeKeySync, SYNC_MAX_FAILURES, renewDelegations } from './sync';
 import { bindRuntimeSync } from './index';
 import { ORG, OTHER_ORG, USER, makeHarness, type Harness } from './testHarness';
 
@@ -97,6 +97,34 @@ describe('à l\'ouverture', () => {
         const last = h.requests.filter(r => r.method === 'POST' && r.path.endsWith('/ai/runtime/delegations')).at(-1)!;
         expect((last.body as { mode: string }).mode).toBe('plan');
         s.dispose();
+    });
+});
+
+describe('après un changement d\'identité (E2EE v5, P4)', () => {
+    test('la délégation active est remplacée au même mode, même sans préférence locale ; aucune n\'est créée ailleurs', async () => {
+        const h = await pinned();
+        await createDelegation(h.deps, ORG, { mode: 'auto' });
+        const first = h.current!.delegationId;
+        clearDelegationKeys(); // les caches sont vidés avec l'ancienne identité
+        expect(await renewDelegations(h.deps, [ORG])).toBe(true);
+        expect(h.current!.delegationId).not.toBe(first);
+        expect(h.current).toMatchObject({ mode: 'auto', status: 'active' });
+
+        h.current!.status = 'revoked';
+        expect(await renewDelegations(h.deps, [ORG])).toBe(true);
+        expect(count(h, 'POST', '/ai/runtime/delegations')).toBe(2);
+    });
+
+    test('panne de l\'API : à réessayer ; refus de l\'org : rien à reprendre', async () => {
+        const h = await pinned();
+        await createDelegation(h.deps, ORG, { mode: 'plan' });
+        const answer = (status: number, error: string) => {
+            h.override = (method, path) => method === 'POST' && path.endsWith('/ai/runtime/delegations') ? { status, body: { error } } : undefined;
+        };
+        answer(500, 'boom');
+        expect(await renewDelegations(h.deps, [ORG])).toBe(false);
+        answer(403, 'delegation_not_allowed');
+        expect(await renewDelegations(h.deps, [ORG])).toBe(true);
     });
 });
 

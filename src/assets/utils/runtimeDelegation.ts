@@ -8,13 +8,23 @@
  *
  * Ce module ne manipule ni AK ni clé privée d'identité au-delà de la signature du mandat : aucune
  * fonction ne transmet l'une ou l'autre au runtime (03 §2).
+ *
+ * E2EE v5 (P3) : vers un runtime v2, enveloppe `srd2` (ML-KEM-1024, D40) et mandat v3 (empreinte de la
+ * clé de chiffrement canonique du propriétaire, D41), signé ECDSA (compte v4) ou ML-DSA-87 au domaine
+ * `synco-e5-rt-mandate` (compte v5) ; enveloppe `rt1` signée ML-DSA-87 (`synco-e5-rt-entry`, D42).
  */
 import { keyCommitment, type KeyContext } from './keyPinning';
+import type { IdentitySigner } from './identitySigner';
+import { asIdentitySigner } from './identitySigner';
+import { canonicalEncryptionKey, encryptionKeyKind, kemDecapsulateWithSeed, kemEncapsulate, KEM_LENGTHS } from './pqKem';
+import { signKeyKind } from './pqSig';
 import {
+    RT_ENTRY_DOMAIN,
     RuntimeFormatError,
     assertIds,
     assertUints,
     canonicalRuntimeEcJwk,
+    cskVerify,
     ecdhSharedSecret,
     ecdsaSign,
     ecdsaVerify,
@@ -27,6 +37,7 @@ import {
     toB64,
     toB64u,
     toHex,
+    verifyUserIdentitySignature,
 } from './runtimeCert';
 
 const enc = new TextEncoder();
@@ -136,6 +147,69 @@ export async function openDelegationWrap(ctx: DelegationContext, kexPrivateKey: 
     }
 }
 
+// ---------------------------------------------------------------------------
+// Enveloppe de tête v2 `srd2` (D40) : ML-KEM-1024 vers la `kex` d'un runtime v2
+// ---------------------------------------------------------------------------
+
+export const DELEGATION_WRAP_PREFIX_V2 = 'srd2';
+export const DELEGATION_WRAP_LABEL_V2 = 'synco-rt-delegation-v2';
+
+/** `ctx` de `srd2` : contexte complet et `kex` ML-KEM-1024 canonique du runtime (pas de clé éphémère). */
+export function delegationWrapContextV2(ctx: DelegationContext, kex: string | object): string {
+    assertContext(ctx);
+    let kexCanonical: string;
+    try {
+        if (encryptionKeyKind(kex) !== 'ml-kem-1024') throw new Error('kex');
+        kexCanonical = canonicalEncryptionKey(kex);
+    } catch {
+        throw new RuntimeFormatError('invalid_input');
+    }
+    return `${DELEGATION_WRAP_LABEL_V2}|${ctx.userId}|${ctx.orgId}|${ctx.runtimeId}|${ctx.delegationId}|${ctx.scope}|${ctx.iat}|${ctx.exp}|${kexCanonical}`;
+}
+
+async function wrapKekV2(shared: Uint8Array, context: string): Promise<CryptoKey> {
+    let kek: Uint8Array | null = null;
+    try {
+        kek = await hkdf32(shared, DELEGATION_WRAP_LABEL_V2, context);
+        return await crypto.subtle.importKey('raw', kek as BufferSource, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    } finally {
+        shared.fill(0);
+        kek?.fill(0);
+    }
+}
+
+/** `srd2.<b64u(ct)>.<b64u(iv ‖ GCM(KEK, DK, aad ctx))>`, KEK = HKDF(ss, "synco-rt-delegation-v2", ctx). */
+export async function sealDelegationWrapV2(ctx: DelegationContext, runtimeKex: string | object, dk: Uint8Array): Promise<string> {
+    if (dk.length !== KEY_LENGTH) throw new RuntimeFormatError('invalid_input');
+    const context = delegationWrapContextV2(ctx, runtimeKex);
+    const { cipherText, sharedSecret } = kemEncapsulate(runtimeKex);
+    const kek = await wrapKekV2(sharedSecret, context);
+    const blob = await gcmSeal(kek, context, dk);
+    return `${DELEGATION_WRAP_PREFIX_V2}.${toB64u(cipherText)}.${toB64u(blob)}`;
+}
+
+/** Ouvre `srd2` avec la graine `kex` (côté runtime ; ici pour les vecteurs Rust → TS). Refus : `delegation_unusable`. */
+export async function openDelegationWrapV2WithSeed(ctx: DelegationContext, kexSeed: Uint8Array, kexPublic: string | object, wrap: string): Promise<Uint8Array> {
+    try {
+        const parts = wrap.split('.');
+        if (parts.length !== 3 || parts[0] !== DELEGATION_WRAP_PREFIX_V2) throw new Error('forme');
+        const ct = fromB64u(parts[1]!);
+        if (ct.length !== KEM_LENGTHS.cipherText) throw new Error('longueur');
+        const blob = fromB64u(parts[2]!);
+        if (blob.length < 12 + KEY_LENGTH + 16) throw new Error('longueur');
+        const context = delegationWrapContextV2(ctx, kexPublic);
+        const kek = await wrapKekV2(kemDecapsulateWithSeed(ct, kexSeed), context);
+        const dk = await gcmOpen(kek, context, blob);
+        if (dk.length !== KEY_LENGTH) {
+            dk.fill(0);
+            throw new Error('longueur');
+        }
+        return dk;
+    } catch {
+        throw new RuntimeFormatError('delegation_unusable');
+    }
+}
+
 /** `wrapHash` = `b64u(SHA-256(utf8(wrap)))`. */
 export const delegationWrapHash = async (wrap: string): Promise<string> => toB64u(await sha256(enc.encode(wrap)));
 
@@ -205,22 +279,56 @@ export async function signMandateV2(userSignKey: CryptoKey, ctx: DelegationConte
     return toB64(await ecdsaSign(userSignKey, mandateBytesV2(ctx, fprHex, await delegationWrapHash(wrap), ownerRsaSpki, mode)));
 }
 
+// ---------------------------------------------------------------------------
+// Mandat v3 (D41) : empreinte de la clé de chiffrement du propriétaire et mode
+// ---------------------------------------------------------------------------
+
+/**
+ * `ownerEncKeyFp` (D41) : clé RSA → `hex(SHA-256(SPKI DER))` (même valeur que `ownerRsaSpkiHex`) ;
+ * clé ML-KEM-1024 → `hex(SHA-256(utf8(AKP canonique)))`.
+ */
+export async function ownerEncKeyFp(publicKey: string | object): Promise<string> {
+    if (encryptionKeyKind(publicKey) === 'rsa') {
+        const jwk = (typeof publicKey === 'string' ? JSON.parse(publicKey) : publicKey) as JsonWebKey;
+        const key = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e }, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['encrypt']);
+        return ownerRsaSpkiHex(new Uint8Array(await crypto.subtle.exportKey('spki', key)));
+    }
+    return toHex(await sha256(enc.encode(canonicalEncryptionKey(publicKey))));
+}
+
+/** `mandateBytes v3` : les neuf champs du v1, puis `ownerEncKeyFp` (64 `[0-9a-f]`) et le mode. */
+export function mandateBytesV3(ctx: DelegationContext, fprHex: string, wrapHash: string, ownerFp: string, mode: MandateMode): string {
+    const v1 = mandateBytes(ctx, fprHex, wrapHash);
+    if (!isValidFprHex(ownerFp) || !isMandateMode(mode)) throw new RuntimeFormatError('invalid_input');
+    return `synco-rt-mandate-v3|${v1.slice('synco-rt-mandate-v1|'.length)}|${ownerFp}|${mode}`;
+}
+
+/** Signe un mandat v3 (seule version écrite vers un runtime v2, D43) : identité v4 (ECDSA) ou v5 (ML-DSA-87), `b64`. */
+export async function signMandateV3(userSigner: CryptoKey | IdentitySigner, ctx: DelegationContext, fprHex: string, wrap: string, ownerFp: string, mode: MandateMode): Promise<string> {
+    return asIdentitySigner(userSigner).sign(enc.encode(mandateBytesV3(ctx, fprHex, await delegationWrapHash(wrap), ownerFp, mode)), 'rtMandate');
+}
+
 /** Champs servis avec la délégation : sans valeur tant que la signature n'est pas vérifiée. */
 export interface ServedMandate {
     /** `mandateVersion` servi (absent = 1). */
     mandateVersion?: number;
     /** Ignoré pour un v1. */
     mode?: string;
-    /** Ignoré pour un v1. */
+    /** v2 seulement. */
     ownerRsaSpkiHex?: string;
+    /** v3 seulement (D41). */
+    ownerEncKeyFp?: string;
 }
 
 /** Mandat dont la signature est vérifiée : seule source du mode retenu. */
 export interface VerifiedMandate {
-    version: 1 | 2;
+    version: 1 | 2 | 3;
     mode: MandateMode;
-    /** Épingle RSA du propriétaire (v2 seulement, 12 §10.3, PC46). */
-    ownerRsaSpkiHex: string | null;
+    /**
+     * Épingle de la clé de chiffrement du propriétaire (12 §10.3, PC46) : `ownerRsaSpkiHex` d'un v2,
+     * `ownerEncKeyFp` d'un v3 (même valeur pour une clé RSA) ; `null` en v1.
+     */
+    ownerEncKeyFp: string | null;
 }
 
 /**
@@ -243,14 +351,19 @@ export async function verifyMandateVersionedOfflineFromWrapHash(
     try {
         if (served.mandateVersion === undefined || served.mandateVersion === 1) {
             bytes = mandateBytes(ctx, fprHex, wrapHash);
-            verified = { version: 1, mode: 'plan', ownerRsaSpkiHex: null };
+            verified = { version: 1, mode: 'plan', ownerEncKeyFp: null };
         } else if (served.mandateVersion === 2 && isMandateMode(served.mode) && served.ownerRsaSpkiHex !== undefined) {
             bytes = mandateBytesV2(ctx, fprHex, wrapHash, served.ownerRsaSpkiHex, served.mode);
-            verified = { version: 2, mode: served.mode, ownerRsaSpkiHex: served.ownerRsaSpkiHex };
+            verified = { version: 2, mode: served.mode, ownerEncKeyFp: served.ownerRsaSpkiHex };
+        } else if (served.mandateVersion === 3 && isMandateMode(served.mode) && served.ownerEncKeyFp !== undefined) {
+            bytes = mandateBytesV3(ctx, fprHex, wrapHash, served.ownerEncKeyFp, served.mode);
+            verified = { version: 3, mode: served.mode, ownerEncKeyFp: served.ownerEncKeyFp };
         } else {
             throw fail();
         }
-        if (await ecdsaVerify(userPublicSignKey, bytes, fromB64(signature))) return verified;
+        // v1 et v2 : ECDSA seulement (aucun compte v5 ne les signe, D43) ; v3 : ECDSA ou ML-DSA-87.
+        if (verified.version !== 3 && signKeyKind(userPublicSignKey) !== 'ecdsa-p256') throw fail();
+        if (await verifyUserIdentitySignature(userPublicSignKey, bytes, signature, 'rtMandate')) return verified;
     } catch {
         throw fail();
     }
@@ -376,7 +489,7 @@ export function rt1EnvelopeBytes(ctx: Rt1KeyContext, version: number, commitment
     return `synco-key-envelope-rt-v1|${ctx}|${version}|${commitment}|${delegationId}`;
 }
 
-/** Côté runtime (référence pour les vecteurs) : signature `csk` de l'enveloppe. */
+/** Côté runtime (référence pour les vecteurs) : signature `csk` ECDSA (runtime v1) de l'enveloppe. */
 export async function signRt1Envelope(cskPrivateKey: CryptoKey, rawKey: ArrayBuffer, ctx: Rt1KeyContext, version: number, delegationId: string): Promise<{ commitment: string; signature: string }> {
     const commitment = await keyCommitment(rawKey, ctx, version);
     return { commitment, signature: toB64(await ecdsaSign(cskPrivateKey, rt1EnvelopeBytes(ctx, version, commitment, delegationId))) };
@@ -406,5 +519,6 @@ export async function verifyRt1Envelope(
     } catch {
         throw new RuntimeFormatError('key_bad_signature');
     }
-    if (!(await ecdsaVerify(cskPublic, bytes, sig))) throw new RuntimeFormatError('key_bad_signature');
+    // csk EC (runtime v1) : ECDSA sans domaine ; csk ML-DSA-87 (runtime v2) : domaine `synco-e5-rt-entry` (D42).
+    if (!(await cskVerify(cskPublic, bytes, sig, RT_ENTRY_DOMAIN))) throw new RuntimeFormatError('key_bad_signature');
 }

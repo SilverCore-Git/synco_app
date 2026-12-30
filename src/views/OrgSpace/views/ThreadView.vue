@@ -6,7 +6,7 @@
         voice
         :unavailable="!thread"
         :loading="loading"
-        :placeholder="currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
+        :placeholder="keyReadOnly ? 'Lecture seule pour le moment' : currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Clé introuvable, rechargez la page')"
         :selected-message-id="selectedMessage"
         :unread-after-id="showUnreadDelimiterAfterId"
         @read="saveLastRead"
@@ -35,11 +35,16 @@
 
         <template #composer-top>
 
+            <KeyChangeNotice v-if="thread" :thread-id="thread.id" />
+            <AccessGrantsNotice :thread-id="thread?.id" :space-id="spaceIdOfRoute" />
+
             <!-- Renouvellement de la clé : une seule ligne, jamais une rangée par membre. -->
             <div v-if="rotationUi" class="mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-(--text)/5 text-xs text-(--text2)" role="status">
-                <i :class="rotationUi.state === 'failed' ? 'bi bi-exclamation-triangle text-yellow-500' : 'bi bi-arrow-repeat animate-spin'" />
+                <i :class="rotationUi.state === 'failed' || rotationUi.state === 'unknown' ? 'bi bi-exclamation-triangle text-yellow-500' : 'bi bi-arrow-repeat animate-spin'" />
                 <span>{{ rotationLabel }}</span>
             </div>
+
+            <CryptoErrorCard v-if="roomError && !currentThreadKey" :error="roomError" class="mb-2 max-w-none!" />
 
             <!-- Clé du salon remplacée de manière inattendue (audit FC4) :
                  ni lecture ni envoi tant que l'utilisateur n'a pas tranché. -->
@@ -57,6 +62,29 @@
                     Accepter la nouvelle clé
                 </button>
             </div>
+
+            <!-- Origine de la clé pas encore prouvée sur cet appareil : l'historique se lit, rien ne s'écrit. -->
+            <div v-else-if="keyReadOnly" class="mb-2 flex items-start gap-2 px-3 py-2 rounded-xl bg-(--text)/5 text-xs text-(--text2) leading-relaxed" role="status">
+                <i class="bi bi-hourglass-split mt-0.5 shrink-0" />
+                <span class="flex-1">
+                    Cet appareil attend la confirmation de la clé de ce salon. Vous pouvez lire les messages ; vous pourrez
+                    écrire dès qu'un membre qui utilise déjà ce salon l'ouvrira avec une version à jour de Synco.
+                </span>
+                <button v-if="canRenewKey" class="second text-xs shrink-0" :disabled="rotationUi?.state === 'running'" @click="confirmNewKey = true">
+                    Créer une nouvelle clé
+                </button>
+            </div>
+
+            <ConfirmDelete
+                :show="confirmNewKey"
+                item-name=""
+                title="Créer une nouvelle clé ?"
+                message="Les membres actuels du salon la recevront et tout le monde pourra écrire de nouveau. Les anciens messages restent lisibles."
+                extra-warning="Utile seulement si aucun membre ne peut plus confirmer la clé actuelle. Les personnes dont l'application n'est pas à jour devront la mettre à jour pour ouvrir ce salon."
+                button-text="Créer la clé"
+                @cancel="confirmNewKey = false"
+                @confirm="createNewKey"
+            />
 
         </template>
 
@@ -94,18 +122,26 @@ import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Thread, Message } from '@/types/types';
 import useWSocket from '@/composables/useWSocket';
-import { privateKey } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked } from '@/assets/utils/crypto';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
+import { cryptoErrorInfo } from '@/assets/utils/cryptoErrors';
+import type { CryptoErrorInfo } from '@/types/types';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
 import ChatTimeline from '../components/common/ChatTimeline.vue';
+import KeyChangeNotice from '@/components/security/KeyChangeNotice.vue';
+import AccessGrantsNotice from '@/components/security/AccessGrantsNotice.vue';
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
+import { useHerePermissions } from '@/composables/useHerePermissions';
 import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
-import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
-import { openServedThreadKey, ThreadUpdateRequiredError, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { forgetCachedTransitions, identityTrustRevision } from '@/assets/utils/keyTrust';
+import { openThreadKeyForReading, type OpenedThreadKey, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { rotateKey, RotationClaimedError, RotationLostError, NoRotationError, type RotationProgress } from '@/assets/utils/keyRotation';
+import { UnknownRecipientError } from '@/assets/utils/keyRecipients';
 import { createThreadMessageChannel } from '@/composables/messageChannel';
 import { registerPinnedHost } from '@/composables/usePinnedMessages';
 
@@ -125,6 +161,7 @@ const toast = useToast();
 const { markThreadAsRead } = useNotification();
 
 const thread = computed(() => props.thread);
+const spaceIdOfRoute = computed(() => (route.params.spaceId && route.params.spaceId !== 'home' ? String(route.params.spaceId) : undefined));
 const selectedMessage = computed<string>(() => String(route.query.select));
 watch(() => selectedMessage.value, async (newId) => {
     if (newId && newId !== 'undefined') 
@@ -142,6 +179,10 @@ watch(() => selectedMessage.value, async (newId) => {
 const currentThreadKey = ref<CryptoKey | null>(null);
 // Version de la clé courante du salon (docs/plan/14 §3.1) : envoyée avec chaque écriture, choisit la clé de chaque message.
 const currentKeyVersion = ref<number>(1);
+// Faux : l'origine de la clé n'est pas prouvée sur cet appareil (KeyStanding). Elle sert à lire, jamais à écrire.
+const keyWritable = ref<boolean>(true);
+const keyReadOnly = computed(() => !!currentThreadKey.value && !keyWritable.value);
+const writingKey = computed<CryptoKey | null>(() => (keyWritable.value ? currentThreadKey.value : null));
 
 // Clé de déchiffrement par message : la courante, ou une ancienne version dérivée par la chaîne `skc1` (mémoire seulement).
 const messageKeys = computed<MessageKeyResolver | null>(() => {
@@ -153,13 +194,14 @@ const messageKeys = computed<MessageKeyResolver | null>(() => {
 });
 
 // Renouvellement de la clé (14 §4.2, §4.5) : UNE ligne de progression, jamais une rangée par membre.
-type RotationUi = { state: 'running'; progress: RotationProgress } | { state: 'waiting' } | { state: 'failed' } | null;
+type RotationUi = { state: 'running'; progress: RotationProgress } | { state: 'waiting' } | { state: 'failed' } | { state: 'unknown' } | null;
 const rotationUi = ref<RotationUi>(null);
 const rotationLabel = computed(() => {
     const r = rotationUi.value;
     if (!r) return '';
     if (r.state === 'waiting') return 'Renouvellement de la clé du salon par un autre appareil…';
-    if (r.state === 'failed') return 'Le renouvellement de la clé du salon a échoué : il sera repris au prochain envoi.';
+    if (r.state === 'unknown') return 'Renouvellement de la clé arrêté : un destinataire n\'est pas dans la liste des membres. Prévenez un administrateur.';
+    if (r.state === 'failed') return keyReadOnly.value ? 'La nouvelle clé n\'a pas pu être créée. Réessayez.' : 'Le renouvellement de la clé du salon a échoué : il sera repris au prochain envoi.';
     return r.progress.total > 0 ? `Renouvellement de la clé · ${r.progress.done.toLocaleString('fr-FR')} / ${r.progress.total.toLocaleString('fr-FR')}` : 'Renouvellement de la clé du salon…';
 });
 
@@ -167,10 +209,12 @@ const timelineRef = ref<InstanceType<typeof ChatTimeline> | null>(null);
 const socket = ref<any>(null);
 const loading = ref<boolean>(true);
 const debugMsg = ref<string>('');
+/** La clé de ce salon ne s'ouvre pas ici : expliqué au-dessus du champ de saisie. */
+const roomError = ref<CryptoErrorInfo | null>(null);
 // Clé du salon demandée à ses détenteurs (après une réinitialisation du chiffrement) : la demande est gardée
 // par l'API et servie dès qu'un membre qui a la clé et a vérifié la nôtre se connecte (pendingKeyRequests.ts).
 const awaitingKey = ref(false);
-const AWAITING_KEY_TEXT = "Clé de ce salon en attente : elle arrivera dès qu'un membre qui l'a se connectera.";
+const AWAITING_KEY_TEXT = "En attente de la clé de ce salon";
 const showUnreadDelimiterAfterId = ref<string | null>(null);
 
 const saveLastRead = () => {
@@ -184,7 +228,7 @@ import globalVectorWorker from '@/services/GlobalVectorWorker';
 
 const handleWorkerMessage = async (e: MessageEvent) => {
     const { status, id, vector, text, type, metadata } = e.data;
-    if (status === 'complete' && currentThreadKey.value && type === 'MESSAGE') {
+    if (status === 'complete' && writingKey.value && type === 'MESSAGE') {
         const workspaceId = (route.params.spaceId as string) || null;
         if (!workspaceId) return; // Only indexing workspace threads for now
 
@@ -206,7 +250,7 @@ const handleWorkerMessage = async (e: MessageEvent) => {
             id,
             text,
             vector,
-            currentThreadKey.value,
+            writingKey.value,
             metadata,
             currentKeyVersion.value,
         );
@@ -295,7 +339,7 @@ const canSpeak = computed(() => {
 const channel = createThreadMessageChannel({
     thread,
     spaceId: () => route.params.spaceId as string | undefined,
-    encryptionKey: currentThreadKey,
+    encryptionKey: writingKey,
     decryptionKey: messageKeys,
     keyVersion: currentKeyVersion,
     onKeyRotation: (code) => { void handleKeyRotation(code); },
@@ -359,6 +403,7 @@ const removeListeners = () => {
     sock.off("disconnect", onDisconnect);
     sock.off("thread:deleted", onThreadDeleted);
     sock.off("thread:key-rotated", onThreadKeyRotated);
+    sock.off("thread:key-signed", onThreadKeySigned);
 };
 
 const onKeysDistributed = async ({ threadId }: { threadId: string }) => {
@@ -382,6 +427,7 @@ const initListener = () => {
     socket.value.on("thread:deleted", onThreadDeleted);
     socket.value.on("keys-distributed", onKeysDistributed);
     socket.value.on("thread:key-rotated", onThreadKeyRotated);
+    socket.value.on("thread:key-signed", onThreadKeySigned);
 
 };
 
@@ -418,7 +464,7 @@ const emitWithAck = (event: string, payload: Record<string, any>): Promise<any> 
 });
 
 // Clé E2EE du salon telle que le serveur la détient pour nous : celle du
-// cache si elle n'a pas changé, sinon déchiffrée (RSA) puis mise en cache.
+// cache si elle n'a pas changé, sinon ouverte (`pq1`, ou RSA d'avant la v5) puis mise en cache.
 // null si elle n'est pas disponible (erreurs déjà signalées à l'utilisateur).
 // `background` : revalidation d'une clé en cache alors que l'historique est
 // déjà affiché — une erreur invalide le cache sans toucher à l'écran.
@@ -467,7 +513,7 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
                 loading.value = false;
                 return null;
             } else {
-                debugMsg.value = 'Erreur : Clé publique introuvable. ' + response.error;
+                debugMsg.value = 'Ce salon ne s\'ouvre pas pour le moment';
                 loading.value = false;
                 router.push({ 
                     name: 'OrgHome', 
@@ -479,41 +525,42 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
             }
         }
         
-        debugMsg.value = 'Erreur serveur : ' + (response.error || 'Clé non retournée');
+        debugMsg.value = 'Ce salon ne s\'ouvre pas pour le moment';
         loading.value = false;
         console.error('[E2EE] erreur serveur : ', response)
-        toast.show(response.error || '[E2EE] Accès refusé ou impossible de récupérer la clé du salon.', 'error');
+        toast.show(response.error || 'La clé de ce salon n\'a pas pu être récupérée. Rechargez la page.', 'error');
         return null;
     }
 
     try {
-        // Déchiffrement RSA, enveloppe FC4 (obligatoire et signée par un membre dès la version 2, §3.4), épinglage à la
+        // Ouverture du scellé (`pq1` ou RSA), enveloppe FC4 (obligatoire et signée par un membre dès la version 2, §3.4), épinglage à la
         // version servie, cache — le même chemin que fileKeys.ts, les clés de salon n'étant plus figées à la version 1.
-        let opened: { key: CryptoKey; version: number };
+        let opened: OpenedThreadKey;
         try {
-            opened = await openServedThreadKey(id, response);
+            opened = await openThreadKeyForReading(id, response);
         } catch (e) {
             if (!(e instanceof KeyChangedError)) throw e;
             // Une autre clé que celle épinglée : on ne bascule pas dessus
             // (audit FC4 — n'importe quel membre pouvait la remplacer).
             invalidateThreadKey(id);
             const version = typeof response.version === 'number' && response.version >= 1 ? response.version : 1;
-            pendingThreadKey = { id, key: await decryptServedForRepin(response), version };
+            pendingThreadKey = { id, key: await decryptServedForRepin(response, id, version), version };
             threadKeyChanged.value = true;
             currentThreadKey.value = null;
             loading.value = false;
             return null;
         }
+        if (seq !== joinSeq) return null;
         threadKeyChanged.value = false;
         currentKeyVersion.value = opened.version;
+        keyWritable.value = opened.writable;
         return opened.key;
     } catch (cryptoErr) {
         invalidateThreadKey(id);
         if (background) return null;
-        const refused = cryptoErr instanceof KeyEnvelopeError || cryptoErr instanceof ThreadUpdateRequiredError;
-        debugMsg.value = refused ? "Erreur : l'origine de la clé du salon n'a pas pu être vérifiée." : 'Erreur : Déchiffrement RSA échoué.';
         console.error("[E2EE] Échec Déchiffrement Salon:", cryptoErr);
-        toast.show(refused ? "[E2EE] L'origine de la nouvelle clé du salon n'a pas pu être vérifiée : le salon reste fermé." : '[E2EE] Échec du déchiffrement de la clé de session du salon.', 'error');
+        debugMsg.value = 'Ce salon ne s\'ouvre pas sur cet appareil';
+        roomError.value = cryptoErrorInfo('room', cryptoErr, { 'Version de clé': response.version, 'Id du salon': id, 'Clé signée par': response.creatorId });
         loading.value = false;
         return null;
     }
@@ -521,9 +568,9 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
 };
 
 // Clé servie différente de l'épingle : déchiffrée une fois de plus pour la garder de côté (jamais utilisée sans décision).
-const decryptServedForRepin = async (response: ServedThreadAccess): Promise<CryptoKey> => {
+const decryptServedForRepin = async (response: ServedThreadAccess, threadId: string, version: number): Promise<CryptoKey> => {
     const { decryptThreadKeyWithRsa } = await import('@/assets/utils/crypto');
-    return decryptThreadKeyWithRsa(response.encryptedKey!, privateKey.value!);
+    return decryptThreadKeyWithRsa(response.encryptedKey!, privateKey.value, { ctx: `thread:${threadId}`, version });
 };
 
 // ── Renouvellement de la clé (docs/plan/14 §4.2) ─────────────────────────
@@ -534,20 +581,38 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
     const id = thread.value?.id;
     if (!id || rotating) return;
     if (code === 'key_rotated') { invalidateThreadKey(id); joinThread(id, true); return; }
-    const key = currentThreadKey.value;
+    if (writingKey.value) await renewKey(id, writingKey.value, false);
+};
+
+// Nouvelle clé demandée depuis le bandeau « lecture seule » : seule issue quand plus aucun appareil ne peut prouver la clé
+// actuelle. Celle-ci ne sert qu'à garder l'historique lisible ; tout ce qui s'écrit ensuite passe par la clé tirée ici.
+const { canHere } = useHerePermissions();
+const canRenewKey = computed(() => !!thread.value && (thread.value.ownerId === user.value?.id || canHere('THREAD_MANAGE')));
+const confirmNewKey = ref(false);
+const createNewKey = async () => {
+    confirmNewKey.value = false;
+    const id = thread.value?.id;
+    if (id && !rotating && keyReadOnly.value && currentThreadKey.value) await renewKey(id, currentThreadKey.value, true);
+};
+
+const renewKey = async (id: string, key: CryptoKey, manual: boolean) => {
     const me = user.value?.id;
-    if (!key || !me) return;
+    if (!me) return;
     rotating = true;
     rotationUi.value = { state: 'running', progress: { done: 0, total: 0 } };
     try {
         const result = await rotateKey('thread', id, { key, version: currentKeyVersion.value }, {
             selfId: me,
+            manual,
             onProgress: (progress) => { rotationUi.value = { state: 'running', progress }; },
         });
         if (result.ownEncryptedKey) setCachedThreadKey(id, result.ownEncryptedKey, result.key, result.version);
         else invalidateThreadKey(id);
+        // Salon quitté pendant l'opération : la clé est en cache, l'écran affiché n'est plus le sien.
+        if (thread.value?.id !== id) return;
         currentThreadKey.value = result.key;
         currentKeyVersion.value = result.version;
+        keyWritable.value = true;
         rotationUi.value = null;
     } catch (e) {
         if (e instanceof RotationClaimedError) {
@@ -560,7 +625,7 @@ const handleKeyRotation = async (code: 'key_rotation_required' | 'key_rotated') 
             joinThread(id, true);
         } else {
             console.error('[E2EE] Renouvellement de la clé du salon impossible :', e);
-            rotationUi.value = { state: 'failed' };
+            rotationUi.value = { state: e instanceof UnknownRecipientError ? 'unknown' : 'failed' };
         }
     } finally {
         rotating = false;
@@ -571,6 +636,16 @@ const onThreadKeyRotated = ({ threadId }: { threadId: string }) => {
     if (threadId !== thread.value?.id || rotating) return;
     rotationUi.value = null;
     invalidateThreadKey(threadId);
+    joinThread(threadId, true);
+};
+
+// Code d'un contact validé : ses messages masqués redeviennent lisibles.
+watch(identityTrustRevision, () => { if (thread.value?.id) joinThread(thread.value.id, true); });
+
+// Un membre qui connaît la clé vient de la signer : l'écriture peut s'ouvrir, sans toucher à ce qui est affiché.
+const onThreadKeySigned = ({ threadId }: { threadId: string }) => {
+    if (threadId !== thread.value?.id || !keyReadOnly.value) return;
+    forgetCachedTransitions();
     joinThread(threadId, true);
 };
 
@@ -610,23 +685,24 @@ const applyHistory = async (seq: number, data: { messages: Message[]; hasMore?: 
 const joinThread = async (id: string, silent = false) => {
 
     if (!socket.value) {
-        debugMsg.value = 'Erreur : Pas de connexion Socket active.';
+        debugMsg.value = 'Connexion au serveur impossible';
         loading.value = false;
         return;
     }
 
     if (joinInFlight === id) return;
 
-    if (!privateKey.value) 
+    if (!E2EEUnloked.value) 
     {
-        debugMsg.value = 'Erreur : Clé privée introuvable (verrouillé).';
+        debugMsg.value = 'Déverrouillez vos messages pour écrire ici';
+        roomError.value = cryptoErrorInfo('room', null, { 'Id du salon': id }, 'locked');
         loading.value = false;
-        toast.show('[E2EE] Votre clé privée est introuvable. Veuillez déverrouiller votre espace sécurisé (PIN).', 'error');
         return;
     }
 
     const seq = ++joinSeq;
     joinInFlight = id;
+    roomError.value = null;
 
     if (!silent) {
         joinedThreadId = null;
@@ -651,7 +727,7 @@ const joinThread = async (id: string, silent = false) => {
     const keyPromise = fetchThreadKey(id, seq, !!cached);
 
     let key = cached?.key ?? null;
-    if (cached) currentKeyVersion.value = cached.version;
+    if (cached) { currentKeyVersion.value = cached.version; keyWritable.value = cached.writable; }
     if (!key) {
         key = await keyPromise;
         if (seq !== joinSeq) return;
@@ -746,9 +822,9 @@ onMounted(async () => {
     {
         const connected = await waitForSocketConnection(socket, 15000);
         if (!connected) {
-            debugMsg.value = 'Erreur : Timeout connexion WebSocket (15s). Proxy Vite inopérant ?';
+            debugMsg.value = 'Connexion au serveur impossible';
             loading.value = false;
-            toast.show('[E2EE] Impossible de se connecter au serveur. Vérifiez votre connexion et rechargez la page.', 'error');
+            toast.show('Impossible de se connecter au serveur. Vérifiez votre connexion et rechargez la page.', 'error');
             return;
         }
         await joinThread(String(route.params.threadId));

@@ -1,5 +1,5 @@
 import { user } from '@/assets/var';
-import { privateKey, privateSignKey, unwrapFileKey } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, sessionIdentitySigner, unwrapFileKey } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { registerKeyCache } from '@/assets/utils/keyCaches';
 import {
@@ -7,6 +7,7 @@ import {
     cachedStaffKeyVersions,
     decryptStaffKeyShare,
     encryptStaffKeyShare,
+    staffShareSeal,
     generateStaffKeyPair,
     generateTicketKey,
     getCachedStaffPrivateKey,
@@ -18,6 +19,7 @@ import {
     signStaffKey,
     signTicketKey,
     verifyStaffKey,
+    type StaffPrivateKey,
 } from '@/assets/utils/supportCrypto';
 import {
     isStaffTicket,
@@ -92,8 +94,9 @@ export class StaffKeySetupError extends Error {
     }
 }
 
-const requireUnlocked = (): CryptoKey => {
-    if (!privateKey.value) throw new SupportLockedError();
+/** Lève si le chiffrement est verrouillé ; rend la clé RSA (null pour une identité sans RSA : ouverture `pq1` par le Worker). */
+const requireUnlocked = (): CryptoKey | null => {
+    if (!E2EEUnloked.value) throw new SupportLockedError();
     return privateKey.value;
 };
 
@@ -111,7 +114,7 @@ const isSameInfo = (a: SupportStaffKeyInfo, b: SupportStaffKeyInfo) =>
 
 async function verifyAndRemember(info: SupportStaffKeyInfo): Promise<SupportStaffKeyInfo> {
     const known = verifiedStaffKeys.get(info.version);
-    if (known && isSameInfo(known, info)) return known;
+    if (known && isSameInfo(known, info)) return info;
     await verifyStaffKey(info);
     verifiedStaffKeys.set(info.version, info);
     return info;
@@ -164,7 +167,7 @@ export function unlockStaffKeys(force = false): Promise<number[]> {
                 continue;
             }
             try {
-                setCachedStaffPrivateKey(share.version, await decryptStaffKeyShare(share.encryptedPrivateKey, mine, info.publicKey));
+                setCachedStaffPrivateKey(share.version, await decryptStaffKeyShare(share.encryptedPrivateKey, mine, staffShareSeal(user.value?.id ?? '', share.version), info.publicKey));
             } catch (e) {
                 console.warn(`[Support] Copie de la version ${share.version} inutilisable :`, (e as Error).message);
             }
@@ -176,7 +179,7 @@ export function unlockStaffKeys(force = false): Promise<number[]> {
 }
 
 /** Clé privée d'équipe d'une version (équipe) ; StaffKeyNotSharedError si aucune copie. */
-export async function getStaffPrivateKey(version: number): Promise<CryptoKey> {
+export async function getStaffPrivateKey(version: number): Promise<StaffPrivateKey> {
     const cached = getCachedStaffPrivateKey(version);
     if (cached) return cached;
     await unlockStaffKeys();
@@ -189,12 +192,12 @@ export async function getStaffPrivateKey(version: number): Promise<CryptoKey> {
  * Copies de toutes les versions détenues, scellées pour `recipientPublicKey`
  * (déjà épinglée) — corps `staffKeyShares` d'une nomination.
  */
-export async function buildStaffKeySharesFor(recipientPublicKey: string): Promise<{ version: number; encryptedPrivateKey: string }[]> {
+export async function buildStaffKeySharesFor(recipientUserId: string, recipientPublicKey: string): Promise<{ version: number; encryptedPrivateKey: string }[]> {
     await unlockStaffKeys();
     const out: { version: number; encryptedPrivateKey: string }[] = [];
     for (const version of cachedStaffKeyVersions()) {
         const key = getCachedStaffPrivateKey(version)!;
-        out.push({ version, encryptedPrivateKey: await encryptStaffKeyShare(key, recipientPublicKey) });
+        out.push({ version, encryptedPrivateKey: await encryptStaffKeyShare(key, recipientPublicKey, staffShareSeal(recipientUserId, version)) });
     }
     return out;
 }
@@ -240,7 +243,7 @@ export async function fillMissingStaffKeyShares(force = false): Promise<number> 
             continue;
         }
         for (const version of held) {
-            shares.push({ version, userId: m.userId, encryptedPrivateKey: await encryptStaffKeyShare(getCachedStaffPrivateKey(version)!, pk) });
+            shares.push({ version, userId: m.userId, encryptedPrivateKey: await encryptStaffKeyShare(getCachedStaffPrivateKey(version)!, pk, staffShareSeal(m.userId, version)) });
         }
     }
     if (shares.length === 0) return 0;
@@ -277,7 +280,7 @@ async function fetchStaffPublicKeys(): Promise<Map<string, string | null>> {
  */
 export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
     requireUnlocked();
-    if (!privateSignKey.value) throw new SupportLockedError();
+    if (!sessionIdentitySigner()) throw new SupportLockedError();
     if (!user.value?.id || !user.value.publicKey) throw new StaffKeySetupError("Votre clé de chiffrement n'est pas configurée.");
 
     const current = await supportApi.getStaffKey();
@@ -285,7 +288,7 @@ export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
 
     const keys = await fetchStaffPublicKeys();
 
-    const pair = await generateStaffKeyPair();
+    const pair = generateStaffKeyPair();
     const signature = await signStaffKey(version, pair.publicKey);
 
     const shares: { userId: string; encryptedPrivateKey: string }[] = [];
@@ -296,7 +299,7 @@ export async function createStaffKeyVersion(): Promise<SupportStaffKeyInfo> {
         if (!raw) continue;
         try {
             const pk = await resolveRecipientKey(id, raw);
-            shares.push({ userId: id, encryptedPrivateKey: await encryptStaffKeyShare(pair.privateKey, pk) });
+            shares.push({ userId: id, encryptedPrivateKey: await encryptStaffKeyShare(pair.privateKey, pk, staffShareSeal(id, version)) });
         } catch {
             unverified.push(id);
         }
@@ -337,6 +340,22 @@ export async function ensureStaffKeyExists(): Promise<SupportStaffKeyInfo | null
     return createStaffKeyVersion();
 }
 
+/**
+ * Après un renouvellement de l'identité du super-admin : il signe à nouveau toutes les versions (les clés d'équipe ne
+ * changent pas), sinon un appareil neuf, qui ne connaît que sa nouvelle clé de signature, les refuserait. Seules les
+ * versions dont la signature actuelle est vérifiée sont signées.
+ */
+export async function resignStaffKeys(): Promise<void> {
+    requireUnlocked();
+    verifiedStaffKeys.clear();
+    const signatures: { version: number; signature: string }[] = [];
+    for (const info of await fetchVerifiedStaffKeyVersions()) {
+        if (info.signerId === user.value?.id) signatures.push({ version: info.version, signature: await signStaffKey(info.version, info.publicKey) });
+    }
+    if (signatures.length) await supportApi.putStaffKeySignatures(signatures);
+    verifiedStaffKeys.clear();
+}
+
 // ---------------------------------------------------------------------------
 // Annuaire des clés de signature (enveloppes FC4 des clés de ticket)
 // ---------------------------------------------------------------------------
@@ -371,11 +390,11 @@ async function primeSignKey(userId: string | null | undefined): Promise<void> {
 // Clés de ticket
 // ---------------------------------------------------------------------------
 
-async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, rsa: CryptoKey): Promise<CryptoKey> {
+async function openKeyDTO(ticketId: string, channel: SupportChannel, dto: SupportTicketKeyDTO, opener: StaffPrivateKey | null): Promise<CryptoKey> {
     const cached = getCachedTicketKey(ticketId, channel, dto.encryptedKey);
     if (cached) return cached;
     await primeSignKey(dto.creatorId);
-    const key = await openTicketKey(dto.encryptedKey, rsa, ticketId, channel, dto, signKeyOf);
+    const key = await openTicketKey(dto.encryptedKey, opener, ticketId, channel, dto, signKeyOf);
     setCachedTicketKey(ticketId, channel, dto.encryptedKey, key);
     return key;
 }
@@ -406,7 +425,7 @@ async function newStaffSealedKey(ticketId: string, channel: SupportChannel): Pro
     const key = await generateTicketKey();
     const envelope = await signTicketKey(key, ticketId, channel);
     const keyIn: SupportStaffKeyIn = {
-        encryptedKey: await sealTicketKey(key, staff.publicKey),
+        encryptedKey: await sealTicketKey(key, staff.publicKey, ticketId, channel),
         staffKeyVersion: staff.version,
         ...(envelope ?? {}),
     };

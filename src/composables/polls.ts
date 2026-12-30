@@ -5,6 +5,9 @@ export type SocketSource = () => Socket | null | undefined;
 import type { Socket } from 'socket.io-client';
 import type { DMMessage, Message } from '@/types/types';
 import { encryptMessageWithContentKey, openDmMessageKey, privateKey } from '@/assets/utils/crypto';
+import { isConversationKeyDm, type DmKeyAt } from '@/assets/utils/messageAuth';
+import { isD5Nonce, parseD4, parseD5 } from '@/assets/utils/msgV5';
+import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
 import type { MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { user } from '@/assets/var';
 
@@ -13,7 +16,7 @@ import { user } from '@/assets/var';
  *
  * Un sondage est un message : sa question est le contenu chiffré du message (salon : `isPoll`, MP :
  * `type: 'poll'`), ses réglages et ses votes vivent côté serveur (`poll:*`). Les libellés des options, « Autre »
- * compris, sont chiffrés sous la clé du message : clé du salon à sa version (`keyVersion`), ou clé AES du MP.
+ * compris, sont chiffrés sous la clé du message : clé du salon à sa version (`keyVersion`), ou clé du MP (dmPollKey).
  *
  * La carte (PollCard.vue) n'a qu'une dépendance : le PollContext fourni par la conversation (ChatTimeline pour
  * un salon, ChatView pour un MP), sous POLL_CONTEXT_KEY.
@@ -234,16 +237,32 @@ export const threadPollContext = (opts: {
     },
 });
 
-/** MP : clé AES du message porteur, ouverte une fois par message. */
+/**
+ * Clé des libellés d'un sondage de MP. Message d'un compte v5 (`d4`, `d5`) : clé de conversation, à la version que
+ * cite le message. Message antérieur : sa clé AES, ouverte avec ma clé privée RSA (courante ou archivée).
+ */
+export async function dmPollKey(
+    dm: Pick<DMMessage, 'senderId' | 'recipientId' | 'nonce'> & { encryptedAesKey?: string | null; selfEncryptedAesKey?: string | null },
+    keyAt: DmKeyAt = dmKeyAtFor(dm.senderId, dm.recipientId),
+): Promise<CryptoKey> {
+    const nonce = dm.nonce;
+    if (nonce && isConversationKeyDm(nonce)) {
+        const { k } = isD5Nonce(nonce) ? parseD5(nonce) : parseD4(nonce);
+        return keyAt(k);
+    }
+    const wrapped = dm.senderId === user.value?.id ? dm.selfEncryptedAesKey : dm.encryptedAesKey;
+    if (!wrapped) throw UNDECRYPTABLE;
+    return openDmMessageKey(wrapped, privateKey.value);
+}
+
+/** MP : clé du message porteur, ouverte une fois par message. */
 export const dmPollContext = (socket: SocketSource): PollContext => {
     const keys = new Map<string, Promise<CryptoKey>>();
     const keyOf = (msg: PollMessage): Promise<CryptoKey> => {
         const dm = msg as DMMessage;
-        const wrapped = dm.senderId === user.value?.id ? dm.selfEncryptedAesKey : dm.encryptedAesKey;
-        if (!wrapped || !privateKey.value) return Promise.reject(UNDECRYPTABLE);
         let key = keys.get(dm.id);
         if (!key) {
-            key = openDmMessageKey(wrapped, privateKey.value);
+            key = dmPollKey(dm);
             key.catch(() => keys.delete(dm.id));
             keys.set(dm.id, key);
         }

@@ -4,6 +4,7 @@ import { ref, type Ref } from "vue";
 import { debugLog, debugWarn } from "@/assets/utils/debugLog";
 import { banned, setBanned } from "./useBanStatus";
 import { setOrgBanned, setOrgUnbanned } from "./useOrgBanStatus";
+import { noteAppRefusal } from "./useMinAppVersion";
 import { isAttentive } from "./attentionState";
 
 const socket = ref<Socket | null>(null);
@@ -142,7 +143,7 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
             path: socketPath,
             auth: (cb) => {
                 const t = getToken();
-                cb({ token: t });
+                cb({ token: t, appVersion: __APP_BUILD__.version });
             },
             reconnection: true,
             reconnectionAttempts: Infinity,
@@ -172,9 +173,25 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
         socket.value.on("connect", () => {
             debugWarn("[WS] ✅ Connected with ID:", socket.value?.id);
             isConnected.value = true;
+            // Reconnexion : un changement d'identité a pu être annoncé pendant la coupure (sans effet si verrouillé).
+            void import('@/services/e2eeIdentity').then(m => m.checkSessionIdentity());
             // Le serveur part de « non regardé » pour chaque nouvelle connexion (cf. attentionState.ts).
             socket.value?.emit('presence:attention', isAttentive());
         });
+
+        // E2EE v5 : identité du compte renouvelée (cet appareil ou un autre). Import différé : e2eeIdentity dépend de
+        // modules qui utilisent cette socket.
+        socket.value.on("e2ee-identity-changed", (payload: { publicSignKey?: string }) => {
+            void import('@/services/e2eeIdentity').then(m => m.onIdentityChanged(payload));
+        });
+
+        // Clé d'un MP renouvelée (la copie en mémoire n'est plus la bonne), ou confirmée par un appareil qui la connaît.
+        const onDmKey = (payload: { peerId?: string }) => {
+            const peerId = payload?.peerId;
+            if (peerId) void import('@/assets/utils/dmCrypto').then(m => m.onDmKeyChanged(peerId));
+        };
+        socket.value.on("dm:key-rotated", onDmKey);
+        socket.value.on("dm:key-signed", onDmKey);
 
         // Émis par le serveur au moment exact où un administrateur bannit le
         // compte, juste avant de couper la connexion. Sans lui, l'utilisateur
@@ -203,6 +220,8 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
 
         socket.value.on("connect_error", async (err) => {
             isConnected.value = false;
+            // App trop ancienne (D59) : l'écran de mise à jour prend le relais, aucune reconnexion.
+            if (noteAppRefusal((err as Error & { data?: unknown }).data)) return;
             console.error("[WS] ❌ Connection Error:", err.message);
             console.error("[WS] Token present:", !!getToken());
 

@@ -13,13 +13,12 @@ const { KeyEnvelopeError } = await import("./keyEnvelope");
 const { KeyChangedError } = await import("./keyPinning");
 const {
     generateStaffKeyPair, signStaffKey, verifyStaffKey, StaffKeyError,
-    encryptStaffKeyShare, decryptStaffKeyShare,
+    encryptStaffKeyShare, decryptStaffKeyShare, staffShareSeal,
     generateTicketKey, sealTicketKey, signTicketKey, openTicketKey, supportKeyContext,
 } = await import("./supportCrypto");
 
 const newSigningPair = () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-// Clé « utilisateur » : 2048 bits suffisent pour les tests (paramètres
-// OAEP/SHA-256 identiques), la clé d'équipe reste en 4096.
+// 2048 bits suffisent pour les tests (paramètres OAEP/SHA-256 identiques).
 const newUserPair = () => crypto.subtle.generateKey(
     { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
     true, ["encrypt", "decrypt"]
@@ -36,24 +35,32 @@ const asUser = async (id: string) => {
     return { id, sign, rsa, publicKey, publicSignKey };
 };
 
-// Une seule paire 4096 pour tout le fichier : la génération est lente.
-const staffPair = await generateStaffKeyPair();
+const staffPair = generateStaffKeyPair();
+/** Version d'avant l'E2EE v5 : RSA, toujours lue. */
+const legacy = await newUserPair();
+const legacyPair = { publicKey: await jwkString(legacy.publicKey), privateKey: legacy.privateKey };
 
 beforeEach(() => store.clear());
 
 describe("clé d'équipe du support", () => {
 
-    test("aller-retour : copie scellée pour un membre, déchiffrement d'une clé de ticket", async () => {
+    test("clé neuve : ML-KEM-1024, clé de ticket scellée en pq1", async () => {
+        expect(JSON.parse(staffPair.publicKey)).toMatchObject({ kty: "AKP", alg: "ML-KEM-1024" });
+        expect((await sealTicketKey(await generateTicketKey(), staffPair.publicKey, "t", "PUBLIC")).startsWith("pq1:")).toBe(true);
+    });
+
+    for (const [name, staffPair] of [["ML-KEM", generateStaffKeyPair()], ["RSA (ancienne version)", legacyPair]] as const)
+    test(`aller-retour ${name} : copie scellée pour un membre, déchiffrement d'une clé de ticket`, async () => {
         const member = await asUser("member");
 
-        const share = await encryptStaffKeyShare(staffPair.privateKey, member.publicKey);
+        const share = await encryptStaffKeyShare(staffPair.privateKey, member.publicKey, staffShareSeal('m1', 1));
         expect(share.startsWith("v1.")).toBe(true);
         expect(share.length).toBeLessThanOrEqual(16384);
 
-        const opened = await decryptStaffKeyShare(share, member.rsa.privateKey, staffPair.publicKey);
+        const opened = await decryptStaffKeyShare(share, member.rsa.privateKey, staffShareSeal('m1', 1), staffPair.publicKey);
 
         const ticketKey = await generateTicketKey();
-        const sealed = await sealTicketKey(ticketKey, staffPair.publicKey);
+        const sealed = await sealTicketKey(ticketKey, staffPair.publicKey, "t-roundtrip", "PUBLIC");
         const { ciphertext, iv } = await encryptMessageWithContentKey("bonjour", ticketKey);
         const key = await openTicketKey(sealed, opened, "t-roundtrip", "PUBLIC", {}, () => null);
         expect(await decryptMessageWithContentKey(ciphertext, iv, key)).toBe("bonjour");
@@ -62,14 +69,14 @@ describe("clé d'équipe du support", () => {
     test("copie fabriquée avec une autre paire : refusée (key-mismatch)", async () => {
         const member = await asUser("member");
         const other = await newUserPair();
-        const share = await encryptStaffKeyShare(other.privateKey, member.publicKey);
-        await expect(decryptStaffKeyShare(share, member.rsa.privateKey, staffPair.publicKey))
+        const share = await encryptStaffKeyShare(other.privateKey, member.publicKey, staffShareSeal('m1', 1));
+        await expect(decryptStaffKeyShare(share, member.rsa.privateKey, staffShareSeal('m1', 1), staffPair.publicKey))
             .rejects.toMatchObject({ reason: "key-mismatch" });
     });
 
     test("copie illisible : bad-share", async () => {
         const member = await asUser("member");
-        await expect(decryptStaffKeyShare("v1.AAAA.AAAA.AAAA", member.rsa.privateKey))
+        await expect(decryptStaffKeyShare("v1.AAAA.AAAA.AAAA", member.rsa.privateKey, staffShareSeal('m1', 1)))
             .rejects.toBeInstanceOf(StaffKeyError);
     });
 
@@ -108,6 +115,21 @@ describe("clé d'équipe du support", () => {
             .rejects.toMatchObject({ reason: "signer-changed" });
     });
 
+    test("identité du signataire renouvelée : une ancienne version reste valable si sa clé est prouvée ici, sinon refusée", async () => {
+        const admin = await asUser("super");
+        const signature = await signStaffKey(1, staffPair.publicKey);
+        const next = await newSigningPair();
+        const nextPub = await jwkString(next.publicKey);
+        const { canonicalSignJwk } = await import("./keyTrust");
+        const info = { version: 1, publicKey: staffPair.publicKey, signature, signerId: "super", signerPublicSignKey: nextPub };
+        // Appareil qui ne connaît que la nouvelle clé : pas de preuve, refus.
+        store.set("trusted-signkey:super:super", canonicalSignJwk(nextPub));
+        await expect(verifyStaffKey(info)).rejects.toMatchObject({ reason: "bad-signature" });
+        // Ancienne clé prouvée (chaîne de transitions suivie).
+        store.set("trusted-signkey-history:super:super", [canonicalSignJwk(admin.publicSignKey)]);
+        await verifyStaffKey(info);
+    });
+
     test("le signataire épinglé change de clé de signature : refus", async () => {
         const admin = await asUser("super");
         const signature = await signStaffKey(1, staffPair.publicKey);
@@ -130,8 +152,8 @@ describe("clés de ticket", () => {
         const envelope = await signTicketKey(key, ticketId, "PUBLIC");
         expect(envelope).not.toBeNull();
 
-        const forCreator = await sealTicketKey(key, client.publicKey);
-        const forStaff = await sealTicketKey(key, staffPair.publicKey);
+        const forCreator = await sealTicketKey(key, client.publicKey, ticketId, "PUBLIC");
+        const forStaff = await sealTicketKey(key, staffPair.publicKey, ticketId, "PUBLIC");
         const data = { creatorId: "client", ...envelope! };
 
         // Côté client (sa propre clé de signature, lue sur `user`).
@@ -153,12 +175,12 @@ describe("clés de ticket", () => {
 
         // Le serveur substitue une autre clé en gardant l'enveloppe d'origine.
         const forged = await generateTicketKey();
-        const sealedForged = await sealTicketKey(forged, client.publicKey);
+        const sealedForged = await sealTicketKey(forged, client.publicKey, ticketId, "PUBLIC");
         await expect(openTicketKey(sealedForged, client.rsa.privateKey, ticketId, "PUBLIC", { creatorId: "client", ...envelope }, () => null))
             .rejects.toBeInstanceOf(KeyEnvelopeError);
 
         // Rejeu de l'enveloppe PUBLIC sur le canal INTERNAL.
-        const sealed = await sealTicketKey(key, client.publicKey);
+        const sealed = await sealTicketKey(key, client.publicKey, ticketId, "PUBLIC");
         await expect(openTicketKey(sealed, client.rsa.privateKey, ticketId, "INTERNAL", { creatorId: "client", ...envelope }, () => null))
             .rejects.toBeInstanceOf(KeyEnvelopeError);
     });
@@ -166,8 +188,8 @@ describe("clés de ticket", () => {
     test("clé remplacée après épinglage (sans enveloppe) : KeyChangedError", async () => {
         const client = await asUser("client");
         const ticketId = "33333333-3333-4333-8333-333333333333";
-        await openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null);
-        await expect(openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null))
+        await openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey, ticketId, "PUBLIC"), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null);
+        await expect(openTicketKey(await sealTicketKey(await generateTicketKey(), client.publicKey, ticketId, "PUBLIC"), client.rsa.privateKey, ticketId, "PUBLIC", {}, () => null))
             .rejects.toBeInstanceOf(KeyChangedError);
     });
 

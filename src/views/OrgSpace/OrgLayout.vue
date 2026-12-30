@@ -26,16 +26,18 @@ import { navDirection } from '@/assets/navDirection';
 
 import isDesktopApp from '@/assets/isDesktopApp';
 import { useToast } from '@/composables/useToast';
-import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
+import { privateKey, E2EEUnloked, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
+import { currentMemberKey, isFirstSeen, isShownMember, noteAccessGrants } from '@/assets/utils/keyRecipients';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { usePermissions } from '@/composables/usePermissions';
 import KeyTrustAlerts from '@/components/security/KeyTrustAlerts.vue';
+import VoiceKeyRenewal from '@/components/security/VoiceKeyRenewal.vue';
 import OrgBannedScreen from '@/components/OrgBannedScreen.vue';
 import { isOrgBanned, getOrgBanInfo } from '@/composables/useOrgBanStatus';
-import { rotationQueue } from '@/services/keyRotationRunner';
+import { rotationQueue, scheduleBackgroundRotations } from '@/services/keyRotationRunner';
 import { forgetOrgMemory } from '@/services/aiMemory/memoryRuntimeKey';
 
 
@@ -119,10 +121,10 @@ watch(() => route.name, (name) => {
 }, { immediate: true });
 
 watch(() => route.params.spaceId, async (newSpaceId, oldSpaceId) => {
-    if (newSpaceId && newSpaceId !== oldSpaceId && privateKey.value) {
+    if (newSpaceId && newSpaceId !== oldSpaceId && E2EEUnloked.value) {
         const spaceId = newSpaceId as string;
-        // Build the entire workspace search index in the background using E2EE keys
-        await SearchSyncService.restoreWorkspaceIndexes(spaceId, toRaw(privateKey.value));
+        // Build the entire workspace search index in the background using E2EE keys (v5 : clés pq1 ouvertes par le Worker)
+        await SearchSyncService.restoreWorkspaceIndexes(spaceId, privateKey.value ? toRaw(privateKey.value) : null);
     }
 }, { immediate: true });
 
@@ -334,16 +336,19 @@ const initSocketListener = async () => {
         }
     });
 
-    socket.value?.on('key-requested', async ({ threadId, requesterId }: { threadId: string, requesterId: string }) => {
-        if (!privateKey.value || !requesterId) return;
+    socket.value?.on('key-requested', async ({ threadId, requesterId, publicKey }: { threadId: string, requesterId: string, publicKey?: string }) => {
+        if (!E2EEUnloked.value || !requesterId) return;
 
-        // La clé publique du demandeur n'est plus prise dans l'événement
-        // (recopiée du payload par le serveur) : on scelle uniquement pour la
-        // clé épinglée de ce membre ; une clé changée n'obtient rien et est
+        // La clé de l'événement sert seulement à voir que la liste en mémoire est en retard (currentMemberKey) :
+        // on scelle uniquement pour la clé épinglée de ce membre ; une clé changée n'obtient rien et est
         // signalée à l'utilisateur (audit FC1).
-        const announced = openedOrg.value?.members?.find((m: OrgMember) => m.userId === requesterId)?.user?.publicKey;
+        const announced = await currentMemberKey(requesterId, publicKey);
         let trustedKey: string;
+        let unseen = false;
         try {
+            // Demandeur désigné par le serveur : il doit être un membre affiché de CE salon, et un inconnu est annoncé.
+            if (!announced || !await isShownMember('thread', threadId, requesterId)) return;
+            unseen = await isFirstSeen(requesterId, announced);
             trustedKey = await requireTrustedKey(requesterId, announced);
         } catch {
             return;
@@ -358,9 +363,10 @@ const initSocketListener = async () => {
                         // épingle) avant d'être re-scellée et re-signée — jamais un blanchiment d'une clé injectée par l'API.
                         // Version SERVIE (docs/plan/14 §4.4, PC109), annoncée à l'API qui la compare à la courante.
                         const { key, version } = await openServedThreadKey(threadId, res);
-                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey);
+                        const newEncryptedKey = await encryptThreadKeyForMember(key, trustedKey, { ctx: `thread:${threadId}`, version });
                         const envelope = await signKeyEnvelope(key, `thread:${threadId}`, version).catch(() => null);
 
+                        if (unseen) await noteAccessGrants('thread', threadId, [requesterId]);
                         socket.value?.emit("distribute-thread-keys", {
                             threadId,
                             targetUserId: requesterId,
@@ -738,6 +744,10 @@ function handleTabletChange(e: any)
     }
 }
 
+// E2EE v5 : salons et espaces à passer en clé post-quantique, pris en arrière-plan. Ce composant est recréé quand on
+// change d'org (pageKey, App.vue).
+onBeforeUnmount(scheduleBackgroundRotations(props.orgId));
+
 onMounted(async () => {
 
     localStorage.setItem('lastOpenedOrgId', props.orgId);
@@ -948,6 +958,7 @@ onBeforeUnmount(async () => {
             </template>
 
             <KeyTrustAlerts />
+            <VoiceKeyRenewal />
 
         </div>
 

@@ -61,6 +61,11 @@ const routes = [
         name: 'AdminOrgs',
         component: () => import('./views/admin/OrgsQuota.vue'),
       },
+      {
+        path: 'e2ee',
+        name: 'AdminE2ee',
+        component: () => import('./views/admin/E2eeMigration.vue'),
+      },
       // R11 : écrans RGPD (données personnelles), sous la même garde `isAdmin`. Le serveur décide de tout
       // (admin, référent) ; la garde du routeur n'est qu'un confort d'affichage.
       {

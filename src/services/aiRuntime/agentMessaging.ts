@@ -12,11 +12,13 @@ import { user, openedOrg } from '@/assets/var';
 import { privateKey, E2EEUnloked, decryptFromPeer } from '@/assets/utils/crypto';
 import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
-import { openServedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openServedThreadKey, openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { clientMsgIdOf, decryptDmV2, encryptDmV3, encryptThreadMessageV3, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
+import { dmKeyAtFor, DmKeyUnusableError } from '@/assets/utils/dmCrypto';
+import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptAgentDm, encryptAgentThreadMessage, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import { buildForwardToken, extractForwardedPayload } from '@/composables/useForwardedContent';
@@ -27,7 +29,7 @@ import { assertPeerInOrg, assertThreadInOrg } from './orgGuard';
 
 /** Échec métier d'une action de message (codes de 12 §4.2) : `failed` avec ce code. */
 export class AgentMessageError extends DeviceNotSentError {
-    readonly code: 'not_own_message' | 'message_too_long' | 'no_thread_key' | 'peer_key_untrusted';
+    readonly code: 'not_own_message' | 'message_too_long' | 'no_thread_key' | 'key_unproven' | 'peer_key_untrusted';
     constructor(code: AgentMessageError['code']) {
         super(code);
         this.code = code;
@@ -67,24 +69,32 @@ export interface ThreadAccess {
     envelopeResetAt?: string | null;
 }
 
-/** Clé du salon (cache, sinon accès socket `v: 2` + déchiffrement RSA + enveloppe FC4 + épinglage), avec l'accès lu et sa version. */
-export async function resolveThreadKeyAccess(threadId: string): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
+/**
+ * Clé du salon pour ÉCRIRE ou la partager (cache, sinon accès socket `v: 2` + ouverture du scellé + enveloppe FC4 +
+ * épinglage), avec l'accès lu et sa version. Origine non prouvée sur cet appareil : `key_unproven`, rien n'est envoyé.
+ */
+export const resolveThreadKeyAccess = (threadId: string) => openThreadAccess(threadId, openServedThreadKey);
+
+async function openThreadAccess(
+    threadId: string, open: (threadId: string, access: ServedThreadAccess) => Promise<OpenedThreadKey>,
+): Promise<{ key: CryptoKey; access: ThreadAccess; version: number }> {
     const socket = await socketOrFail();
     const access = await emitAck<ServedThreadAccess>(socket, 'get-thread-access', { threadId, v: 2 });
     if (access?.error || !access?.encryptedKey) throw new DeviceHttpError(403);
-    if (!privateKey.value) throw new AgentMessageError('no_thread_key');
+    if (!E2EEUnloked.value) throw new AgentMessageError('no_thread_key');
     try {
-        const { key, version } = await openServedThreadKey(threadId, access);
+        const { key, version } = await open(threadId, access);
         return { key, access: access as ThreadAccess, version };
     } catch (e) {
         if (e instanceof KeyChangedError || e instanceof KeyEnvelopeError || e instanceof ThreadUpdateRequiredError) throw new AgentMessageError('no_thread_key');
+        if (e instanceof UnprovenKeyError) throw new AgentMessageError('key_unproven');
         throw e;
     }
 }
 
 /** Clé de déchiffrement par message : la courante, ou une ancienne version dérivée par la chaîne (14 §3.3). */
 export async function resolveThreadMessageKeys(threadId: string): Promise<MessageKeyResolver> {
-    const { key, version } = await resolveThreadKeyAccess(threadId);
+    const { key, version } = await openThreadAccess(threadId, openThreadKeyForReading);
     return async (m) => (messageKeyVersion(m) === version ? key : getThreadKeyAtVersion(threadId, messageKeyVersion(m)));
 }
 
@@ -114,7 +124,7 @@ export async function sendAgentThreadMessage(args: AgentSendArgs, planHeader?: s
     const text = args.forwardOf ? await forwardContent(args.forwardOf, args.text, args.orgId) : agentMessageText({ text: args.text, mentionUserIds: args.mentionUserIds });
     if (Array.from(text).length > 10000) throw new AgentMessageError('message_too_long');
     const { key, version: keyVersion } = await resolveThreadKeyAccess(args.threadId);
-    const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: args.threadId, senderId });
+    const { ciphertext, iv } = await encryptAgentThreadMessage(text, key, { threadId: args.threadId, senderId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'send-message', {
         threadId: args.threadId,
@@ -170,7 +180,7 @@ export async function editAgentThreadMessage(args: { orgId: string; messageId: s
     const text = agentMessageText({ text: args.text });
     const { key, version: keyVersion } = await resolveThreadKeyAccess(original.threadId);
     const cid = clientMsgIdOf(original.iv) ?? crypto.randomUUID();
-    const { ciphertext, iv } = await encryptThreadMessageV3(text, key, { threadId: original.threadId, senderId }, cid, revisionOf(original.iv) + 1);
+    const { ciphertext, iv } = await encryptAgentThreadMessage(text, key, { threadId: original.threadId, senderId }, cid, revisionOf(original.iv) + 1);
     const socket = await socketOrFail();
     socket.emit('edit-message', { id: args.messageId, content: ciphertext, iv, references: extractReferenceTokens(text), keyVersion, ...plan(planHeader) });
     return { id: args.messageId, threadId: original.threadId };
@@ -188,6 +198,16 @@ async function trustedPeerKey(peerId: string): Promise<string> {
     }
 }
 
+/** MP chiffré ; clé de conversation non prouvée ou inutilisable sur cet appareil : `key_unproven`, rien n'est envoyé. */
+async function encryptProvenDm(...args: Parameters<typeof encryptAgentDm>): ReturnType<typeof encryptAgentDm> {
+    try {
+        return await encryptAgentDm(...args);
+    } catch (e) {
+        if (e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError) throw new AgentMessageError('key_unproven');
+        throw e;
+    }
+}
+
 /** `dm.send` d'appareil : socket `dm:send-message`, nonce `d3` d'auteur `ai`. Rend `{ id, peerId }`. */
 export async function sendAgentDm(args: { orgId: string; peerId: string; text: string; fileIds?: string[] }, planHeader?: string): Promise<{ id: string; peerId: string }> {
     assertPeerInOrg(args.orgId, args.peerId);
@@ -195,13 +215,13 @@ export async function sendAgentDm(args: { orgId: string; peerId: string; text: s
     if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(args.peerId);
-    const e = await encryptDmV3(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
+    const e = await encryptProvenDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'dm:send-message', {
         recipientId: args.peerId,
         content: e.ciphertext,
         encryptedAesKey: e.encryptedAesKey,
-        selfEncryptedAesKey: e.selfEncryptedAesKey || null,
+        selfEncryptedAesKey: e.selfEncryptedAesKey || undefined,
         nonce: e.iv,
         isE2EE: true,
         references: extractReferenceTokens(text),
@@ -226,7 +246,7 @@ export async function editAgentDm(args: { orgId: string; dmMessageId: string; te
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(original.recipientId);
     const cid = dmClientMsgIdOf(original.nonce) ?? crypto.randomUUID();
-    const e = await encryptDmV3(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
+    const e = await encryptProvenDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
     socket.emit('dm:edit-message', {
         id: args.dmMessageId,
         newContent: e.ciphertext,
@@ -325,7 +345,7 @@ export async function getThreadMessage(args: { orgId: string; messageId: string 
 export async function readDm(args: { orgId: string; peerId: string; before?: string; limit?: number }) {
     assertPeerInOrg(args.orgId, args.peerId);
     const myId = me();
-    if (!privateKey.value) throw new DeviceNotSentError('e2ee_locked');
+    if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
     const socket = await socketOrFail();
     const page = await emitAck<{ messages?: ServedDm[]; error?: string }>(socket, 'dm:read-page', { recipientId: args.peerId, before: args.before, limit: Math.min(Math.max(args.limit ?? 50, 1), 100) });
     if (!page?.messages) throw new DeviceHttpError(403);
@@ -335,12 +355,12 @@ export async function readDm(args: { orgId: string; peerId: string; before?: str
         let content = '[message illisible]';
         let agentMark: AgentMark | undefined;
         try {
-            if (aesKey && isAuthenticatedDmNonce(m.nonce)) {
-                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId });
+            if ((aesKey || isConversationKeyDm(m.nonce)) && isAuthenticatedDmNonce(m.nonce)) {
+                const r = await decryptDmV2(m, aesKey, privateKey.value, { senderId: m.senderId, recipientId: m.recipientId, createdAt: m.createdAt }, false, dmKeyAtFor(m.senderId, m.recipientId));
                 content = r.auth === 'invalid' ? '[expéditeur non vérifié]' : r.text;
                 agentMark = r.auth === 'invalid' ? undefined : r.agent;
             } else if (aesKey) {
-                content = await decryptFromPeer(m.content, aesKey, m.nonce, privateKey.value);
+                content = await decryptFromPeer(m.content, aesKey, m.nonce, privateKey.value, dmMessageSeal({ senderId: m.senderId, recipientId: m.recipientId }));
             }
         } catch { /* message illisible */ }
         views.push(toReadView({ ...m, content, agentMark }, memberName));

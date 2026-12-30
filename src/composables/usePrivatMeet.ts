@@ -1,6 +1,7 @@
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import Peer, { type DataConnection } from 'peerjs';
-import { encryptForPeer, decryptFromPeer, encryptBufferForPeer, decryptBufferFromPeer } from '@/assets/utils/crypto';
+import { encryptForPeer, decryptFromPeer, encryptBufferForPeer, decryptBufferFromPeer, type SealParams } from '@/assets/utils/crypto';
+import { isMeetKeyMessage, MeetKeyAgreement, type MeetChannel, type MeetKeyResult } from '@/assets/utils/meetKeyAgreement';
 import { PEER_CONFIG } from '@/assets/utils/peerConfig';
 import useWSocket from './useWSocket';
 import useNotifications from './useNotifications';
@@ -36,6 +37,7 @@ const MAX_FILE_SIZE = 200 * 1024 * 1024; // 200 Mo
 // jusqu'à l'arrivée du tout dernier octet, plusieurs dizaines de secondes
 // sans aucun signe que quoi que ce soit était en cours.
 const FILE_CHUNK_SIZE = 64 * 1024; // 64 Ko
+const MAX_FILE_CHUNKS = Math.ceil(MAX_FILE_SIZE / FILE_CHUNK_SIZE) + 1; // + 1 : étiquette GCM du repli RSA
 
 export interface MeetMessage {
     kind: 'text' | 'file';
@@ -57,16 +59,19 @@ export interface MeetMessage {
 }
 
 interface IncomingFileTransfer {
-    chunks: ArrayBuffer[];
+    chunks: BlobPart[];
     receivedChunks: number;
     totalChunks: number;
-    encryptedAesKey: ArrayBuffer;
-    iv: ArrayBuffer;
+    /** Repli RSA seulement : le fichier entier est chiffré sous une clé scellée à part (D55). */
+    sealed?: { encryptedAesKey: ArrayBuffer; iv: ArrayBuffer };
 }
 
 // Suivi interne des fichiers en cours de réception (pas exposé, pas
 // réactif — seul messages.value pilote l'affichage).
 const incomingFileTransfers = new Map<string, IncomingFileTransfer>();
+
+/** Contexte des scellés du repli RSA (D30, D55) ; entre deux apps à jour, tout passe par MeetChannel. */
+const peerSeal = (from: string, to: string): SealParams => ({ ctx: `peer:${from}:${to}`, version: 0 });
 
 // Même son que les appels DM (useSecurePeer.ts) — une instance séparée pour
 // ne pas se marcher dessus si un appel classique sonne en même temps qu'une
@@ -95,11 +100,9 @@ const fetchPeerTicket = async (): Promise<string | null> => {
 };
 const peerReconnector = createPeerReconnector(() => peer.value, { fetchToken: fetchPeerTicket });
 const myPeerId = ref<string>('');
-const connection = ref<DataConnection | null>(null);
+// shallowRef : un ref profond rendrait un proxy, jamais égal à la connexion d'origine.
+const connection = shallowRef<DataConnection | null>(null);
 const isConnected = ref<boolean>(false);
-const sessionPrivateKey = ref<CryptoKey | null>(null);
-const sessionPublicKeyJWK = ref<string>('');
-const peerPublicKeyJWK = ref<string | null>(null);
 const messages = ref<MeetMessage[]>([]);
 
 // Vrai tant qu'un fichier est en cours d'envoi/réception, OU qu'on l'a fini
@@ -160,8 +163,29 @@ let expectedMeet: { callerUserId: string; autoAccept: boolean; until: number } |
 let meetSignalsReady = false;
 export const markMeetSignalsReady = () => { meetSignalsReady = true; };
 const incomingMeetSecrets = new Map<string, string>();
-let handshakeDone = false;
 export const meetSasCode = ref<string>('');
+
+// Échange de clés de la connexion en cours (une paire ML-KEM neuve par connexion), puis son
+// résultat. Rien n'est envoyé ni traité tant que `meetSession` est nul.
+const HANDSHAKE_TIMEOUT = 20000; // large : le repli RSA génère une paire de 4096 bits
+let agreement: MeetKeyAgreement | null = null;
+let handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
+const meetSession = shallowRef<MeetKeyResult | null>(null);
+/** App ancienne en face : clés non post-quantiques, pas de code de vérification (D55). */
+const isMeetLegacy = computed(() => meetSession.value?.legacy === true);
+
+const endKeyAgreement = () => {
+    if (handshakeTimeout) clearTimeout(handshakeTimeout);
+    handshakeTimeout = null;
+    agreement?.dispose();
+    agreement = null;
+};
+
+const resetSecurity = () => {
+    endKeyAgreement();
+    meetSession.value = null;
+    meetSasCode.value = '';
+};
 
 const b64ToBytes = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 const bytesToB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
@@ -170,29 +194,6 @@ const bytesToB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 export const registerIncomingMeetSecret = (callerUserId: string, meetSecret?: string) => {
     if (meetSecret) incomingMeetSecrets.set(callerUserId, meetSecret);
 };
-
-async function handshakeMac(secret: Uint8Array, publicKeyJWK: string): Promise<string> {
-    const k = await crypto.subtle.importKey('raw', secret as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-    const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`synco-meet-handshake-v1|${publicKeyJWK}`));
-    return bytesToB64(new Uint8Array(sig));
-}
-
-async function verifyHandshakeMac(secret: Uint8Array, publicKeyJWK: string, mac: unknown): Promise<boolean> {
-    if (typeof mac !== 'string') return false;
-    const k = await crypto.subtle.importKey('raw', secret as BufferSource, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-    try {
-        return await crypto.subtle.verify('HMAC', k, b64ToBytes(mac), new TextEncoder().encode(`synco-meet-handshake-v1|${publicKeyJWK}`));
-    } catch {
-        return false;
-    }
-}
-
-/** Code de vérification de la session : indépendant du rôle (clés triées). */
-export async function computeMeetSas(myJwk: string, peerJwk: string): Promise<string> {
-    const [a, b] = [myJwk, peerJwk].sort();
-    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`synco-meet-sas-v1|${a}|${b}`)));
-    return Array.from(h.slice(0, 5)).map(x => x.toString().padStart(3, '0')).join(' ');
-}
 
 const clearPendingCallTimeout = () => {
     if (pendingCallTimeout) {
@@ -214,21 +215,6 @@ const initPeer = async (userId?: string): Promise<void> => {
     try {
 
         myOrgMemberId = userId || myOrgMemberId;
-
-        const keyPair = await crypto.subtle.generateKey(
-            {
-                name: "RSA-OAEP",
-                modulusLength: 4096,
-                publicExponent: new Uint8Array([1, 0, 1]),
-                hash: "SHA-256",
-            },
-            true,
-            ["encrypt", "decrypt"]
-        );
-
-        sessionPrivateKey.value = keyPair.privateKey;
-        const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
-        sessionPublicKeyJWK.value = JSON.stringify(jwk);
 
         // Ticket lié au compte, exigé par le serveur PeerJS (audit FC6 §4).
         const ticketRes = await sfetch('/api/users/me/peer-ticket');
@@ -261,7 +247,7 @@ const initPeer = async (userId?: string): Promise<void> => {
                 conn.close();
                 return;
             }
-            setupDataConnection(conn);
+            setupDataConnection(conn, 'responder');
         });
 
         peer.value.on('error', (err) => console.error('Erreur PeerJS:', err));
@@ -343,7 +329,7 @@ const connectToPeer = (targetPeerId: string) => {
     if (myId > targetId) return;
 
     const conn = peer.value.connect(targetId, { reliable: true });
-    setupDataConnection(conn);
+    setupDataConnection(conn, 'initiator');
 
 };
 
@@ -362,7 +348,7 @@ const redialDataConnection = (targetMemberId: string) => {
     connectToPeer(targetMemberId);
 };
 
-const setupDataConnection = (conn: DataConnection) => {
+const setupDataConnection = (conn: DataConnection, role: 'initiator' | 'responder') => {
 
     if (connection.value && connection.value.peer !== conn.peer) {
         connection.value.close();
@@ -370,8 +356,28 @@ const setupDataConnection = (conn: DataConnection) => {
 
     connection.value = conn;
     isConnected.value = false;
-    handshakeDone = false;
-    meetSasCode.value = '';
+    resetSecurity();
+
+    // Une seule poignée de main par connexion, prouvée par le secret de l'invitation : échec ou
+    // délai dépassé, la connexion est fermée (audit FC6).
+    const keys = expectedPeer && conn.peer === expectedPeer.peerId ? new MeetKeyAgreement({
+        role,
+        localId: myPeerId.value,
+        remoteId: conn.peer,
+        secret: expectedPeer.secret,
+        sdp: () => ({
+            local: conn.peerConnection?.localDescription?.sdp,
+            remote: conn.peerConnection?.remoteDescription?.sdp,
+        }),
+        send: (message) => conn.send(message),
+    }) : null;
+    agreement = keys;
+
+    const refuse = (reason: unknown) => {
+        console.warn('[PRIVATE-MEET] Échange de clés refusé, connexion fermée.', reason);
+        if (connection.value === conn) useToast().show("La session n'a pas pu être sécurisée.", 'error');
+        conn.close();
+    };
 
     conn.on('open', async () => {
 
@@ -382,164 +388,49 @@ const setupDataConnection = (conn: DataConnection) => {
         stopRingtone();
         debugLog('Text P2P canal open');
 
-        if (sessionPublicKeyJWK.value && expectedPeer) {
-            conn.send({
-                type: 'E2EE_HANDSHAKE',
-                publicKeyJWK: sessionPublicKeyJWK.value,
-                mac: await handshakeMac(expectedPeer.secret, sessionPublicKeyJWK.value),
-            });
-        }
+        if (!keys) return refuse('pair inattendu');
+        if (agreement !== keys) return;
+        handshakeTimeout = setTimeout(() => { if (agreement === keys) refuse('délai dépassé'); }, HANDSHAKE_TIMEOUT);
+        await keys.start().catch(refuse);
 
     });
 
-    conn.on('data', async (data: any) => {
+    // Un message à la fois, dans l'ordre : le déchiffrement est asynchrone.
+    let queue: Promise<void> = Promise.resolve();
+    conn.on('data', (data: any) => {
+        queue = queue.then(async () => {
+            if (connection.value !== conn || !data) return;
 
-        if (data.type === 'E2EE_HANDSHAKE' && data.publicKeyJWK) {
-
-            // Clé figée pour la session ; handshake prouvé par le secret de
-            // l'invitation, sinon la connexion est fermée (audit FC6).
-            if (handshakeDone) return;
-            if (!expectedPeer || conn.peer !== expectedPeer.peerId
-                || !(await verifyHandshakeMac(expectedPeer.secret, data.publicKeyJWK, data.mac))) {
-                console.warn('[PRIVATE-MEET] Handshake non authentifié, connexion fermée.');
-                conn.close();
+            if (isMeetKeyMessage(data.type)) {
+                if (!keys || agreement !== keys) return; // échange terminé : clés figées pour la session
+                try {
+                    const result = await keys.handle(data);
+                    if (!result || agreement !== keys) return;
+                    endKeyAgreement();
+                    meetSession.value = result;
+                    meetSasCode.value = result.legacy ? '' : result.sas;
+                    debugLog('Handshake E2EE terminé.', result.legacy ? '(app ancienne)' : '');
+                } catch (e) {
+                    refuse(e);
+                }
                 return;
             }
-            peerPublicKeyJWK.value = data.publicKeyJWK;
-            handshakeDone = true;
-            if (sessionPublicKeyJWK.value) {
-                meetSasCode.value = await computeMeetSas(sessionPublicKeyJWK.value, data.publicKeyJWK);
-            }
-            debugLog('Handshake E2EE terminé.');
 
-        }
-
-        // Rien n'est traité avant un handshake authentifié.
-        else if (!handshakeDone) {
-            return;
-        }
-
-        else if (data.type === 'ENCRYPTED_MESSAGE' && sessionPrivateKey.value) {
-
+            const session = meetSession.value;
+            if (!session) return; // rien n'est traité avant un handshake authentifié
             try {
-
-                const decryptedText = await decryptFromPeer(
-                    data.ciphertext,
-                    data.encryptedAesKey,
-                    data.iv,
-                    sessionPrivateKey.value
-                );
-
-                messages.value.push({
-                    kind: 'text',
-                    sender: 'Correspondant.e',
-                    text: decryptedText,
-                    timestamp: Date.now()
-                });
-
-                notifyIfAway();
-
+                if (!session.legacy && data.type === 'MEET2') await handleSecureMessage(await session.channel.open(data));
+                else if (session.legacy) await handleLegacyMessage(session, data);
             } catch (e) {
                 console.error('Erreur de déchiffrement P2P:', e);
             }
-
-        }
-
-        // Un fichier arrive en 3 temps : FILE_META (métadonnées + clé/iv,
-        // crée la bulle "réception..." tout de suite), puis une série de
-        // FILE_CHUNK (chaque arrivée met à jour la progression affichée),
-        // reconstitué et déchiffré une fois le dernier morceau reçu.
-        else if (data.type === 'FILE_META') {
-
-            incomingFileTransfers.set(data.fileId, {
-                chunks: new Array(data.totalChunks),
-                receivedChunks: 0,
-                totalChunks: data.totalChunks,
-                encryptedAesKey: data.encryptedAesKey,
-                iv: data.iv
-            });
-
-            messages.value.push({
-                kind: 'file',
-                sender: 'Correspondant.e',
-                fileId: data.fileId,
-                fileName: data.fileName,
-                fileType: data.fileType,
-                fileSize: data.fileSize,
-                status: 'receiving',
-                progress: 0,
-                timestamp: Date.now()
-            });
-
-        }
-
-        else if (data.type === 'FILE_CHUNK' && sessionPrivateKey.value) {
-
-            const transfer = incomingFileTransfers.get(data.fileId);
-            // Pas de FILE_META connu pour ce fileId (canal rouvert entre-temps,
-            // etc.) : on ignore plutôt que de planter sur un tableau absent.
-            if (!transfer) return;
-
-            transfer.chunks[data.chunkIndex] = data.data;
-            transfer.receivedChunks++;
-
-            updateFileMessage(data.fileId, {
-                progress: Math.round((transfer.receivedChunks / transfer.totalChunks) * 100)
-            });
-
-            if (transfer.receivedChunks < transfer.totalChunks) return;
-
-            incomingFileTransfers.delete(data.fileId);
-
-            try {
-
-                const totalLength = transfer.chunks.reduce((sum, c) => sum + c.byteLength, 0);
-                const fullCiphertext = new Uint8Array(totalLength);
-                let offset = 0;
-                for (const chunk of transfer.chunks) {
-                    fullCiphertext.set(new Uint8Array(chunk), offset);
-                    offset += chunk.byteLength;
-                }
-
-                const message = messages.value.find(m => m.fileId === data.fileId);
-
-                const decryptedBuffer = await decryptBufferFromPeer(
-                    fullCiphertext.buffer,
-                    transfer.encryptedAesKey,
-                    transfer.iv,
-                    sessionPrivateKey.value
-                );
-
-                const blob = new Blob([decryptedBuffer], { type: message?.fileType || 'application/octet-stream' });
-
-                updateFileMessage(data.fileId, { status: 'done', progress: 100, fileUrl: URL.createObjectURL(blob) });
-
-                // Confirme à l'expéditeur que le fichier est bien arrivé ET
-                // déchiffré avec succès — sans ça, il n'a aucun moyen de
-                // distinguer "j'ai fini d'envoyer tous les morceaux" de
-                // "l'autre les a vraiment tous reçus et pu les déchiffrer".
-                connection.value?.send({ type: 'FILE_RECEIVED', fileId: data.fileId });
-
-                notifyIfAway();
-
-            } catch (e) {
-                console.error('Erreur de déchiffrement de fichier P2P:', e);
-                // Débloque quand même l'UI (sort de l'état "réception...") —
-                // sans fileUrl, la bulle affichera l'échec plutôt qu'un lien.
-                updateFileMessage(data.fileId, { status: 'done' });
-            }
-
-        }
-
-        else if (data.type === 'FILE_RECEIVED') {
-            updateFileMessage(data.fileId, { confirmedReceived: true });
-        }
-
+        });
     });
 
     conn.on('close', () => {
+        if (connection.value && connection.value !== conn) return; // remplacée entre-temps
         isConnected.value = false;
-        peerPublicKeyJWK.value = null;
+        resetSecurity();
         isMeeting.value = false;
         isMeetConnecting.value = false;
         activeMeetPeerId.value = null;
@@ -549,6 +440,117 @@ const setupDataConnection = (conn: DataConnection) => {
         debugLog('Meet closed');
     });
 
+};
+
+type LegacySession = Extract<MeetKeyResult, { legacy: true }>;
+
+const receiveText = (text: string) => {
+    messages.value.push({ kind: 'text', sender: 'Correspondant.e', text, timestamp: Date.now() });
+    notifyIfAway();
+};
+
+// Un fichier arrive en 3 temps : métadonnées (crée la bulle "réception..." tout de suite), puis une
+// série de morceaux (chaque arrivée met à jour la progression affichée), assemblés une fois le
+// dernier reçu.
+const receiveFileMeta = (meta: any, sealed?: IncomingFileTransfer['sealed']) => {
+    const { fileId, fileName, fileType, fileSize, totalChunks } = meta;
+    if (typeof fileId !== 'string' || incomingFileTransfers.has(fileId)
+        || !Number.isSafeInteger(totalChunks) || totalChunks < 1 || totalChunks > MAX_FILE_CHUNKS) {
+        throw new Error('Métadonnées de fichier invalides');
+    }
+
+    incomingFileTransfers.set(fileId, { chunks: new Array(totalChunks), receivedChunks: 0, totalChunks, sealed });
+
+    messages.value.push({
+        kind: 'file',
+        sender: 'Correspondant.e',
+        fileId,
+        fileName: String(fileName),
+        fileType: String(fileType),
+        fileSize: Number(fileSize),
+        status: 'receiving',
+        progress: 0,
+        timestamp: Date.now()
+    });
+};
+
+/** Range un morceau ; rend le transfert une fois complet. */
+const receiveFileChunk = (fileId: string, index: number, data: BlobPart): IncomingFileTransfer | null => {
+    const transfer = incomingFileTransfers.get(fileId);
+    // Pas de métadonnées connues pour ce fichier, morceau hors bornes ou déjà reçu : ignoré.
+    if (!transfer || !Number.isSafeInteger(index) || index < 0 || index >= transfer.totalChunks || transfer.chunks[index]) return null;
+
+    transfer.chunks[index] = data;
+    transfer.receivedChunks++;
+    updateFileMessage(fileId, { progress: Math.round((transfer.receivedChunks / transfer.totalChunks) * 100) });
+
+    if (transfer.receivedChunks < transfer.totalChunks) return null;
+    incomingFileTransfers.delete(fileId);
+    return transfer;
+};
+
+const completeFile = (fileId: string, parts: BlobPart[]) => {
+    const message = messages.value.find(m => m.fileId === fileId);
+    const blob = new Blob(parts, { type: message?.fileType || 'application/octet-stream' });
+    updateFileMessage(fileId, { status: 'done', progress: 100, fileUrl: URL.createObjectURL(blob) });
+    notifyIfAway();
+};
+
+// Morceau de fichier : fileId (36 caractères) ‖ index (uint32 grand-boutiste) ‖ octets.
+const FILE_ID_LENGTH = 36;
+const FILE_CHUNK_HEADER = FILE_ID_LENGTH + 4;
+
+const encodeFileChunk = (fileId: string, index: number, data: ArrayBuffer): Uint8Array => {
+    const out = new Uint8Array(FILE_CHUNK_HEADER + data.byteLength);
+    out.set(new TextEncoder().encode(fileId), 0);
+    new DataView(out.buffer).setUint32(FILE_ID_LENGTH, index);
+    out.set(new Uint8Array(data), FILE_CHUNK_HEADER);
+    return out;
+};
+
+/** Message du canal chiffré `MEET2` (deux apps à jour), déjà ouvert et dans l'ordre. */
+const handleSecureMessage = async ({ k, data }: Awaited<ReturnType<MeetChannel['open']>>) => {
+    const text = () => new TextDecoder().decode(data);
+    if (k === 'text') receiveText(text());
+    else if (k === 'file-meta') receiveFileMeta(JSON.parse(text()));
+    else if (k === 'file-received') updateFileMessage(text(), { confirmedReceived: true });
+    else {
+        if (data.byteLength < FILE_CHUNK_HEADER) throw new Error('Morceau de fichier tronqué');
+        const fileId = new TextDecoder().decode(data.subarray(0, FILE_ID_LENGTH));
+        const index = new DataView(data.buffer, data.byteOffset).getUint32(FILE_ID_LENGTH);
+        const done = receiveFileChunk(fileId, index, data.slice(FILE_CHUNK_HEADER));
+        if (!done) return;
+        completeFile(fileId, done.chunks);
+        // Confirme à l'expéditeur que le fichier est bien arrivé ET déchiffré — sans ça, il ne peut
+        // pas distinguer "j'ai tout envoyé" de "l'autre a tout reçu".
+        const session = meetSession.value;
+        if (session && !session.legacy) await session.channel.send('file-received', fileId);
+    }
+};
+
+/** Message d'une app ancienne (repli RSA) : mêmes formats qu'avant P5. À supprimer en P6 (D55). */
+const handleLegacyMessage = async (session: LegacySession, data: any) => {
+    const seal = peerSeal(String(connection.value?.peer ?? ''), myPeerId.value);
+    if (data.type === 'ENCRYPTED_MESSAGE') {
+        receiveText(await decryptFromPeer(data.ciphertext, data.encryptedAesKey, data.iv, session.privateKey, seal));
+    } else if (data.type === 'FILE_META') {
+        receiveFileMeta(data, { encryptedAesKey: data.encryptedAesKey, iv: data.iv });
+    } else if (data.type === 'FILE_CHUNK') {
+        const done = receiveFileChunk(data.fileId, data.chunkIndex, data.data);
+        if (!done?.sealed) return;
+        try {
+            const ciphertext = await new Blob(done.chunks).arrayBuffer();
+            completeFile(data.fileId, [await decryptBufferFromPeer(ciphertext, done.sealed.encryptedAesKey, done.sealed.iv, session.privateKey, seal, 'rsa')]);
+            connection.value?.send({ type: 'FILE_RECEIVED', fileId: data.fileId });
+        } catch (e) {
+            console.error('Erreur de déchiffrement de fichier P2P:', e);
+            // Débloque quand même l'UI (sort de l'état "réception...") — sans fileUrl, la bulle
+            // affichera l'échec plutôt qu'un lien.
+            updateFileMessage(data.fileId, { status: 'done' });
+        }
+    } else if (data.type === 'FILE_RECEIVED') {
+        updateFileMessage(data.fileId, { confirmedReceived: true });
+    }
 };
 
 /**
@@ -593,21 +595,21 @@ const notifyIfAway = () => {
 
 const sendEncryptedMessage = async (text: string) => {
 
-    if (!connection.value || !peerPublicKeyJWK.value) {
-        console.error("Impossible d'envoyer : Non connecté ou clé publique du peer manquante");
+    const conn = connection.value;
+    const session = meetSession.value;
+    if (!conn || !session) {
+        console.error("Impossible d'envoyer : Non connecté ou échange de clés en cours");
         return;
     }
 
     try {
 
-        const { ciphertext, encryptedAesKey, iv } = await encryptForPeer(text, peerPublicKeyJWK.value);
-
-        connection.value.send({
-            type: 'ENCRYPTED_MESSAGE',
-            ciphertext,
-            encryptedAesKey,
-            iv
-        });
+        if (session.legacy) {
+            const { ciphertext, encryptedAesKey, iv } = await encryptForPeer(text, session.peerPublicKeyJWK, peerSeal(myPeerId.value, String(conn.peer)));
+            conn.send({ type: 'ENCRYPTED_MESSAGE', ciphertext, encryptedAesKey, iv });
+        } else {
+            await session.channel.send('text', text);
+        }
 
         messages.value.push({
             kind: 'text',
@@ -624,8 +626,10 @@ const sendEncryptedMessage = async (text: string) => {
 
 const sendEncryptedFile = async (file: File) => {
 
-    if (!connection.value || !peerPublicKeyJWK.value) {
-        console.error("Impossible d'envoyer : Non connecté ou clé publique du peer manquante");
+    const conn = connection.value;
+    const session = meetSession.value;
+    if (!conn || !session) {
+        console.error("Impossible d'envoyer : Non connecté ou échange de clés en cours");
         return { error: "Non connecté." };
     }
 
@@ -653,21 +657,20 @@ const sendEncryptedFile = async (file: File) => {
 
     try {
 
-        const buffer = await file.arrayBuffer();
-        const { ciphertext, encryptedAesKey, iv } = await encryptBufferForPeer(buffer, peerPublicKeyJWK.value);
+        const meta = { fileId, fileName: file.name, fileType: file.type, fileSize: file.size };
 
-        const totalChunks = Math.max(1, Math.ceil(ciphertext.byteLength / FILE_CHUNK_SIZE));
+        // Repli RSA : le fichier entier est chiffré d'un coup, puis découpé. Sinon, chaque morceau est
+        // lu puis chiffré à son tour.
+        const legacy = session.legacy
+            ? await encryptBufferForPeer(await file.arrayBuffer(), session.peerPublicKeyJWK, peerSeal(myPeerId.value, String(conn.peer)))
+            : null;
+        const totalChunks = Math.max(1, Math.ceil((legacy?.ciphertext.byteLength ?? file.size) / FILE_CHUNK_SIZE));
 
-        connection.value.send({
-            type: 'FILE_META',
-            fileId,
-            fileName: file.name,
-            fileType: file.type,
-            fileSize: file.size,
-            totalChunks,
-            encryptedAesKey,
-            iv
-        });
+        if (session.legacy) {
+            conn.send({ type: 'FILE_META', ...meta, totalChunks, encryptedAesKey: legacy!.encryptedAesKey, iv: legacy!.iv, alg: legacy!.alg });
+        } else {
+            await session.channel.send('file-meta', JSON.stringify({ ...meta, totalChunks }));
+        }
 
         // await sur chaque envoi : DataConnection.send() renvoie une promesse
         // qui se résout une fois le morceau réellement accepté par le canal
@@ -675,14 +678,13 @@ const sendEncryptedFile = async (file: File) => {
         // naturellement les mises à jour de progression sur le rythme réel
         // de l'envoi plutôt que de les afficher toutes d'un coup.
         for (let i = 0; i < totalChunks; i++) {
+            if (meetSession.value !== session) throw new Error('Session terminée');
             const start = i * FILE_CHUNK_SIZE;
-            const chunk = ciphertext.slice(start, start + FILE_CHUNK_SIZE);
-            await connection.value.send({
-                type: 'FILE_CHUNK',
-                fileId,
-                chunkIndex: i,
-                data: chunk
-            });
+            if (session.legacy) {
+                await conn.send({ type: 'FILE_CHUNK', fileId, chunkIndex: i, data: legacy!.ciphertext.slice(start, start + FILE_CHUNK_SIZE) });
+            } else {
+                await session.channel.send('file-chunk', encodeFileChunk(fileId, i, await file.slice(start, start + FILE_CHUNK_SIZE).arrayBuffer()));
+            }
             updateFileMessage(fileId, { progress: Math.round(((i + 1) / totalChunks) * 100) });
         }
 
@@ -967,10 +969,8 @@ const cleanupMeetState = () => {
     isMeetConnecting.value = false;
     activeMeetPeerId.value = null;
     activeMeetPeerUserId.value = null;
-    peerPublicKeyJWK.value = null;
     expectedPeer = null;
-    handshakeDone = false;
-    meetSasCode.value = '';
+    resetSecurity();
 
     // Vider messages.value ne suffit pas à réellement libérer un fichier de
     // la mémoire : chaque bulle fichier porte un Blob URL (URL.createObjectURL,
@@ -1022,8 +1022,9 @@ export default function usePrivateMeet() {
         activeMeetPeerUserId,
         isMeetConnecting,
         meetLoadingStatus,
-        isE2EEReady: () => peerPublicKeyJWK.value !== null,
+        isE2EEReady: () => meetSession.value !== null,
         meetSasCode,
+        isMeetLegacy,
 
         initPeer,
         connectToPeer,

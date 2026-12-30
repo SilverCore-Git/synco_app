@@ -232,7 +232,8 @@
                                 </p>
                             </div>
                             <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                <PollCard v-if="msg.isPoll" :msg="msg" :question="msg.content" />
+                                <CryptoErrorCard v-if="msg.cryptoError" :error="msg.cryptoError" class="mt-1" />
+                                <PollCard v-else-if="msg.isPoll" :msg="msg" :question="msg.content" />
                                 <!-- Message vocal : son texte réservé (« 🎤 Message vocal ») laisse place au lecteur. -->
                                 <template v-else-if="!isVoiceNote">
                                     <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
@@ -331,10 +332,10 @@ import MessageAttachments from './MessageAttachments.vue';
 import PollCard from '@/components/polls/PollCard.vue';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
-import { clientMsgIdOf, encryptThreadMessageV2, encryptThreadMessageV3, revisionOf } from '@/assets/utils/messageAuth';
-import { isM3Iv } from '@/assets/utils/agentMessage';
+import { clientMsgIdOf, encryptAgentThreadMessage, encryptThreadMessage, isAgentIv, revisionOf } from '@/assets/utils/messageAuth';
 import MarkdownRender from '../../views/MarkdownRender.vue';
 import ThreadTextarea from './ThreadTextarea.vue';
 import { user } from '@/assets/var';
@@ -678,8 +679,8 @@ const saveEdit = async () => {
     const threadId = channel.id.value;
     const originalId = clientMsgIdOf(props.msg.iv);
     const { ciphertext, iv } = channel.authenticatedMessages && threadId && user.value?.id && originalId
-        // Révision d'un message de l'agent (m3) : reste m3 d'auteur `ai`, la mention ne disparaît pas (12 §4.3).
-        ? await (isM3Iv(props.msg.iv) ? encryptThreadMessageV3 : encryptThreadMessageV2)(content, key, { threadId, senderId: user.value.id }, originalId, revisionOf(props.msg.iv) + 1)
+        // Révision d'un message de l'agent (m3 / m5) : garde l'auteur `ai`, la mention ne disparaît pas (12 §4.3, D31).
+        ? await (isAgentIv(props.msg.iv) ? encryptAgentThreadMessage : encryptThreadMessage)(content, key, { threadId, senderId: user.value.id }, originalId, revisionOf(props.msg.iv) + 1)
         : await encryptMessageWithContentKey(content, key);
 
     channel.edit(props.msg.id, ciphertext, iv, extractReferenceTokens(content));

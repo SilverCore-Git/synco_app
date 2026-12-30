@@ -70,6 +70,9 @@ export const supportApi = {
     getMyStaffKeyShares: () => call<SupportStaffKeyShareDTO[]>(`${BASE}/staff-key/shares`),
     createStaffKey: (body: { version: number; publicKey: string; signature: string; shares: { userId: string; encryptedPrivateKey: string }[] }) =>
         call<{ success: true; version: number }>(`${BASE}/staff-key`, { method: 'POST', body }),
+    /** Super-admin, après un renouvellement de son identité : mêmes clés, signatures neuves. */
+    putStaffKeySignatures: (signatures: { version: number; signature: string }[]) =>
+        call<{ success: true }>(`${BASE}/staff-key/signatures`, { method: 'PUT', body: { signatures } }),
     getMissingShares: () => call<SupportMissingShare[]>(`${BASE}/staff-key/missing-shares`),
     createShares: (shares: { version: number; userId: string; encryptedPrivateKey: string }[]) =>
         call<{ success: true; created: number }>(`${BASE}/staff-key/shares`, { method: 'POST', body: { shares } }),

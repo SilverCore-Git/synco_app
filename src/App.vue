@@ -19,7 +19,11 @@ import MultiToolBar from './components/multiTool/MultiToolBar.vue';
 import ExtensionSuggestion from './components/overlay/ExtensionSuggestion.vue';
 import UpdateAvailable from './components/overlay/UpdateAvailable.vue';
 import MinVersionBanner from './components/overlay/MinVersionBanner.vue';
+import OutdatedAppScreen from './components/OutdatedAppScreen.vue';
+import useMinAppVersion, { appOutdated } from './composables/useMinAppVersion';
 import V4MigrationDialog from './components/e2ee/V4MigrationDialog.vue';
+import V5MigrationDialog from './components/e2ee/V5MigrationDialog.vue';
+import useE2eeMigration from './composables/useE2eeMigration';
 import ConnectionStatusBanner from './components/overlay/ConnectionStatusBanner.vue';
 import RateLimitOverlay from './components/overlay/RateLimitOverlay.vue';
 import AiGatewayConsent from './components/common/AiGatewayConsent.vue';
@@ -47,6 +51,9 @@ import BannedScreen from './components/BannedScreen.vue';
 import { isProfileOpen, profileUser, closeProfile } from './composables/useProfile';
 import V4Gate from './components/e2ee/V4Gate.vue';
 import { isV4Account, sealedFrom } from './assets/e2eeV4/runtime';
+import { httpV4Api } from './assets/e2eeV4/api';
+import { onSessionLocked, onSessionUnlocked } from './services/e2eeIdentity';
+import { pinDirectorySignKeys } from '@/assets/utils/keyTrust';
 import { discardV3Migration, handOffV3Migration } from './assets/e2eeV4/v3MigrationHandoff';
 import useFavicon from './composables/useFavicon';
 import { banned } from './composables/useBanStatus';
@@ -58,6 +65,9 @@ import useDesktopCallPopup from './composables/useDesktopCallPopup';
 import { useNotification, type AppNotification } from './composables/useNotification';
 
 const toast = useToast();
+
+// Version exigée (D59) lue dès l'ouverture, sans attendre la connexion ni le code PIN.
+void useMinAppVersion().load();
 
 // Notifications push de l'app mobile (Capacitor) : une fois l'utilisateur chargé, on enregistre
 // l'appareil auprès de synco_api ; le tap sur une notification ouvre l'écran correspondant.
@@ -127,11 +137,19 @@ watch(() => theme.value, () => {
 startPendingKeyRequests();
 
 watch(() => E2EEUnloked.value, (isUnlocked) => {
-  if (!isUnlocked) {
+  if (isUnlocked) {
+    onSessionUnlocked();
+  } else {
+    onSessionLocked();
     pin.value = '';
     // Clés v3 remises pour la migration mais pas encore prises : effacées au verrouillage.
     discardV3Migration();
   }
+});
+
+// Clés de signature des membres, épinglées dès l'ouverture de l'organisation : leur renouvellement se prouve ensuite.
+watch([() => openedOrg.value?.members, () => E2EEUnloked.value], ([members, unlocked]) => {
+  if (members?.length && unlocked) void pinDirectorySignKeys(members);
 });
 
 // Compte banni : l'écran de bannissement, sauf sur la route « Mes données » (PC123).
@@ -150,6 +168,12 @@ const pinSetup = computed(() =>
   user.value?.encryptedPrivateKey?.trim()
 );
 const isResettingPIN = ref<boolean>(false);
+// D6 : réinitialisation du PIN d'un compte v3 alors que la v5 est ouverte → V4Gate (nouvelles clés v5).
+const v5Reset = ref<boolean>(false);
+// Réinitialisation v5 terminée (compte passé en v4:) : l'écran PIN v3 n'a plus rien à réinitialiser.
+watch(() => user.value?.pinSalt, (salt) => {
+  if (isV4Account(salt)) { isResettingPIN.value = false; v5Reset.value = false; }
+});
 
 // Three PIN schemes coexist, detected by the pinSalt prefix (must match
 // crypto.ts's SALT_V2_PREFIX/SALT_V3_PREFIX exactly, checked in that order
@@ -177,8 +201,9 @@ const pinScheme = computed<PinScheme>(() => {
 const isUnlockMode = computed(() => pinSetup.value && !isResettingPIN.value);
 // v4 : compte v4, ou compte neuf (création directement en v4). Les comptes
 // legacy / v2 / v3 gardent exactement l'écran PIN ci-dessous.
-const v4GateMode = computed<'unlock' | 'onboard' | null>(() => {
+const v4GateMode = computed<'unlock' | 'onboard' | 'reset' | null>(() => {
   if (pinScheme.value === 'v4') return 'unlock';
+  if (isResettingPIN.value && v5Reset.value) return 'reset';
   if (!pinSetup.value && !isResettingPIN.value) return 'onboard';
   return null;
 });
@@ -256,7 +281,11 @@ const migrateSigningKeyIfNeeded = async (pinValue: string, salt: string) => {
 // (v3MigrationHandoff.ts) qui continue sans le redemander. Le PIN n'est jamais gardé. Refusée : la proposition
 // revient au lancement suivant, et reste dans Paramètres › Appareils.
 const v4Offer = ref<'offered' | 'accepted' | 'dismissed'>('offered');
-const showV4Offer = computed(() => pinScheme.value === 'v3' && isUnlockMode.value && v4Offer.value !== 'dismissed');
+// E2EE v5 ouverte : cette proposition s'efface, la fenêtre de migration (V5MigrationDialog) enchaîne v3 → v4 → v5 après le
+// déverrouillage. Le calendrier est donc lu avant.
+const e2eeMigration = useE2eeMigration();
+watch(() => user.value?.id, (id) => { if (id && user.value?.pinSalt) void e2eeMigration.refresh(); }, { immediate: true });
+const showV4Offer = computed(() => pinScheme.value === 'v3' && isUnlockMode.value && v4Offer.value !== 'dismissed' && !e2eeMigration.open.value);
 
 const startV4Migration = async (typedPin: string) => {
   const u = user.value;
@@ -347,7 +376,7 @@ const submit = async () => {
           // Salt toujours v3 ici (branche pinScheme === 'v3') : pas de
           // nouveau round-trip verifier, fetchWrapSecret suffit.
           await migrateSigningKeyIfNeeded(pin.value, user.value.pinSalt);
-          if (v4Offer.value === 'accepted') await startV4Migration(pin.value);
+          if (v4Offer.value === 'accepted' && !e2eeMigration.open.value) await startV4Migration(pin.value);
           pin.value = '';
         } catch (e: any) {
           pin.value = '';
@@ -499,12 +528,13 @@ const resetPIN = async () => {
       return;
     }
     const body = await res.json().catch(() => ({}));
+    v5Reset.value = await httpV4Api.v5Status().then(s => s.enabled === true, () => false);
     closeResetPopup();
     isResettingPIN.value = true;
     pin.value = '';
     // L'API de dev accepte un code de test (NODE_ENV=development) : on le dit clairement.
     if (body.dev) toast.show(body.message || 'Mode développement : code de test accepté.', 'warning', 8000);
-    else toast.show('Email validé. Veuillez définir un nouveau code PIN', 'info');
+    else toast.show(v5Reset.value ? 'E-mail validé. Créez vos nouvelles clés de chiffrement.' : 'Email validé. Veuillez définir un nouveau code PIN', 'info');
   } finally {
     resetBusy.value = false;
   }
@@ -549,7 +579,7 @@ const finishAuthInit = async () => {
   // Compte banni : l'API a refusé chaque requête d'init, il n'y a ni
   // utilisateur ni organisation à attendre. Ouvrir le pair P2P et la présence
   // pour un compte qui n'a plus le droit d'être joint n'aurait aucun sens.
-  if (banned.value) {
+  if (banned.value || appOutdated.value) {
     bootProgress.value = 100;
     return;
   }
@@ -895,18 +925,23 @@ onMounted(async () => {
     >
       <!-- Seulement après le code PIN (E2EEUnloked) : avant, le dock montrait déjà les conversations et les tâches
            (titres, bulles « en attente »), et sa synchro tournait sur une session verrouillée. -->
-      <TaskPanelDock v-if="authenticated && user && E2EEUnloked" />
-      <WhiteboardDockBar v-if="authenticated && user && E2EEUnloked" />
-      <AgentDockColumn v-if="authenticated && user && E2EEUnloked" />
+      <TaskPanelDock v-if="authenticated && user && E2EEUnloked && !appOutdated" />
+      <WhiteboardDockBar v-if="authenticated && user && E2EEUnloked && !appOutdated" />
+      <AgentDockColumn v-if="authenticated && user && E2EEUnloked && !appOutdated" />
       <TransfersPanel />
     </div>
     <!-- Tableaux blancs personnels : raccourci Ctrl/Cmd+Maj+B et fenêtre flottante (après le PIN, comme le dock). -->
-    <WhiteboardHost v-if="authenticated && user && E2EEUnloked" />
+    <WhiteboardHost v-if="authenticated && user && E2EEUnloked && !appOutdated" />
     <!-- Multi-outil : maintenir Maj fait monter la barre d'actions rapides (tâche, évènement, IA, tableau blanc). -->
-    <MultiToolBar v-if="authenticated && user && E2EEUnloked" />
+    <MultiToolBar v-if="authenticated && user && E2EEUnloked && !appOutdated" />
     <ConnectionStatusBanner />
     <RateLimitOverlay />
     <AiGatewayConsent />
+
+    <!-- App trop ancienne pour ce serveur (D59) : avant tout le reste, l'API refuse déjà chaque requête. -->
+    <div v-if="appOutdated" class="flex-1 min-h-0 w-full">
+      <OutdatedAppScreen />
+    </div>
 
     <!-- Compte banni : prioritaire sur tout le reste. Un compte banni ne
          charge jamais `user` (l'API refuse chaque requête, cf. banMiddleware
@@ -914,7 +949,7 @@ onMounted(async () => {
          resterait bloqué sur l'écran de chargement sans explication — et s'il
          est banni en cours de session, cet écran remplace immédiatement
          l'app. Il arrive donc bien avant l'écran de code PIN. -->
-    <div v-if="banned" class="flex-1 min-h-0 w-full">
+    <div v-else-if="banned" class="flex-1 min-h-0 w-full">
       <!-- PC123 : la seule page qu'un compte banni peut ouvrir est « Mes données » (droit d'accès, d'export et d'effacement). -->
       <RouterView v-if="bannedShowsRoute" />
       <BannedScreen v-else />
@@ -1004,6 +1039,9 @@ onMounted(async () => {
 
           <!-- Migration v3 → v4 acceptée sur l'écran de déverrouillage : reprend avec les clés déjà ouvertes -->
           <V4MigrationDialog v-if="isLoaded" takes-handoff />
+
+          <!-- E2EE v5 : migration proposée à chaque déverrouillage tant que le compte n'y est pas passé -->
+          <V5MigrationDialog v-if="isLoaded" />
 
         </div>
 

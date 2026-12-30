@@ -1,12 +1,19 @@
 import sfetch from '@/assets/utils/sfetch';
-import useLiveKit, { CallEncryptionError } from './useLiveKit';
+import { ref } from 'vue';
+import useLiveKit, { CallEncryptionError, CallKeyUnprovenError } from './useLiveKit';
 import useWSocket from './useWSocket';
 import { useToast } from './useToast';
 import { ownE2eeProblem, sealNewThreadKey } from '@/assets/utils/threadKeySealing';
+import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { openedOrg, user } from '@/assets/var';
+import type { ServedThreadAccess } from '@/assets/utils/threadKeys';
 import type { Thread } from '@/types/types';
 
 const KEY_RECOVERY_TIMEOUT_MS = 8000;
+
+/** Salon vocal refusé faute de clé prouvée sur cet appareil : VoiceKeyRenewal.vue explique, ou propose une nouvelle clé. */
+export const unprovenVoiceRoom = ref<{ thread: Thread; spaceId: string; access: ServedThreadAccess; message: string } | null>(null);
 
 /**
  * Rejoindre un salon vocal d'une org (VoiceThreadView, VoiceThreadBtn).
@@ -39,13 +46,15 @@ async function bootstrapVocalThreadE2EE(thread: Thread): Promise<void> {
         members.push(currentUser);
     }
 
-    const { keys } = await sealNewThreadKey(members);
+    const { threadKey, keys } = await sealNewThreadKey(thread.id, members);
     if (keys.length === 0) return;
 
-    await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {
+    const envelope = await signKeyEnvelope(threadKey, `thread:${thread.id}`, 1).catch(() => null);
+    const res = await sfetch(`/api/threads/${thread.id}/bootstrap-e2ee`, {
         method: 'POST',
-        body: JSON.stringify({ keys }),
+        body: JSON.stringify({ keys, ...envelope }),
     });
+    if (res.ok) await adoptCreatedKey('thread', thread.id, threadKey, !envelope);
 }
 
 /**
@@ -127,6 +136,7 @@ export async function joinVoiceThread(thread: Thread, spaceId: string): Promise<
             creatorId: data.creatorId,
             commitment: data.commitment,
             signature: data.signature,
+            envelopeDelegationId: data.envelopeDelegationId,
             keyVersion: data.e2eeKeyVersion,
             transcription: data.transcription,
             roomName: thread.name,
@@ -134,6 +144,16 @@ export async function joinVoiceThread(thread: Thread, spaceId: string): Promise<
         });
         return true;
     } catch (e) {
+        if (e instanceof CallKeyUnprovenError) {
+            unprovenVoiceRoom.value = {
+                thread, spaceId, message: e.message,
+                access: {
+                    encryptedKey: data.e2eeKey, version: data.e2eeKeyVersion ?? undefined, creatorId: data.creatorId,
+                    commitment: data.commitment, signature: data.signature, envelopeDelegationId: data.envelopeDelegationId,
+                },
+            };
+            return false;
+        }
         if (e instanceof CallEncryptionError) {
             toast.show(e.message, 'error');
             return false;

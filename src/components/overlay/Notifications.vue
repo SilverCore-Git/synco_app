@@ -21,7 +21,10 @@
 
                         <i :class="['bi text-lg', getIcon(notif.toastType!)]" />
                         
-                        <span class="text-sm font-medium flex-1">{{ notif.message }}</span>
+                        <div class="text-sm font-medium flex-1 min-w-0 pr-5">
+                            {{ notif.message }}
+                            <CryptoErrorFooter :help-url="notif.helpUrl" :details="notif.details" />
+                        </div>
 
                     </template>
 
@@ -312,6 +315,7 @@
 
 <script setup lang="ts">
 
+import CryptoErrorFooter from '@/components/common/CryptoErrorFooter.vue';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import getSpaceIdByThreadId from '@/assets/utils/getSpaceWithThreadId';
 import { openedOrg, user } from '@/assets/var';

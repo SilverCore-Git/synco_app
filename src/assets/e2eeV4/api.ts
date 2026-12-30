@@ -8,8 +8,8 @@ import { V4ApiError, type V4Api } from './session';
 
 const BASE = '/api/e2ee/v4';
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await sfetch(`${BASE}${path}`, {
+async function call<T>(method: string, path: string, body?: unknown, base = BASE): Promise<T> {
+    const res = await sfetch(`${base}${path}`, {
         method,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
@@ -34,10 +34,10 @@ export const httpV4Api: V4Api = {
     getEnvelope: (id) => call('GET', `/devices/${encodeURIComponent(id)}/envelope`),
     renameDevice: (id, name) => call('PATCH', `/devices/${encodeURIComponent(id)}`, { name }),
     addDevice: (body) => call('POST', '/devices', body),
-    rotate: (body) => call<{ pinRecoveryDisabled?: boolean }>('POST', '/rotate', body),
     rotateIdentity: (body) => call<{ pinRecoveryDisabled?: boolean }>('POST', '/rotate-identity', body),
     getIdentityArchive: async () => (await call<{ identityArchive: string | null }>('GET', '/identity/archive')).identityArchive,
     getTransitions: (userId) => call('GET', `/users/${encodeURIComponent(userId)}/transitions`),
+    putPredecessors: (list) => call('PUT', '/identity/predecessors', list),
     getRecovery: async () => (await orNull(call<{ recoveryEnvelope: string }>('GET', '/recovery')))?.recoveryEnvelope ?? null,
     putRecovery: (recoveryEnvelope, proof) => call('PUT', '/recovery', { recoveryEnvelope, proof }),
     deleteRecovery: (proof) => call('DELETE', '/recovery', { proof }),
@@ -46,4 +46,14 @@ export const httpV4Api: V4Api = {
     answerLink: (id, body) => call('POST', `/link/${encodeURIComponent(id)}/answer`, body),
     getLink: (id) => orNull(call('GET', `/link/${encodeURIComponent(id)}`)),
     cancelLink: (id) => call('DELETE', `/link/${encodeURIComponent(id)}`),
+    // E2EE v5 (synco_api src/routes/e2eeV5.ts).
+    migration: () => call('GET', '/migration', undefined, '/api/e2ee/v5'),
+    publishPreparedKey: async (id, body) => { await call('PUT', `/devices/${encodeURIComponent(id)}/prepared-key`, body, '/api/e2ee/v5'); },
+    personalKeys: ({ all, cursor }) => {
+        const q = new URLSearchParams({ ...(all ? { all: '1' } : {}), ...(cursor ? { cursor } : {}) }).toString();
+        return call('GET', `/personal-keys${q ? `?${q}` : ''}`, undefined, '/api/e2ee/v5');
+    },
+    resealPersonalKeys: async (body) => { await call('POST', '/personal-keys/reseal', body, '/api/e2ee/v5'); },
+    v5Status: () => call('GET', '/status', undefined, '/api/e2ee/v5'),
+    publishMessageKey: async (body) => { await call('POST', '/message-keys', body, '/api/e2ee/v5'); },
 };

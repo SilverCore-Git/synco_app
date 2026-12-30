@@ -17,6 +17,12 @@
  * enveloppe) ; la clé utilisée au quotidien est un CryptoKey non extractable (importAccountKey).
  */
 
+import { canonicalDeviceKey, canonicalIdentityEncryptionKey, canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
+import { asIdentitySigner, type IdentitySigner } from './identitySigner';
+import {
+    canonicalEncryptionKey, generateKemSeed, isPqSealed, kemPublicKeyFromSeed, openSealedWithSeed, sealTo, type SealContext,
+} from './pqKem';
+
 const enc = new TextEncoder();
 
 export const E2EE_V4_VERSION = 'v4';
@@ -70,7 +76,12 @@ export const generateAccountKeyBytes = (): Uint8Array => randomBytes(KEY_LENGTH)
 /** Clé AES-GCM non extractable pour le quotidien : envelopper / ouvrir les clés d'identité. */
 export const importAccountKey = (akBytes: Uint8Array): Promise<CryptoKey> => aesKey(akBytes, ['encrypt', 'decrypt']);
 
-export type IdentityPurpose = 'rsa' | 'sign';
+/**
+ * But de la clé enveloppée, inscrit dans l'AAD. v5 (kemKey.worker.ts) : `kem` (graine ML-KEM-1024),
+ * `sign-pq` (graine ML-DSA-87), `msg-pq` (graine ML-DSA-44 de la clé de messages d'un appareil :
+ * le sujet vaut alors `<userId>|<deviceId>`, format provisoire à confirmer en P1).
+ */
+export type IdentityPurpose = 'rsa' | 'sign' | 'kem' | 'sign-pq' | 'msg-pq';
 
 const identityAad = (purpose: IdentityPurpose, userId: string) => `synco-e4-identity|${purpose}|${userId}`;
 
@@ -124,6 +135,26 @@ export async function generateDeviceKeyPair(): Promise<DeviceKeyPair> {
     };
 }
 
+/**
+ * Appareil v5 (D15) : paire ML-KEM-1024. La graine (64 octets) est la « clé privée » de l'appareil, scellée
+ * sous DK comme le PKCS#8 ECDH (sealDevicePrivateKey) ; elle n'est ouverte que le temps d'ouvrir
+ * l'enveloppe d'AK (openDeviceEnvelopePq), puis effacée.
+ */
+export interface DeviceKeyPairPq {
+    /** AKP ML-KEM-1024 canonique, objet. */
+    publicKey: JsonWebKey;
+    /** Graine `d ‖ z`, à sceller avec sealDevicePrivateKey puis à effacer. */
+    seed: Uint8Array;
+}
+
+export function generateDeviceKeyPairPq(): DeviceKeyPairPq {
+    const seed = generateKemSeed();
+    return { publicKey: JSON.parse(kemPublicKeyFromSeed(seed)) as JsonWebKey, seed };
+}
+
+/** Clé d'appareil v5 (AKP ML-KEM-1024) ? Les anciennes sont des JWK EC P-256. */
+export const isPqDeviceKey = (k: JsonWebKey | string): boolean => (typeof k === 'string' ? JSON.parse(k) : k)?.kty === 'AKP';
+
 const devicePrivateAad = (deviceId: string) => `synco-e4-device-private|${deviceId}`;
 
 /** Scelle la clé privée de l'appareil sous DK pour un stockage local. */
@@ -159,11 +190,35 @@ async function deviceEnvelopeKey(privateKey: CryptoKey, peerPublic: JsonWebKey, 
 /** Enveloppe AK vers la clé publique d'un appareil : "<clé publique éphémère JSON>.<blob b64>". */
 export async function createDeviceEnvelope(devicePublicKey: JsonWebKey, akBytes: Uint8Array, userId: string, deviceId: string): Promise<string> {
     if (akBytes.length !== KEY_LENGTH) throw new E2eeV4Error('Invalid account key length');
+    // Appareil v5 (clé ML-KEM-1024, D15) : enveloppe `pq1` ; appareil v4 : ECDH comme avant.
+    if (devicePublicKey.kty === 'AKP') return createDeviceEnvelopePq(devicePublicKey, akBytes, userId, deviceId);
     const eph = await ecdhKeyPair();
     const ephPublic = canonicalJwk(await crypto.subtle.exportKey('jwk', eph.publicKey));
     const key = await deviceEnvelopeKey(eph.privateKey, devicePublicKey, ephPublic, userId, deviceId, devicePublicKey);
     const blob = await seal(key, deviceEnvelopeAad(userId, deviceId), akBytes as BufferSource);
     return `${toB64(enc.encode(JSON.stringify(ephPublic)))}.${toB64(blob)}`;
+}
+
+/** Contexte du scellé `pq1` de l'enveloppe d'AK d'un appareil v5 (D15, D30), en version 0. */
+export const deviceEnvelopeContext = (userId: string, deviceId: string): SealContext => `device:${userId}:${deviceId}`;
+
+/** Enveloppe d'AK `pq1` vers la clé ML-KEM-1024 d'un appareil v5 (D15). Même format que device.rs du runtime. */
+export async function createDeviceEnvelopePq(devicePublicKey: string | object, akBytes: Uint8Array, userId: string, deviceId: string): Promise<string> {
+    if (akBytes.length !== KEY_LENGTH) throw new E2eeV4Error('Invalid account key length');
+    return sealTo(canonicalEncryptionKey(devicePublicKey), akBytes, deviceEnvelopeContext(userId, deviceId), 0);
+}
+
+/** Ouvre l'enveloppe `pq1` d'un appareil v5 avec sa graine ML-KEM (64 octets). Octets d'AK à effacer après usage. */
+export async function openDeviceEnvelopePq(seed: Uint8Array, envelope: string, userId: string, deviceId: string): Promise<Uint8Array> {
+    if (!isPqSealed(envelope)) throw new E2eeV4Error('Invalid device envelope');
+    let ak: Uint8Array;
+    try {
+        ak = await openSealedWithSeed(envelope, seed, deviceEnvelopeContext(userId, deviceId), 0);
+    } catch {
+        throw new E2eeV4Error('Invalid device envelope');
+    }
+    if (ak.length !== KEY_LENGTH) { ak.fill(0); throw new E2eeV4Error('Invalid account key length'); }
+    return ak;
 }
 
 /** Ouvre l'enveloppe d'un appareil avec sa clé privée. Renvoie les octets d'AK (à effacer après usage). */
@@ -294,21 +349,38 @@ export async function openRecoveryEnvelope(rk: Uint8Array, envelope: string, use
 // confirme seulement l'intention de l'utilisateur.
 
 export const LINK_SECRET_BYTES = 16;
+/** Liaison v5 (D34) : secret de 256 bits, comme la clé de récupération. */
+export const LINK_SECRET_BYTES_PQ = 32;
 
 export const generateLinkSecret = (): Uint8Array => randomBytes(LINK_SECRET_BYTES);
 
 const LINK_SECRET_CHARS = 26;
+const LINK_SECRET_CHARS_PQ = 52;
 
-/** « XXXX-XXXX-… » (26 caractères + 2 de contrôle) à afficher / recopier ; le QR code peut transporter les mêmes octets. */
+/**
+ * « XXXX-XXXX-… » à afficher / recopier ; le QR code peut transporter les mêmes octets. v4 : 16 octets,
+ * 26 caractères + 2 de contrôle ; v5 : 32 octets, 52 caractères + 4 de contrôle (D34).
+ */
 export async function formatLinkSecret(secret: Uint8Array): Promise<string> {
+    if (secret.length === LINK_SECRET_BYTES_PQ) {
+        return (base32Encode(secret).slice(0, LINK_SECRET_CHARS_PQ) + await checksum(secret)).match(/.{1,4}/g)!.join('-');
+    }
     if (secret.length !== LINK_SECRET_BYTES) throw new E2eeV4Error('Invalid link secret length');
     const body = base32Encode(secret).slice(0, LINK_SECRET_CHARS);
     return (body + (await checksum(secret)).slice(0, 2)).match(/.{1,4}/g)!.join('-');
 }
 
-/** Lit un secret saisi à la main (casse, espaces, tirets et O/0, I/L/1 tolérés) ; la somme de contrôle détecte les fautes de frappe. */
+/**
+ * Lit un secret saisi à la main (casse, espaces, tirets et O/0, I/L/1 tolérés) ; la somme de contrôle
+ * détecte les fautes de frappe. La longueur dit la génération : 28 caractères (v4) ou 56 (v5).
+ */
 export async function parseLinkSecret(input: string): Promise<Uint8Array> {
     const text = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+    if (text.length === LINK_SECRET_CHARS_PQ + CHECKSUM_CHARS) {
+        const bytes = base32Decode(text.slice(0, LINK_SECRET_CHARS_PQ)).slice(0, LINK_SECRET_BYTES_PQ);
+        if (bytes.length !== LINK_SECRET_BYTES_PQ || await checksum(bytes) !== text.slice(LINK_SECRET_CHARS_PQ)) throw new E2eeV4Error('Invalid link secret checksum');
+        return bytes;
+    }
     if (text.length !== LINK_SECRET_CHARS + 2) throw new E2eeV4Error('Invalid link secret length');
     const bytes = base32Decode(text.slice(0, LINK_SECRET_CHARS)).slice(0, LINK_SECRET_BYTES);
     if (bytes.length !== LINK_SECRET_BYTES || (await checksum(bytes)).slice(0, 2) !== text.slice(LINK_SECRET_CHARS)) {
@@ -411,6 +483,83 @@ export async function completeLink(
 }
 
 // ---------------------------------------------------------------------------
+// Liaison v5 : ML-KEM-1024 éphémère + secret de 256 bits (D34)
+// ---------------------------------------------------------------------------
+//
+// Nouvel appareil : createLinkRequestPq() → clé publique ML-KEM éphémère (serveur) + secret (QR / code).
+// Appareil connecté : answerLinkRequestPq() → enveloppe `pq1` (contexte `devlink:<userId>:<requestId>`)
+// vers la clé éphémère, dont le contenu est `iv ‖ AES-256-GCM(K, AK)` avec K dérivée du SEUL secret et du
+// transcript. Nouvel appareil : completeLinkPq() → AK. Confidentialité : il faut casser ML-KEM ET connaître
+// le secret ; authenticité : le secret seul (le serveur ne peut ni injecter une AK, ni l'obtenir en
+// substituant la clé éphémère). Pas de clé de réponse : le KEM n'en a pas besoin.
+
+export interface LinkRequestPq {
+    requestId: string;
+    /** AKP ML-KEM-1024 canonique (objet), déposé sur le serveur. */
+    publicKey: JsonWebKey;
+    /** Graine de la paire éphémère : reste en mémoire jusqu'à completeLinkPq(), puis effacée. */
+    seed: Uint8Array;
+    /** À montrer à l'utilisateur (QR / code), jamais à envoyer au serveur. */
+    linkSecret: Uint8Array;
+}
+
+export const devlinkContext = (userId: string, requestId: string): SealContext => `devlink:${userId}:${requestId}`;
+
+export function createLinkRequestPq(): LinkRequestPq {
+    const seed = generateKemSeed();
+    return {
+        requestId: crypto.randomUUID(),
+        publicKey: JSON.parse(kemPublicKeyFromSeed(seed)) as JsonWebKey,
+        seed,
+        linkSecret: randomBytes(LINK_SECRET_BYTES_PQ),
+    };
+}
+
+async function linkSecretHkdf(secret: Uint8Array, info: string, bits: number): Promise<Uint8Array> {
+    if (secret.length !== LINK_SECRET_BYTES_PQ) throw new E2eeV4Error('Invalid link secret length');
+    const ikm = await crypto.subtle.importKey('raw', secret as BufferSource, 'HKDF', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('synco-e5-link-v1'), info: enc.encode(info) }, ikm, bits));
+}
+
+const linkWrapKeyPq = async (secret: Uint8Array, userId: string, requestId: string, newDevicePublicKey: string | object) =>
+    aesKey(await linkSecretHkdf(secret, `synco-e5-link|${userId}|${requestId}|${canonicalEncryptionKey(newDevicePublicKey)}`, 256), ['encrypt', 'decrypt']);
+
+async function linkSasPq(secret: Uint8Array, userId: string, requestId: string, envelope: string): Promise<string> {
+    const digest = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(envelope))));
+    const bits = await linkSecretHkdf(secret, `synco-e5-link-sas|${userId}|${requestId}|${digest}`, 32);
+    const sas = String(new DataView(bits.buffer).getUint32(0) % 1_000_000).padStart(6, '0');
+    return `${sas.slice(0, 3)} ${sas.slice(3)}`;
+}
+
+/** Côté appareil connecté : `newDevicePublicKey` (ML-KEM) vient du serveur, le secret du QR code ou de la saisie. */
+export async function answerLinkRequestPq(
+    newDevicePublicKey: string | object,
+    akBytes: Uint8Array,
+    userId: string,
+    requestId: string,
+    linkSecret: Uint8Array,
+): Promise<{ envelope: string; sas: string }> {
+    if (akBytes.length !== KEY_LENGTH) throw new E2eeV4Error('Invalid account key length');
+    const inner = await seal(await linkWrapKeyPq(linkSecret, userId, requestId, newDevicePublicKey), linkAad(userId, requestId), akBytes as BufferSource);
+    const envelope = await sealTo(canonicalEncryptionKey(newDevicePublicKey), inner, devlinkContext(userId, requestId), 0);
+    return { envelope, sas: await linkSasPq(linkSecret, userId, requestId, envelope) };
+}
+
+/** Côté nouvel appareil : ouvre l'enveloppe et renvoie AK avec le code de vérification. */
+export async function completeLinkPq(request: LinkRequestPq, envelope: string, userId: string): Promise<{ akBytes: Uint8Array; sas: string }> {
+    if (!isPqSealed(envelope)) throw new E2eeV4Error('Envelope cannot be opened');
+    let inner: Uint8Array;
+    try {
+        inner = await openSealedWithSeed(envelope, request.seed, devlinkContext(userId, request.requestId), 0);
+    } catch {
+        throw new E2eeV4Error('Envelope cannot be opened');
+    }
+    const akBytes = new Uint8Array(await open(await linkWrapKeyPq(request.linkSecret, userId, request.requestId, request.publicKey), linkAad(userId, request.requestId), inner));
+    if (akBytes.length !== KEY_LENGTH) { akBytes.fill(0); throw new E2eeV4Error('Invalid account key length'); }
+    return { akBytes, sas: await linkSasPq(request.linkSecret, userId, request.requestId, envelope) };
+}
+
+// ---------------------------------------------------------------------------
 // Certificat d'appareil : signé par la clé de signature d'identité du compte
 // ---------------------------------------------------------------------------
 //
@@ -420,40 +569,48 @@ export async function completeLink(
 // d'identité (ECDSA), que seuls les appareils déjà liés peuvent utiliser. Le nom n'est pas signé :
 // il reste modifiable.
 
-const deviceCertBytes = (userId: string, deviceId: string, platform: string, devicePublicKey: JsonWebKey) =>
-    enc.encode(`synco-e4-device-cert|${userId}|${deviceId}|${platform}|${JSON.stringify(canonicalJwk(devicePublicKey))}`);
+/** Octets du certificat : clé EC dans l'ordre historique `{kty,crv,x,y}`, ou ML-KEM-1024 canonique (D15). */
+function deviceCertBytes(userId: string, deviceId: string, platform: string, devicePublicKey: string | object): Uint8Array {
+    const device = canonicalDeviceKey(devicePublicKey);
+    if (!device) throw new E2eeV4Error('Invalid device public key');
+    return enc.encode(`synco-e4-device-cert|${userId}|${deviceId}|${platform}|${device.canonical}`);
+}
 
+/**
+ * Certifie la clé d'un appareil avec l'identité du compte : ECDSA (`CryptoKey`, v4) ou signataire
+ * d'identité (ML-DSA-87 du Worker, domaine `synco-e5-device-cert`, v5). Les générations ne se mélangent
+ * pas : une identité v5 certifie une clé ML-KEM, une identité v4 une clé EC.
+ */
 export async function signDeviceCertificate(
-    identitySignKey: CryptoKey,
+    identitySigner: CryptoKey | IdentitySigner,
     userId: string,
     deviceId: string,
     platform: string,
-    devicePublicKey: JsonWebKey
+    devicePublicKey: JsonWebKey | string
 ): Promise<string> {
-    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, identitySignKey, deviceCertBytes(userId, deviceId, platform, devicePublicKey) as BufferSource);
-    return toB64(new Uint8Array(sig));
+    const signer = asIdentitySigner(identitySigner);
+    const device = canonicalDeviceKey(devicePublicKey);
+    if (!device || device.generation !== signer.generation) throw new E2eeV4Error('Device key does not match the identity generation');
+    return signer.sign(deviceCertBytes(userId, deviceId, platform, devicePublicKey), 'deviceCert');
 }
 
-/** `identitySignPublicKey` : clé de signature d'identité épinglée (keyTrust), pas une valeur du serveur. */
+/**
+ * `identitySignPublicKey` : clé de signature d'identité épinglée (keyTrust), pas une valeur du serveur.
+ * E2EE v5 (D15, D29) : une identité ML-DSA-87 certifie une clé d'appareil ML-KEM-1024 (domaine
+ * `synco-e5-device-cert`), une identité EC une clé EC ; les générations ne se mélangent pas.
+ */
 export async function verifyDeviceCertificate(
-    identitySignPublicKey: JsonWebKey,
+    identitySignPublicKey: string | object,
     certificate: string,
     userId: string,
     deviceId: string,
     platform: string,
-    devicePublicKey: JsonWebKey
+    devicePublicKey: string | object
 ): Promise<boolean> {
-    try {
-        const key = await crypto.subtle.importKey('jwk', identitySignPublicKey, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        return await crypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' },
-            key,
-            fromB64(certificate) as BufferSource,
-            deviceCertBytes(userId, deviceId, platform, devicePublicKey) as BufferSource
-        );
-    } catch {
-        return false;
-    }
+    const identity = canonicalIdentitySignKey(identitySignPublicKey);
+    const device = canonicalDeviceKey(devicePublicKey);
+    if (!identity || !device || identity.generation !== device.generation) return false;
+    return verifyIdentitySignature(identity.canonical, certificate, deviceCertBytes(userId, deviceId, platform, devicePublicKey), 'deviceCert');
 }
 
 // ---------------------------------------------------------------------------
@@ -466,14 +623,6 @@ export async function verifyDeviceCertificate(
 // anciennes clés privées RSA restent lisibles par les appareils du compte, dans une archive scellée
 // par AK : l'historique chiffré pour l'ancienne clé publique reste déchiffrable.
 
-const rsaCanonical = (jwk: JsonWebKey) => {
-    if (jwk.kty !== 'RSA' || typeof jwk.n !== 'string' || typeof jwk.e !== 'string') throw new E2eeV4Error('Invalid RSA public key');
-    return JSON.stringify({ e: jwk.e, kty: 'RSA', n: jwk.n });
-};
-const ecCanonical = (jwk: JsonWebKey) => {
-    const k = canonicalJwk(jwk);
-    return JSON.stringify({ crv: 'P-256', kty: 'EC', x: k.x, y: k.y });
-};
 const parseJwk = (j: string | JsonWebKey): JsonWebKey => (typeof j === 'string' ? JSON.parse(j) : j);
 
 const identityTransitionBytes = (userId: string, seq: number, oldSign: string, newPub: string, newSign: string) =>
@@ -485,42 +634,84 @@ export interface IdentityTransition {
     newPublicKey: string;
     newPublicSignKey: string;
     signature: string;
+    /** Empreintes des anciennes clés de signature reconnues par `newPublicSignKey`, et sa signature (contre-signature). */
+    predecessors?: string[] | null;
+    predecessorsSignature?: string | null;
 }
 
-/** Signe le passage à une nouvelle identité avec la clé de signature ACTUELLE. */
+/**
+ * Clé ML-KEM-1024 qu'un appareil v4 prépare pour l'après-migration (D45) : certifiée par l'identité v4 actuelle, avec
+ * une étiquette distincte du certificat d'appareil (une clé préparée ne vaut jamais appareil v4).
+ */
+function preparedDeviceKeyBytes(userId: string, deviceId: string, publicKey: string | object): Uint8Array {
+    const device = canonicalDeviceKey(publicKey);
+    if (device?.generation !== 'v5') throw new E2eeV4Error('Invalid prepared device key');
+    return enc.encode(`synco-e4-prepared-device-key|${userId}|${deviceId}|${device.canonical}`);
+}
+
+export async function signPreparedDeviceKey(identitySignKey: CryptoKey | IdentitySigner, userId: string, deviceId: string, publicKey: string | object): Promise<string> {
+    const signer = asIdentitySigner(identitySignKey);
+    if (signer.generation !== 'v4') throw new E2eeV4Error('Prepared keys belong to v4 accounts');
+    return signer.sign(preparedDeviceKeyBytes(userId, deviceId, publicKey), 'deviceCert');
+}
+
+export async function verifyPreparedDeviceKey(identitySignPublicKey: string | object, certificate: string, userId: string, deviceId: string, publicKey: string | object): Promise<boolean> {
+    const identity = canonicalIdentitySignKey(identitySignPublicKey);
+    if (identity?.generation !== 'v4') return false;
+    try {
+        return await verifyIdentitySignature(identity.canonical, certificate, preparedDeviceKeyBytes(userId, deviceId, publicKey), 'deviceCert');
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Signe le passage à une nouvelle identité avec la clé de signature ACTUELLE (ECDSA en v4, ML-DSA-87 et
+ * domaine `synco-e5-identity-transition` en v5). Nouvelle paire d'une seule génération ; une identité
+ * v5 ne redescend jamais en v4 (mêmes règles que transitionSignedByOld).
+ */
 export async function signIdentityTransition(
-    oldSignPrivateKey: CryptoKey,
+    oldSigner: CryptoKey | IdentitySigner,
     userId: string,
     seq: number,
     oldPublicSignKey: string | JsonWebKey,
     newPublicKey: string | JsonWebKey,
     newPublicSignKey: string | JsonWebKey,
 ): Promise<IdentityTransition> {
-    const oldSign = ecCanonical(parseJwk(oldPublicSignKey));
-    const newPub = rsaCanonical(parseJwk(newPublicKey));
-    const newSign = ecCanonical(parseJwk(newPublicSignKey));
-    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, oldSignPrivateKey, identityTransitionBytes(userId, seq, oldSign, newPub, newSign) as BufferSource);
-    return { seq, oldPublicSignKey: oldSign, newPublicKey: newPub, newPublicSignKey: newSign, signature: toB64(new Uint8Array(sig)) };
+    const signer = asIdentitySigner(oldSigner);
+    const old = canonicalIdentitySignKey(parseJwk(oldPublicSignKey));
+    const pub = canonicalIdentityEncryptionKey(parseJwk(newPublicKey));
+    const sign = canonicalIdentitySignKey(parseJwk(newPublicSignKey));
+    if (!old || !pub || !sign || old.generation !== signer.generation) throw new E2eeV4Error('Invalid identity transition keys');
+    if (pub.generation !== sign.generation || (old.generation === 'v5' && sign.generation !== 'v5')) throw new E2eeV4Error('Invalid identity transition generation');
+    const signature = await signer.sign(identityTransitionBytes(userId, seq, old.canonical, pub.canonical, sign.canonical), 'identityTransition');
+    return { seq, oldPublicSignKey: old.canonical, newPublicKey: pub.canonical, newPublicSignKey: sign.canonical, signature };
 }
 
-/** Un maillon est valide s'il est signé par la clé de signature qu'il remplace. */
+/**
+ * Un maillon est valide s'il est signé par la clé de signature qu'il remplace. E2EE v5 (D22, D29) :
+ * la nouvelle paire est d'une seule génération (RSA+EC ou ML-KEM+ML-DSA-87), une identité v5 ne
+ * redescend jamais en v4, et une ancienne clé ML-DSA-87 signe avec le domaine
+ * `synco-e5-identity-transition` (mêmes règles que identity.rs du runtime).
+ */
 async function transitionSignedByOld(userId: string, t: IdentityTransition): Promise<{ oldSign: string; newPub: string; newSign: string } | null> {
-    let oldSign: string, newPub: string, newSign: string;
-    try {
-        oldSign = ecCanonical(parseJwk(t.oldPublicSignKey));
-        newPub = rsaCanonical(parseJwk(t.newPublicKey));
-        newSign = ecCanonical(parseJwk(t.newPublicSignKey));
-    } catch {
-        return null;
-    }
-    try {
-        const key = await crypto.subtle.importKey('jwk', JSON.parse(oldSign), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64(t.signature) as BufferSource, identityTransitionBytes(userId, t.seq, oldSign, newPub, newSign) as BufferSource);
-        return ok ? { oldSign, newPub, newSign } : null;
-    } catch {
-        return null;
-    }
+    const old = canonicalIdentitySignKey(t.oldPublicSignKey);
+    const pub = canonicalIdentityEncryptionKey(t.newPublicKey);
+    const sign = canonicalIdentitySignKey(t.newPublicSignKey);
+    if (!old || !pub || !sign || !Number.isSafeInteger(t.seq)) return null;
+    if (pub.generation !== sign.generation || (old.generation === 'v5' && sign.generation !== 'v5')) return null;
+    const bytes = identityTransitionBytes(userId, t.seq, old.canonical, pub.canonical, sign.canonical);
+    return (await verifyIdentitySignature(old.canonical, t.signature, bytes, 'identityTransition'))
+        ? { oldSign: old.canonical, newPub: pub.canonical, newSign: sign.canonical }
+        : null;
 }
+
+/** Clé de signature d'identité canonique (EC ou ML-DSA-87), ou erreur. */
+const identitySignCanonical = (k: string | JsonWebKey): string => {
+    const c = canonicalIdentitySignKey(k);
+    if (!c) throw new E2eeV4Error('Invalid identity sign key');
+    return c.canonical;
+};
 
 /**
  * Suit la chaîne de transitions depuis une clé de signature épinglée (jamais depuis une valeur du
@@ -532,7 +723,7 @@ export async function identityChainPath(
     pinnedPublicSignKey: string | JsonWebKey,
     chain: IdentityTransition[],
 ): Promise<Array<{ publicKey: string; publicSignKey: string }>> {
-    let current = ecCanonical(parseJwk(pinnedPublicSignKey));
+    let current = identitySignCanonical(pinnedPublicSignKey);
     const path: Array<{ publicKey: string; publicSignKey: string }> = [];
     for (const t of [...chain].sort((a, b) => a.seq - b.seq)) {
         const link = await transitionSignedByOld(userId, t);
@@ -556,15 +747,15 @@ export async function followIdentityChain(
  * Remonte la chaîne À REBOURS depuis une clé de signature : les clés qu'elle a remplacées, de la plus
  * récente à la plus ancienne. ATTENTION, ce n'est pas une preuve : un maillon n'est signé que par
  * l'ANCIENNE clé, donc n'importe qui peut fabriquer une « clé précédente » qui désigne la clé actuelle.
- * À n'utiliser que pour relire un ancien contenu au niveau de confiance « sans signature » (TOFU), jamais
- * pour le déclarer vérifié.
+ * À n'utiliser que pour relire un ancien contenu au niveau de confiance « sans signature », jamais pour le
+ * déclarer vérifié : la preuve est provenPredecessorKeys.
  */
 export async function predecessorSignKeys(
     userId: string,
     currentPublicSignKey: string | JsonWebKey,
     chain: IdentityTransition[],
 ): Promise<string[]> {
-    let current = ecCanonical(parseJwk(currentPublicSignKey));
+    let current = identitySignCanonical(currentPublicSignKey);
     let below = Infinity; // rangs strictement décroissants : une seule chaîne linéaire, pas de boucle
     const out: string[] = [];
     const links = (await Promise.all(chain.map(async t => ({ seq: t.seq, link: await transitionSignedByOld(userId, t) }))))
@@ -580,11 +771,131 @@ export async function predecessorSignKeys(
     }
 }
 
+// Contre-signature : la clé ACTUELLE reconnaît les anciennes clés du compte. Sans elle, une « ancienne clé » servie par
+// l'API ne prouve rien (cf. predecessorSignKeys). Mêmes octets que synco_api (e2eeV4Service.ts).
+
+const MAX_PREDECESSORS = 64;
+
+const identityPredecessorsBytes = (userId: string, signKey: string, fingerprints: string[]) =>
+    enc.encode(`synco-e4-identity-predecessors|${userId}|${signKey}|${fingerprints.join(',')}`);
+
+/** SHA-256 (hex minuscule) du JWK canonique d'une clé de signature. */
+export async function signKeyFingerprint(publicSignKey: string | JsonWebKey): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', enc.encode(identitySignCanonical(publicSignKey)));
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface PredecessorList {
+    keys: string[];
+    signature: string;
+}
+
+/**
+ * La clé actuelle reconnaît `oldPublicSignKeys` (dans l'ordre de la chaîne). À n'appeler qu'avec des clés que CET appareil
+ * connaît (knownPredecessorKeys), jamais avec une clé seulement servie par l'API.
+ */
+export async function signPredecessorList(
+    signKey: CryptoKey | IdentitySigner,
+    userId: string,
+    publicSignKey: string | JsonWebKey,
+    oldPublicSignKeys: string[],
+): Promise<PredecessorList> {
+    const keys = await Promise.all(oldPublicSignKeys.slice(-MAX_PREDECESSORS).map(signKeyFingerprint));
+    const signature = await asIdentitySigner(signKey).sign(identityPredecessorsBytes(userId, identitySignCanonical(publicSignKey), keys), 'identityPredecessors');
+    return { keys, signature };
+}
+
+const canonicalOrNull = (k: unknown): string | null => {
+    try { return identitySignCanonical(k as string); } catch { return null; }
+};
+
+/** Empreintes de la liste portée par cette transition, si `signKey` (sa nouvelle clé) l'a bien signée ; sinon vide. */
+async function signedPredecessors(userId: string, signKey: string, t: IdentityTransition): Promise<string[]> {
+    const { predecessors: keys, predecessorsSignature: signature } = t;
+    if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_PREDECESSORS || typeof signature !== 'string') return [];
+    if (keys.some(k => typeof k !== 'string' || !/^[0-9a-f]{64}$/.test(k))) return [];
+    return await verifyIdentitySignature(signKey, signature, identityPredecessorsBytes(userId, signKey, keys), 'identityPredecessors') ? keys : [];
+}
+
+/**
+ * Anciennes clés de signature PROUVÉES : reconnues par une clé de `trusted`, ou par une clé elle-même prouvée ainsi.
+ * `trusted` vient de cet appareil (épingle, historique) ; la chaîne servie n'apporte que des candidates.
+ */
+export async function provenPredecessorKeys(userId: string, trusted: string[], chain: IdentityTransition[]): Promise<string[]> {
+    const candidates = new Map<string, string>();
+    for (const t of chain) {
+        const old = canonicalOrNull(t.oldPublicSignKey);
+        if (old) candidates.set(await signKeyFingerprint(old), old);
+    }
+    const seen = new Set(trusted.map(canonicalOrNull).filter((k): k is string => k !== null));
+    const proven: string[] = [];
+    const queue = [...seen];
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+        for (const t of chain) {
+            if (canonicalOrNull(t.newPublicSignKey) !== key) continue;
+            for (const fp of await signedPredecessors(userId, key, t)) {
+                const old = candidates.get(fp);
+                if (!old || seen.has(old)) continue;
+                seen.add(old);
+                proven.push(old);
+                queue.push(old);
+            }
+        }
+    }
+    return proven;
+}
+
+/**
+ * Anciennes clés du compte que CET appareil peut reconnaître, dans l'ordre de la chaîne : celles qu'il a connues
+ * (`known`), celles que la chaîne traverse entre une clé connue et la clé actuelle (chaque maillon est signé par la
+ * précédente), et celles que ces clés avaient déjà reconnues.
+ */
+export async function knownPredecessorKeys(userId: string, currentPublicSignKey: string, known: string[], chain: IdentityTransition[]): Promise<string[]> {
+    const current = identitySignCanonical(currentPublicSignKey);
+    const own = new Set([current, ...known.map(canonicalOrNull).filter((k): k is string => k !== null)]);
+    for (const k of [...own]) {
+        const path = await identityChainPath(userId, k, chain);
+        const end = path.findIndex(p => p.publicSignKey === current);
+        for (const p of path.slice(0, end + 1)) own.add(p.publicSignKey);
+    }
+    for (const k of await provenPredecessorKeys(userId, [...own], chain)) own.add(k);
+    const ordered = [...chain].sort((a, b) => a.seq - b.seq).map(t => canonicalOrNull(t.oldPublicSignKey));
+    return [...new Set(ordered.filter((k): k is string => k !== null && k !== current && own.has(k)))];
+}
+
+/** Liste déjà publiée et valide pour la clé actuelle. */
+export async function publishedPredecessors(userId: string, currentPublicSignKey: string, chain: IdentityTransition[]): Promise<string[]> {
+    const current = identitySignCanonical(currentPublicSignKey);
+    const row = [...chain].sort((a, b) => a.seq - b.seq).filter(t => canonicalOrNull(t.newPublicSignKey) === current).pop();
+    return row ? signedPredecessors(userId, current, row) : [];
+}
+
 const archiveAad = (userId: string) => `synco-e4-identity-archive|${userId}`;
 
-/** Archive des anciennes clés privées RSA (PKCS#8), scellée par AK. */
-export async function sealIdentityArchive(ak: CryptoKey, userId: string, rsaPkcs8List: Uint8Array[]): Promise<string> {
-    const json = enc.encode(JSON.stringify(rsaPkcs8List.map(toB64)));
+/**
+ * Entrée de l'archive des anciennes clés privées d'identité (spéc §9.3) : PKCS#8 RSA (v4) ou graine
+ * ML-KEM-1024 `d ‖ z` (64 octets, v5).
+ */
+export type ArchivedKey = { kind: 'rsa'; pkcs8: Uint8Array } | { kind: 'ml-kem-1024'; seed: Uint8Array };
+
+const KEM_SEED_LENGTH = 64;
+
+export const archivedKeyBytes = (k: ArchivedKey): Uint8Array => (k.kind === 'rsa' ? k.pkcs8 : k.seed);
+export const archivedRsaKeys = (keys: ArchivedKey[]): Uint8Array[] => keys.flatMap(k => (k.kind === 'rsa' ? [k.pkcs8] : []));
+
+/**
+ * Archive scellée par AK. Format v2 `{"v":2,"keys":[{"kind":"rsa","pkcs8":…},{"kind":"ml-kem-1024","seed":…}]}`
+ * dès qu'elle contient une clé v5, ou avec `v2` (P2 : systématique une fois la v5 ouverte sur le serveur,
+ * la version minimale de l'app étant alors imposée, spéc §9.3). Sinon, tant qu'elle ne contient que du RSA,
+ * l'ancien tableau de PKCS#8 est conservé : un client antérieur à la P1, sur un autre appareil du même
+ * compte, doit encore l'ouvrir.
+ */
+export async function sealIdentityArchive(ak: CryptoKey, userId: string, keys: Array<Uint8Array | ArchivedKey>, opts: { v2?: boolean } = {}): Promise<string> {
+    const entries: ArchivedKey[] = keys.map(k => (k instanceof Uint8Array ? { kind: 'rsa', pkcs8: k } : k));
+    const body = !opts.v2 && entries.every(k => k.kind === 'rsa')
+        ? entries.map(k => toB64(archivedKeyBytes(k)))
+        : { v: 2, keys: entries.map(k => (k.kind === 'rsa' ? { kind: 'rsa', pkcs8: toB64(k.pkcs8) } : { kind: k.kind, seed: toB64(k.seed) })) };
+    const json = enc.encode(JSON.stringify(body));
     try {
         return toB64(await seal(ak, archiveAad(userId), json as BufferSource));
     } finally {
@@ -592,16 +903,43 @@ export async function sealIdentityArchive(ak: CryptoKey, userId: string, rsaPkcs
     }
 }
 
-/** Renvoie les PKCS#8 de l'archive (à effacer après import). */
-export async function openIdentityArchive(ak: CryptoKey, userId: string, archive: string): Promise<Uint8Array[]> {
+function parseArchive(list: unknown): ArchivedKey[] {
+    // v1 : tableau de PKCS#8 RSA en base64.
+    if (Array.isArray(list)) {
+        if (list.some(x => typeof x !== 'string')) throw new E2eeV4Error('Invalid identity archive');
+        return (list as string[]).map(b => ({ kind: 'rsa', pkcs8: fromB64(b) }));
+    }
+    const o = list as { v?: unknown; keys?: unknown } | null;
+    if (!o || typeof o !== 'object' || o.v !== 2 || !Array.isArray(o.keys) || Object.keys(o).length !== 2) throw new E2eeV4Error('Invalid identity archive');
+    return o.keys.map((raw): ArchivedKey => {
+        const e = raw as { kind?: unknown; pkcs8?: unknown; seed?: unknown } | null;
+        if (e && e.kind === 'rsa' && typeof e.pkcs8 === 'string' && Object.keys(e).length === 2) return { kind: 'rsa', pkcs8: fromB64(e.pkcs8) };
+        if (e && e.kind === 'ml-kem-1024' && typeof e.seed === 'string' && Object.keys(e).length === 2) {
+            const seed = fromB64(e.seed);
+            if (seed.length !== KEM_SEED_LENGTH) throw new E2eeV4Error('Invalid identity archive');
+            return { kind: 'ml-kem-1024', seed };
+        }
+        throw new E2eeV4Error('Invalid identity archive');
+    });
+}
+
+/** Toutes les entrées de l'archive, v1 ou v2 (octets à effacer après usage, cf. archivedKeyBytes). */
+export async function openIdentityArchiveEntries(ak: CryptoKey, userId: string, archive: string): Promise<ArchivedKey[]> {
     const plain = new Uint8Array(await open(ak, archiveAad(userId), fromB64(archive)));
     try {
-        const list = JSON.parse(new TextDecoder().decode(plain)) as unknown;
-        if (!Array.isArray(list) || list.some(x => typeof x !== 'string')) throw new E2eeV4Error('Invalid identity archive');
-        return (list as string[]).map(fromB64);
+        let list: unknown;
+        try { list = JSON.parse(new TextDecoder().decode(plain)); } catch { throw new E2eeV4Error('Invalid identity archive'); }
+        return parseArchive(list);
     } finally {
         plain.fill(0);
     }
+}
+
+/** Renvoie les PKCS#8 RSA de l'archive (à effacer après import). */
+export async function openIdentityArchive(ak: CryptoKey, userId: string, archive: string): Promise<Uint8Array[]> {
+    const entries = await openIdentityArchiveEntries(ak, userId, archive);
+    entries.forEach(k => { if (k.kind !== 'rsa') k.seed.fill(0); });
+    return archivedRsaKeys(entries);
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +950,7 @@ export async function openIdentityArchive(ak: CryptoKey, userId: string, archive
 // réponse de liaison) portent une signature de la clé de signature d'identité : une session
 // Keycloak volée ne suffit plus à les faire. Mêmes octets que synco_api (e2eeV4Service.ts).
 
-export type ProofAction = 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer';
+export type ProofAction = 'init' | 'rotate' | 'rotate-identity' | 'recovery-put' | 'recovery-delete' | 'pin-commit' | 'pin-delete' | 'link-answer' | 'keys-reseal';
 
 /** JSON à clés triées récursivement, sans espaces (identique à synco_api). */
 export function stableStringify(value: unknown): string {
@@ -631,8 +969,10 @@ export async function actionProofMessage(userId: string, action: ProofAction, se
     return `synco-e4-proof|${userId}|${action}|${await sha256B64(sealedIdentity)}|${await sha256B64(stableStringify(rest))}`;
 }
 
-/** Signe `body` : `sealedIdentity` est l'identité scellée actuelle (User.encryptedPrivateKey). */
-export async function signActionProof(signKey: CryptoKey, userId: string, action: ProofAction, sealedIdentity: string, body: Record<string, unknown>): Promise<string> {
-    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signKey, enc.encode(await actionProofMessage(userId, action, sealedIdentity, body)) as BufferSource);
-    return toB64(new Uint8Array(sig));
+/**
+ * Signe `body` : `sealedIdentity` est l'identité scellée actuelle (User.encryptedPrivateKey). ECDSA en v4,
+ * ML-DSA-87 et domaine `synco-e5-action-proof` en v5 (D29), comme le vérifie synco_api.
+ */
+export async function signActionProof(signKey: CryptoKey | IdentitySigner, userId: string, action: ProofAction, sealedIdentity: string, body: Record<string, unknown>): Promise<string> {
+    return asIdentitySigner(signKey).sign(enc.encode(await actionProofMessage(userId, action, sealedIdentity, body)), 'actionProof');
 }

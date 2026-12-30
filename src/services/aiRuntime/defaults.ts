@@ -6,10 +6,10 @@
 import { get, set } from 'idb-keyval';
 import sfetch from '@/assets/utils/sfetch';
 import { openedOrg, user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey, sessionIdentitySigner, unwrapAiSessionKey, verifiedOwnPublicKey } from '@/assets/utils/crypto';
 import { lookupCreatorSignKey, verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { signKeyEnvelope, verifyKeyEnvelopeIfPresent } from '@/assets/utils/keyEnvelope';
-import { threadMemberIds, verifyServedKeyEnvelope } from '@/assets/utils/keyVersions';
+import { acceptServedCurrentKey, spaceMemberIds, threadMemberIds, UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { classifyConversationKey, conversationContextV1, conversationContextV2 } from './conversationKeyBinding';
 import { pinOrCheckKey, type KeyContext } from '@/assets/utils/keyPinning';
 import useWSocket from '@/composables/useWSocket';
@@ -60,21 +60,38 @@ interface ServedKey {
     creatorId?: string | null;
     commitment?: string | null;
     signature?: string | null;
+    envelopeDelegationId?: string | null;
     /** L00h : 2 = enveloppe sur `aiconv:<orgId>:<sessionId>` ; null/absent = ancien contexte. */
     envelopeCtxVersion?: number | null;
     updateRequired?: boolean;
     error?: string;
 }
 
-/** Scellé RSA → octets ; enveloppe FC4 vérifiée si présente ; épinglage FC4 ; sinon `null`. */
-async function openSealed(data: ServedKey, ctx: KeyContext, version: number): Promise<Uint8Array | null> {
-    if (typeof data.encryptedKey !== 'string' || !privateKey.value) return null;
-    const raw = await unwrapAiSessionKey(data.encryptedKey, privateKey.value);
+/** Vérification par défaut : enveloppe FC4 si présente, puis épinglage. */
+const checkOptionalEnvelope = async (raw: ArrayBuffer, ctx: KeyContext, version: number, data: ServedKey): Promise<void> => {
+    await verifyKeyEnvelopeIfPresent(raw, ctx, version, data);
+    await pinOrCheckKey(raw, ctx, version);
+};
+
+/** Une clé confiée au runtime lui sert aussi à écrire : une origine non prouvée sur cet appareil est refusée. */
+const acceptForWriting = async (...args: Parameters<typeof acceptServedCurrentKey>): Promise<void> => {
+    if (!(await acceptServedCurrentKey(...args)).writable) throw new UnprovenKeyError();
+};
+
+/**
+ * Scellé (RSA ou pq1) → octets, une fois la clé acceptée par `check` ; sinon `null`. `sealCtx` : contexte du scellé (D30),
+ * distinct de celui de l'enveloppe pour une conversation à l'ancien contexte FC4.
+ */
+async function openSealed(
+    data: ServedKey, ctx: KeyContext, version: number,
+    { check = checkOptionalEnvelope, sealCtx = ctx }: { check?: typeof checkOptionalEnvelope; sealCtx?: KeyContext } = {},
+): Promise<Uint8Array | null> {
+    if (typeof data.encryptedKey !== 'string' || !E2EEUnloked.value) return null;
+    const raw = await unwrapAiSessionKey(data.encryptedKey, privateKey.value, { ctx: sealCtx, version });
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
-        await verifyKeyEnvelopeIfPresent(raw, ctx, version, data);
-        await pinOrCheckKey(raw, ctx, version);
+        await check(raw, ctx, version, data);
         return bytes;
     } catch (e) {
         bytes.fill(0);
@@ -94,13 +111,12 @@ async function openThreadKey(threadId: string, wanted: number): Promise<Uint8Arr
     // Version servie (14 §3.1) : la courante ; une version plus ancienne se dérive par la chaîne (non déléguée : lecture seule).
     const version = typeof response.version === 'number' && Number.isSafeInteger(response.version) && response.version >= 1 ? response.version : 1;
     if (version !== wanted) return null;
-    if (typeof response.encryptedKey !== 'string' || !privateKey.value) return null;
-    const raw = await unwrapAiSessionKey(response.encryptedKey, privateKey.value);
+    if (typeof response.encryptedKey !== 'string' || !E2EEUnloked.value) return null;
+    const raw = await unwrapAiSessionKey(response.encryptedKey, privateKey.value, { ctx: `thread:${threadId}`, version });
     const bytes = toBytes(raw);
     try {
         if (bytes.length !== 32) throw new Error('longueur');
-        await verifyServedKeyEnvelope(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
-        await pinOrCheckKey(raw, `thread:${threadId}`, version);
+        await acceptForWriting(raw, `thread:${threadId}`, version, response, threadMemberIds(threadId));
         return bytes;
     } catch (e) {
         bytes.fill(0);
@@ -114,7 +130,8 @@ async function openSpaceKey(spaceId: string, version: number): Promise<Uint8Arra
     const data = (await readJson(res)) as ServedKey | null;
     // Seule la version la plus récente détenue est servie : une version antérieure n'est pas ouvrable ici.
     if (!data || data.version !== version) return null;
-    return openSealed(data, `space:${spaceId}`, version);
+    // Mêmes règles que l'espace ouvert dans l'app : enveloppe obligatoire dès la version 2, pas de retour en arrière.
+    return openSealed(data, `space:${spaceId}`, version, { check: (raw, ctx, v, served) => acceptForWriting(raw, ctx, v, served, spaceMemberIds(spaceId)) });
 }
 
 async function openConversationKeyBytes(orgId: string, sessionId: string, version: number, inRegistry: boolean): Promise<Uint8Array | null> {
@@ -126,7 +143,7 @@ async function openConversationKeyBytes(orgId: string, sessionId: string, versio
     // (v2), ou si elle est ancienne et dans le registre local ; sinon `null` (échec fermé), puis mise à niveau de l'ancienne.
     const ctxVersion = data.envelopeCtxVersion === 2 ? 2 : 1;
     const ctx: KeyContext = ctxVersion === 2 ? conversationContextV2(orgId, sessionId) : conversationContextV1(sessionId);
-    const bytes = await openSealed(data, ctx, version);
+    const bytes = await openSealed(data, ctx, version, { sealCtx: conversationContextV2(orgId, sessionId) });
     if (!bytes) return null;
     const selfId = user.value?.id;
     const verdict = selfId
@@ -146,7 +163,7 @@ async function openConversationKeyBytes(orgId: string, sessionId: string, versio
  */
 async function upgradeConversationEnvelope(orgId: string, sessionId: string, raw: Uint8Array): Promise<void> {
     try {
-        const signKey = privateSignKey.value;
+        const signKey = sessionIdentitySigner();
         if (!signKey) return;
         const ctx = conversationContextV2(orgId, sessionId);
         const { commitment, signature } = await signKeyEnvelope(raw.buffer as ArrayBuffer, ctx, 1, signKey);
@@ -179,18 +196,9 @@ export function createDefaultAiRuntimeDeps(): AiRuntimeDeps {
         },
         identity: {
             userId: () => user.value?.id ?? null,
-            signKey: () => privateSignKey.value,
+            signKey: () => sessionIdentitySigner(),
             publicSignKey: () => user.value?.publicSignKey ?? null,
-            async verifiedRsaPublicKey() {
-                const pub = user.value?.publicKey ?? null;
-                if (!pub || !privateKey.value) return null;
-                try {
-                    await assertOwnPublicKeyMatches(pub, privateKey.value);
-                    return pub;
-                } catch {
-                    return null;
-                }
-            },
+            verifiedEncryptionKey: () => verifiedOwnPublicKey(user.value?.publicKey ?? null),
         },
         signTrust: { verify: (userId, served, verify) => verifyWithSignKeys(userId, served, verify) },
         directory: {

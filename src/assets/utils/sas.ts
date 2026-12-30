@@ -7,28 +7,20 @@ export function dtlsFingerprints(sdp: string | undefined | null): string[] {
 }
 
 /**
- * Code de vérification (SAS) v2 — audit FC8.
+ * Code de vérification (SAS) v3 (spéc §15, D56) : dérivé par kx2.ts de tout l'échange ML-KEM et des
+ * empreintes DTLS de chaque rôle. Un intermédiaire, sur l'échange de clés ou sur DTLS, produit deux
+ * codes différents, avec ou sans surchiffrement des trames (audit FC8).
  *
- * Le SAS v1 ne couvrait que la clé ECDH du surchiffrement : sur un navigateur
- * sans Insertable Streams (Firefox, Safari), aucun surchiffrement n'a lieu et
- * un homme du milieu DTLS passait inaperçu malgré un code « vérifié ». Le SAS
- * dérive désormais aussi des empreintes DTLS effectivement négociées (locale
- * et distante, ensemble identique des deux côtés sans interception) : un MITM
- * DTLS produit deux codes différents, avec ou sans surchiffrement.
- *
- * 40 bits affichés en 4 groupes de 3 chiffres, faciles à lire à voix haute.
+ * Sans doublon : une renégociation vidéo répète la même empreinte dans chaque section du SDP, le
+ * code ne doit pas en dépendre. Chaîne vide si la description n'a pas d'empreinte.
  */
-export async function generateFingerprint(sessionKey: CryptoKey, callId: string, localSdp?: string | null, remoteSdp?: string | null): Promise<string> {
-    const fps = [...dtlsFingerprints(localSdp), ...dtlsFingerprints(remoteSdp)].sort();
-    const ikm = await crypto.subtle.importKey('raw', await crypto.subtle.exportKey('raw', sessionKey), 'HKDF', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits({
-        name: 'HKDF',
-        hash: 'SHA-256',
-        salt: new TextEncoder().encode(`synco-sas-v2|${callId}`),
-        info: new TextEncoder().encode(fps.join('|')),
-    }, ikm, 40);
-    const n = new Uint8Array(bits).reduce((acc, b) => acc * 256n + BigInt(b), 0n);
-    return n.toString().padStart(13, '0').slice(-12).replace(/(\d{3})(?=\d)/g, '$1 ');
+export const sasFingerprints = (sdp: string | undefined | null): string => [...new Set(dtlsFingerprints(sdp))].join(',');
+
+/** 8 octets → 12 chiffres en 4 groupes de 3, faciles à lire à voix haute. */
+export function formatSas(bits: Uint8Array): string {
+    if (bits.length !== 8) throw new Error('Code de vérification : 8 octets attendus');
+    const n = bits.reduce((acc, b) => acc * 256n + BigInt(b), 0n) % 1_000_000_000_000n;
+    return n.toString().padStart(12, '0').replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
 /** Comparaison d'un code saisi : espaces et casse ignorés. */

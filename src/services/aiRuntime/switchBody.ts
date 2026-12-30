@@ -447,14 +447,14 @@ async function existingConversationKey(deps: AiRuntimeDeps, orgId: string, sessi
     return raw;
 }
 
-/** 03 §6.2 étapes 2-3 : `CK` scellée pour soi (RSA-OAEP-SHA256) et enveloppe FC4 `aiconv:<sessionId>`. */
+/** 03 §6.2 étapes 2-3 : `CK` scellée pour soi (RSA-OAEP-SHA256, ou `pq1` pour un compte v5) et enveloppe FC4 `aiconv:<sessionId>`. */
 async function sealConversationKeyForSelf(deps: AiRuntimeDeps, orgId: string, sessionId: string, ck: Uint8Array): Promise<NonNullable<SwitchToRuntimeBody['convKey']>> {
-    const rsa = await deps.identity.verifiedRsaPublicKey();
+    const rsa = await deps.identity.verifiedEncryptionKey();
     const signKey = deps.identity.signKey();
     if (!rsa || !signKey) throw new AiRuntimeError('e2ee_locked');
     const copy = ck.slice();
     try {
-        const encryptedKey = await wrapAiSessionKeyForMember(copy.buffer, rsa);
+        const encryptedKey = await wrapAiSessionKeyForMember(copy.buffer, rsa, { ctx: `aiconv:${orgId}:${sessionId}`, version: 1 });
         // L00h (14 §8.2, §8.4) : le contexte signé nomme l'org ; l'API exige alors commitment et signature.
         const { commitment, signature } = await signKeyEnvelope(copy.buffer, `aiconv:${orgId}:${sessionId}`, 1, signKey);
         return { encryptedKey, commitment, signature, envelopeCtxVersion: 2 };
