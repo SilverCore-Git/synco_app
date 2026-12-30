@@ -382,7 +382,8 @@
 
 <script lang="ts" setup>
 
-import { undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { messageCryptoError, undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { cryptoErrorInfo, messageFormat } from '@/assets/utils/cryptoErrors';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { computed, ref, reactive, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
@@ -422,8 +423,7 @@ import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
 import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
-import { dmKeyAtFor, DmKeyUnusableError, getDMConversationKey } from '@/assets/utils/dmCrypto';
-import { UnprovenKeyError } from '@/assets/utils/keyVersions';
+import { dmKeyAtFor, getDMConversationKey } from '@/assets/utils/dmCrypto';
 import { useDmKey } from '@/composables/useDmKey';
 import DmKeyNotice from '@/components/common/DmKeyNotice.vue';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
@@ -729,15 +729,25 @@ const hydrateParticipants = (msg: DMMessage): DMMessage => {
     return hydrated;
 };
 
-const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed = false): Promise<DMMessage | null> => {
+/** Repères techniques d'un MP (mode développeur). */
+const messageFacts = (msg: DMMessage) => ({
+    Format: messageFormat(msg.nonce),
+    'Id du message': msg.id,
+    'Id de l\'expéditeur': msg.senderId,
+    Date: String(msg.createdAt),
+});
 
-        if (!msg) return null;
+const decryptSingleMessage = async (served: DMMessage | null | undefined, replayed = false): Promise<DMMessage | null> => {
+
+        if (!served) return null;
+        // Posé par le déchiffrement local seulement : une valeur servie est retirée.
+        const { cryptoError: _served, ...msg } = served;
         
         if (!msg.content || msg.content.trim() === "") return { ...msg, authState: undefined };
 
         // Check if E2EE is unlocked and we have a private key
         if (!E2EEUnloked.value) {
-            return { ...msg, content: "[🔒 E2EE non déverrouillé]", authState: undefined };
+            return { ...msg, content: undecryptableMessageText(), cryptoError: cryptoErrorInfo('message', null, messageFacts(msg), 'locked'), authState: undefined };
         }
 
         // Check if this message has E2EE data
@@ -765,7 +775,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
                 const recipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
                 if (!recipientId) throw new Error('DM recipient unknown');
                 const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId, createdAt: msg.createdAt }, replayed, dmKeyAtFor(msg.senderId, recipientId));
-                if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
+                if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, cryptoError: cryptoErrorInfo('message', null, messageFacts(msg), 'sender'), authState: 'invalid' };
                 setCachedPlaintext(msg.id, msg.nonce, text, auth === 'legacy' ? undefined : auth);
                 return { ...msg, content: text, authState: auth };
             }
@@ -781,7 +791,7 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
         } 
         catch (cryptoErr) {
             console.error(`[E2EE] Échec du déchiffrement pour le message ${msg.id}:`, cryptoErr);
-            return { ...msg, content: undecryptableMessageText(), authState: 'invalid' };
+            return { ...msg, content: undecryptableMessageText(), cryptoError: messageCryptoError(cryptoErr, messageFacts(msg)), authState: 'invalid' };
         }
 
 };
@@ -1170,8 +1180,6 @@ const trustCurrentKey = async () => {
 
 // Clé de conversation : elle chiffre les pièces jointes, et tout le texte d'un compte v5.
 const { state: dmKeyState, textBlocked, filesBlocked, renewing: renewingKey, renew: renewKey, check: checkDmKey } = useDmKey(() => recipient.value?.id);
-const dmKeyErrorText = (e: unknown): string | null =>
-    (e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError ? e.message : null);
 
 const sendMessage = async () => {
 
@@ -1263,7 +1271,7 @@ const sendMessage = async () => {
         } catch (e) {
             console.error("Erreur de chiffrement:", e);
             void checkDmKey();
-            toast.show(dmKeyErrorText(e) ?? "Erreur lors du chiffrement.", "error");
+            toast.showError(e, "Erreur lors du chiffrement.", 'send');
             messages.value = messages.value.filter(m => m.id !== tempId);
             newMessage.value = clearContent;
             return;

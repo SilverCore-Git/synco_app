@@ -97,7 +97,8 @@ describe("messages de salon authentifiés (audit FC7)", () => {
         expect(out[1]!.content).toBe("nouveau");
         expect(out[1]!.authState).toBe("verified");
         expect(out[2]!.authState).toBe("invalid");
-        expect(out[2]!.content).toContain("Expéditeur non vérifié");
+        expect(out[2]!.content).toContain("expéditeur non vérifié");
+        expect(out[2]!.cryptoError?.title).toBe("Message masqué");
     });
 });
 

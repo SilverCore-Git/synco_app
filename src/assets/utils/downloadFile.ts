@@ -206,12 +206,12 @@ export const downloadFile = async (fileId: string) => {
         promise.catch((e) => {
             if (isAbortError(e)) return;
             console.error("Download Error:", e);
-            toast.show(fileErrorMessage(e, `Erreur lors du téléchargement de « ${metadata.originalName} ».`), "error");
+            toast.showError(e, `Erreur lors du téléchargement de « ${metadata.originalName} ».`);
         });
 
     } catch (e) {
         console.error("Download Error:", e);
-        toast.show(fileErrorMessage(e, "Erreur lors du téléchargement du fichier."), "error");
+        toast.showError(e, "Erreur lors du téléchargement du fichier.");
     }
 
 };

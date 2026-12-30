@@ -128,6 +128,8 @@
 
         </div>
 
+        <CryptoErrorFooter v-if="state === 'error'" :help-url="errorHelp" :details="errorDetails" class="max-w-sm" />
+
     </div>
 
 </template>
@@ -147,6 +149,9 @@ import { downloadFile, saveObjectUrl } from '@/assets/utils/downloadFile';
 import { revealFileInFiles } from '@/composables/useReferenceNavigation';
 import { useRouter } from 'vue-router';
 import { AUTO_LOAD_MAX_BYTES, getMediaKind, type MediaKind } from '@/assets/utils/mediaTypes';
+import CryptoErrorFooter from '@/components/common/CryptoErrorFooter.vue';
+import { cryptoErrorInfo, isCryptoError, technicalDetails } from '@/assets/utils/cryptoErrors';
+import type { CryptoErrorDetail } from '@/types/types';
 import { mediaCache, MediaPreviewError } from '@/assets/utils/mediaPreview';
 
 const props = defineProps<{
@@ -167,6 +172,8 @@ const url = ref<string | null>(null);
 // l'expéditeur — un « .gif » peut être un JPEG, voire une vidéo MP4.
 const detectedMime = ref<string | null>(null);
 const errorMessage = ref<string>('');
+const errorHelp = ref<string>();
+const errorDetails = ref<CryptoErrorDetail[]>([]);
 
 // MessageAttachments ne rend ce composant que pour un type de la liste blanche.
 const kind = computed<MediaKind>(() => getMediaKind(detectedMime.value ?? props.file.mimeType) ?? 'image');
@@ -202,7 +209,11 @@ const load = async () => {
     } catch (e) {
         if (disposed) return;
         console.error('[MessageMedia] Failed to load media preview', e);
-        errorMessage.value = e instanceof MediaPreviewError ? e.message : 'Impossible de charger ce fichier';
+        const facts = { 'Id du fichier': props.file.id };
+        const info = isCryptoError(e) ? cryptoErrorInfo('file', e, facts) : null;
+        errorMessage.value = info?.title ?? (e instanceof MediaPreviewError ? e.message : 'Impossible de charger ce fichier');
+        errorHelp.value = info?.helpUrl;
+        errorDetails.value = info?.details ?? technicalDetails(e, facts);
         state.value = 'error';
     }
 };
@@ -212,6 +223,8 @@ const load = async () => {
 const onMediaError = () => {
     releaseReference();
     errorMessage.value = 'Format non lisible par le navigateur';
+    errorHelp.value = undefined;
+    errorDetails.value = [];
     state.value = 'error';
 };
 

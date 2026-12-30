@@ -201,7 +201,8 @@
                                     <div class="h-3.5 w-3/4 max-w-md rounded-lg bg-(--text)/5 animate-pulse" />
                                 </div>
                                 <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                    <PollCard v-if="msg.type === 'poll'" :msg="msg" :question="msg.content" />
+                                    <CryptoErrorCard v-if="msg.cryptoError" :error="msg.cryptoError" class="mt-1" />
+                                    <PollCard v-else-if="msg.type === 'poll'" :msg="msg" :question="msg.content" />
                                     <!-- Message vocal : son texte réservé (« 🎤 Message vocal ») laisse place au lecteur. -->
                                     <template v-else-if="!isVoiceNote">
                                         <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
@@ -333,10 +334,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { user, openedOrg } from '@/assets/var';
 import { encryptForPeer } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
 import { dmClientMsgIdOf, dmMessageSeal, dmRevisionOf, encryptAgentDm, encryptDm, isAgentDmNonce } from '@/assets/utils/messageAuth';
-import { fileErrorMessage } from '@/assets/utils/downloadFile';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
 import { usePinnedMessages } from '@/composables/usePinnedMessages';
@@ -781,7 +782,7 @@ const saveEdit = async () => {
     } catch (e) {
         // Le texte modifié reste dans le champ (clé de conversation en lecture seule sur cet appareil, par exemple).
         console.error('[E2EE] Modification non chiffrée :', e);
-        toast.show(fileErrorMessage(e, 'Erreur lors du chiffrement.'), 'error');
+        toast.showError(e, 'Erreur lors du chiffrement.', 'send');
         return;
     }
     const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = encrypted;

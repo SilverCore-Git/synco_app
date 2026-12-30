@@ -1,6 +1,7 @@
 import type { Message } from '@/types/types';
-import { decryptMessageWithContentKey } from '@/assets/utils/crypto';
-import { undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { openMessageWithContentKey } from '@/assets/utils/crypto';
+import { messageCryptoError, undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { cryptoErrorInfo, messageFormat, MissingMessageKeyError } from '@/assets/utils/cryptoErrors';
 import { clientMsgIdOf, decryptThreadMessageV2, findReplayedMessages, isAuthenticatedIv, type AgentMark } from '@/assets/utils/messageAuth';
 import { findReplayedDeclarations } from '@/assets/utils/agentMessage';
 import { openedOrg } from '@/assets/var';
@@ -39,16 +40,31 @@ const normalizeReactions = (reactions: Message['reactions']) =>
     Array.isArray(reactions) ? formatReactions(reactions as any) : reactions;
 
 /**
- * `agentMark` et `authState` sont posés UNIQUEMENT par le déchiffrement local ; un champ de même nom servi par le
+ * `agentMark`, `authState` et `cryptoError` sont posés UNIQUEMENT par le déchiffrement local ; un champ de même nom servi par le
  * serveur est inventé (un serveur ferait sinon afficher « avec Synco AI » sur un message humain). Chaque branche de
  * retour passe par ici : le champ servi est retiré, la valeur calculée (ou rien) est posée explicitement.
  */
 const withoutServedMarks = <T extends Message>(msg: T): T => {
-    const { agentMark: _mark, authState: _state, ...rest } = msg;
+    const { agentMark: _mark, authState: _state, cryptoError: _error, ...rest } = msg;
     return rest as T;
 };
 
-export const UNVERIFIED_SENDER_TEXT = "[⚠️ Expéditeur non vérifié — ce message n'est pas affiché.]";
+export const UNVERIFIED_SENDER_TEXT = "🔒 Message masqué : expéditeur non vérifié";
+
+/** Repères techniques d'un message (mode développeur). */
+const messageFacts = (msg: Message) => ({
+    Format: messageFormat(vectorInitOf(msg)),
+    'Version de clé': messageKeyVersion(msg),
+    'Id du message': msg.id,
+    'Id du salon': msg.threadId,
+    'Id de l\'expéditeur': msg.senderId,
+});
+
+/** Message non affiché : texte de remplacement et erreur à montrer. */
+const unreadable = (msg: Message, e: unknown): Message =>
+    ({ ...withoutServedMarks(msg), content: undecryptableMessageText(), cryptoError: messageCryptoError(e, messageFacts(msg)) });
+
+const unverifiedSender = (msg: Message) => cryptoErrorInfo('message', null, messageFacts(msg), 'sender');
 
 /**
  * Déchiffre le contenu d'un message, au format authentifié (FC7) ou historique. Un message v2 dont
@@ -69,7 +85,7 @@ const decryptContent = async (
         if (auth === 'invalid') return { text: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
         return agent ? { text, authState: auth, agentMark: agent } : { text, authState: auth };
     }
-    return { text: await decryptMessageWithContentKey(msg.content, vectorInit, key), authState: 'legacy' };
+    return { text: await openMessageWithContentKey(msg.content, vectorInit, key), authState: 'legacy' };
 };
 
 /**
@@ -96,19 +112,19 @@ const decryptSingleMessage = async (msg: Message | null | undefined, key: Crypto
         if (!vectorInit || vectorInit.trim() === "")
         {
             console.error('ProcesMessages : Erreur E2EE : Vecteur d\'initialisation manquant')
-            return { ...withoutServedMarks(msg), content: undecryptableMessageText() };
+            return unreadable(msg, new Error('Vecteur d\'initialisation manquant'));
         }
 
         const { text: clearText, authState, agentMark } = await decryptContent(msg, vectorInit, key, replayed);
 
         const formattedReactions = msg.reactions ? normalizeReactions(msg.reactions) : {};
 
-        return { ...withoutServedMarks(msg), content: clearText, authState, reactions: formattedReactions, ...(agentMark ? { agentMark } : {}) };
+        return { ...withoutServedMarks(msg), content: clearText, authState, reactions: formattedReactions, ...(agentMark ? { agentMark } : {}), ...(authState === 'invalid' ? { cryptoError: unverifiedSender(msg) } : {}) };
 
     }
     catch (cryptoErr) {
         console.error(`[E2EE] Échec du déchiffrement pour le message ${msg.id}:`, cryptoErr);
-        return { ...withoutServedMarks(msg), content: undecryptableMessageText() };
+        return unreadable(msg, cryptoErr);
     }
 
 };
@@ -143,7 +159,7 @@ export const decryptMessages = async (msgs: Message[], keyOrResolver: CryptoKey 
 
         const key = await keyFor(m);
         // Version de clé indisponible : illisible, sans essai d'une autre clé.
-        if (!key) return m.content && m.content.trim() !== '' && !m.isWebhook ? { ...withoutServedMarks(m), content: undecryptableMessageText() } : withoutServedMarks(m);
+        if (!key) return m.content && m.content.trim() !== '' && !m.isWebhook ? unreadable(m, new MissingMessageKeyError()) : withoutServedMarks(m);
         let decryptedMain = await decryptSingleMessage(m, key, replayed.has(m.id));
         if (!decryptedMain) return withoutServedMarks(m);
 
@@ -203,13 +219,17 @@ export const decryptEditedMessage = async (editedMsg: Message, key: CryptoKey | 
     let decryptedContent = editedMsg.content;
     let authState: Message['authState'];
     let agentMark: AgentMark | undefined;
+    let cryptoError: Message['cryptoError'];
     if (editedMsg.content && editedMsg.content.trim() !== "" && key)
     {
         try {
             const vectorInit = vectorInitOf(editedMsg);
             ({ text: decryptedContent, authState, agentMark } = await decryptContent(editedMsg, vectorInit, key));
+            if (authState === 'invalid') cryptoError = unverifiedSender(editedMsg);
         } catch (err) {
-            decryptedContent = "🔒 Échec du déchiffrement lors de l'édition.";
+            console.error(`[E2EE] Échec du déchiffrement de la modification ${editedMsg.id}:`, err);
+            decryptedContent = undecryptableMessageText();
+            cryptoError = messageCryptoError(err, messageFacts(editedMsg));
         }
     }
 
@@ -223,6 +243,7 @@ export const decryptEditedMessage = async (editedMsg: Message, key: CryptoKey | 
         content: decryptedContent,
         authState,
         agentMark,
+        cryptoError,
         reactions: formattedReactions,
         replyMessage: previous?.replyMessage ?? editedMsg.replyMessage,
     };

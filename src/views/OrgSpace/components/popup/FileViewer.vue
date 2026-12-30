@@ -918,7 +918,7 @@ const loadBoard = async () => {
     hasError.value = true;
     boardInitial.value = null;
     boardError.value = err instanceof BoardFileError ? err.message : fileErrorMessage(err, "Erreur lors du chargement du tableau blanc.");
-    toast.show(boardError.value, 'error');
+    toast.showError(err, boardError.value);
   } finally {
     isLoading.value = false;
   }
@@ -1348,7 +1348,7 @@ const loadPdf = async () => {
     console.error('[FileViewer] lecture du PDF', err);
     hasError.value = true;
     pdfBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du PDF.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du PDF.');
   } finally {
     isLoading.value = false;
   }
@@ -1404,7 +1404,7 @@ const loadOffice = async () => {
     console.error('[FileViewer] lecture du document Office', err);
     hasError.value = true;
     officeBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du document.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du document.');
   } finally {
     isLoading.value = false;
   }
@@ -1521,7 +1521,7 @@ const fetchTextContent = async () => {
   } catch (err) {
     console.error('[FileViewer] lecture du fichier texte', err);
     hasError.value = true;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du fichier texte.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du fichier texte.');
   } finally {
     isLoading.value = false;
   }
@@ -1538,7 +1538,7 @@ const loadDataBytes = async () => {
     console.error('[FileViewer] lecture de la base de données', err);
     hasError.value = true;
     dataBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement de la base de données.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement de la base de données.');
   } finally {
     isLoading.value = false;
   }
@@ -1553,7 +1553,7 @@ const loadPreview = async () => {
   } catch (err) {
     console.error('[FileViewer] aperçu', err);
     hasError.value = true;
-    toast.show(fileErrorMessage(err, 'Erreur de déchiffrement de l\'aperçu.'), 'error');
+    toast.showError(err, 'Erreur de déchiffrement de l\'aperçu.');
   } finally {
     isLoading.value = false;
   }

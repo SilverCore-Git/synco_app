@@ -405,6 +405,14 @@ export async function encryptMessageWithContentKey(text: string, threadKey: Cryp
 }
 
 
+/** Déchiffre ou lève : l'appelant montre l'erreur. */
+export async function openMessageWithContentKey(ciphertextBase64: string, ivBase64: string, threadKey: CryptoKey): Promise<string> {
+    const ciphertext = Uint8Array.from(atob(ciphertextBase64), c => c.charCodeAt(0));
+    const iv = Uint8Array.from(atob(ivBase64), c => c.charCodeAt(0));
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, threadKey, ciphertext));
+}
+
+/** Même chose, mais rend un texte de remplacement au lieu de lever. */
 export async function decryptMessageWithContentKey(
     ciphertextBase64: string, 
     ivBase64: string, 
@@ -414,16 +422,7 @@ export async function decryptMessageWithContentKey(
 
     try {
 
-        const ciphertext = Uint8Array.from(atob(ciphertextBase64), c => c.charCodeAt(0));
-        const iv = Uint8Array.from(atob(ivBase64), c => c.charCodeAt(0));
-
-        const decryptedBuffer = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv },
-            threadKey,
-            ciphertext
-        );
-
-        return new TextDecoder().decode(decryptedBuffer);
+        return await openMessageWithContentKey(ciphertextBase64, ivBase64, threadKey);
 
     } catch (e) {
         console.error("[E2EE] Échec du déchiffrement du message", e);

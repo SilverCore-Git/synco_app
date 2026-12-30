@@ -177,6 +177,17 @@ export interface User {
   updatedAt: string | Date;
 }
 
+/** Une ligne du relevé technique d'une erreur (mode développeur). Jamais de clé ni de contenu. */
+export interface CryptoErrorDetail { label: string; value: string }
+
+/** Erreur de chiffrement à montrer (cryptoErrors.ts). */
+export interface CryptoErrorInfo {
+    title: string;
+    text: string;
+    helpUrl: string;
+    details: CryptoErrorDetail[];
+}
+
 export interface MessageReaction {
     id: string;
     messageId: string;
@@ -203,6 +214,8 @@ export interface Message {
     keyVersion?: number | null;
     /** Authenticité d'un message de salon (FC7), posée au déchiffrement. */
     authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid';
+    /** Contenu non affiché, et pourquoi. Posé UNIQUEMENT par le déchiffrement local. */
+    cryptoError?: CryptoErrorInfo;
     /** Message écrit par l'agent (m3, 12 §4.3) : mention « avec Synco AI », déclaration du texte (§10.7). */
     agentMark?: AgentMark;
     edited: boolean | null;
@@ -252,6 +265,8 @@ export interface DMMessage {
   securityState?: 'plaintext';
   /** Authenticité d'un DM (FC7), posée au déchiffrement. */
   authState?: 'legacy' | 'unsigned' | 'verified' | 'invalid';
+  /** Contenu non affiché, et pourquoi. Posé UNIQUEMENT par le déchiffrement local. */
+  cryptoError?: CryptoErrorInfo;
   /** MP écrit par l'agent (d3, 12 §4.3) : mention « avec Synco AI ». */
   agentMark?: AgentMark;
     content: string;

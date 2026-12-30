@@ -232,7 +232,8 @@
                                 </p>
                             </div>
                             <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                <PollCard v-if="msg.isPoll" :msg="msg" :question="msg.content" />
+                                <CryptoErrorCard v-if="msg.cryptoError" :error="msg.cryptoError" class="mt-1" />
+                                <PollCard v-else-if="msg.isPoll" :msg="msg" :question="msg.content" />
                                 <!-- Message vocal : son texte réservé (« 🎤 Message vocal ») laisse place au lecteur. -->
                                 <template v-else-if="!isVoiceNote">
                                     <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
@@ -331,6 +332,7 @@ import MessageAttachments from './MessageAttachments.vue';
 import PollCard from '@/components/polls/PollCard.vue';
 import { encryptMessageWithContentKey } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
 import { clientMsgIdOf, encryptAgentThreadMessage, encryptThreadMessage, isAgentIv, revisionOf } from '@/assets/utils/messageAuth';

@@ -1,21 +1,19 @@
 import { user } from '@/assets/var';
+import type { CryptoErrorInfo } from '@/types/types';
+import { cryptoErrorInfo } from './cryptoErrors';
 
 /**
- * Texte affiché à la place d'un message qu'on n'arrive pas à déchiffrer.
- *
- * Les messages ne portent aucun marqueur de version E2EE (ni dans l'IV/nonce,
- * ni de `keyVersion` en base) : on ne peut pas savoir à coup sûr qu'un message
- * vient d'un compte passé en v4. On connaît en revanche la version du compte
- * qui lit : un compte encore en v3 qui échoue est, en pratique, presque
- * toujours face à un message envoyé depuis un compte v4 — on le dit en clair
- * plutôt qu'un « erreur de déchiffrement » qui fait croire à une panne.
- *
- * Préfixe de sel dupliqué de e2eeV4/runtime.ts (V4_SALT_PREFIX) : importer
- * runtime.ts ici créerait un cycle avec crypto.ts.
+ * Texte mis à la place d'un message non déchiffré, là où seul du texte s'affiche (citation, aperçu, notification). Dans la
+ * conversation, le message porte `cryptoError` et CryptoErrorCard.vue l'explique.
  */
-const isV4Reader = (): boolean => !!user.value?.pinSalt?.startsWith('v4:');
+export const undecryptableMessageText = (): string => '🔒 Message illisible sur cet appareil';
 
-export const undecryptableMessageText = (): string =>
-    isV4Reader()
-        ? "[🔒 Ce message n'est pas lisible sur cet appareil : il a été chiffré avec une clé que vous ne détenez pas (ancienne clé ou version de chiffrement différente).]"
-        : "[🔒 Message illisible avec la version de chiffrement de votre compte (v3) : il a probablement été envoyé depuis un compte en chiffrement multi-appareil (v4). Passez en v4 dans Paramètres › Appareils.]";
+/**
+ * Compte lecteur encore en v3 : l'échec vient presque toujours d'un message écrit par un compte plus récent. Les messages ne
+ * portent pas la version de leur auteur, seule celle du lecteur est connue. Préfixe dupliqué de e2eeV4/runtime.ts
+ * (V4_SALT_PREFIX), l'importer créerait un cycle avec crypto.ts.
+ */
+const isOldReader = (): boolean => !user.value?.pinSalt?.startsWith('v4:');
+
+export const messageCryptoError = (e: unknown, extra: Record<string, string | number | null | undefined>): CryptoErrorInfo =>
+    cryptoErrorInfo('message', e, extra, isOldReader() ? 'old-account' : undefined);

@@ -675,7 +675,7 @@ const sendMessage = async () => {
 
     } catch (err) {
         console.error("Erreur lors de l'envoi du message :", err);
-        toast.show('Une erreur est survenue lors de l\'envoi du message.', 'error');
+        toast.showError(err, 'Une erreur est survenue lors de l\'envoi du message.', 'send');
         fileSendProgress.value = null;
     }
 

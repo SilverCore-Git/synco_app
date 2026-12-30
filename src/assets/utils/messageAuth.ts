@@ -39,7 +39,12 @@ const fromB64 = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0)
 /** legacy : ancien format, sans garantie · unsigned : v2 sans signature exploitable · verified · invalid : signature fausse, rejeu ou clé de signature changée. */
 export type MessageAuthState = 'legacy' | 'unsigned' | 'verified' | 'invalid';
 
-export class MessageAuthError extends Error {}
+export class MessageAuthError extends Error {
+    constructor(message?: string) {
+        super(message);
+        this.name = 'MessageAuthError';
+    }
+}
 
 interface ParsedIv { iv: string; clientMsgId: string; signature: string; rev: number }
 

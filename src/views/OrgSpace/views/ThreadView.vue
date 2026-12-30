@@ -6,7 +6,7 @@
         voice
         :unavailable="!thread"
         :loading="loading"
-        :placeholder="keyReadOnly ? 'Lecture seule pour le moment' : currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Erreur : Clé introuvable, rechargez la page')"
+        :placeholder="keyReadOnly ? 'Lecture seule pour le moment' : currentThreadKey ? 'Envoyer un message...' : awaitingKey ? AWAITING_KEY_TEXT : loading ? 'Chargement de la clé...' : (debugMsg || 'Clé introuvable, rechargez la page')"
         :selected-message-id="selectedMessage"
         :unread-after-id="showUnreadDelimiterAfterId"
         @read="saveLastRead"
@@ -42,6 +42,8 @@
                 <i :class="rotationUi.state === 'failed' || rotationUi.state === 'unknown' ? 'bi bi-exclamation-triangle text-yellow-500' : 'bi bi-arrow-repeat animate-spin'" />
                 <span>{{ rotationLabel }}</span>
             </div>
+
+            <CryptoErrorCard v-if="roomError && !currentThreadKey" :error="roomError" class="mb-2 max-w-none!" />
 
             <!-- Clé du salon remplacée de manière inattendue (audit FC4) :
                  ni lecture ni envoi tant que l'utilisateur n'a pas tranché. -->
@@ -120,6 +122,9 @@ import { useRoute, useRouter } from 'vue-router';
 import type { Thread, Message } from '@/types/types';
 import useWSocket from '@/composables/useWSocket';
 import { privateKey, E2EEUnloked } from '@/assets/utils/crypto';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
+import { cryptoErrorInfo } from '@/assets/utils/cryptoErrors';
+import type { CryptoErrorInfo } from '@/types/types';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
 import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
@@ -131,8 +136,7 @@ import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
 import { forgetCachedTransitions } from '@/assets/utils/keyTrust';
-import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
-import { openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
+import { openThreadKeyForReading, type OpenedThreadKey, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { rotateKey, RotationClaimedError, RotationLostError, NoRotationError, type RotationProgress } from '@/assets/utils/keyRotation';
 import { UnknownRecipientError } from '@/assets/utils/keyRecipients';
@@ -203,6 +207,8 @@ const timelineRef = ref<InstanceType<typeof ChatTimeline> | null>(null);
 const socket = ref<any>(null);
 const loading = ref<boolean>(true);
 const debugMsg = ref<string>('');
+/** La clé de ce salon ne s'ouvre pas ici : expliqué au-dessus du champ de saisie. */
+const roomError = ref<CryptoErrorInfo | null>(null);
 // Clé du salon demandée à ses détenteurs (après une réinitialisation du chiffrement) : la demande est gardée
 // par l'API et servie dès qu'un membre qui a la clé et a vérifié la nôtre se connecte (pendingKeyRequests.ts).
 const awaitingKey = ref(false);
@@ -505,7 +511,7 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
                 loading.value = false;
                 return null;
             } else {
-                debugMsg.value = 'Erreur : Clé publique introuvable. ' + response.error;
+                debugMsg.value = 'Ce salon ne s\'ouvre pas pour le moment';
                 loading.value = false;
                 router.push({ 
                     name: 'OrgHome', 
@@ -517,10 +523,10 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
             }
         }
         
-        debugMsg.value = 'Erreur serveur : ' + (response.error || 'Clé non retournée');
+        debugMsg.value = 'Ce salon ne s\'ouvre pas pour le moment';
         loading.value = false;
         console.error('[E2EE] erreur serveur : ', response)
-        toast.show(response.error || '[E2EE] Accès refusé ou impossible de récupérer la clé du salon.', 'error');
+        toast.show(response.error || 'La clé de ce salon n\'a pas pu être récupérée. Rechargez la page.', 'error');
         return null;
     }
 
@@ -550,10 +556,9 @@ const fetchThreadKey = async (id: string, seq: number, background = false): Prom
     } catch (cryptoErr) {
         invalidateThreadKey(id);
         if (background) return null;
-        const refused = cryptoErr instanceof KeyEnvelopeError || cryptoErr instanceof ThreadUpdateRequiredError;
-        debugMsg.value = refused ? "Erreur : l'origine de la clé du salon n'a pas pu être vérifiée." : 'Erreur : la clé du salon n\'a pas pu être ouverte.';
         console.error("[E2EE] Échec Déchiffrement Salon:", cryptoErr);
-        toast.show(refused ? "[E2EE] L'origine de la nouvelle clé du salon n'a pas pu être vérifiée : le salon reste fermé." : '[E2EE] Échec du déchiffrement de la clé de session du salon.', 'error');
+        debugMsg.value = 'Ce salon ne s\'ouvre pas sur cet appareil';
+        roomError.value = cryptoErrorInfo('room', cryptoErr, { 'Version de clé': response.version, 'Id du salon': id, 'Clé signée par': response.creatorId });
         loading.value = false;
         return null;
     }
@@ -675,7 +680,7 @@ const applyHistory = async (seq: number, data: { messages: Message[]; hasMore?: 
 const joinThread = async (id: string, silent = false) => {
 
     if (!socket.value) {
-        debugMsg.value = 'Erreur : Pas de connexion Socket active.';
+        debugMsg.value = 'Connexion au serveur impossible';
         loading.value = false;
         return;
     }
@@ -684,14 +689,15 @@ const joinThread = async (id: string, silent = false) => {
 
     if (!E2EEUnloked.value) 
     {
-        debugMsg.value = 'Erreur : Clé privée introuvable (verrouillé).';
+        debugMsg.value = 'Déverrouillez vos messages pour écrire ici';
+        roomError.value = cryptoErrorInfo('room', null, { 'Id du salon': id }, 'locked');
         loading.value = false;
-        toast.show('[E2EE] Votre clé privée est introuvable. Veuillez déverrouiller votre espace sécurisé (PIN).', 'error');
         return;
     }
 
     const seq = ++joinSeq;
     joinInFlight = id;
+    roomError.value = null;
 
     if (!silent) {
         joinedThreadId = null;
@@ -811,9 +817,9 @@ onMounted(async () => {
     {
         const connected = await waitForSocketConnection(socket, 15000);
         if (!connected) {
-            debugMsg.value = 'Erreur : Timeout connexion WebSocket (15s). Proxy Vite inopérant ?';
+            debugMsg.value = 'Connexion au serveur impossible';
             loading.value = false;
-            toast.show('[E2EE] Impossible de se connecter au serveur. Vérifiez votre connexion et rechargez la page.', 'error');
+            toast.show('Impossible de se connecter au serveur. Vérifiez votre connexion et rechargez la page.', 'error');
             return;
         }
         await joinThread(String(route.params.threadId));
