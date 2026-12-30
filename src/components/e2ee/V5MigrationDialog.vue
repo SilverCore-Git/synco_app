@@ -210,7 +210,9 @@ async function rotate(fromV4?: { recoveryText: string; pin?: string }) {
             if (recPin === undefined) return backToOffer('');
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, d.dev.userId, recPin);
         }
-        const result = await renewIdentity(d.dev, [], ctx, keep);
+        // Une identité qui ne serait pas v5 est refusée avant toute modification du compte.
+        const result = await renewIdentity(d.dev, [], ctx, keep, { requirePq: true });
+        if (result.keys?.generation !== 'v5') throw new Error('Identité v5 non obtenue');
         if (result.pinRecoveryDisabled) await pinRecoveryActors.guard.disable().catch(() => {});
         void refresh();
         const relink = result.removed.length;

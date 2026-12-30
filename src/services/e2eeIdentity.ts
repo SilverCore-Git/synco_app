@@ -59,13 +59,13 @@ const watch = createIdentityWatch({
 });
 
 /** Nouvelle identité : rotation, mise en service des clés, puis suites en arrière-plan. */
-export function renewIdentity(dev: DeviceContext, removeIds: string[], ctx: VaultContext | undefined, keep?: KeepPinRecovery): Promise<RotationResult> {
+export function renewIdentity(dev: DeviceContext, removeIds: string[], ctx: VaultContext | undefined, keep?: KeepPinRecovery, options: { requirePq?: boolean } = {}): Promise<RotationResult> {
     marker.set(dev.userId);
     const before = user.value?.publicSignKey;
     // Une clé déjà signalée comme jamais vue le reste : on ne remplace pas la marque.
     if (before && recoveryMarker.get(dev.userId) === null) recoveryMarker.set(dev.userId, before);
     return watch.whileRotating(async () => {
-        const result = await rotateIdentity(dev, removeIds, dev.fetchSealed, ctx, keep);
+        const result = await rotateIdentity(dev, removeIds, dev.fetchSealed, ctx, keep, options);
         if (result.removedThisDevice) watch.forget(); // l'appelant verrouille, après avoir montré la clé de récupération
         else if (result.keys) await adopt(result.keys);
         if (!result.recoveryKeyText) recoveryMarker.clear(dev.userId); // pas de clé de récupération sur ce compte

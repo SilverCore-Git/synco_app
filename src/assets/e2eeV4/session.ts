@@ -1177,6 +1177,8 @@ interface RotationOptions {
     fetchSealed: () => Promise<SealedIdentity>;
     ctx?: VaultContext;
     pinRecovery?: KeepPinRecovery;
+    /** Passage en v5 demandé : échoue, sans rien modifier, si la nouvelle identité ne peut pas être v5. */
+    requirePq?: boolean;
 }
 
 /**
@@ -1210,6 +1212,7 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
             signKey = await referenceSignKey(record, dev.trust);
             pq = generationOf(signKey) === 'v5';
             toPq = pq || (await dev.api.migration().catch(() => null))?.open === true;
+            if (o.requirePq && !toPq) throw new E2eeV4Error('Migration is not open');
             const sealed = await o.fetchSealed();
             anchor = sealed.encryptedPrivateKey;
             if (pq) {
@@ -1386,8 +1389,9 @@ export function rotateIdentity(
     fetchSealed: () => Promise<SealedIdentity>,
     ctx?: VaultContext,
     pinRecovery?: KeepPinRecovery,
+    { requirePq = false }: { requirePq?: boolean } = {},
 ): Promise<RotationResult> {
-    return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery });
+    return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery, requirePq });
 }
 
 /**

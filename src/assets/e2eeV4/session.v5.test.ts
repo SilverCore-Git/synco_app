@@ -409,7 +409,7 @@ describe("appareil retiré, remis en service par le serveur", () => {
         for (const d of [a, c]) await unlockV4(d.dev, sealedOf(server.state), served(server.state), d.ctx); // clé préparée recertifiée
         server.state.devices.set(bId, row);
         openMigration(server);
-        const r = await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        const r = await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx, undefined, { requirePq: true });
         expect([r.removed, r.keys?.generation]).toEqual([[bId], "v5"]);
         await kemKey.wipe();
         expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).not.toBe("ok");
@@ -441,6 +441,26 @@ describe("appareil retiré, remis en service par le serveur", () => {
         server.state.devices.get(bId)!.prepared = prepared;
         expect((await rotateIdentity(a.dev, [aId], a.dev.fetchSealed, a.ctx)).removedThisDevice).toBe(true);
         expect((await unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx)).generation).toBe("v5");
+    });
+});
+
+describe("migration demandée, v5 non obtenue", () => {
+    test("statut en erreur, ou fermé entre-temps : refus clair, compte et appareil inchangés ; la migration reste possible ensuite", async () => {
+        const { server, a } = await v4Account();
+        openMigration(server);
+        const before = structuredClone({ user: server.state.user, devices: [...server.state.devices], recovery: server.state.recovery, transitions: server.state.transitions });
+        const calls = server.state.calls.length;
+        const real = server.api.migration;
+        for (const migration of [async () => { throw new V4ApiError(503, "panne"); }, async () => ({ ...(await real()), open: false })] as (typeof real)[]) {
+            server.api.migration = migration;
+            const e = await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx, undefined, { requirePq: true }).catch(x => x);
+            expect(e.message).toBe("Migration is not open");
+        }
+        expect({ user: server.state.user, devices: [...server.state.devices], recovery: server.state.recovery, transitions: server.state.transitions }).toEqual(before);
+        expect(server.state.calls.slice(calls).filter(c => c.route.startsWith("rotate"))).toEqual([]);
+        server.api.migration = real;
+        expect((await unlockV4(a.dev, sealedOf(server.state), served(server.state), a.ctx)).generation).toBe("v4");
+        expect((await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx, undefined, { requirePq: true })).keys?.generation).toBe("v5");
     });
 });
 
