@@ -23,9 +23,9 @@ export interface RotationApi {
 export interface RotationCrypto {
     /** `K_n` aléatoire. */
     generate(kind: RotationKind): Promise<CryptoKey>;
-    /** Clé publique ÉPINGLÉE du destinataire (lève si elle a changé sans validation) puis scellé de `K_n` lié à (ctx, version). */
     /** Charge d'un coup ce que `sealFor` lirait sinon personne par personne. */
     preload?(people: Array<{ id: string; publicKey: string }>): Promise<void>;
+    /** Clé publique ÉPINGLÉE du destinataire (lève si elle a changé sans validation) puis scellé de `K_n` lié à (ctx, version). */
     sealFor(kind: RotationKind, key: CryptoKey, userId: string, publicKey: string, seal: SealParams): Promise<string>;
     /** Enveloppe FC4 signée par l'identité de l'appareil. */
     signEnvelope(key: CryptoKey, ctx: KeyContext, version: number): Promise<{ commitment: string; signature: string }>;
