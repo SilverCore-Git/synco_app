@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import { clearAllKeyCaches } from "./keyCaches";
 import { undecryptableMessageText } from "./undecryptable";
+import { MissingMessageKeyError } from "./cryptoErrors";
 import { isFileKeyV3, unwrapFileKeyV3 } from "./fileKeyV3";
 import { canonicalEncryptionKey, encryptionKeyKind, isPqSealed, sealTo, sealToBytes, type SealContext } from "./pqKem";
 import { open as kemOpen, openBytes as kemOpenBytes, wipe as kemWipe } from "./kemKey";
@@ -45,7 +46,8 @@ async function rsaDecrypt(myPrivateKey: CryptoKey, data: BufferSource): Promise<
 async function openRsaForMe(myPrivateKey: CryptoKey | null | undefined, data: BufferSource): Promise<ArrayBuffer> {
     const key = myPrivateKey ?? privateKey.value;
     if (key) return rsaDecrypt(key, data);
-    let last: unknown = new Error('Chiffrement de bout en bout verrouillé.');
+    // Compte v5 déverrouillé sans ancienne clé (reparti de zéro) : rien à déverrouiller, la clé n'existe plus ici.
+    let last: unknown = E2EEUnloked.value ? new MissingMessageKeyError() : new Error('Chiffrement de bout en bout verrouillé.');
     for (const old of archivedPrivateKeys.value) {
         try {
             return await crypto.subtle.decrypt({ name: "RSA-OAEP" }, old, data);
