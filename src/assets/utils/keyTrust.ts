@@ -508,6 +508,9 @@ async function checkTransitionChain(userId: string, presented: { rsa?: string; s
                 if (await readPinned(userId)) await trustKey(userId, end.publicKey);
                 // Le code comparé à la main ne couvre plus ces clés : `verified` ne suit pas.
                 await set(bindingNs() + userId, { rsa: end.publicKey, sign: end.publicSignKey } satisfies KeyBinding);
+                // Alerte née d'une chaîne illisible sur le moment (panne) : la même clé vient d'être prouvée.
+                const alert = keyTrustAlerts.value.find((a) => a.userId === userId);
+                if (alert && canonicalEncryptionJwk(alert.publicKey) === end.publicKey) dismissKeyTrustAlert(userId);
             }
             return 'accepted';
         }

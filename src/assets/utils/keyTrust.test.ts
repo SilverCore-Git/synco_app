@@ -197,6 +197,33 @@ describe("migration d'un contact, vue par les autres", async () => {
         });
     });
 
+    test("alerte née d'une chaîne pas encore lisible : retirée dès que la même clé est prouvée, pas pour une autre", async () => {
+        const seen = async (id: string) => {
+            (user as any).value = { id: "lecteur-1d" };
+            const member = { id, publicKey: keyA, signIdentity: { publicSignKey: oldSign } };
+            (openedOrg as any).value = { members: [{ userId: id, user: member }] };
+            await pinDirectorySignKeys([{ user: member }]);
+            (openedOrg as any).value = null;
+        };
+        await seen("olga");
+        await requireTrustedKey("olga", keyA);
+        served = [];
+        await expect(requireTrustedKey("olga", keyB)).rejects.toBeInstanceOf(UntrustedKeyError);
+        served = [await transition("olga")];
+        await requireTrustedKey("olga", newPub);
+        expect(keyTrustAlerts.value.map(a => a.userId)).toContain("olga"); // l'alerte portait sur keyB
+        dismissKeyTrustAlert("olga");
+
+        await seen("paul");
+        await requireTrustedKey("paul", keyA);
+        served = [];
+        await expect(requireTrustedKey("paul", newPub)).rejects.toBeInstanceOf(UntrustedKeyError);
+        expect(keyTrustAlerts.value.map(a => a.userId)).toContain("paul");
+        served = [await transition("paul")];
+        await requireTrustedKey("paul", newPub);
+        expect(keyTrustAlerts.value.map(a => a.userId)).not.toContain("paul");
+    });
+
     test("rien n'est épinglé pour un membre dont la clé de chiffrement a changé", async () => {
         (user as any).value = { id: "lecteur-2" };
         await trustKey("hugo", keyA);

@@ -64,12 +64,14 @@ const chosen = ref<string | null>(null);
 const current = computed(() => people.value.length === 1 ? people.value[0]! : people.value.find((p) => p.userId === chosen.value) ?? null);
 
 const code = ref('');
-watch(() => current.value?.userId, async (id) => {
+/** Le code affiché vaut pour CES clés : la même personne avec d'autres clés le fait recalculer. */
+const keysOf = (p: Person | null) => p && JSON.stringify([p.userId, p.publicKey, p.publicSignKey]);
+watch(() => keysOf(current.value), async (keys) => {
     code.value = '';
-    if (!id) return;
+    if (!keys) return;
     const value = await identityCodeWith(current.value!).catch(() => '—');
-    if (current.value?.userId === id) code.value = value;
-}, { immediate: true });
+    if (keysOf(current.value) === keys) code.value = value;
+}, { immediate: true, flush: 'sync' });
 
 const close = () => { keyTrustPanel.value = null; chosen.value = null; search.value = ''; };
 
