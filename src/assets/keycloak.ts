@@ -7,6 +7,7 @@ import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { saveRefreshToken, loadRefreshToken, clearTokens } from './secureTokenStore';
 import { lockSecurity } from './utils/crypto';
+import { parseLoginReturn, type LoginFailure, type LoginReturn } from './loginReturn';
 
 const KC_URL = import.meta.env.VITE_KEYCLOAK_URL || 'http://localhost:8080/auth';
 const KC_REALM = import.meta.env.VITE_KEYCLOAK_REALM || 'SilverTeams';
@@ -139,48 +140,30 @@ export async function exchangeKeycloakTokens(clientId: string, params: Record<st
 
 const LOGIN_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
 
-// `state` était généré puis envoyé à Keycloak, mais jamais revérifié sur le
-// retour : un lien fr.silvercore.synco://callback?code=...&state=... arrivant
-// d'ailleurs (notification, autre app, lien ouvert par l'utilisateur) était
-// accepté dès lors qu'il contenait "code=", permettant d'injecter un code
-// d'autorisation attaquant dans la session victime (CSRF OAuth) — audit FX9.
-// L'app peut recevoir des deep links hors contexte de login (notifications)
-// à tout moment : un lien qui ne correspond pas est ignoré, pas rejeté, pour
-// laisser la vraie réponse de Keycloak arriver ensuite.
-function extractValidatedCode(url: string, expectedState: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  const code = parsed.searchParams.get('code');
-  const state = parsed.searchParams.get('state');
-  if (!code || !state || state !== expectedState) return null;
-  return code;
-}
+interface LoginTokens { token?: string; refreshToken?: string; failure?: LoginFailure }
 
-async function nativeLogin(clientId = KC_CLIENT_ID, extraAuthParams?: Record<string, string>): Promise<{ token?: string; refreshToken?: string }> {
+async function nativeLogin(clientId = KC_CLIENT_ID, extraAuthParams?: Record<string, string>): Promise<LoginTokens> {
   const redirectUri = 'fr.silvercore.synco://callback';
   const codeVerifier = generateCodeVerifier();
   const codeChallenge = await generateCodeChallenge(codeVerifier);
   const state = crypto.randomUUID();
 
-  let resolveDeepLink!: (code: string | null) => void;
-  const deepLinkArrived = new Promise<string | null>((resolve) => {
+  let resolveDeepLink!: (back: LoginReturn) => void;
+  const deepLinkArrived = new Promise<LoginReturn>((resolve) => {
     resolveDeepLink = resolve;
   });
 
   const listenerHandle = await CapApp.addListener('appUrlOpen', async (data: URLOpenListenerEvent) => {
-    const code = extractValidatedCode(data.url, state);
-    if (code === null) return;
+    // Un lien qui ne répond pas à cette demande est ignoré, pas rejeté : la vraie réponse peut encore arriver.
+    const back = parseLoginReturn(data.url, state);
+    if (!back) return;
     // Android : le deep link ramène déjà l'app au premier plan, et
     // Browser.close() de @capacitor/browser y recrée BrowserControllerActivity,
     // qui rejoue le dernier open() : l'URL de login se rouvrait dans le
     // navigateur par-dessus l'app, page blanche. Sur iOS, le
     // SFSafariViewController doit bien être fermé.
     if (Capacitor.getPlatform() === 'ios') await Browser.close().catch(() => {});
-    resolveDeepLink(code);
+    resolveDeepLink(back);
   });
 
   const authUrl = `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/auth`
@@ -192,9 +175,14 @@ async function nativeLogin(clientId = KC_CLIENT_ID, extraAuthParams?: Record<str
 
   await Browser.open({ url: authUrl });
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), LOGIN_FLOW_TIMEOUT_MS));
-  const code = await Promise.race([deepLinkArrived, timeout]);
+  const back = await Promise.race([deepLinkArrived, timeout]);
   await listenerHandle.remove();
-  if (!code) return {};
+  if (!back) return { failure: 'timeout' };
+  if ('error' in back) {
+    console.error('[Keycloak] Connexion refusée:', back.error);
+    return { failure: 'denied' };
+  }
+  const { code } = back;
 
   const tokenRes = await fetch(`${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/token`, {
     method: 'POST',
@@ -210,36 +198,36 @@ async function nativeLogin(clientId = KC_CLIENT_ID, extraAuthParams?: Record<str
 
   if (!tokenRes.ok) {
     console.error('[Keycloak] Échange code échoué:', await tokenRes.text());
-    return {};
+    return { failure: 'exchange' };
   }
   const tokens = await tokenRes.json();
   return { token: tokens.access_token, refreshToken: tokens.refresh_token };
 }
 
 /** `signal` : l'utilisateur abandonne depuis l'écran de connexion ; le retour du navigateur sera alors ignoré. */
-async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string, string>, clientId = KC_CLIENT_ID): Promise<{ token?: string; refreshToken?: string }> {
+async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string, string>, clientId = KC_CLIENT_ID): Promise<LoginTokens> {
   if (signal?.aborted) return {};
   const redirectUri = 'fr.silvercore.synco://callback';
   const codeVerifier = generateCodeVerifier();
   const codeChallenge = await generateCodeChallenge(codeVerifier);
   const state = crypto.randomUUID();
 
-  let resolveDeepLink!: (code: string | null) => void;
-  const deepLinkArrived = new Promise<string | null>((resolve) => {
+  let resolveDeepLink!: (back: LoginReturn) => void;
+  const deepLinkArrived = new Promise<LoginReturn>((resolve) => {
     resolveDeepLink = resolve;
   });
 
   const unlistenOpenUrl = await onOpenUrl((urls: string[]) => {
     const url = urls[0];
-    const code = url ? extractValidatedCode(url, state) : null;
-    if (code !== null) resolveDeepLink(code);
+    const back = url ? parseLoginReturn(url, state) : null;
+    if (back) resolveDeepLink(back);
   });
 
   const unlistenSingleInstance = await listen('single-instance', (event: any) => {
     const args = event.payload as string[];
     const urlArg = args.find((a: string) => a.startsWith(redirectUri));
-    const code = urlArg ? extractValidatedCode(urlArg, state) : null;
-    if (code !== null) resolveDeepLink(code);
+    const back = urlArg ? parseLoginReturn(urlArg, state) : null;
+    if (back) resolveDeepLink(back);
   });
 
   const authUrl = `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/auth`
@@ -254,15 +242,23 @@ async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string,
   const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LOGIN_FLOW_TIMEOUT_MS); });
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<null>((resolve) => { onAbort = () => resolve(null); signal?.addEventListener('abort', onAbort, { once: true }); });
-  const code = await Promise.race([deepLinkArrived, timeout, aborted]);
+  const back = await Promise.race([deepLinkArrived, timeout, aborted]);
   clearTimeout(timer);
   if (onAbort) signal?.removeEventListener('abort', onAbort);
   // Après annulation, un retour tardif du navigateur ne trouve plus personne à l'écoute : il est ignoré.
   unlistenSingleInstance();
   unlistenOpenUrl();
-  if (!code || signal?.aborted) return {};
+  if (signal?.aborted) return {};
+  if (!back) return { failure: 'timeout' };
+  if ('error' in back) {
+    console.error('[Keycloak] Connexion refusée:', back.error);
+    return { failure: 'denied' };
+  }
+  const { code } = back;
 
-  // fetch natif — fonctionne car connect-src dans la CSP de tauri.conf.json autorise KC_URL
+  // fetch de la WebView : il faut KC_URL dans connect-src (CSP de tauri.conf.json) ET l'origine de l'app
+  // (tauri://localhost, http://tauri.localhost sous Windows) dans les « Web origins » du client Keycloak.
+  // Sans elle, Keycloak répond 403 « Invalid origin » alors que la connexion a réussi dans le navigateur.
   const tokenRes = await fetch(`${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -276,8 +272,8 @@ async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string,
   });
 
   if (!tokenRes.ok) {
-    console.error('[Keycloak] Échange code Tauri échoué:', await tokenRes.text());
-    return {};
+    console.error('[Keycloak] Échange code Tauri échoué:', tokenRes.status, await tokenRes.text());
+    return { failure: 'exchange' };
   }
   const tokens = await tokenRes.json();
   return { token: tokens.access_token, refreshToken: tokens.refresh_token };
@@ -315,12 +311,14 @@ async function exchangeRefreshToken(refreshToken: string): Promise<{ token?: str
  * l'initialisation du client keycloak-js avec les tokens obtenus.
  * Doit être déclenché depuis une interaction utilisateur (clic bouton) —
  * on ne veut pas ouvrir un onglet de navigateur sans action explicite.
+ * `null` : connecté, ou abandonné par `signal` (l'appelant le sait). Sinon, la raison de l'échec.
  */
-async function loginWithSystemBrowser(signal?: AbortSignal): Promise<boolean> {
+async function loginWithSystemBrowser(signal?: AbortSignal): Promise<LoginFailure | null> {
   try {
     const redirectUri = 'fr.silvercore.synco://callback';
     const fresh = await tauriLogin(signal);
-    if (!fresh.token || signal?.aborted) return false;
+    if (signal?.aborted) return null;
+    if (!fresh.token) return fresh.failure ?? 'exchange';
 
     const authenticated = await keycloak.init({
       checkLoginIframe: false,
@@ -336,10 +334,10 @@ async function loginWithSystemBrowser(signal?: AbortSignal): Promise<boolean> {
       localStorage.setItem('userId', userInfo.sub);
       setupTokenRefresh();
     }
-    return authenticated;
+    return authenticated ? null : 'exchange';
   } catch (error) {
     console.error("[Keycloak] Échec de la connexion via le navigateur système", error);
-    return false;
+    return 'exchange';
   }
 }
 

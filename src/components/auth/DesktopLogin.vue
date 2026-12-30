@@ -2,22 +2,8 @@
 
     <div class="login" :data-state="state">
 
-        <!-- Moitié gauche : un champ de marque, rien à lire. Le mot-symbole en rangées ton sur ton qui
-             défilent lentement, une sur deux dans l'autre sens ; un seul point allumé en vert vif.
-             Même panneau que le thème Keycloak (synco_kc_theme), où le navigateur mène ensuite. -->
-        <aside class="brand" aria-hidden="true">
-            <div class="wall">
-                <div v-for="row in WALL_ROWS" :key="row" class="wall-row" :class="{ 'wall-row--rev': row % 2 === 0 }">
-                    <!-- Deux copies de la rangée pour un défilement sans couture (translateX -50 %). -->
-                    <SyncoWordmark
-                        v-for="i in WALL_PER_ROW * 2"
-                        :key="i"
-                        class="wordmark"
-                        :class="{ 'wordmark--lit': row === WALL_LIT.row && (i - 1) % WALL_PER_ROW === WALL_LIT.col }"
-                    />
-                </div>
-            </div>
-        </aside>
+        <!-- Moitié gauche : le même champ de points que la page Keycloak où le navigateur mène ensuite. -->
+        <BrandPanel />
 
         <!-- Moitié droite : une question, une action -->
         <main class="panel">
@@ -39,7 +25,7 @@
 
                 <p v-if="error" class="error" role="alert">
                     <i class="bi bi-exclamation-circle" aria-hidden="true" />
-                    La connexion n'a pas abouti. Le navigateur a peut-être été fermé avant la fin.
+                    {{ ERRORS[error] }}
                 </p>
 
                 <!-- Le relais navigateur ↔ application : un mode d'emploi au repos, un suivi en direct pendant l'attente -->
@@ -74,9 +60,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import useTheme from '@/composables/useTheme';
 import { forgetDesktopAccount, lastDesktopAccount } from '@/assets/desktopAccount';
-import SyncoWordmark from './SyncoWordmark.vue';
+import type { LoginFailure } from '@/assets/loginReturn';
+import BrandPanel from './BrandPanel.vue';
 
-const props = defineProps<{ loading: boolean; error: boolean }>();
+const props = defineProps<{ loading: boolean; error: LoginFailure | null }>();
 const emit = defineEmits<{ login: []; cancel: [] }>();
 
 // Échap annule l'attente, comme le lien « Annuler ».
@@ -97,25 +84,15 @@ const state = computed(() => props.loading ? 'waiting' : props.error ? 'error' :
 /** En attente : l'étape 1 est faite, la 2 est en cours. */
 const stepClass = (i: number) => !props.loading ? '' : i === 0 ? 'is-done' : i === 1 ? 'is-current' : '';
 
-/** Mur du mot-symbole (moitié gauche) : rangées, marques par rangée, et le seul point allumé (rangée 1-indexée). */
-const WALL_ROWS = 9;
-const WALL_PER_ROW = 4;
-const WALL_LIT = { row: 6, col: 1 };
+const ERRORS: Record<LoginFailure, string> = {
+    timeout: 'La connexion n\'a pas abouti. Le navigateur a peut-être été fermé avant la fin.',
+    denied: 'La page de connexion a expiré ou a été refusée. Réessayez.',
+    exchange: 'Vous êtes connecté dans le navigateur, mais Synco n\'a pas pu ouvrir la session ici. Réessayez ; si cela continue, contactez le support.',
+};
 </script>
 
 <style scoped>
 .login { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); width: 100%; height: 100%; background: var(--bg2); user-select: none; }
-
-/* ---------- moitié gauche : un mur du mot-symbole ---------- */
-.brand { position: relative; overflow: hidden; background: #062d1f; }
-.wall { position: absolute; inset: -2rem 0; display: flex; flex-direction: column; justify-content: space-between; }
-.wall-row { display: flex; gap: 2.5rem; width: max-content; animation: wall-slide 140s linear infinite; }
-/* Une rangée sur deux part décalée d'une demi-marque et défile dans l'autre sens. */
-.wall-row--rev { margin-left: -9rem; animation-direction: reverse; }
-.wordmark { flex: none; height: 5.5rem; width: auto; color: #0a3826; }
-.wordmark :deep(.wordmark-dot) { fill: #0f4d35; }
-.wordmark--lit :deep(.wordmark-dot) { fill: #1dd796; }
-@keyframes wall-slide { to { transform: translateX(-50%); } }
 
 /* Initiale sur une teinte pâle propre à chaque personne (identité, pas décor). */
 .avatar {
@@ -161,10 +138,10 @@ const WALL_LIT = { row: 6, col: 1 };
 /* Fenêtre étroite : la connexion seule, avec le logo au-dessus. */
 @media (max-width: 56rem) {
     .login { grid-template-columns: 1fr; }
-    .brand { display: none; }
+    .login > .brand { display: none; }
     .panel-logo { display: block; }
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .relay-spin { animation-duration: 2.5s; } .wall-row { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .relay-spin { animation-duration: 2.5s; } }
 </style>
