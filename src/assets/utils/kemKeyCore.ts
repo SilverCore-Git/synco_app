@@ -197,7 +197,11 @@ export class KemKeyHolder {
         if (!isCryptoKey(req.ak)) throw new Error('Clé de compte invalide');
         const subj = subject('kem', req.userId);
         if (req.hasArchive && !this.archive) throw new Error('Archive non chargée');
+        const { kem: seed, 'sign-pq': sign } = this.seeds;
+        const opened = this.archive;
         await this.requireKnown(req.current, req.userId);
+        // La preuve porte sur ce qui était chargé : une identité ouverte entre-temps n'en fait pas partie.
+        if (this.seeds.kem !== seed || this.seeds['sign-pq'] !== sign || this.archive !== opened) throw new Error('Identité changée pendant la préparation');
         const copy = (k: ArchivedKey): ArchivedKey => (k.kind === 'rsa' ? { kind: 'rsa', pkcs8: k.pkcs8.slice() } : { kind: k.kind, seed: k.seed.slice() });
         const archive = (this.archive ?? []).map(copy);
         for (const pkcs8 of req.rsa ?? []) {

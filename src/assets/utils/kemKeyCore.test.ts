@@ -192,6 +192,22 @@ describe("KemKeyHolder : identité suivante et archive (D32, §9.3)", () => {
         expect(kemPublicKeyFromSeed((out[0] as { seed: Uint8Array }).seed)).toBe(kem.publicKey);
     });
 
+    test("identité du compte ouverte pendant la préparation : la preuve donnée pour une autre ne la fait pas sortir", async () => {
+        const mine = await newAk();
+        const h = new KemKeyHolder();
+        const kem = await h.generate({ op: "generate", ak: mine, userId: "u1", slot: "kem" });
+        const signPq = await h.generate({ op: "generate", ak: mine, userId: "u1", slot: "sign-pq" });
+        const { current } = await inService();
+        const internals = h as unknown as { requireKnown(...a: unknown[]): Promise<void> };
+        const check = internals.requireKnown.bind(h);
+        internals.requireKnown = async (...a) => {
+            await check(...a);
+            await h.unlock({ op: "unlock", userId: "u1", ...current });
+        };
+        await expect(next(h, mine, { ak: mine, kem, signPq }, false)).rejects.toThrow("changée pendant la préparation");
+        expect(() => h.commitNext()).toThrow();
+    });
+
     test("aucune opération ne rescelle un secret sans preuve", () => {
         const h = new KemKeyHolder();
         for (const op of ["reseal", "sealArchive", "sealNext"]) expect(() => h.handle({ op } as never)).toThrow("Opération inconnue");
