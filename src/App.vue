@@ -34,6 +34,7 @@ import useMotion from './composables/useMotion';
 import { initKC, isTauriPlatform, loginWithSystemBrowser } from './assets/keycloak';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import DesktopLogin from './components/auth/DesktopLogin.vue';
+import type { LoginFailure } from './assets/loginReturn';
 import { rememberDesktopAccount } from './assets/desktopAccount';
 import { E2EEUnloked, setupFirstTimeSecurityV3, unlockSecurity, unlockSecurityV3, SALT_V2_PREFIX, SALT_V3_PREFIX, privateKey, lockSecurity, assertOwnPublicKeyMatches, OwnKeyMismatchError, rewrapLegacyPrivateKeyV3, generateSigningKeypairForMigration, openV3IdentityForMigration } from './assets/utils/crypto';
 import sfetch from './assets/utils/sfetch';
@@ -161,7 +162,7 @@ const authenticated = ref<boolean>(false);
 const authChecked = ref<boolean>(false);
 const isTauri = isTauriPlatform();
 const tauriLoginLoading = ref<boolean>(false);
-const tauriLoginError = ref<boolean>(false);
+const tauriLoginError = ref<LoginFailure | null>(null);
 const pinSetup = computed(() =>
   user.value?.pinSalt?.trim() &&
   user.value?.keyIv?.trim() &&
@@ -615,16 +616,16 @@ const cancelTauriLogin = () => {
 
 const handleTauriLogin = async () => {
   tauriLoginLoading.value = true;
-  tauriLoginError.value = false;
+  tauriLoginError.value = null;
   const abort = new AbortController();
   tauriLoginAbort = abort;
 
   try {
-    const success = await loginWithSystemBrowser(abort.signal);
+    const failure = await loginWithSystemBrowser(abort.signal);
     if (abort.signal.aborted) return;
-    authenticated.value = success;
+    authenticated.value = !failure;
 
-    if (success) {
+    if (!failure) {
       // bootstrap() a pu déjà pousser bootProgress vers 100 (tentative
       // d'auto-connexion échouée, cf. branche isTauri && !authenticated) —
       // sans ce reset, finishAuthInit() partirait de 100 pour retomber vers
@@ -632,11 +633,11 @@ const handleTauriLogin = async () => {
       bootProgress.value = 50;
       await finishAuthInit();
     } else {
-      tauriLoginError.value = true;
+      tauriLoginError.value = failure;
     }
   } catch (error) {
     console.error('Error during Tauri login:', error);
-    tauriLoginError.value = true;
+    tauriLoginError.value = 'exchange';
   } finally {
     if (tauriLoginAbort === abort) tauriLoginAbort = null;
     tauriLoginLoading.value = false;
