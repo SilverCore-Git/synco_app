@@ -108,6 +108,9 @@ const requireUnlocked = (): CryptoKey | null => {
 // publique n'est pas secrète, mais refaire la vérification ECDSA à chaque
 // création de ticket est inutile). Clé = version, valeur = info vérifiée.
 const verifiedStaffKeys = new Map<number, SupportStaffKeyInfo>();
+/** Versions vérifiées mais signées par une ancienne clé de l'utilisateur : à signer à nouveau (resignStaffKeys). */
+const outdatedSignatures = new Set<number>();
+export const staffKeysNeedResign = (): boolean => outdatedSignatures.size > 0;
 
 const isSameInfo = (a: SupportStaffKeyInfo, b: SupportStaffKeyInfo) =>
     a.publicKey === b.publicKey && a.signature === b.signature && a.signerId === b.signerId;
@@ -115,7 +118,9 @@ const isSameInfo = (a: SupportStaffKeyInfo, b: SupportStaffKeyInfo) =>
 async function verifyAndRemember(info: SupportStaffKeyInfo): Promise<SupportStaffKeyInfo> {
     const known = verifiedStaffKeys.get(info.version);
     if (known && isSameInfo(known, info)) return info;
-    await verifyStaffKey(info);
+    const upToDate = await verifyStaffKey(info);
+    if (!upToDate && info.signerId === user.value?.id) outdatedSignatures.add(info.version);
+    else outdatedSignatures.delete(info.version);
     verifiedStaffKeys.set(info.version, info);
     return info;
 }
@@ -354,6 +359,7 @@ export async function resignStaffKeys(): Promise<void> {
     }
     if (signatures.length) await supportApi.putStaffKeySignatures(signatures);
     verifiedStaffKeys.clear();
+    outdatedSignatures.clear();
 }
 
 // ---------------------------------------------------------------------------

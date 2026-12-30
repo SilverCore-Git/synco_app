@@ -142,6 +142,20 @@ export async function verifyStaffKeySignature(
     if (!ok) throw new StaffKeyError('bad-signature');
 }
 
+/**
+ * La clé de signature servie est-elle celle de la session ouverte ici ? Prouvé par la clé privée déverrouillée (la
+ * signature d'essai n'est ni gardée ni envoyée), pas par ce que dit l'API.
+ */
+async function isOwnIdentity(info: SupportStaffKeyInfo): Promise<boolean> {
+    if (!user.value?.id || info.signerId !== user.value.id || !info.signerPublicSignKey) return false;
+    try {
+        await verifyStaffKeySignature(info.version, info.publicKey, await signStaffKey(info.version, info.publicKey), info.signerPublicSignKey);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 const signerSlot = () => `support-staff-signer:${user.value?.id ?? 'anon'}`;
 
 /**
@@ -154,8 +168,11 @@ const signerSlot = () => `support-staff-signer:${user.value?.id ?? 'anon'}`;
  *     chaîne de transitions (requireTrustedSignKey, FC4 §2) — épinglée à la première vue.
  * Le signataire n'est épinglé qu'après une signature valide : une première
  * réponse falsifiée ne peut pas imposer son signataire.
+ *
+ * Rend `false` si la version est signée par une ancienne clé du signataire : elle est valable ici, mais un appareil
+ * neuf la refusera tant que le signataire ne l'a pas signée à nouveau (resignStaffKeys).
  */
-export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
+export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<boolean> {
     const pinnedSigner = await get<string>(signerSlot());
     if (pinnedSigner && pinnedSigner !== info.signerId) {
         staffKeyAlert.value = { reason: 'signer-changed', signerId: info.signerId };
@@ -167,8 +184,9 @@ export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
     try {
         await verifyStaffKeySignature(info.version, info.publicKey, info.signature, info.signerPublicSignKey);
     } catch (e) {
-        // Rien d'épinglé pour ce signataire : aucune ancienne clé ne peut être prouvée.
-        if (!(await readPinnedSignKey(info.signerId))) throw e;
+        // Rien d'épinglé pour ce signataire : aucune ancienne clé ne peut être prouvée. Sauf si c'est soi-même : sa clé
+        // actuelle est sûre (déverrouillée ici), et ce sont les clés qu'elle a reconnues qui font preuve.
+        if (!(await readPinnedSignKey(info.signerId)) && !(await isOwnIdentity(info))) throw e;
         byCurrentKey = false;
     }
 
@@ -189,6 +207,7 @@ export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
         throw e;
     }
     if (!pinnedSigner) await set(signerSlot(), info.signerId);
+    return byCurrentKey;
 }
 
 // ---------------------------------------------------------------------------
