@@ -72,7 +72,10 @@ describe("KemKeyHolder : open, sign, wipe", () => {
         const k1 = raw();
         const s1 = await sealTo(first.publicKey, k1, "thread:t1", 1);
         expect(await h.open({ op: "open", sealed: s1, ctx: "thread:t1", version: 1 })).toEqual(k1);
-        const second = await h.generate({ op: "generate", ak, userId: "u1", slot: "kem" });
+        // Une identité en service ne se tire pas une seconde fois ; celle d'un autre appareil se charge par unlock.
+        await expect(h.generate({ op: "generate", ak, userId: "u1", slot: "kem" })).rejects.toThrow("déjà chargée");
+        const second = await new KemKeyHolder().generate({ op: "generate", ak, userId: "u1", slot: "kem" });
+        await h.unlock({ op: "unlock", ak, userId: "u1", kem: second });
         const k2 = raw();
         const s2 = await sealTo(second.publicKey, k2, "thread:t1", 2);
         expect(await h.open({ op: "open", sealed: s2, ctx: "thread:t1", version: 2 })).toEqual(k2);
@@ -119,41 +122,79 @@ describe("KemKeyHolder : open, sign, wipe", () => {
     });
 });
 
-describe("KemKeyHolder : rotation d'AK et archive (D35)", () => {
-    test("reseal : la même graine se rouvre sous la nouvelle AK ; msg-pq lié à son appareil", async () => {
-        const [ak1, ak2] = [await newAk(), await newAk()];
-        const a = new KemKeyHolder();
-        const kem = await a.generate({ op: "generate", ak: ak1, userId: "u1", slot: "kem" });
-        const m = await a.generate({ op: "generate", ak: ak1, userId: "u1", slot: "msg-pq", deviceId: "d1" });
-        const kem2 = await a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "kem" });
-        const m2 = await a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "msg-pq", deviceId: "d1" });
-        await expect(a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "msg-pq", deviceId: "d2" })).rejects.toThrow();
-        await expect(a.reseal({ op: "reseal", ak: ak2, userId: "u1", slot: "sign-pq" })).rejects.toThrow("verrouillée");
-        const b = new KemKeyHolder();
-        const pubs = await b.unlock({ op: "unlock", ak: ak2, userId: "u1", kem: kem2, msgPq: { sealed: m2, deviceId: "d1" } });
-        expect(pubs).toEqual({ kemPublicKey: kem.publicKey, msgPublicKey: m.publicKey });
-        await expect(new KemKeyHolder().unlock({ op: "unlock", ak: ak1, userId: "u1", kem: kem2 })).rejects.toThrow();
-    });
-
-    test("archive : graines ML-KEM gardées dans le Worker, PKCS#8 RSA rendus, rescellée en v2 sous la nouvelle AK", async () => {
-        const { sealIdentityArchive, openIdentityArchiveEntries } = await import("./e2eeV4");
-        const [ak1, ak2] = [await newAk(), await newAk()];
+describe("KemKeyHolder : identité suivante et archive (D32, §9.3)", () => {
+    /** Identité en service avec une archive, telle que la page l'a déverrouillée. */
+    async function inService() {
+        const { sealIdentityArchive } = await import("./e2eeV4");
+        const ak = await newAk();
         const oldSeed = generateKemSeed();
         const rsa = new Uint8Array([1, 2, 3, 4]);
-        const archive = await sealIdentityArchive(ak1, "u1", [{ kind: "rsa", pkcs8: rsa.slice() }, { kind: "ml-kem-1024", seed: oldSeed.slice() }]);
+        const maker = new KemKeyHolder();
+        const kem = await maker.generate({ op: "generate", ak, userId: "u1", slot: "kem" });
+        const signPq = await maker.generate({ op: "generate", ak, userId: "u1", slot: "sign-pq" });
+        const archive = await sealIdentityArchive(ak, "u1", [{ kind: "rsa", pkcs8: rsa.slice() }, { kind: "ml-kem-1024", seed: oldSeed.slice() }]);
         const h = new KemKeyHolder();
-        const kem = await h.generate({ op: "generate", ak: ak1, userId: "u1", slot: "kem" });
-        const out = await h.unlock({ op: "unlock", ak: ak1, userId: "u1", kem, archive });
-        expect(out.archivedRsa).toEqual([rsa]);
-        // Un scellé pour l'ancienne clé ML-KEM s'ouvre (graine archivée), un pour la courante aussi.
-        const k = raw();
-        expect(await h.open({ op: "open", sealed: await sealTo(kemPublicKeyFromSeed(oldSeed), k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
-        expect(await h.open({ op: "open", sealed: await sealTo(kem.publicKey, k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
+        const out = await h.unlock({ op: "unlock", ak, userId: "u1", kem, signPq, archive });
+        return { h, ak, kem, signPq, archive, rsa, oldSeed, out, current: { ak, kem, signPq, archive } };
+    }
+    const next = (h: KemKeyHolder, ak: CryptoKey, current?: any, hasArchive = true) =>
+        h.prepareNext({ op: "prepareNext", ak, userId: "u1", hasArchive, current });
 
-        const resealed = await h.sealArchive({ op: "sealArchive", ak: ak2, userId: "u1" });
-        const entries = await openIdentityArchiveEntries(ak2, "u1", resealed);
-        expect(entries.map(e => e.kind)).toEqual(["rsa", "ml-kem-1024"]);
-        await expect(openIdentityArchiveEntries(ak1, "u1", resealed)).rejects.toThrow();
+    test("archive : graines ML-KEM gardées dans le Worker, PKCS#8 RSA rendus ; tout suit dans l'identité suivante", async () => {
+        const { openIdentityArchiveEntries } = await import("./e2eeV4");
+        const { h, kem, rsa, oldSeed, out, current } = await inService();
+        expect(out.archivedRsa).toEqual([rsa]);
+        const k = raw();
+        for (const pub of [kemPublicKeyFromSeed(oldSeed), kem.publicKey]) {
+            expect(await h.open({ op: "open", sealed: await sealTo(pub, k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
+        }
+        const ak2 = await newAk();
+        const n = await next(h, ak2, current);
+        expect((await openIdentityArchiveEntries(ak2, "u1", n.sealed.archive)).map(e => e.kind)).toEqual(["rsa", "ml-kem-1024", "ml-kem-1024"]);
+        h.commitNext();
+        for (const pub of [kemPublicKeyFromSeed(oldSeed), kem.publicKey, n.kemPublicKey]) {
+            expect(await h.open({ op: "open", sealed: await sealTo(pub, k, "aimem:o:u1", 2), ctx: "aimem:o:u1", version: 2 })).toEqual(k);
+        }
+        // Autre appareil : la nouvelle AK et les scellés rendus suffisent.
+        expect(await new KemKeyHolder().unlock({ op: "unlock", ak: ak2, userId: "u1", ...n.sealed })).toMatchObject({ kemPublicKey: n.kemPublicKey, signPublicKey: n.signPublicKey });
+    });
+
+    test("une clé de compte choisie par la page ne fait sortir aucun secret chargé", async () => {
+        const mine = await newAk();
+        const { h, current } = await inService();
+        const other = await inService();
+        for (const forged of [undefined, { ...current, ak: mine }, other.current, { ...current, kem: other.kem }, { ...current, signPq: other.signPq },
+            { ...current, archive: undefined }, { ...current, archive: other.archive }]) {
+            await expect(next(h, mine, forged)).rejects.toThrow("actuelle requise");
+        }
+        expect(() => h.commitNext()).toThrow(); // rien n'a été préparé
+        await expect(next(h, mine, current)).resolves.toBeDefined();
+    });
+
+    test("graines chargées par la page elle-même : elles ne servent pas de preuve pour les vraies", async () => {
+        const { sealIdentityArchive } = await import("./e2eeV4");
+        const mine = await newAk();
+        const { h, current } = await inService();
+        const own = new KemKeyHolder();
+        const kem = await own.generate({ op: "generate", ak: mine, userId: "u1", slot: "kem" });
+        const signPq = await own.generate({ op: "generate", ak: mine, userId: "u1", slot: "sign-pq" });
+        await expect(h.generate({ op: "generate", ak: mine, userId: "u1", slot: "sign-pq" })).rejects.toThrow("déjà chargée");
+        await h.unlock({ op: "unlock", ak: mine, userId: "u1", signPq });
+        await expect(next(h, mine, { ...current, ak: mine, signPq })).rejects.toThrow("actuelle requise");
+        await h.unlock({ op: "unlock", ak: mine, userId: "u1", kem });
+        const archive = await sealIdentityArchive(mine, "u1", []);
+        await expect(next(h, mine, { ak: mine, kem, signPq, archive })).rejects.toThrow("actuelle requise"); // l'archive reste celle du compte
+        await h.unlock({ op: "unlock", ak: mine, userId: "u1", archive });
+        const { openIdentityArchiveEntries } = await import("./e2eeV4");
+        const n = await next(h, mine, { ak: mine, kem, signPq, archive });
+        const out = await openIdentityArchiveEntries(mine, "u1", n.sealed.archive);
+        expect(out.length).toBe(1); // seulement la graine de la page : ni l'archive ni l'identité du compte
+        expect(kemPublicKeyFromSeed((out[0] as { seed: Uint8Array }).seed)).toBe(kem.publicKey);
+    });
+
+    test("aucune opération ne rescelle un secret sans preuve", () => {
+        const h = new KemKeyHolder();
+        for (const op of ["reseal", "sealArchive", "sealNext"]) expect(() => h.handle({ op } as never)).toThrow("Opération inconnue");
     });
 
     test("archive illisible : tout ou rien, aucune graine chargée", async () => {
@@ -162,7 +203,7 @@ describe("KemKeyHolder : rotation d'AK et archive (D35)", () => {
         const kem = await new KemKeyHolder().generate({ op: "generate", ak, userId: "u1", slot: "kem" });
         await expect(h.unlock({ op: "unlock", ak, userId: "u1", kem, archive: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" })).rejects.toThrow();
         expect(h.loaded()).toEqual([]);
-        await expect(h.sealArchive({ op: "sealArchive", ak, userId: "u1" })).rejects.toThrow("Archive non chargée");
+        await expect(next(h, ak)).rejects.toThrow("Archive non chargée");
     });
 
     test("recharger la même graine ne l'archive pas une seconde fois ; wipe efface tout", async () => {

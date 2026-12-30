@@ -1,4 +1,4 @@
-import type { GenerateResult, KemKeyRequest, NextIdentity, SealedNext, SealedSeed, SeedSlot, SignKey, UnlockResult } from './kemKeyCore';
+import type { GenerateResult, KemKeyRequest, KnownIdentity, NextIdentity, SealedSeed, SeedSlot, SignKey, UnlockResult } from './kemKeyCore';
 import type { SealContext } from './pqKem';
 
 /**
@@ -71,21 +71,16 @@ export const unlock = (
     sealed: { kem?: SealedSeed; signPq?: SealedSeed; msgPq?: { sealed: SealedSeed; deviceId: string }; archive?: string }
 ): Promise<UnlockResult> => call({ op: 'unlock', ak, userId, ...sealed });
 
-/** Rescelle la graine chargée de `slot` sous une autre AK (rotation d'AK, D35). */
-export const reseal = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId?: string): Promise<SealedSeed> =>
-    call({ op: 'reseal', ak, userId, slot, deviceId });
-
-/** Rescelle l'archive d'identité ouverte au déverrouillage sous une autre AK (D35). */
-export const sealArchive = (ak: CryptoKey, userId: string): Promise<string> => call({ op: 'sealArchive', ak, userId });
-
 /** Tire une graine dans le Worker, la scelle sous l'AK et rend `{ publicKey, ciphertext, iv }`. */
 export const generate = (ak: CryptoKey, userId: string, slot: SeedSlot, deviceId?: string): Promise<GenerateResult> =>
     call({ op: 'generate', ak, userId, slot, deviceId });
 
-/** Rotation d'identité (D32) : tire l'identité suivante à côté de l'actuelle. `rsa` : clés RSA à archiver (compte v4). */
-export const prepareNext = (hasArchive: boolean, rsa: Uint8Array[] = []): Promise<NextIdentity> => call({ op: 'prepareNext', hasArchive, rsa });
-/** Scelle l'identité suivante et son archive sous la nouvelle AK. */
-export const sealNext = (ak: CryptoKey, userId: string): Promise<SealedNext> => call({ op: 'sealNext', ak, userId });
+/**
+ * Rotation d'identité (D32) : tire l'identité suivante à côté de l'actuelle, scellée sous la nouvelle AK `ak` avec son
+ * archive. `rsa` : clés RSA à archiver (compte v4). `current` : l'identité en service, que l'appelant doit savoir ouvrir.
+ */
+export const prepareNext = (ak: CryptoKey, userId: string, o: { hasArchive: boolean; rsa?: Uint8Array[]; current?: KnownIdentity }): Promise<NextIdentity> =>
+    call({ op: 'prepareNext', ak, userId, ...o });
 /** Met l'identité suivante en service (acceptée par le serveur) ; la clé de messages est à régénérer. */
 export const commitNext = (): Promise<void> => call({ op: 'commitNext' });
 export const dropNext = (): Promise<void> => call({ op: 'dropNext' });

@@ -34,7 +34,6 @@ export const httpV4Api: V4Api = {
     getEnvelope: (id) => call('GET', `/devices/${encodeURIComponent(id)}/envelope`),
     renameDevice: (id, name) => call('PATCH', `/devices/${encodeURIComponent(id)}`, { name }),
     addDevice: (body) => call('POST', '/devices', body),
-    rotate: (body) => call<{ pinRecoveryDisabled?: boolean }>('POST', '/rotate', body),
     rotateIdentity: (body) => call<{ pinRecoveryDisabled?: boolean }>('POST', '/rotate-identity', body),
     getIdentityArchive: async () => (await call<{ identityArchive: string | null }>('GET', '/identity/archive')).identityArchive,
     getTransitions: (userId) => call('GET', `/users/${encodeURIComponent(userId)}/transitions`),

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { p256_oprf } from "@noble/curves/nist.js";
 import { getLocalDevice } from "../deviceVault/localDevice";
-import { prepareV4Account, removeDevices, unlockV4 } from "./session";
+import { prepareV4Account, rotateIdentity, unlockV4 } from "./session";
 import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus, recoverWithPin, type OprfActor, type PinRecoveryActors } from "./pinRecovery";
 import { KeyguardLoginNeeded } from "./keyguardAuth";
 import { U, device, errName, fakeServer, sealedOf, served, trustStore } from "./testkit";
@@ -109,16 +109,16 @@ describe("récupération par PIN", () => {
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
 
         // mauvais PIN : la rotation n'a pas lieu
-        expect(await errName(removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx, keepPinRecovery(actors, U, "0000")))).toBe("PinRecoveryFailure");
+        expect(await errName(rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx, keepPinRecovery(actors, U, "0000")))).toBe("PinRecoveryFailure");
         expect(server.state.devices.size).toBe(2);
 
-        const kept = await removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx, keepPinRecovery(actors, U, "4821"));
+        const kept = await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx, keepPinRecovery(actors, U, "4821"));
         expect(kept.pinRecoveryDisabled).toBe(false);
         const c = device(server.api, "2222");
         await recoverWithPin(c.dev, actors, "4821", sealedOf(server.state), served(server.state), c.opts);
 
         const cId = (await getLocalDevice(c.dev.store, U))!.deviceId;
-        const dropped = await removeDevices(a.dev, [cId], async () => sealedOf(server.state), a.ctx);
+        const dropped = await rotateIdentity(a.dev, [cId], async () => sealedOf(server.state), a.ctx);
         expect(dropped.pinRecoveryDisabled).toBe(true);
         expect((await pinRecoveryStatus(actors)).enabled).toBe(false);
     });

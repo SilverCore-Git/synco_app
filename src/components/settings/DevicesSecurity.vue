@@ -340,8 +340,6 @@
             button-text="Déconnecter"
             :checkbox="!!removeTarget?.isThisDevice"
             checkbox-label="Je comprends que je devrai reconnecter cet appareil pour lire mes messages."
-            extra-option-label="Renouveler aussi mes clés (si l'appareil était déverrouillé quand vous l'avez perdu)"
-            v-model:extra-option-value="rotateWithRemoval"
             @confirm="confirmRemove"
             @cancel="removeTarget = null"
         />
@@ -355,7 +353,7 @@
             :extra-warning="hasRecovery ? 'Vous recevrez aussi une nouvelle clé de récupération.' : ''"
             button-text="Renouveler"
             :loading="rotating"
-            @confirm="confirmRotate = false; runRotation([], true)"
+            @confirm="confirmRotate = false; runRotation([])"
             @cancel="confirmRotate = false"
         />
 
@@ -388,7 +386,6 @@ import QrScanner from '../e2ee/QrScanner.vue';
 import RecoveryKeyPanel from '../e2ee/RecoveryKeyPanel.vue';
 import VaultConfirm from '../e2ee/VaultConfirm.vue';
 import { user } from '@/assets/var';
-import { refetchUser } from '@/assets/init';
 import { E2EEUnloked, kemUnlocked, lockSecurity } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
 import useE2eeMigration from '@/composables/useE2eeMigration';
@@ -399,13 +396,13 @@ import { PinVault } from '@/assets/deviceVault/pinVault';
 import { isWebVaultKind, switchTargets } from '@/assets/deviceVault/selection';
 import { E2eeV4Error, parseLinkSecret } from '@/assets/utils/e2eeV4';
 import {
-    V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices,
+    V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey,
     type CheckedDevice, type DeviceContext, type PendingLink,
 } from '@/assets/e2eeV4/session';
 import { disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
 import { useKeyguardAccess } from '@/composables/useKeyguardAccess';
-import { PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, sealedFrom, vaultFor } from '@/assets/e2eeV4/runtime';
+import { PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, vaultFor } from '@/assets/e2eeV4/runtime';
 
 /**
  * Paramètres › Appareils (view="devices") et › Sécurité (view="security") (E2EE v4, doc/securite/13-e2ee-v4-multi-appareil.md §11).
@@ -586,10 +583,11 @@ const removeWarning = computed(() => {
     if (pinRec.enabled) parts.push('Votre code PIN de récupération vous sera demandé.');
     const uncertified = devices.value.filter(x => !x.certified && x.id !== removeTarget.value?.id).length;
     if (uncertified) parts.push(`${uncertified} appareil(s) non certifié(s) seront aussi retirés.`);
+    parts.push('Vos clés de chiffrement seront renouvelées.');
     // Compte v4, migration ouverte : renouveler ses clés, c'est passer en v5, donc sans les appareils qui n'y sont pas prêts (D45).
-    const notReady = mustMigrate.value && rotateWithRemoval.value ? devices.value.filter(x => x.certified && !x.ready && !x.isThisDevice && x.id !== removeTarget.value?.id).length : 0;
+    const notReady = mustMigrate.value ? devices.value.filter(x => x.certified && !x.ready && !x.isThisDevice && x.id !== removeTarget.value?.id).length : 0;
     if (notReady) parts.push(`${notReady} autre(s) appareil(s) seront à reconnecter.`);
-    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
+    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Changez aussi votre mot de passe.');
     return parts.join(' ');
 });
 
@@ -602,21 +600,18 @@ async function confirmRemove() {
     if (!d) return;
     // La confirmation (z-index 3000) doit être fermée avant de demander le coffre : la fenêtre du PIN
     // local (2200) et celle du code de récupération s'ouvriraient sinon derrière elle, sans issue.
-    const newIdentity = rotateWithRemoval.value;
     removeTarget.value = null;
-    rotateWithRemoval.value = false;
-    await runRotation([d.id], newIdentity, d.name);
+    await runRotation([d.id], d.name);
 }
 
-const rotateWithRemoval = ref(false);
 const confirmRotate = ref(false);
 const rotating = ref(false);
 
 /**
- * Nouvelle clé de compte (retrait d'appareils) et, si `newIdentity`, nouvelles clés d'identité.
+ * Nouvelle clé de compte et nouvelles clés d'identité, avec ou sans retrait d'appareils (cf. rotateIdentity).
  * Redemande le coffre, puis le code de récupération par PIN s'il faut la conserver.
  */
-async function runRotation(removeIds: string[], newIdentity: boolean, deviceName?: string) {
+async function runRotation(removeIds: string[], deviceName?: string) {
     if (!dev) return;
     rotating.value = true;
     try {
@@ -629,20 +624,15 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
             if (recPin && !(await openKeyguardAccess())) return;
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, dev.userId, recPin);
         }
-        const fetchSealed = async () => { await refetchUser({ required: true }); return sealedFrom(user.value); };
-        const result = newIdentity
-            ? await renewIdentity(dev, removeIds, ctx, keep)
-            : await removeDevices(dev, removeIds, fetchSealed, ctx, keep);
+        const result = await renewIdentity(dev, removeIds, ctx, keep);
         if (result.pinRecoveryDisabled) {
             await pinRecoveryActors.guard.disable().catch(() => {});
             toast.show('La récupération par code PIN a été désactivée.', 'info');
         }
         const extra = result.removed.length - removeIds.length;
         if (removeIds.length) toast.show(extra > 0 ? `Appareil déconnecté (${extra} autre(s) appareil(s) à reconnecter).` : 'Appareil déconnecté.', 'success');
-        if (newIdentity) {
-            void refreshMigration();
-            toast.show('Clés de chiffrement renouvelées.', 'success');
-        }
+        void refreshMigration();
+        if (!removeIds.length) toast.show('Clés de chiffrement renouvelées.', 'success');
         if (result.recoveryKeyText) {
             recoveryAck.value = false;
             newRecovery.value = result.recoveryKeyText;
@@ -656,7 +646,8 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         await reload();
     } catch (e) {
         if (e instanceof E2eeV4Error && /remain/.test(e.message)) toast.show('Impossible de déconnecter votre seul appareil.', 'error');
-        else reportError(e, newIdentity ? 'Le renouvellement des clés a échoué.' : "La déconnexion de l'appareil a échoué.");
+        else if (e instanceof E2eeV4Error && /No other device/.test(e.message)) toast.show("Aucun de vos autres appareils ne peut recevoir vos nouvelles clés. Ouvrez Synco à jour sur l'un d'eux, déverrouillez-le, puis réessayez.", 'error', 10000);
+        else reportError(e, removeIds.length ? "La déconnexion de l'appareil a échoué." : 'Le renouvellement des clés a échoué.');
     } finally {
         rotating.value = false;
         refreshPinRec();

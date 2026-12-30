@@ -16,7 +16,7 @@ import { recordVaultUsage } from '../deviceVault/usage';
 import { canonicalIdentityEncryptionKey, canonicalIdentitySignKey, type Generation } from '../utils/identitySig';
 import { ecdsaIdentitySigner, nextIdentitySigner, workerIdentitySigner, type IdentitySigner } from '../utils/identitySigner';
 import * as kemKey from '../utils/kemKey';
-import type { SealedSeed } from '../utils/kemKeyCore';
+import type { KnownIdentity, SealedSeed } from '../utils/kemKeyCore';
 import { messageKeyId as computeMessageKeyId, mkc1Bytes } from '../utils/msgV5';
 import { canonicalPqSignKey } from '../utils/pqSig';
 import type { E2eeVersion } from '../utils/e2eeVersion';
@@ -116,19 +116,6 @@ export interface InitBody {
     proof?: string;
 }
 
-export interface RotateBody {
-    removeDeviceIds: string[];
-    identity: SealedIdentity;
-    recoveryEnvelope?: string;
-    /** Récupération par PIN conservée : nouvelle AK scellée sous la même clé (pinRecovery.ts). */
-    pinRecoveryEnvelope?: string;
-    /** Archive des anciennes clés d'identité, rescellée sous la nouvelle AK (si elle existe). */
-    identityArchive?: string;
-    /** Preuve de possession de l'identité (audit V4A1). */
-    proof?: string;
-    envelopes: Array<{ deviceId: string; envelope: string }>;
-}
-
 export interface RotateIdentityBody {
     transition: { seq: number; publicKey: string; publicSignKey: string; signature: string; predecessors?: PredecessorList };
     identity: SealedIdentity;
@@ -160,7 +147,6 @@ export interface V4Api {
     getEnvelope(deviceId: string): Promise<{ envelope: string; publicKey: string; certificate: string }>;
     renameDevice(deviceId: string, name: string): Promise<void>;
     addDevice(body: { device: DevicePayload; linkRequestId?: string }): Promise<void>;
-    rotate(body: RotateBody): Promise<{ pinRecoveryDisabled?: boolean } | void>;
     rotateIdentity(body: RotateIdentityBody): Promise<{ pinRecoveryDisabled?: boolean } | void>;
     getIdentityArchive(): Promise<string | null>;
     getTransitions(userId: string): Promise<IdentityTransition[]>;
@@ -391,13 +377,13 @@ const sealedSeeds = (s: SealedIdentity): { kem: SealedSeed; signPq: SealedSeed }
  * publiques recalculées depuis les graines (à comparer, jamais à croire), les PKCS#8 RSA archivés
  * (à effacer par l'appelant) et l'AK importée, pour la clé de messages.
  */
-async function openIdentityPq(dev: DeviceContext, akBytes: Uint8Array, sealed: SealedIdentity): Promise<{ derived: IdentityPin; archivedRsa: Uint8Array[]; ak: CryptoKey }> {
+async function openIdentityPq(dev: DeviceContext, akBytes: Uint8Array, sealed: SealedIdentity): Promise<{ derived: IdentityPin; archivedRsa: Uint8Array[]; ak: CryptoKey; archive: string | null }> {
     const ak = await importAccountKey(akBytes);
     const archive = await dev.api.getIdentityArchive();
     const r = await kemKey.unlock(ak, dev.userId, { ...sealedSeeds(sealed), ...(archive ? { archive } : {}) });
     try {
         if (!r.kemPublicKey || !r.signPublicKey) throw new E2eeV4Error('Identity cannot be opened');
-        return { derived: { publicKey: canonEnc(r.kemPublicKey), publicSignKey: canonSign(r.signPublicKey) }, archivedRsa: r.archivedRsa ?? [], ak };
+        return { derived: { publicKey: canonEnc(r.kemPublicKey), publicSignKey: canonSign(r.signPublicKey) }, archivedRsa: r.archivedRsa ?? [], ak, archive };
     } catch (e) {
         r.archivedRsa?.forEach(k => k.fill(0));
         throw e;
@@ -1191,12 +1177,10 @@ interface RotationOptions {
     fetchSealed: () => Promise<SealedIdentity>;
     ctx?: VaultContext;
     pinRecovery?: KeepPinRecovery;
-    /** Remplace aussi les paires d'identité. Migration ouverte, ou compte déjà v5 : par une identité v5. */
-    newIdentity: boolean;
 }
 
 /**
- * Nouvelle AK : identité rescellée (ou remplacée), une enveloppe par appareil restant **certifié**
+ * Nouvelle AK et nouvelle identité (v5 si la migration est ouverte ou le compte déjà en v5), une enveloppe par appareil restant **certifié**
  * (certificat vérifié contre la clé de signature épinglée, jamais contre une valeur du serveur). Les
  * appareils non certifiés sont retirés avec les autres : aucune enveloppe ne leur est jamais
  * produite. Si un appareil est ajouté entre-temps (409), on recommence avec la liste à jour.
@@ -1211,9 +1195,9 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
     let thisDeviceId = '';
     let signKey = '';
     let anchor = '';
-    // v5 : identité, archive et clé de messages restent dans le Worker ; seuls leurs scellés changent (D35).
     let pq = false;
-    let pqMessageKey: LocalMessageKey | undefined;
+    // Identité v5 en service, que le Worker demande à voir ouverte avant d'archiver sa graine (kemKeyCore.ts).
+    let current: KnownIdentity | undefined;
     // Identité suivante v5 (v4 → v5, ou v5 → v5 D32) : préparée dans le Worker, mise en service après accord du serveur.
     let toPq = false;
     let nextPin: IdentityPin | undefined;
@@ -1225,20 +1209,17 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
             thisDeviceId = record.deviceId;
             signKey = await referenceSignKey(record, dev.trust);
             pq = generationOf(signKey) === 'v5';
-            toPq = o.newIdentity && (pq || (await dev.api.migration().catch(() => null))?.open === true);
+            toPq = pq || (await dev.api.migration().catch(() => null))?.open === true;
             const sealed = await o.fetchSealed();
             anchor = sealed.encryptedPrivateKey;
-            hadArchive = (await dev.api.getIdentityArchive()) !== null;
             if (pq) {
                 const opened = await openIdentityPq(dev, akBytes, sealed);
-                if (toPq) archivedRsa = opened.archivedRsa; else opened.archivedRsa.forEach(k => k.fill(0));
+                archivedRsa = opened.archivedRsa;
                 oldPin = opened.derived;
-                // Clé de messages rescellée avec le reste si elle s'ouvre ; sinon régénérée au prochain déverrouillage.
-                if (record.messageKey && !toPq) {
-                    const r = await kemKey.unlock(opened.ak, dev.userId, { msgPq: { sealed: record.messageKey.sealed, deviceId: record.deviceId } }).catch(() => null);
-                    if (r?.msgPublicKey && canonicalPqSignKey(r.msgPublicKey) === record.messageKey.publicKey) pqMessageKey = record.messageKey;
-                }
+                hadArchive = opened.archive !== null;
+                current = { ak: opened.ak, ...sealedSeeds(sealed), ...(opened.archive !== null ? { archive: opened.archive } : {}) };
             } else {
+                hadArchive = (await dev.api.getIdentityArchive()) !== null;
                 id = await openIdentity(akBytes, dev.userId, sealed);
                 archived = await openArchive(dev, akBytes);
                 oldPin = await derivePublic(id);
@@ -1265,14 +1246,7 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
                 await kemKey.wipe();
                 if (!(await publishPreparedKey(dev, ecdsaIdentitySigner(currentSigner as CryptoKey), oldPin!.publicSignKey))) throw new E2eeV4Error('This device is not ready for the migration');
             }
-            const n = await kemKey.prepareNext(pq && hadArchive, pq ? [] : archivedRsa);
-            nextPin = { publicKey: canonEnc(n.kemPublicKey), publicSignKey: canonSign(n.signPublicKey) };
-            const chain = await dev.api.getTransitions(dev.userId);
-            const seq = chain.length;
-            const t = await signIdentityTransition(currentSigner, dev.userId, seq, oldPin!.publicSignKey, nextPin.publicKey, nextPin.publicSignKey);
-            const predecessors = await acknowledge(nextIdentitySigner, nextPin.publicSignKey, chain);
-            transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature, predecessors };
-        } else if (o.newIdentity) {
+        } else {
             next = await generateIdentity();
             // L'ancienne clé RSA rejoint l'archive : l'historique scellé pour elle reste lisible.
             archived = [...archived, { kind: 'rsa', pkcs8: id!.rsaPkcs8.slice() }];
@@ -1283,9 +1257,20 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
             const predecessors = await acknowledge(ecdsaIdentitySigner(newSignKey), next.publicSignKey, chain);
             transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature, predecessors };
         }
-        const target = next ?? id;
+        /** v5 : identité suivante, tirée et scellée d'un seul geste sous la nouvelle AK ; refaite à chaque reprise. */
+        const prepareNext = async (newAk: Uint8Array): Promise<{ identity: SealedIdentity; archive: string }> => {
+            const n = await kemKey.prepareNext(await importAccountKey(newAk), dev.userId, { hasArchive: pq && hadArchive, rsa: pq ? [] : archivedRsa, current });
+            nextPin = { publicKey: canonEnc(n.kemPublicKey), publicSignKey: canonSign(n.signPublicKey) };
+            const chain = await dev.api.getTransitions(dev.userId);
+            const seq = chain.length;
+            const t = await signIdentityTransition(currentSigner, dev.userId, seq, oldPin!.publicSignKey, nextPin.publicKey, nextPin.publicSignKey);
+            const predecessors = await acknowledge(nextIdentitySigner, nextPin.publicSignKey, chain);
+            transition = { seq, publicKey: t.newPublicKey, publicSignKey: t.newPublicSignKey, signature: t.signature, predecessors };
+            const { kem, signPq, archive } = n.sealed;
+            return { identity: { encryptedPrivateKey: kem.ciphertext, keyIv: kem.iv, encryptedSignPrivateKey: signPq.ciphertext, signKeyIv: signPq.iv }, archive };
+        };
         // Archive v2 systématique une fois la v5 ouverte (avant : v1, lisible par les clients antérieurs à P1).
-        const archiveV2 = !pq && (hadArchive || o.newIdentity) && await v5Open(dev.api);
+        const archiveV2 = !toPq && await v5Open(dev.api);
 
         for (let attempt = 1; ; attempt++) {
             const checked = await checkDevices(dev, await dev.api.listDevices());
@@ -1298,34 +1283,19 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
                 // Passage en v5 : un appareil sans clé préparée ne peut pas recevoir la nouvelle AK (D45), il est à relier.
                 if (ok && (!toPq || pq || d.ready)) keep.push(d); else remove.add(d.id);
             }
-            if (keep.length === 0) throw new E2eeV4Error('At least one device must remain');
-            if (toPq && !pq && remove.has(thisDeviceId)) throw new E2eeV4Error('This device is not ready for the migration');
+            if (keep.length === 0) throw new E2eeV4Error(checked.every(d => o.removeIds.includes(d.id)) ? 'At least one device must remain' : 'No other device can receive the new keys');
+            // Retiré à sa demande : permis, les autres sont prêts.
+            if (toPq && !pq && remove.has(thisDeviceId) && !o.removeIds.includes(thisDeviceId)) throw new E2eeV4Error('This device is not ready for the migration');
             /** Clé de l'appareil après la rotation. */
             const deviceKey = (d: CheckedDevice) => JSON.parse(toPq && !pq ? d.prepared!.publicKey : d.publicKey) as JsonWebKey;
 
             const newAk = generateAccountKeyBytes();
             const rk = generateRecoveryKeyBytes();
             try {
-                let identity: SealedIdentity;
-                let identityArchive: string | undefined;
-                let messageKeySealed: SealedSeed | undefined;
-                if (toPq) {
-                    const s = await kemKey.sealNext(await importAccountKey(newAk), dev.userId);
-                    identity = { encryptedPrivateKey: s.kem.ciphertext, keyIv: s.kem.iv, encryptedSignPrivateKey: s.signPq.ciphertext, signKeyIv: s.signPq.iv };
-                    identityArchive = s.archive;
-                } else if (pq) {
-                    const ak = await importAccountKey(newAk);
-                    const kem = await kemKey.reseal(ak, dev.userId, 'kem');
-                    const sig = await kemKey.reseal(ak, dev.userId, 'sign-pq');
-                    identity = { encryptedPrivateKey: kem.ciphertext, keyIv: kem.iv, encryptedSignPrivateKey: sig.ciphertext, signKeyIv: sig.iv };
-                    identityArchive = hadArchive ? await kemKey.sealArchive(ak, dev.userId) : undefined;
-                    messageKeySealed = pqMessageKey ? await kemKey.reseal(ak, dev.userId, 'msg-pq', thisDeviceId) : undefined;
-                } else {
-                    identity = await sealIdentity(newAk, dev.userId, target!);
-                    identityArchive = (hadArchive || o.newIdentity)
-                        ? await sealIdentityArchive(await importAccountKey(newAk), dev.userId, archived, { v2: archiveV2 })
-                        : undefined;
-                }
+                const { identity, archive: identityArchive } = toPq ? await prepareNext(newAk) : {
+                    identity: await sealIdentity(newAk, dev.userId, next!),
+                    archive: await sealIdentityArchive(await importAccountKey(newAk), dev.userId, archived, { v2: archiveV2 }),
+                };
                 const envelopes = await Promise.all(keep.map(async d => ({
                     deviceId: d.id,
                     envelope: await createDeviceEnvelope(deviceKey(d), newAk, dev.userId, d.id),
@@ -1339,26 +1309,20 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
                 };
                 let rotated: { pinRecoveryDisabled?: boolean } | void;
                 try {
-                    if (o.newIdentity) {
-                        // Chaque appareil conservé est recertifié par la NOUVELLE identité.
-                        const devices = await Promise.all(keep.map(async (d, i) => ({
-                            ...envelopes[i]!,
-                            certificate: await signDeviceCertificate(toPq ? nextIdentitySigner : newSignKey!, dev.userId, d.id, d.platform, deviceKey(d)),
-                            ...(toPq && !pq ? { publicKey: d.prepared!.publicKey } : {}),
-                        })));
-                        const body = { transition: transition!, identity, devices, removeDeviceIds: [...remove], identityArchive: identityArchive!, ...extras };
-                        rotated = await dev.api.rotateIdentity({ ...body, proof: await signActionProof(currentSigner, dev.userId, 'rotate-identity', anchor, body) });
-                    } else {
-                        const body = { removeDeviceIds: [...remove], identity, envelopes, ...extras, ...(identityArchive ? { identityArchive } : {}) };
-                        rotated = await dev.api.rotate({ ...body, proof: await signActionProof(currentSigner, dev.userId, 'rotate', anchor, body) });
-                    }
+                    // Chaque appareil conservé est recertifié par la NOUVELLE identité.
+                    const devices = await Promise.all(keep.map(async (d, i) => ({
+                        ...envelopes[i]!,
+                        certificate: await signDeviceCertificate(toPq ? nextIdentitySigner : newSignKey!, dev.userId, d.id, d.platform, deviceKey(d)),
+                        ...(toPq && !pq ? { publicKey: d.prepared!.publicKey } : {}),
+                    })));
+                    const body = { transition: transition!, identity, devices, removeDeviceIds: [...remove], identityArchive, ...extras };
+                    rotated = await dev.api.rotateIdentity({ ...body, proof: await signActionProof(currentSigner, dev.userId, 'rotate-identity', anchor, body) });
                 } catch (e) {
                     if (e instanceof V4ApiError && e.status === 409 && attempt < MAX_ROTATION_ATTEMPTS) continue;
                     throw e;
                 }
                 const removedThisDevice = remove.has(thisDeviceId);
                 if (removedThisDevice) await forgetThisDevice(dev.userId, dev.store, dev.vaultFor);
-                else if (pqMessageKey && messageKeySealed) await setLocalMessageKey(dev.store, dev.userId, { ...pqMessageKey, sealed: messageKeySealed });
                 let keys: IdentityKeys | undefined;
                 if (nextPin) {
                     await kemKey.commitNext();
@@ -1406,26 +1370,15 @@ async function rotateAccount(dev: DeviceContext, o: RotationOptions): Promise<Ro
 }
 
 /**
- * Retire des appareils avec rotation d'AK seule. Limite (spec §7) : un appareil retiré qui était
- * déverrouillé connaît encore l'identité ; rotateIdentity l'en prive pour l'avenir.
- */
-export function removeDevices(
-    dev: DeviceContext,
-    removeIds: string[],
-    fetchSealed: () => Promise<SealedIdentity>,
-    ctx?: VaultContext,
-    pinRecovery?: KeepPinRecovery,
-): Promise<RotationResult> {
-    return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery, newIdentity: false });
-}
-
-/**
  * Rotation d'identité (spec §7, P7) : nouvelles paires et nouvelle AK, transition signée
  * par l'ancienne clé de signature (les autres membres suivent la chaîne et acceptent les nouvelles
  * clés sans alerte), appareils conservés recertifiés, ancienne clé de chiffrement archivée sous AK. Peut retirer
  * des appareils dans la même opération. Les nouvelles clés sont dans `result.keys`.
  * Compte v4, migration ouverte (D45, D46) : la nouvelle identité est v5 ; les appareils sans clé préparée sont retirés.
  * Compte v5 : identité v5 neuve (D32). Compte v4, migration fermée : identité v4 comme avant.
+ *
+ * Un retrait passe TOUJOURS par ici : l'app ne connaît d'un appareil que son certificat, valable tant que l'identité qui l'a
+ * signé est en service. Sans nouvelle identité, un appareil retiré puis remis dans la liste recevrait les clés suivantes.
  */
 export function rotateIdentity(
     dev: DeviceContext,
@@ -1434,7 +1387,7 @@ export function rotateIdentity(
     ctx?: VaultContext,
     pinRecovery?: KeepPinRecovery,
 ): Promise<RotationResult> {
-    return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery, newIdentity: true });
+    return rotateAccount(dev, { removeIds, fetchSealed, ctx, pinRecovery });
 }
 
 /**

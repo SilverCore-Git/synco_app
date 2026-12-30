@@ -68,27 +68,6 @@ export function fakeServer() {
             if (body.linkRequestId) { const l = state.links.get(body.linkRequestId); if (!l?.envelope) throw new V4ApiError(409, "pas de liaison"); state.links.delete(body.linkRequestId); }
             addDev(body.device);
         },
-        async rotate(body) {
-            state.calls.push({ route: "rotate", body });
-            await requireProof("rotate", body as unknown as Record<string, unknown>);
-            const remaining = [...state.devices.keys()].filter(id => !body.removeDeviceIds.includes(id)).sort();
-            const provided = body.envelopes.map(e => e.deviceId).sort();
-            if (JSON.stringify(remaining) !== JSON.stringify(provided)) throw new V4ApiError(409, "couverture");
-            if (state.recovery && !body.recoveryEnvelope) throw new V4ApiError(400, "récupération requise");
-            if (state.identityArchive && !body.identityArchive) throw new V4ApiError(400, "archive requise");
-            if (body.identityArchive) state.identityArchive = body.identityArchive;
-            Object.assign(state.user!, body.identity);
-            for (const e of body.envelopes) state.devices.get(e.deviceId)!.envelope = e.envelope;
-            if (body.recoveryEnvelope && state.recovery) state.recovery = body.recoveryEnvelope;
-            let pinRecoveryDisabled = false;
-            if (state.pinRecovery) {
-                if (body.pinRecoveryEnvelope) state.pinRecovery = body.pinRecoveryEnvelope;
-                else { state.pinRecovery = null; pinRecoveryDisabled = true; }
-            }
-            for (const id of body.removeDeviceIds) state.devices.delete(id);
-            state.links.clear();
-            return { pinRecoveryDisabled };
-        },
         async rotateIdentity(body) {
             state.calls.push({ route: "rotateIdentity", body });
             await requireProof("rotate-identity", body as unknown as Record<string, unknown>);

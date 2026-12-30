@@ -4,7 +4,7 @@ import { VaultError, type DeviceVault } from "../deviceVault/types";
 import { createDeviceEnvelope, generateAccountKeyBytes, provenPredecessorKeys } from "../utils/e2eeV4";
 import {
     DeviceRevokedError, IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, acknowledgeFormerKeys, answerLink, checkDevices, linkQrPayload, parseLinkQr,
-    prepareV4Account, recoverWithKey, regenerateRecoveryKey, removeDevices, rotateIdentity, startLink, unlockV4,
+    prepareV4Account, recoverWithKey, regenerateRecoveryKey, rotateIdentity, startLink, unlockV4,
     type InitBody,
 } from "./session";
 import { U, device, errName, trustStore, fakeServer, sealedOf, served } from "./testkit";
@@ -159,7 +159,7 @@ describe("liaison après une rotation d'AK faite ailleurs", () => {
         // Le nouvel appareil charge la page (identité scellée lue) ...
         const chargee = sealedOf(server.state);
         // ... puis un autre appareil en retire un : nouvelle AK, identité rescellée, liaisons en attente supprimées.
-        await removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
+        await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
         expect(sealedOf(server.state).encryptedPrivateKey).not.toBe(chargee.encryptedPrivateKey);
 
         // ... enfin un QR est créé (écran resté ouvert, « Nouveau code ») et accepté avec l'AK actuelle.
@@ -203,14 +203,14 @@ describe("clé de récupération", () => {
     });
 });
 
-describe("retrait d'appareil (rotation d'AK)", () => {
+describe("retrait d'appareil", () => {
     test("l'appareil retiré perd l'accès, les autres continuent, nouvelle clé de récupération", async () => {
         const { server, a, prepared } = await createAccount();
         const b = await link(server, a);
         const c = await link(server, a, "3333");
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
 
-        const result = await removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
+        const result = await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
         expect(result.removed).toEqual([bId]);
         expect(result.removedThisDevice).toBe(false);
         expect(result.recoveryKeyText).toBeDefined();
@@ -239,35 +239,51 @@ describe("retrait d'appareil (rotation d'AK)", () => {
         expect(listed.filter(d => d.isThisDevice).length).toBe(1);
 
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
-        const result = await removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
+        const result = await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
         expect(result.removed.sort()).toEqual([bId, evilId].sort());
-        const rotate = server.state.calls.filter(c => c.route === "rotate").at(-1)!.body as { envelopes: Array<{ deviceId: string }> };
-        expect(rotate.envelopes.map(e => e.deviceId)).not.toContain(evilId);
+        const rotate = server.state.calls.filter(c => c.route === "rotateIdentity").at(-1)!.body as { devices: Array<{ deviceId: string }> };
+        expect(rotate.devices.map(e => e.deviceId)).not.toContain(evilId);
     });
 
     test("appareil ajouté pendant la rotation (409) : on recommence avec la liste à jour", async () => {
         const { server, a } = await createAccount();
         const b = await link(server, a);
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
-        const realRotate = server.api.rotate;
+        const realRotate = server.api.rotateIdentity;
         let raced = false;
         let c: ReturnType<typeof device> | undefined;
-        server.api.rotate = async (body) => {
-            if (!raced) { raced = true; server.api.rotate = realRotate; c = await link(server, a, "5555"); }
-            return server.api.rotate(body);
+        server.api.rotateIdentity = async (body) => {
+            if (!raced) { raced = true; server.api.rotateIdentity = realRotate; c = await link(server, a, "5555"); }
+            return server.api.rotateIdentity(body);
         };
-        await removeDevices(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
-        expect(server.state.calls.filter(x => x.route === "rotate").length).toBe(2);
+        await rotateIdentity(a.dev, [bId], async () => sealedOf(server.state), a.ctx);
+        expect(server.state.calls.filter(x => x.route === "rotateIdentity").length).toBe(2);
         await unlockV4(c!.dev, sealedOf(server.state), served(server.state), c!.ctx);
+    });
+
+    test("appareil retiré puis remis dans la liste par le serveur : plus certifié, il ne reçoit rien", async () => {
+        const { server, a } = await createAccount();
+        const b = await link(server, a);
+        const c = await link(server, a, "3333");
+        const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
+        const row = structuredClone(server.state.devices.get(bId)!);
+        await rotateIdentity(a.dev, [bId], a.dev.fetchSealed, a.ctx);
+        server.state.devices.set(bId, row);
+        const listed = await checkDevices(a.dev);
+        expect(listed.find(d => d.id === bId)).toMatchObject({ certified: false, ready: false });
+        expect(listed.filter(d => d.certified).length).toBe(2); // les appareils gardés sont recertifiés
+        expect((await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx)).removed).toEqual([bId]);
+        expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).not.toBe("ok");
+        await unlockV4(c.dev, sealedOf(server.state), served(server.state), c.ctx);
     });
 
     test("se retirer soi-même : oublié localement ; dernier appareil : refusé", async () => {
         const { server, a } = await createAccount();
         const aId = (await getLocalDevice(a.dev.store, U))!.deviceId;
-        expect(await errName(removeDevices(a.dev, [aId], async () => sealedOf(server.state), a.ctx))).toBe("E2eeV4Error");
+        expect(await errName(rotateIdentity(a.dev, [aId], async () => sealedOf(server.state), a.ctx))).toBe("E2eeV4Error");
 
         const b = await link(server, a);
-        const result = await removeDevices(a.dev, [aId], async () => sealedOf(server.state), a.ctx);
+        const result = await rotateIdentity(a.dev, [aId], async () => sealedOf(server.state), a.ctx);
         expect(result.removedThisDevice).toBe(true);
         expect(await getLocalDevice(a.dev.store, U)).toBeUndefined();
         await unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx);
@@ -434,7 +450,7 @@ describe("rotation d'identité", () => {
         expect(await acknowledgeFormerKeys(a.dev, result.keys!.privateSignKey)).toBe(false); // déjà publiée
     });
 
-    test("rotation d'identité qui retire un appareil, puis rotation d'AK : l'archive suit", async () => {
+    test("deux retraits de suite : l'archive garde les deux anciennes clés", async () => {
         const { server, a } = await createAccount();
         const b = await link(server, a);
         const c = await link(server, a, "3333");
@@ -444,9 +460,9 @@ describe("rotation d'identité", () => {
 
         const cId = (await getLocalDevice(c.dev.store, U))!.deviceId;
         const d = await link(server, a, "4444");
-        await removeDevices(a.dev, [cId], async () => sealedOf(server.state), a.ctx);
+        await rotateIdentity(a.dev, [cId], async () => sealedOf(server.state), a.ctx);
         const keysD = await unlockV4(d.dev, sealedOf(server.state), served(server.state), d.ctx);
-        expect(keysD.archivedKeys.length).toBe(1);
+        expect(keysD.archivedKeys.length).toBe(2);
     });
 
     test("identité remplacée par le serveur sans transition signée : refusée", async () => {

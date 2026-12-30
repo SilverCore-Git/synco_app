@@ -9,7 +9,7 @@ import { workerIdentitySigner } from "../utils/identitySigner";
 import { sealTo } from "../utils/pqKem";
 import {
     IdentityMismatchError, V4ApiError, acknowledgeFormerKeys, answerLink, checkDevices, linkQrPayload, parseLinkQr, prepareV4Account, recoverWithKey, regenerateRecoveryKey,
-    removeDevices, rotateIdentity, startLink, unlockV4,
+    rotateIdentity, startLink, unlockV4,
 } from "./session";
 import { U, device, errName, fakeServer, memory, sealedOf, served } from "./testkit";
 
@@ -213,18 +213,20 @@ describe("compte v5 : preuves, récupération, rotation d'AK", () => {
         expect(pinned(b2)).toBe(server.state.user!.publicKey);
     });
 
-    test("retrait d'un appareil : l'appareil restant se rouvre, sa clé de messages est rescellée (même mkid)", async () => {
+    test("retrait d'un appareil : l'appareil restant se rouvre, avec une identité et une clé de messages neuves", async () => {
         const { server, a, prepared } = await createV5Account();
         const { b } = await linkV5(server, a);
         const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
-        const result = await removeDevices(a.dev, [bId], a.dev.fetchSealed, a.ctx);
+        const result = await rotateIdentity(a.dev, [bId], a.dev.fetchSealed, a.ctx);
         expect(result.removed).toEqual([bId]);
         expect(result.recoveryKeyText).toBeTruthy();
         expect(server.state.devices.size).toBe(1);
         await kemKey.wipe();
         const keys = await unlockV4(a.dev, sealedOf(server.state), served(server.state), a.ctx);
-        expect(keys.messageKeyId).toBe(prepared.keys.messageKeyId!);
-        expect(server.state.messageKeys.filter(k => k.deviceId !== bId)).toHaveLength(1);
+        expect(server.state.user!.publicKey).not.toBe(prepared.identity.publicKey);
+        expect(await workerOpensFor(prepared.identity.publicKey)).toBe(true); // l'historique se lit toujours
+        expect(keys.messageKeyId).not.toBe(prepared.keys.messageKeyId!);
+        expect(server.state.messageKeys.filter(k => k.deviceId !== bId && !k.revokedAt).map(k => k.mkid)).toEqual([keys.messageKeyId!]);
         expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).toBe("DeviceRevokedError");
     });
 
@@ -249,6 +251,19 @@ describe("compte v5 : preuves, récupération, rotation d'AK", () => {
         await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
         expect(await workerOpensFor(oldKem)).toBe(true);
         expect(server.state.transitions).toHaveLength(2);
+    });
+
+    test("reprise après un 409 (v5 → v5) : nouvelle identité tirée à chaque essai, la dernière fait foi", async () => {
+        const { server, a, prepared } = await createV5Account();
+        const real = server.api.rotateIdentity;
+        const offered: string[] = [];
+        server.api.rotateIdentity = async (body) => { offered.push(body.transition.publicKey); if (offered.length === 1) throw new V4ApiError(409, "liste"); return real(body); };
+        const r = await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        expect(offered[0]).not.toBe(offered[1]);
+        expect([server.state.user!.publicKey, r.keys!.kemPublicKey!]).toEqual([offered[1]!, offered[1]!]);
+        expect(await workerOpensFor(prepared.identity.publicKey)).toBe(true);
+        await kemKey.wipe();
+        expect((await unlockV4(a.dev, sealedOf(server.state), served(server.state), a.ctx)).generation).toBe("v5");
     });
 
     test("rotation v5 → v5 refusée par le serveur : l'identité actuelle reste en service", async () => {
@@ -380,6 +395,52 @@ describe("migration v4 → v5 (P4, D45, D46)", () => {
         openMigration(server);
         expect((await rotateIdentity({ ...a.dev, vaultFor: () => to }, [], a.dev.fetchSealed, { pin: "9999" })).keys?.generation).toBe("v5");
         expect((await unlockV4({ ...a.dev, vaultFor: () => to }, sealedOf(server.state), served(server.state), { pin: "9999" })).generation).toBe("v5");
+    });
+});
+
+describe("appareil retiré, remis en service par le serveur", () => {
+    test("avant la migration : il ne reçoit pas l'identité v5 ; l'appareil gardé, si", async () => {
+        const { server, a, recoveryKey } = await v4Account();
+        const b = await secondV4(server, recoveryKey);
+        const c = await secondV4(server, recoveryKey, "4444");
+        const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
+        const row = structuredClone(server.state.devices.get(bId)!);
+        expect((await rotateIdentity(a.dev, [bId], a.dev.fetchSealed, a.ctx)).removed).toEqual([bId]);
+        for (const d of [a, c]) await unlockV4(d.dev, sealedOf(server.state), served(server.state), d.ctx); // clé préparée recertifiée
+        server.state.devices.set(bId, row);
+        openMigration(server);
+        const r = await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        expect([r.removed, r.keys?.generation]).toEqual([[bId], "v5"]);
+        await kemKey.wipe();
+        expect(await errName(unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx))).not.toBe("ok");
+        await kemKey.wipe();
+        expect((await unlockV4(c.dev, sealedOf(server.state), served(server.state), c.ctx)).generation).toBe("v5");
+    });
+
+    test("compte v5 : même règle", async () => {
+        const { server, a } = await createV5Account();
+        const { b } = await linkV5(server, a);
+        const bId = (await getLocalDevice(b.dev.store, U))!.deviceId;
+        const row = structuredClone(server.state.devices.get(bId)!);
+        await rotateIdentity(a.dev, [bId], a.dev.fetchSealed, a.ctx);
+        server.state.devices.set(bId, row);
+        expect((await checkDevices(a.dev)).find(d => d.id === bId)?.certified).toBe(false);
+        expect((await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx)).removed).toEqual([bId]);
+    });
+
+    test("compte v4, migration ouverte : retirer CET appareil laisse les autres en v5 ; aucun autre prêt : refusé, rien ne change", async () => {
+        const { server, a, recoveryKey } = await v4Account();
+        const b = await secondV4(server, recoveryKey);
+        const [aId, bId] = await Promise.all([a, b].map(async d => (await getLocalDevice(d.dev.store, U))!.deviceId)) as [string, string];
+        openMigration(server);
+        const prepared = server.state.devices.get(bId)!.prepared;
+        server.state.devices.get(bId)!.prepared = null;
+        const e = await rotateIdentity(a.dev, [aId], a.dev.fetchSealed, a.ctx).catch(x => x);
+        expect(e.message).toContain("No other device");
+        expect(server.state.devices.size).toBe(2);
+        server.state.devices.get(bId)!.prepared = prepared;
+        expect((await rotateIdentity(a.dev, [aId], a.dev.fetchSealed, a.ctx)).removedThisDevice).toBe(true);
+        expect((await unlockV4(b.dev, sealedOf(server.state), served(server.state), b.ctx)).generation).toBe("v5");
     });
 });
 
