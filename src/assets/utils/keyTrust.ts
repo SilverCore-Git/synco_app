@@ -150,7 +150,8 @@ export function postponeKeyTrustAlerts() {
  * pour la clé publique d'un autre utilisateur.
  *
  * - 'match' : la clé épinglée, renvoyée telle quelle ;
- * - 'new'   : première rencontre — épinglée (TOFU), comme Signal ;
+ * - 'new'   : première rencontre — épinglée (TOFU), comme Signal. Une personne à qui cet appareil n'a encore rien envoyé,
+ *   mais dont il a noté les clés à l'ouverture de l'org, n'est pas une première rencontre : une autre clé est un changement ;
  * - 'changed' : refus (UntrustedKeyError) et signalement à l'utilisateur.
  *   Une clé substituée par le serveur pour un membre déjà connu ne reçoit
  *   donc plus aucune copie de clé.
@@ -160,15 +161,18 @@ export async function requireTrustedKey(userId: string, publicKeyJWK: string | o
     const jwk = typeof publicKeyJWK === 'string' ? publicKeyJWK : JSON.stringify(publicKeyJWK);
     const state = await checkKeyTrust(userId, jwk);
     if (state === 'match') return jwk;
-    if (state === 'new') {
+    if (state === 'new' && !await differsFromFirstSight(userId, jwk)) {
         await noteFirstSight(userId, { rsa: jwk });
         await trustKey(userId, jwk);
         return jwk;
     }
     const chain = await checkTransitionChain(userId, { rsa: jwk });
-    if (chain === 'accepted') return jwk;
+    if (chain === 'accepted') {
+        await trustKey(userId, jwk);
+        return jwk;
+    }
     reportUntrusted(userId, jwk, chain === 'unproven' ? 'unproven' : 'changed');
-    throw new UntrustedKeyError(userId, state);
+    throw new UntrustedKeyError(userId, 'changed');
 }
 
 /**
@@ -317,11 +321,22 @@ async function noteFirstSight(userId: string, seen: { rsa?: string; sign?: strin
     await set(bindingNs() + userId, { rsa, sign } satisfies KeyBinding);
 }
 
+/**
+ * Clé de chiffrement connue ici : épinglée, ou seulement notée au premier contact. Une clé notée ne vaut pas accord pour
+ * envoyer (isFirstSeen, isVerifiedKey ne regardent que l'épingle) : elle sert à voir qu'une autre l'a remplacée.
+ */
+const knownEncryptionKey = async (userId: string): Promise<string | undefined> => await readPinned(userId) ?? (await readBinding(userId))?.rsa ?? undefined;
+
+async function differsFromFirstSight(userId: string, jwk: string): Promise<boolean> {
+    const known = await knownEncryptionKey(userId);
+    return !!known && known !== canonicalEncryptionJwk(jwk);
+}
+
 async function isIdentityBound(userId: string): Promise<boolean> {
     // Soi-même : les deux clés sont dérivées de ses propres clés privées (trustSignKey, runtime.ts).
     if (userId === user.value?.id) return true;
     const b = await readBinding(userId);
-    return !!b?.rsa && !!b.sign && b.rsa === await readPinned(userId) && b.sign === await readPinnedSignKey(userId);
+    return !!b?.rsa && !!b.sign && b.rsa === await knownEncryptionKey(userId) && b.sign === await readPinnedSignKey(userId);
 }
 
 export interface IdentityStatus {
@@ -335,7 +350,7 @@ export async function checkIdentity(userId: string, publicKey: string | object, 
     const rsa = canonicalEncryptionJwk(publicKey);
     const sign = canonOrNull(canonicalSignJwk, publicSignKey);
     const differs = async () => {
-        const [pinnedRsa, pinnedSign] = [await readPinned(userId), await readPinnedSignKey(userId)];
+        const [pinnedRsa, pinnedSign] = [await knownEncryptionKey(userId), await readPinnedSignKey(userId)];
         return (!!pinnedRsa && pinnedRsa !== rsa) || (!!pinnedSign && pinnedSign !== sign);
     };
     const changed = await differs() && (!sign || await checkTransitionChain(userId, { rsa, sign }) !== 'accepted' || await differs());
@@ -413,7 +428,7 @@ export async function preloadIdentityChains(people: Iterable<{ id: string; publi
     for (const { id, publicKey } of people) {
         if (!publicKey || id === user.value?.id) continue;
         try {
-            if (await checkKeyTrust(id, typeof publicKey === 'string' ? publicKey : JSON.stringify(publicKey)) === 'changed') changed.push(id);
+            if (await differsFromFirstSight(id, typeof publicKey === 'string' ? publicKey : JSON.stringify(publicKey))) changed.push(id);
         } catch { /* clé illisible : refusée plus loin */ }
     }
     await Promise.allSettled(changed.map((id) => fetchTransitions(id)));
@@ -492,7 +507,8 @@ async function checkTransitionChain(userId: string, presented: { rsa?: string; s
             await addSignKeyHistory(userId, [pinnedSign, ...path.slice(0, -1).map(p => p.publicSignKey)]);
             await set(signNs() + userId, end.publicSignKey);
             if (bound) {
-                await trustKey(userId, end.publicKey);
+                // Rien n'a encore été envoyé à cette personne : la clé est notée, pas épinglée (isFirstSeen).
+                if (await readPinned(userId)) await trustKey(userId, end.publicKey);
                 // Le code comparé à la main ne couvre plus ces clés : `verified` ne suit pas.
                 await set(bindingNs() + userId, { rsa: end.publicKey, sign: end.publicSignKey } satisfies KeyBinding);
             }

@@ -159,6 +159,44 @@ describe("migration d'un contact, vue par les autres", async () => {
         dismissKeyTrustAlert("gaia");
     });
 
+    describe("membre vu à l'ouverture de l'org, à qui cet appareil n'a encore rien envoyé", () => {
+        const seen = async (id: string) => {
+            (user as any).value = { id: "lecteur-1c" };
+            const member = { id, publicKey: keyA, signIdentity: { publicSignKey: oldSign } };
+            (openedOrg as any).value = { members: [{ userId: id, user: member }] };
+            await pinDirectorySignKeys([{ user: member }]);
+            (openedOrg as any).value = null;
+        };
+
+        test("sa clé notée est acceptée, et reste à annoncer comme un nouvel accès", async () => {
+            await seen("lena");
+            expect(await checkKeyTrust("lena", keyA)).toBe("new");
+            expect(await isVerifiedKey("lena", keyA)).toBe(false);
+            expect(await requireTrustedKey("lena", keyA)).toBe(keyA);
+        });
+
+        test("clé remplacée sans renouvellement signé : refusée et signalée, pas prise pour un premier contact", async () => {
+            await seen("marc");
+            served = [];
+            await expect(requireTrustedKey("marc", newPub)).rejects.toBeInstanceOf(UntrustedKeyError);
+            expect(keyTrustAlerts.value.find(a => a.userId === "marc")?.reason).toBe("changed");
+            expect((await checkIdentity("marc", newPub, newSign)).state).toBe("changed");
+            dismissKeyTrustAlert("marc");
+        });
+
+        test("clé remplacée par un renouvellement signé : acceptée sans alerte", async () => {
+            await seen("nora");
+            served = [await transition("nora")];
+            // Suivre la chaîne pour une signature ne vaut pas un envoi : la personne reste à annoncer.
+            await requireTrustedSignKey("nora", newSign);
+            expect(await checkKeyTrust("nora", newPub)).toBe("new");
+            expect(await isVerifiedKey("nora", newPub)).toBe(false);
+            expect(await requireTrustedKey("nora", newPub)).toBe(newPub);
+            expect(await checkKeyTrust("nora", newPub)).toBe("match");
+            expect(keyTrustAlerts.value.map(a => a.userId)).not.toContain("nora");
+        });
+    });
+
     test("rien n'est épinglé pour un membre dont la clé de chiffrement a changé", async () => {
         (user as any).value = { id: "lecteur-2" };
         await trustKey("hugo", keyA);

@@ -70,7 +70,9 @@ describe('contact dont les deux clés n’ont pas été vues ensemble', () => {
     test('une autre clé que celle vue au premier contact ne crée pas de lien', async () => {
         serve(alice.pub, evil.sign);
         await kt.requireTrustedSignKey(A, evil.sign);
-        await kt.requireTrustedKey(A, alice2.pub);
+        await expect(kt.requireTrustedKey(A, alice2.pub)).rejects.toBeInstanceOf(kt.UntrustedKeyError);
+        // Appareil qui l'avait déjà épinglée avant cette règle : toujours pas de lien.
+        store.set(`trusted-pubkey:moi:${A}`, kt.canonicalRsaJwk(alice2.pub));
         transitions = [await transition(evil, evil)];
         await expect(kt.requireTrustedKey(A, evil.pub)).rejects.toBeInstanceOf(kt.UntrustedKeyError);
     });
