@@ -96,7 +96,7 @@ const props = withDefaults(defineProps<{
   isOpen: boolean;
   zIndex?: number;
   /** Largeur maximale sur bureau ; `md` (défaut) reste celle de toutes les pop-ups existantes. */
-  width?: 'md' | 'lg' | 'xl';
+  width?: 'sm' | 'md' | 'lg' | 'xl';
   /**
    * Point de l'écran (coordonnées client) d'où la carte semble partir à l'ouverture, par exemple le
    * centre du bouton qui l'a ouverte. Sans lui, elle s'ouvre depuis son propre centre, comme avant.
@@ -112,7 +112,7 @@ const props = withDefaults(defineProps<{
 });
 
 // Classes écrites en entier : Tailwind ne génère que les classes qu'il trouve telles quelles dans le code.
-const WIDTHS = { md: 'sm:max-w-md', lg: 'sm:max-w-2xl', xl: 'sm:max-w-3xl' } as const;
+const WIDTHS = { sm: 'sm:max-w-sm', md: 'sm:max-w-md', lg: 'sm:max-w-2xl', xl: 'sm:max-w-3xl' } as const;
 
 const applyOrigin = (el: Element) => {
   const card = el as HTMLElement;

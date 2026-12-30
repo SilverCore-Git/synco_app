@@ -172,9 +172,9 @@
                             <p class="text-sm font-bold text-(--text) flex items-center gap-2 flex-wrap">
                                 Contacts à vérifier <span class="pill pill-warn">{{ keyTrustAlerts.length.toLocaleString('fr-FR') }}</span>
                             </p>
-                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">Leurs clés ont changé. Aucune clé ne leur est transmise tant que vous n'avez pas comparé leur code.</p>
+                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">Leur clé a changé. Comparez leur code pour reprendre les échanges.</p>
                         </div>
-                        <button class="second text-sm whitespace-nowrap" @click="keyTrustPanelOpen = true">Vérifier</button>
+                        <button class="second text-sm whitespace-nowrap" @click="keyTrustPanel = keyTrustAlerts.map(a => a.userId)">Vérifier</button>
                     </div>
                 </div>
             </div>
@@ -375,7 +375,7 @@
 
 <script setup lang="ts">
 
-import { keyTrustAlerts, keyTrustPanelOpen } from '@/assets/utils/keyTrust';
+import { keyTrustAlerts, keyTrustPanel } from '@/assets/utils/keyTrust';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import DropDown from '../DropDown.vue';
 import Popup from '../Popup.vue';

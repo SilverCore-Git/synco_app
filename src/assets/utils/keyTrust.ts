@@ -104,7 +104,7 @@ export class UntrustedKeyError extends Error {
 
 /**
  * Clés refusées par un chemin automatique, à présenter à l'utilisateur
- * (KeyTrustAlerts.vue, un seul écran pour tous) pour vérification du code.
+ * (KeyChangeNotice.vue, puis KeyTrustAlerts.vue) pour vérification du code.
  */
 export interface KeyTrustAlert {
     userId: string;
@@ -119,30 +119,26 @@ export interface KeyTrustAlert {
 }
 export const keyTrustAlerts = shallowRef<KeyTrustAlert[]>([]);
 /**
- * Écran groupé ouvert ? Un contact remis à plus tard ne le rouvre pas de la session (Paramètres › Sécurité y mène). Après un
- * premier « Plus tard », un renouvellement seulement non prouvé ne le rouvre plus non plus : pendant une migration, des
- * dizaines de contacts en annoncent un. Une clé remplacée sans renouvellement signé, si.
+ * Aucune fenêtre ne s'ouvre d'elle-même : une ligne le dit dans la conversation concernée (KeyChangeNotice.vue), et la fenêtre
+ * s'ouvre sur les personnes demandées. null : fermée.
  */
-export const keyTrustPanelOpen = shallowRef(false);
-const postponed = new Set<string>();
-let unprovenPostponed = false;
+export const keyTrustPanel = shallowRef<string[] | null>(null);
+/** Personnes dont la ligne a été masquée pour la session. Elles restent dans Paramètres › Sécurité, et rien ne leur est transmis. */
+export const hiddenKeyAlerts = shallowRef<ReadonlySet<string>>(new Set());
+/** Change quand un code vient d'être validé : la conversation ouverte relit ce qu'elle masquait. */
+export const identityTrustRevision = shallowRef(0);
 
 function reportUntrusted(userId: string, publicKey: string, reason: KeyTrustAlert['reason']) {
     if (keyTrustAlerts.value.some(a => a.userId === userId)) return;
     keyTrustAlerts.value = [...keyTrustAlerts.value, { userId, publicKey, publicSignKey: servedKeysOf(userId).sign, reason }];
-    if (!postponed.has(userId) && !(reason === 'unproven' && unprovenPostponed)) keyTrustPanelOpen.value = true;
 }
 
 export function dismissKeyTrustAlert(userId: string) {
     keyTrustAlerts.value = keyTrustAlerts.value.filter(a => a.userId !== userId);
-    if (keyTrustAlerts.value.length === 0) keyTrustPanelOpen.value = false;
 }
 
-/** « Plus tard » : les alertes restent consultables, rien n'est transmis à ces contacts en attendant. */
-export function postponeKeyTrustAlerts() {
-    for (const a of keyTrustAlerts.value) postponed.add(a.userId);
-    unprovenPostponed = true;
-    keyTrustPanelOpen.value = false;
+export function hideKeyAlerts(userIds: readonly string[]) {
+    hiddenKeyAlerts.value = new Set([...hiddenKeyAlerts.value, ...userIds]);
 }
 
 /**
@@ -379,6 +375,7 @@ export async function trustVerifiedIdentity(userId: string, publicKey: string | 
     if (sign) await set(signNs() + userId, sign);
     else await del(signNs() + userId);
     await set(bindingNs() + userId, { rsa, sign, verified: true } satisfies KeyBinding);
+    identityTrustRevision.value++;
 }
 
 export interface IdentityKeyPair { publicKey: string | object; publicSignKey?: string | object | null }
@@ -573,9 +570,11 @@ export async function verifyWithSignKeys(
     const retired = await readRetiredSignKeys(userId);
     // Chaîne en cache d'abord ; relue une fois si elle venait du cache (renouvellement tout récent).
     const fromCache = isTransitionsCached(userId);
+    let chainRead = false;
     for (const fresh of fromCache ? [false, true] : [false]) {
         try {
             const chain = await fetchTransitions(userId, fresh);
+            chainRead = true;
             // L'annuaire local peut dater d'avant un renouvellement (org ouverte depuis) : une clé plus récente, à laquelle
             // mène la chaîne signée depuis la clé épinglée, est prouvée. Elle n'est pas épinglée ici : la clé de chiffrement
             // encore servie par cet annuaire passerait pour une substitution.
@@ -594,7 +593,12 @@ export async function verifyWithSignKeys(
 
     for (const k of retired) if (await attempt(k)) return 'history';
 
-    if (untrusted) throw untrusted;
+    if (untrusted) {
+        // Ce contenu sera masqué : le dire à l'utilisateur, seul à pouvoir comparer le code. Pas sur une simple panne de lecture.
+        const served = servedKeysOf(userId);
+        if (chainRead && served.rsa && served.sign === canonOrNull(canonicalSignJwk, servedSignKey)) reportUntrusted(userId, served.rsa, 'changed');
+        throw untrusted;
+    }
     return 'none';
 }
 

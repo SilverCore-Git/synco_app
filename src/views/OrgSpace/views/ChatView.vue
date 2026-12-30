@@ -249,6 +249,7 @@
             </div>
             </Teleport>
 
+                <KeyChangeNotice v-if="recipient && !isPrivateMeet" :user-id="recipient.id" />
                 <DmKeyNotice v-if="!isPrivateMeet" :state="dmKeyState" :text-blocked="textBlocked" :renewing="renewingKey" :renew="renewKey" />
 
                 <div class="relative flex items-center bg-(--bg) border border-(--text)/10 rounded-xl px-4 py-2 focus-within:border-(--primary)/50 transition-all shadow-2xl">
@@ -332,37 +333,18 @@
             <PrivateMeetView />
         </div>
 
-        <Popup :isOpen="showKeyPanel" @close="showKeyPanel = false">
+        <Popup :isOpen="showKeyPanel" width="sm" @close="showKeyPanel = false">
             <template #title>Code de sécurité</template>
 
-            <div v-if="keyTrustState === 'changed'" class="mb-4 flex items-start gap-3 p-3 rounded-lg bg-red-500/10 border border-red-500/20">
-                <i class="bi bi-exclamation-triangle-fill text-red-400 mt-0.5" />
-                <p class="text-xs text-red-400 leading-relaxed">
-                    La clé de {{ $p(recipient?.name) }} a changé depuis votre dernière conversation chiffrée.
-                    Cela peut signifier qu'{{ $p(recipient?.name) }} a réinstallé l'application — ou qu'un tiers
-                    intercepte vos messages. Vérifiez ce code avec {{ $p(recipient?.name) }} par un autre moyen
-                    (appel, en personne) avant de faire confiance à la nouvelle clé.
-                </p>
-            </div>
-            <p v-else class="text-sm text-(--text2) mb-4 leading-relaxed">
-                Comparez ce code avec {{ $p(recipient?.name) }} par un autre moyen (appel, en personne) pour
-                confirmer que vos messages sont chiffrés uniquement entre vous deux. Vous voyez tous les deux le même,
-                avec une version à jour de Synco.
-            </p>
-
-            <div class="px-4 py-3 rounded-xl bg-(--bg2) border border-(--border-color) text-center">
-                <!-- Code commun aux deux personnes : SHA-256 des deux clés de chacune, en groupes de 4 (keyTrust.ts) -->
-                <span class="text-sm font-mono tracking-wider break-all text-(--text)">{{ keyFingerprint }}</span>
-            </div>
-
-            <p v-if="keyVerified && keyTrustState === 'match'" class="mt-3 text-xs text-(--text2)">
-                <i class="bi bi-check-lg mr-1" />Vous avez vérifié ce code sur cet appareil.
-            </p>
+            <SecurityCode
+                v-if="recipient" :user-id="recipient.id" :name="recipient.name" :code="keyFingerprint"
+                :state="keyTrustState === 'changed' ? 'changed' : keyVerified ? 'verified' : 'idle'"
+            />
 
             <template #footer>
-                <button @click="showKeyPanel = false" class="default">Fermer</button>
-                <button v-if="keyFingerprint && keyFingerprint !== '—' && (keyTrustState === 'changed' || !keyVerified)" @click="trustCurrentKey" :class="keyTrustState === 'changed' ? 'danger' : 'primary'">
-                    Le code est identique
+                <button @click="showKeyPanel = false" class="default text-sm">Fermer</button>
+                <button v-if="keyFingerprint && keyFingerprint !== '—' && (keyTrustState === 'changed' || !keyVerified)" @click="trustCurrentKey" class="primary text-sm">
+                    Codes identiques
                 </button>
             </template>
         </Popup>
@@ -425,10 +407,12 @@ import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/
 import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
 import { dmKeyAtFor, getDMConversationKey } from '@/assets/utils/dmCrypto';
 import { useDmKey } from '@/composables/useDmKey';
+import KeyChangeNotice from '@/components/security/KeyChangeNotice.vue';
+import SecurityCode from '@/components/security/SecurityCode.vue';
 import DmKeyNotice from '@/components/common/DmKeyNotice.vue';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { identityCodeWith } from '@/assets/utils/identityCode';
-import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, identityTrustRevision, type KeyTrustResult } from '@/assets/utils/keyTrust';
 import { processPendingKeyRequestsSoon } from '@/services/e2ee/pendingKeyRequests';
 import Popup from '@/components/Popup.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
@@ -791,7 +775,7 @@ const decryptSingleMessage = async (served: DMMessage | null | undefined, replay
         } 
         catch (cryptoErr) {
             console.error(`[E2EE] Échec du déchiffrement pour le message ${msg.id}:`, cryptoErr);
-            return { ...msg, content: undecryptableMessageText(), cryptoError: messageCryptoError(cryptoErr, messageFacts(msg)), authState: 'invalid' };
+            return { ...msg, content: undecryptableMessageText(), cryptoError: messageCryptoError(cryptoErr, messageFacts(msg), msg.createdAt), authState: 'invalid' };
         }
 
 };
@@ -1175,8 +1159,12 @@ const trustCurrentKey = async () => {
     keyTrustState.value = 'match';
     keyVerified.value = true;
     processPendingKeyRequestsSoon(0);
+    showKeyPanel.value = false;
     toast.show('Code de sécurité vérifié.', 'success');
 };
+
+// Code validé, ici ou depuis la fenêtre des contacts à vérifier : les messages masqués redeviennent lisibles.
+watch(identityTrustRevision, () => { if (recipient.value?.id) joinDM(recipient.value.id, true); });
 
 // Clé de conversation : elle chiffre les pièces jointes, et tout le texte d'un compte v5.
 const { state: dmKeyState, textBlocked, filesBlocked, renewing: renewingKey, renew: renewKey, check: checkDmKey } = useDmKey(() => recipient.value?.id);
@@ -1238,7 +1226,7 @@ const sendMessage = async () => {
         // refusée (keyTrust.ts, audit FC1).
         let trust: KeyTrustResult = 'match';
         try { await requireTrustedKey(recipient.value.id, recipientPubKey); }
-        catch { trust = 'changed'; dismissKeyTrustAlert(recipient.value.id); }
+        catch { trust = 'changed'; }
         if (trust === 'changed')
         {
             toast.show(
@@ -1357,7 +1345,6 @@ const sendPoll = async (draft: PollDraft) => {
     if (!recipientPubKey) { pollDialog.error = 'Clé du destinataire introuvable.'; return; }
     try { await requireTrustedKey(recipient.value.id, recipientPubKey); }
     catch {
-        dismissKeyTrustAlert(recipient.value.id);
         pollDialog.error = `La clé de sécurité de ${recipient.value.name} a changé : vérifiez le code de sécurité avant de continuer.`;
         await showCode(recipient.value);
         keyTrustState.value = 'changed';

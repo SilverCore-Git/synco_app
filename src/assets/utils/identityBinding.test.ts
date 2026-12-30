@@ -36,7 +36,8 @@ beforeEach(() => {
     transitions = [];
     kt.forgetCachedTransitions();
     kt.keyTrustAlerts.value = [];
-    kt.keyTrustPanelOpen.value = false;
+    kt.keyTrustPanel.value = null;
+    kt.hiddenKeyAlerts.value = new Set();
     A = `a-${crypto.randomUUID()}`;
     user.value = { id: 'moi', publicKey: me.pub, publicSignKey: me.sign } as never;
     c.privateKey.value = me.r.privateKey;
@@ -54,7 +55,8 @@ describe('contact dont les deux clés n’ont pas été vues ensemble', () => {
         expect(await kt.isVerifiedKey(A, evil.pub)).toBe(false);
         expect(await kt.checkKeyTrust(A, alice.pub)).toBe('match');
         expect(kt.keyTrustAlerts.value).toMatchObject([{ userId: A, reason: 'unproven' }]);
-        expect(kt.keyTrustPanelOpen.value).toBe(true);
+        // Une ligne dans la conversation, jamais une fenêtre qui s'ouvre d'elle-même.
+        expect(kt.keyTrustPanel.value).toBeNull();
     });
 
     test('ni par le détour de la clé de signature (message reçu)', async () => {
@@ -128,32 +130,35 @@ describe('validation à la main', () => {
         expect(await kt.verifyWithSignKeys(A, alice.sign, signedBy(evil))).toBe('history');
     });
 
-    test('« Plus tard » garde l’alerte sans rouvrir l’écran', async () => {
+    test('ligne masquée : l’alerte reste, une seule fois, et rien n’est transmis', async () => {
         await kt.requireTrustedKey(A, alice.pub);
         await expect(kt.requireTrustedKey(A, evil.pub)).rejects.toThrow();
-        kt.postponeKeyTrustAlerts();
+        kt.hideKeyAlerts([A]);
         await expect(kt.requireTrustedKey(A, evil.pub)).rejects.toThrow();
         expect(kt.keyTrustAlerts.value).toHaveLength(1);
-        expect(kt.keyTrustPanelOpen.value).toBe(false);
+        expect(kt.hiddenKeyAlerts.value.has(A)).toBe(true);
     });
 
-    test('vague de renouvellements non prouvés : un seul écran, qui ne se rouvre pas après « Plus tard » ; une clé remplacée, si', async () => {
-        const contact = async (to: Id, proven: boolean) => {
-            A = `a-${crypto.randomUUID()}`;
-            store.set(`trusted-pubkey:moi:${A}`, kt.canonicalRsaJwk(alice.pub));
-            store.set(`trusted-signkey:moi:${A}`, kt.canonicalEcJwk(alice.sign));
-            transitions = proven ? [await transition(alice, to)] : [];
-            serve(to.pub, to.sign);
-            await expect(kt.requireTrustedKey(A, to.pub)).rejects.toBeInstanceOf(kt.UntrustedKeyError);
-        };
-        for (let i = 0; i < 3; i++) await contact(alice2, true);
-        kt.postponeKeyTrustAlerts();
-        for (let i = 0; i < 3; i++) await contact(alice2, true);
-        expect(kt.keyTrustAlerts.value.map(a => a.reason)).toEqual(Array(6).fill('unproven'));
-        expect(kt.keyTrustPanelOpen.value).toBe(false);
-        await contact(evil, false);
-        expect(kt.keyTrustPanelOpen.value).toBe(true);
-        expect(kt.keyTrustAlerts.value).toHaveLength(7);
+    describe('message signé par une clé que rien ne relie à la clé connue', () => {
+        const known = async () => { await kt.requireTrustedKey(A, alice.pub); await kt.requireTrustedSignKey(A, alice.sign); serve(evil.pub, evil.sign); };
+
+        test('refusé et signalé ; après comparaison du code, accepté', async () => {
+            await known();
+            await expect(kt.verifyWithSignKeys(A, evil.sign, signedBy(evil))).rejects.toBeInstanceOf(kt.UntrustedKeyError);
+            const [alert] = kt.keyTrustAlerts.value;
+            expect(alert).toMatchObject({ userId: A, reason: 'changed' });
+            const before = kt.identityTrustRevision.value;
+            await kt.trustVerifiedIdentity(A, alert!.publicKey, alert!.publicSignKey);
+            expect(kt.identityTrustRevision.value).toBe(before + 1);
+            expect(await kt.verifyWithSignKeys(A, evil.sign, signedBy(evil))).toBe('trusted');
+            expect(await kt.requireTrustedKey(A, evil.pub)).toBe(evil.pub);
+        });
+
+        test('un ancien message, signé par la clé connue, ne signale rien', async () => {
+            await known();
+            expect(await kt.verifyWithSignKeys(A, evil.sign, signedBy(alice))).toBe('trusted');
+            expect(kt.keyTrustAlerts.value).toEqual([]);
+        });
     });
 });
 

@@ -62,7 +62,7 @@ const messageFacts = (msg: Message) => ({
 
 /** Message non affiché : texte de remplacement et erreur à montrer. */
 const unreadable = (msg: Message, e: unknown): Message =>
-    ({ ...withoutServedMarks(msg), content: undecryptableMessageText(), cryptoError: messageCryptoError(e, messageFacts(msg)) });
+    ({ ...withoutServedMarks(msg), content: undecryptableMessageText(), cryptoError: messageCryptoError(e, messageFacts(msg), msg.createdAt) });
 
 const unverifiedSender = (msg: Message) => cryptoErrorInfo('message', null, messageFacts(msg), 'sender');
 
@@ -229,7 +229,7 @@ export const decryptEditedMessage = async (editedMsg: Message, key: CryptoKey | 
         } catch (err) {
             console.error(`[E2EE] Échec du déchiffrement de la modification ${editedMsg.id}:`, err);
             decryptedContent = undecryptableMessageText();
-            cryptoError = messageCryptoError(err, messageFacts(editedMsg));
+            cryptoError = messageCryptoError(err, messageFacts(editedMsg), editedMsg.createdAt);
         }
     }
 

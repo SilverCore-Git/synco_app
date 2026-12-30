@@ -35,6 +35,7 @@
 
         <template #composer-top>
 
+            <KeyChangeNotice v-if="thread" :thread-id="thread.id" />
             <AccessGrantsNotice :thread-id="thread?.id" :space-id="spaceIdOfRoute" />
 
             <!-- Renouvellement de la clé : une seule ligne, jamais une rangée par membre. -->
@@ -129,13 +130,14 @@ import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/a
 import { useToast } from '@/composables/useToast';
 import { openedOrg, user } from '@/assets/var';
 import ChatTimeline from '../components/common/ChatTimeline.vue';
+import KeyChangeNotice from '@/components/security/KeyChangeNotice.vue';
 import AccessGrantsNotice from '@/components/security/AccessGrantsNotice.vue';
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue';
 import { useHerePermissions } from '@/composables/useHerePermissions';
 import { waitForSocketConnection } from '@/composables/useWSocket';
 import { getCachedThreadKey, setCachedThreadKey, invalidateThreadKey } from '@/assets/utils/threadKeyCache';
 import { repinKey, KeyChangedError } from '@/assets/utils/keyPinning';
-import { forgetCachedTransitions } from '@/assets/utils/keyTrust';
+import { forgetCachedTransitions, identityTrustRevision } from '@/assets/utils/keyTrust';
 import { openThreadKeyForReading, type OpenedThreadKey, THREAD_ACCESS_PAYLOAD, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { getThreadKeyAtVersion } from '@/assets/utils/fileKeys';
 import { rotateKey, RotationClaimedError, RotationLostError, NoRotationError, type RotationProgress } from '@/assets/utils/keyRotation';
@@ -212,7 +214,7 @@ const roomError = ref<CryptoErrorInfo | null>(null);
 // Clé du salon demandée à ses détenteurs (après une réinitialisation du chiffrement) : la demande est gardée
 // par l'API et servie dès qu'un membre qui a la clé et a vérifié la nôtre se connecte (pendingKeyRequests.ts).
 const awaitingKey = ref(false);
-const AWAITING_KEY_TEXT = "Clé de ce salon en attente : elle arrivera dès qu'un membre qui l'a se connectera.";
+const AWAITING_KEY_TEXT = "En attente de la clé de ce salon";
 const showUnreadDelimiterAfterId = ref<string | null>(null);
 
 const saveLastRead = () => {
@@ -636,6 +638,9 @@ const onThreadKeyRotated = ({ threadId }: { threadId: string }) => {
     invalidateThreadKey(threadId);
     joinThread(threadId, true);
 };
+
+// Code d'un contact validé : ses messages masqués redeviennent lisibles.
+watch(identityTrustRevision, () => { if (thread.value?.id) joinThread(thread.value.id, true); });
 
 // Un membre qui connaît la clé vient de la signer : l'écriture peut s'ouvrir, sans toucher à ce qui est affiché.
 const onThreadKeySigned = ({ threadId }: { threadId: string }) => {
