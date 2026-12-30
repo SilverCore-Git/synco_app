@@ -2090,3 +2090,19 @@ Recette navigateur à deux postes (Word et Excel). ODT : non pris en charge (cho
 
 #### **Reste ouvert**
 Recette navigateur du build de production (appels E2EE, transcription, Excel), en particulier sur l'app de bureau (WebKitGTK) et Android.
+
+### Tableau blanc : fond aux couleurs du thème, 2026-12-30
+
+**Objectif** : la zone de dessin d'Excalidraw restait blanche (ou #121212) quelle que soit la palette ; seuls ses barres et menus la suivaient.
+
+| Fichier | Modification |
+|---|---|
+| `components/whiteboard/themedCanvas.ts` (+ test) | Le fond blanc par défaut est rendu transparent sur le canevas affiché ; fichier, collaboration et export inchangés |
+| `components/whiteboard/excalidrawTheme.css` | Fond du conteneur : `--bg2` en clair, `--bg3` en sombre |
+| `components/whiteboard/ExcalidrawHost.vue` | Branchement au montage, arrêt au démontage |
+
+#### **Vérifications**
+Tests themedCanvas : 4/0. vue-tsc : aucune erreur dans `whiteboard/` (erreurs ailleurs : paquets absents du node_modules local). Capture Firefox d'une page isolée : 5 palettes en clair et sombre, fond personnalisé conservé, export toujours blanc.
+
+#### **Reste ouvert**
+Recette dans l'app (changement de palette en direct, fenêtre détachée, bureau, Android). Grille d'Excalidraw (couleurs fixes) peu visible avec Brume.

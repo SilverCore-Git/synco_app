@@ -26,6 +26,7 @@ import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState, ExcalidrawPro
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import useTheme from '@/composables/useTheme';
 import { loadExcalidraw, type ExcalidrawRuntime } from './excalidrawLoader';
+import { followThemedCanvas } from './themedCanvas';
 
 const props = withDefaults(defineProps<{
   /** Scène de départ : lue au premier montage seulement (ensuite, passer par l'API `updateScene`). */
@@ -51,6 +52,7 @@ const status = ref<'loading' | 'ready' | 'error'>('loading');
 
 let rt: ExcalidrawRuntime | null = null;
 let root: ReturnType<ExcalidrawRuntime['createRoot']> | null = null;
+let stopThemedCanvas: (() => void) | null = null;
 let disposed = false;
 
 // Constant : un nouvel objet à chaque rendu ferait re-rendre Excalidraw pour rien.
@@ -126,6 +128,7 @@ const mount = async () => {
     return;
   }
   if (disposed || !mountEl.value) return;
+  stopThemedCanvas ??= followThemedCanvas(mountEl.value);
   root ??= rt.createRoot(mountEl.value);
   render();
 };
@@ -136,6 +139,7 @@ onMounted(mount);
 
 onUnmounted(() => {
   disposed = true;
+  stopThemedCanvas?.();
   root?.unmount();
   root = null;
 });
