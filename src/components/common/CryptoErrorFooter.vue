@@ -1,7 +1,7 @@
 <template>
     <!-- Suite d'une erreur de chiffrement : la page de doc, puis le relevé technique en mode développeur. -->
-    <div v-if="helpUrl || (devMode && details?.length)" class="mt-1 text-xs font-normal">
-        <a v-if="helpUrl" :href="helpUrl" target="_blank" rel="noopener noreferrer" class="help">En savoir plus</a>
+    <div v-if="help || (devMode && details?.length)" class="mt-1 text-xs font-normal">
+        <a v-if="help" :href="help" target="_blank" rel="noopener noreferrer" class="help">En savoir plus</a>
         <div v-if="devMode && details?.length" class="mt-2 rounded-lg bg-(--text)/5 text-(--text2)" data-dev-details>
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 p-2 pb-1">
                 <template v-for="d in details" :key="d.label">
@@ -18,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import useSettingsItem from '@/composables/useSettingsItem';
 import { detailsAsText } from '@/assets/utils/cryptoErrors';
 import type { CryptoErrorDetail } from '@/types/types';
@@ -27,6 +27,9 @@ const props = defineProps<{
     helpUrl?: string;
     details?: CryptoErrorDetail[];
 }>();
+
+/** Notre documentation seulement : un résultat de recherche affiche des messages tels que servis. */
+const help = computed(() => props.helpUrl?.startsWith('https://docs.synco.one/') ? props.helpUrl : undefined);
 
 const { Item: devMode } = useSettingsItem('devMode', false);
 
