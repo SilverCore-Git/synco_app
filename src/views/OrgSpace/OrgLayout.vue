@@ -29,7 +29,7 @@ import { useToast } from '@/composables/useToast';
 import { privateKey, encryptThreadKeyForMember } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { isFirstSeen, isShownMember, noteAccessGrants } from '@/assets/utils/keyRecipients';
+import { currentMemberKey, isFirstSeen, isShownMember, noteAccessGrants } from '@/assets/utils/keyRecipients';
 import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
 import { SearchSyncService } from '@/services/SearchSyncService';
 import { usePermissions } from '@/composables/usePermissions';
@@ -336,14 +336,13 @@ const initSocketListener = async () => {
         }
     });
 
-    socket.value?.on('key-requested', async ({ threadId, requesterId }: { threadId: string, requesterId: string }) => {
+    socket.value?.on('key-requested', async ({ threadId, requesterId, publicKey }: { threadId: string, requesterId: string, publicKey?: string }) => {
         if (!privateKey.value || !requesterId) return;
 
-        // La clé publique du demandeur n'est plus prise dans l'événement
-        // (recopiée du payload par le serveur) : on scelle uniquement pour la
-        // clé épinglée de ce membre ; une clé changée n'obtient rien et est
+        // La clé de l'événement sert seulement à voir que la liste en mémoire est en retard (currentMemberKey) :
+        // on scelle uniquement pour la clé épinglée de ce membre ; une clé changée n'obtient rien et est
         // signalée à l'utilisateur (audit FC1).
-        const announced = openedOrg.value?.members?.find((m: OrgMember) => m.userId === requesterId)?.user?.publicKey;
+        const announced = await currentMemberKey(requesterId, publicKey);
         let trustedKey: string;
         let unseen = false;
         try {

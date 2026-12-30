@@ -18,7 +18,7 @@ mock.module('@/assets/utils/sfetch', () => ({
 const { user, openedOrg } = await import('@/assets/var');
 const c = await import('./crypto');
 const { rotateKey, defaultRotationDeps } = await import('./keyRotation');
-const { isShownMember, readAccessGrants, shownMemberIds, UnknownRecipientError, dismissAccessGrants } = await import('./keyRecipients');
+const { currentMemberKey, isShownMember, readAccessGrants, shownMemberIds, UnknownRecipientError, dismissAccessGrants } = await import('./keyRecipients');
 const { shareWorkspaceKeyWithMissingMembers } = await import('./workspaceCrypto');
 const { trustKey } = await import('./keyTrust');
 const { clearAllKeyCaches } = await import('./keyCaches');
@@ -127,4 +127,34 @@ test('partage d’une clé d’espace : le membre affiché reçoit et est annonc
     const share = calls.find((x) => x.path.endsWith('/key/share'))!;
     expect(share.body.keys.map((k: any) => k.userId)).toEqual(['bob']);
     expect(await readAccessGrants('space', S)).toEqual(['bob']);
+});
+
+describe("clé du membre qui demande une clé de salon", () => {
+    const withBob = (publicKey: string) => { const o = org(['moi', 'bob', 'chef']) as any; o.members[1].user.publicKey = publicKey; return o; };
+
+    test("liste en retard sur une réinitialisation : relue, jamais l'ancienne clé", async () => {
+        openedOrg.value = withBob(bobPub);
+        served = () => new Response(JSON.stringify(withBob(evePub)));
+        // Une lecture vient d'avoir lieu : la suivante est attendue, pas abandonnée.
+        const now = Date.now; let t = now() + 1e9; Date.now = () => t;
+        try {
+            await isShownMember('thread', T, 'inconnu');
+            openedOrg.value = withBob(bobPub); calls = []; t += 9_950;
+            expect(await currentMemberKey('bob', evePub)).toBe(evePub);
+        } finally { Date.now = now; }
+        expect(calls.filter((x) => x.path.startsWith('/api/orgs/'))).toHaveLength(1);
+    });
+
+    test('liste à jour : aucune lecture', async () => {
+        openedOrg.value = withBob(bobPub);
+        expect(await currentMemberKey('bob', JSON.stringify(JSON.parse(bobPub), null, 1))).toBe(bobPub);
+        expect(calls).toEqual([]);
+    });
+
+    test('clé annoncée que la liste ne confirme pas : rien à sceller', async () => {
+        openedOrg.value = withBob(bobPub);
+        served = () => new Response(JSON.stringify(withBob(bobPub)));
+        const now = Date.now; const later = now() + 2e9; Date.now = () => later;
+        try { expect(await currentMemberKey('bob', evePub)).toBeNull(); } finally { Date.now = now; }
+    });
 });

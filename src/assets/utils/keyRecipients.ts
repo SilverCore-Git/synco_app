@@ -2,7 +2,7 @@ import { get, set, del } from 'idb-keyval';
 import { shallowRef } from 'vue';
 import { openedOrg, user } from '@/assets/var';
 import type { Org, Thread } from '@/types/types';
-import { checkKeyTrust } from './keyTrust';
+import { canonicalRsaJwk, checkKeyTrust } from './keyTrust';
 import sfetch from './sfetch';
 
 /**
@@ -55,19 +55,41 @@ const REFRESH_MIN_MS = 10_000;
 let lastRefresh = 0;
 let refreshing: Promise<void> | null = null;
 
-/** Relit l'organisation : un membre tout juste ajouté apparaît d'abord dans la liste, et seulement ensuite reçoit la clé. */
-function refreshShownMembers(): Promise<void> {
+/**
+ * Relit l'organisation : un membre tout juste ajouté apparaît d'abord dans la liste, et seulement ensuite reçoit la clé.
+ * Au plus une lecture toutes les 10 s ; `wait` attend la suivante au lieu d'y renoncer.
+ */
+function refreshShownMembers(wait = false): Promise<void> {
     if (refreshing) return refreshing;
-    const id = openedOrg.value?.id;
-    if (!id || Date.now() - lastRefresh < REFRESH_MIN_MS) return Promise.resolve();
-    lastRefresh = Date.now();
+    const delay = lastRefresh + REFRESH_MIN_MS - Date.now();
+    if (!openedOrg.value?.id || (delay > 0 && !wait)) return Promise.resolve();
     refreshing = (async () => {
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+        const id = openedOrg.value?.id;
+        if (!id) return;
+        lastRefresh = Date.now();
         const res = await sfetch(`/api/orgs/${encodeURIComponent(id)}`);
         if (!res.ok) return;
         const fresh = await res.json() as Org | null;
         if (fresh?.id === id && Array.isArray(fresh.members) && openedOrg.value?.id === id) openedOrg.value = fresh;
     })().catch(() => { /* liste inchangée */ }).finally(() => { refreshing = null; });
     return refreshing;
+}
+
+/**
+ * Clé publique d'un membre qui demande une clé, relue si l'organisation en mémoire est en retard sur `registered` (clé
+ * enregistrée, annoncée avec la demande). Sans cela, après une réinitialisation, la copie partait scellée pour l'ANCIENNE
+ * clé, encore épinglée : illisible, et la demande était close. Ne vaut pas confiance : requireTrustedKey reste dû.
+ * `null` : les deux lectures ne concordent pas, rien n'est scellé et la demande reste en attente.
+ */
+export async function currentMemberKey(userId: string, registered: string | null | undefined): Promise<string | null> {
+    const shown = () => openedOrg.value?.members?.find((m) => m.userId === userId)?.user?.publicKey ?? null;
+    if (!registered) return shown();
+    const canon = (k: string | null) => { try { return k && canonicalRsaJwk(k); } catch { return null; } };
+    const wanted = canon(registered);
+    if (!wanted) return null;
+    if (canon(shown()) !== wanted) await refreshShownMembers(true);
+    return canon(shown()) === wanted ? shown() : null;
 }
 
 export async function isShownMember(kind: RecipientKind, ref: string, userId: string): Promise<boolean> {
