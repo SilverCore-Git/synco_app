@@ -293,7 +293,8 @@ describe('origine de la clé de conversation', () => {
         const { requireTrustedKey } = await import('./keyTrust');
         await requireTrustedKey('pair', mine.kem);
         const ak = await importAccountKey(generateAccountKeyBytes());
-        const other = (await kemKey.generate(ak, 'autre', 'kem')).publicKey;
+        const { KemKeyHolder } = await import('./kemKeyCore');
+        const other = (await new KemKeyHolder().generate({ op: 'generate', ak, userId: 'autre', slot: 'kem' })).publicKey;
         openedOrg.value = { members: [{ userId: 'pair', user: { id: 'pair', publicKey: other, publicSignKey: mine.dsa } }] } as never;
         await expect(renewDMConversationKey('pair')).rejects.toThrow();
         expect(rotations).toBe(0);
