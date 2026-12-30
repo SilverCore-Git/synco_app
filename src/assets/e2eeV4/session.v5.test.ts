@@ -4,9 +4,11 @@ import { PinVault } from "../deviceVault/pinVault";
 import { identityPairGeneration } from "../utils/identitySig";
 import { installFakeKemWorker } from "../utils/kemKeyTestkit";
 import * as kemKey from "../utils/kemKey";
+import { provenPredecessorKeys } from "../utils/e2eeV4";
+import { workerIdentitySigner } from "../utils/identitySigner";
 import { sealTo } from "../utils/pqKem";
 import {
-    IdentityMismatchError, V4ApiError, answerLink, checkDevices, linkQrPayload, parseLinkQr, prepareV4Account, recoverWithKey, regenerateRecoveryKey,
+    IdentityMismatchError, V4ApiError, acknowledgeFormerKeys, answerLink, checkDevices, linkQrPayload, parseLinkQr, prepareV4Account, recoverWithKey, regenerateRecoveryKey,
     removeDevices, rotateIdentity, startLink, unlockV4,
 } from "./session";
 import { U, device, errName, fakeServer, memory, sealedOf, served } from "./testkit";
@@ -378,5 +380,37 @@ describe("migration v4 → v5 (P4, D45, D46)", () => {
         openMigration(server);
         expect((await rotateIdentity({ ...a.dev, vaultFor: () => to }, [], a.dev.fetchSealed, { pin: "9999" })).keys?.generation).toBe("v5");
         expect((await unlockV4({ ...a.dev, vaultFor: () => to }, sealedOf(server.state), served(server.state), { pin: "9999" })).generation).toBe("v5");
+    });
+});
+
+describe("anciennes clés reconnues par une identité v5", () => {
+    const proven = (server: ReturnType<typeof fakeServer>) => provenPredecessorKeys(U, [server.state.user!.publicSignKey], server.state.transitions);
+
+    test("migration puis renouvellement : la clé ECDSA et la première clé ML-DSA-87 sont prouvées pour un appareil neuf", async () => {
+        const { server, a } = await v4Account();
+        const v4Key = server.state.user!.publicSignKey;
+        openMigration(server);
+        await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        expect(await proven(server)).toEqual([v4Key]);
+        const firstV5 = server.state.user!.publicSignKey;
+        await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        expect(await proven(server)).toEqual([v4Key, firstV5]);
+        // Liste retirée, ou déplacée sur la transition d'une autre clé : plus aucune preuve.
+        const [t0, t1] = server.state.transitions as [any, any];
+        expect(await provenPredecessorKeys(U, [t1.newPublicSignKey], [t0, { ...t1, predecessors: null, predecessorsSignature: null }])).toEqual([]);
+        expect(await provenPredecessorKeys(U, [t1.newPublicSignKey], [t0, { ...t1, predecessors: t0.predecessors, predecessorsSignature: t0.predecessorsSignature }])).toEqual([]);
+    });
+
+    test("migration faite par une ancienne app : reconnue ensuite avec la clé du Worker, une seule fois", async () => {
+        const { server, a } = await v4Account();
+        const v4Key = server.state.user!.publicSignKey;
+        openMigration(server);
+        await rotateIdentity(a.dev, [], a.dev.fetchSealed, a.ctx);
+        const row = server.state.transitions[0]!;
+        delete row.predecessors; delete row.predecessorsSignature;
+        expect(await proven(server)).toEqual([]);
+        expect(await acknowledgeFormerKeys(a.dev, workerIdentitySigner)).toBe(true);
+        expect(await proven(server)).toEqual([v4Key]);
+        expect(await acknowledgeFormerKeys(a.dev, workerIdentitySigner)).toBe(false);
     });
 });

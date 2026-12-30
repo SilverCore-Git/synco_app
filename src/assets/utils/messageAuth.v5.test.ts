@@ -170,3 +170,36 @@ describe("MP d4 (E2EE v5, D27)", () => {
         await expect(decryptDmV2(msg, null, null, { senderId: "alice", recipientId: "bob", createdAt: NOW })).rejects.toThrow();
     });
 });
+
+describe("compte v5 réinitialisé (aucune chaîne vers l'ancienne identité)", () => {
+    const since = "2026-12-24T00:00:00.000Z";
+    /** Alice a écrit avec une identité v5 qu'elle n'a plus ; son certificat est révoqué par la réinitialisation. */
+    async function afterReset() {
+        const old = await setup();
+        const now = await v5Sender("alice");
+        served = [{ ...old.cert, revokedAt: Date.parse(since) }];
+        setMessageKeyLookup(async (mkids) => served.filter((c) => mkids.includes(c.mkid)));
+        (openedOrg as any).value = { members: [{ userId: "alice", user: { signIdentity: { publicSignKey: now.identity, since } } }] };
+        return old;
+    }
+
+    test("salon et MP antérieurs : affichés, jamais vérifiés", async () => {
+        const old = await afterReset();
+        const key = await aesKey();
+        const m = await m4Message(old, key, "t1", "alice", "avant");
+        expect(await decryptThreadMessageV2(m.ciphertext, m.iv, key, { threadId: "t1", senderId: "alice", createdAt: NOW })).toEqual({ text: "avant", auth: "unsigned" });
+        const d = await d4Message(old, key, 1, "alice", "bob", "avant");
+        expect((await decryptDmV2(d, null, null, { senderId: "alice", recipientId: "bob", createdAt: NOW }, false, async () => key)).auth).toBe("unsigned");
+    });
+
+    test("postérieurs, sans date, ou signature du message fausse : masqués", async () => {
+        const old = await afterReset();
+        const key = await aesKey();
+        const m = await m4Message(old, key, "t1", "alice", "x");
+        for (const createdAt of ["2026-12-25T00:00:00.000Z", undefined]) {
+            expect((await decryptThreadMessageV2(m.ciphertext, m.iv, key, { threadId: "t1", senderId: "alice", createdAt })).auth).toBe("invalid");
+        }
+        const forged = await m4Message({ ...old, signMsg: (await v5Sender("alice")).signMsg }, key, "t1", "alice", "faux");
+        expect((await decryptThreadMessageV2(forged.ciphertext, forged.iv, key, { threadId: "t1", senderId: "alice", createdAt: NOW })).auth).toBe("invalid");
+    });
+});
