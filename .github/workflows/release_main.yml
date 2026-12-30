@@ -243,6 +243,9 @@ jobs:
           rm -f squashfs-root/usr/lib/libwayland-client.so.0
           rm -f squashfs-root/usr/lib/gstreamer-1.0/libgstfluidsynthmidi.so
           
+          # Nom affiché par le bureau (menu, notifications) : productName reste « synco », il nomme les fichiers publiés.
+          find squashfs-root -name '*.desktop' -type f -exec sed -i 's/^Name=synco$/Name=Synco/' {} +
+
           # Correction des permissions 0700 pour éviter l'erreur appimagetool
           chmod -R a+rX squashfs-root
           chmod a+rx squashfs-root/AppRun

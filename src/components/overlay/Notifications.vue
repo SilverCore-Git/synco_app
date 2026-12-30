@@ -330,9 +330,9 @@ import { isTauriPlatform } from '@/assets/keycloak';
 import useSettingsItem from '@/composables/useSettingsItem';
 import {
     isPermissionGranted as isNativeNotifPermissionGranted,
-    requestPermission as requestNativeNotifPermission,
-    sendNotification as sendNativeNotification
+    requestPermission as requestNativeNotifPermission
 } from '@tauri-apps/plugin-notification';
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dmRouteForUser } from '@/assets/utils/dmRoute';
 
@@ -559,15 +559,12 @@ const showNativeNotification = (notif: Notification) => {
     pendingNativeNotifTimers.set(id, setTimeout(() => {
         pendingNativeNotifTimers.delete(id);
         const finalCount = pendingNativeNotifCounts.get(id) || count;
-        try {
-            sendNativeNotification({
-                id,
-                title: ctx.title,
-                body: finalCount > 1 ? ctx.pluralBody(finalCount) : ctx.singleBody
-            });
-        } catch (e) {
-            console.error('[Notifications] Failed to show native notification', e);
-        }
+        // Commande de l'app et non sendNotification() du plugin : sur Linux, GNOME effaçait ses notifications (lib.rs).
+        void invoke('show_notification', {
+            key: id,
+            title: ctx.title,
+            body: finalCount > 1 ? ctx.pluralBody(finalCount) : ctx.singleBody
+        }).catch((e) => console.error('[Notifications] Failed to show native notification', e));
     }, NATIVE_NOTIF_DEBOUNCE_MS));
 };
 

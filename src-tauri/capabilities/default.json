@@ -15,6 +15,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "allow-open-external-url",
+    "allow-show-notification",
     "allow-secure-store-set",
     "allow-secure-store-get",
     "allow-secure-store-delete",
