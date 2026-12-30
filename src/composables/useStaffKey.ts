@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import { E2EEUnloked } from '@/assets/utils/crypto';
-import { staffKeyAlert } from '@/assets/utils/supportCrypto';
+import { staffKeyAlert, StaffKeyError, type StaffKeyErrorReason } from '@/assets/utils/supportCrypto';
 import type { SupportStaffKeyInfo } from '@/types/support';
 import {
     StaffKeySetupError,
@@ -37,6 +37,7 @@ const status = ref<StaffKeyStatus>('idle');
 const current = shallowRef<SupportStaffKeyInfo | null>(null);
 const unlockedVersions = ref<number[]>([]);
 const error = ref<string | null>(null);
+const errorReason = ref<StaffKeyErrorReason | null>(null);
 /** Dernier comblement de copies : nombre créé (null : pas encore tenté / échec). */
 const lastFilled = ref<number | null>(null);
 let inflight: Promise<StaffKeyStatus> | null = null;
@@ -45,6 +46,7 @@ async function doRefresh(): Promise<StaffKeyStatus> {
     if (!E2EEUnloked.value) return (status.value = 'locked');
     status.value = 'loading';
     error.value = null;
+    errorReason.value = null;
     try {
         const role = await loadSupportRole();
         current.value = await fetchCurrentStaffKey();
@@ -61,6 +63,7 @@ async function doRefresh(): Promise<StaffKeyStatus> {
         return (status.value = 'ready');
     } catch (e) {
         error.value = (e as Error).message;
+        errorReason.value = e instanceof StaffKeyError ? e.reason : null;
         return (status.value = 'error');
     }
 }
@@ -88,6 +91,7 @@ export function useStaffKey() {
         current: computed(() => current.value),
         unlockedVersions: computed(() => unlockedVersions.value),
         error: computed(() => error.value),
+        errorReason: computed(() => errorReason.value),
         lastFilled: computed(() => lastFilled.value),
         /** Alerte de sécurité (signataire ou clé de signature changés) à afficher en bandeau. */
         alert: staffKeyAlert,

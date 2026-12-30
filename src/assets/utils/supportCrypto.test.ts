@@ -7,6 +7,16 @@ mock.module("idb-keyval", () => ({
     del: async (k: string) => { store.delete(k); },
 }));
 
+/** Chaînes de transitions servies par l'API, par utilisateur. */
+const chains = new Map<string, unknown[]>();
+mock.module("./sfetch", () => ({
+    default: async (url: string, init?: { body?: string }) => {
+        if (!url.endsWith("/transitions/lookup")) return new Response("[]", { status: 404 });
+        const { userIds } = JSON.parse(init?.body ?? "{}") as { userIds: string[] };
+        return Response.json({ chains: Object.fromEntries(userIds.map(id => [id, chains.get(id) ?? []])) });
+    },
+}));
+
 const { user } = await import("@/assets/var");
 const { privateSignKey, encryptMessageWithContentKey, decryptMessageWithContentKey } = await import("./crypto");
 const { KeyEnvelopeError } = await import("./keyEnvelope");
@@ -40,7 +50,7 @@ const staffPair = generateStaffKeyPair();
 const legacy = await newUserPair();
 const legacyPair = { publicKey: await jwkString(legacy.publicKey), privateKey: legacy.privateKey };
 
-beforeEach(() => store.clear());
+beforeEach(() => { store.clear(); chains.clear(); });
 
 describe("clé d'équipe du support", () => {
 
@@ -95,6 +105,8 @@ describe("clé d'équipe du support", () => {
         await expect(verifyStaffKey({ version: 2, publicKey: staffPair.publicKey, signature, signerId: "super", signerPublicSignKey: admin.publicSignKey }))
             .rejects.toMatchObject({ reason: "bad-signature" });
 
+        // Appareil vierge : l'essai précédent a épinglé la clé de la session, qui a vraiment signé la version 1.
+        store.clear();
         const intruder = await newSigningPair();
         await expect(verifyStaffKey({ version: 1, publicKey: staffPair.publicKey, signature, signerId: "super", signerPublicSignKey: await jwkString(intruder.publicKey) }))
             .rejects.toMatchObject({ reason: "bad-signature" });
@@ -128,6 +140,38 @@ describe("clé d'équipe du support", () => {
         // Ancienne clé prouvée (chaîne de transitions suivie).
         store.set("trusted-signkey-history:super:super", [canonicalSignJwk(admin.publicSignKey)]);
         await verifyStaffKey(info);
+    });
+
+    describe("appareil neuf du super-admin, identité renouvelée depuis la signature", () => {
+        // Rien d'épinglé : seule la chaîne servie par l'API peut relier l'ancienne clé à la nouvelle.
+        const renewed = async (id: string, countersigned: boolean) => {
+            const { signIdentityTransition, signPredecessorList } = await import("./e2eeV4");
+            const admin = await asUser(id);
+            const info = { version: 1, publicKey: staffPair.publicKey, signature: await signStaffKey(1, staffPair.publicKey), signerId: id };
+            const next = await asUser(id);
+            const link = await signIdentityTransition(admin.sign.privateKey, id, 1, admin.publicSignKey, next.publicKey, next.publicSignKey);
+            const list = countersigned ? await signPredecessorList(next.sign.privateKey, id, next.publicSignKey, [admin.publicSignKey]) : null;
+            chains.set(id, [{ ...link, predecessors: list?.keys ?? null, predecessorsSignature: list?.signature ?? null }]);
+            return { ...info, signerPublicSignKey: next.publicSignKey };
+        };
+
+        test("ancienne clé reconnue par la nouvelle : acceptée, à signer à nouveau", async () => {
+            const info = await renewed("super-a", true);
+            expect(await verifyStaffKey(info)).toBe(false);
+            const signature = await signStaffKey(1, staffPair.publicKey);
+            expect(await verifyStaffKey({ ...info, signature })).toBe(true);
+        });
+
+        test("ancienne clé non reconnue : refusée", async () => {
+            await expect(verifyStaffKey(await renewed("super-b", false))).rejects.toMatchObject({ reason: "bad-signature" });
+        });
+
+        test("clé servie qui n'est pas celle de la session : refusée, rien n'est épinglé", async () => {
+            const info = await renewed("super-c", true);
+            privateSignKey.value = (await newSigningPair()).privateKey;
+            await expect(verifyStaffKey(info)).rejects.toMatchObject({ reason: "bad-signature" });
+            expect([...store.keys()]).toEqual([]);
+        });
     });
 
     test("le signataire épinglé change de clé de signature : refus", async () => {
