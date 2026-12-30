@@ -108,10 +108,7 @@ export async function resolveFileKekAtVersionForWriting(context: FileKeyContext,
         return getThreadKeyAtVersion(context.threadId, version);
     }
     if (context.workspaceId) return getWorkspaceKeyAtVersion(context.workspaceId, version, true);
-    if (context.dmPeerId) {
-        await getDMConversationKey(context.dmPeerId);
-        return getDMConversationKeyAt(context.dmPeerId, version);
-    }
+    if (context.dmPeerId) return getDMConversationKeyAt(context.dmPeerId, version, true);
     return (await resolveFileKek(context)).key;
 }
 

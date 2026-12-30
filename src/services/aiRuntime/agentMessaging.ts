@@ -14,7 +14,7 @@ import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { KeyEnvelopeError } from '@/assets/utils/keyEnvelope';
 import { openServedThreadKey, openThreadKeyForReading, type OpenedThreadKey, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
-import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
+import { dmKeyAtFor, DmKeyUnusableError } from '@/assets/utils/dmCrypto';
 import { clientMsgIdOf, decryptDmV2, dmMessageSeal, isConversationKeyDm, encryptAgentDm, encryptAgentThreadMessage, isAuthenticatedDmNonce, revisionOf, dmClientMsgIdOf, dmRevisionOf, type AgentMark } from '@/assets/utils/messageAuth';
 import { agentMessageText } from '@/assets/utils/agentMessage';
 import { decryptMessages, messageKeyVersion, type MessageKeyResolver } from '@/assets/utils/decryptMessages';
@@ -198,6 +198,16 @@ async function trustedPeerKey(peerId: string): Promise<string> {
     }
 }
 
+/** MP chiffré ; clé de conversation non prouvée ou inutilisable sur cet appareil : `key_unproven`, rien n'est envoyé. */
+async function encryptProvenDm(...args: Parameters<typeof encryptAgentDm>): ReturnType<typeof encryptAgentDm> {
+    try {
+        return await encryptAgentDm(...args);
+    } catch (e) {
+        if (e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError) throw new AgentMessageError('key_unproven');
+        throw e;
+    }
+}
+
 /** `dm.send` d'appareil : socket `dm:send-message`, nonce `d3` d'auteur `ai`. Rend `{ id, peerId }`. */
 export async function sendAgentDm(args: { orgId: string; peerId: string; text: string; fileIds?: string[] }, planHeader?: string): Promise<{ id: string; peerId: string }> {
     assertPeerInOrg(args.orgId, args.peerId);
@@ -205,7 +215,7 @@ export async function sendAgentDm(args: { orgId: string; peerId: string; text: s
     if (!E2EEUnloked.value) throw new DeviceNotSentError('e2ee_locked');
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(args.peerId);
-    const e = await encryptAgentDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
+    const e = await encryptProvenDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: args.peerId });
     const socket = await socketOrFail();
     const res = await emitAck<{ id?: string; error?: string }>(socket, 'dm:send-message', {
         recipientId: args.peerId,
@@ -236,7 +246,7 @@ export async function editAgentDm(args: { orgId: string; dmMessageId: string; te
     const text = agentMessageText({ text: args.text });
     const peerKey = await trustedPeerKey(original.recipientId);
     const cid = dmClientMsgIdOf(original.nonce) ?? crypto.randomUUID();
-    const e = await encryptAgentDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
+    const e = await encryptProvenDm(text, peerKey, user.value?.publicKey || undefined, { senderId, recipientId: original.recipientId }, cid, dmRevisionOf(original.nonce) + 1);
     socket.emit('dm:edit-message', {
         id: args.dmMessageId,
         newContent: e.ciphertext,

@@ -1,7 +1,9 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, test } from 'bun:test';
 
 // Seul keyTrust est simulé : un mock de './crypto' fuirait vers les autres fichiers de la suite (bun partage le registre
 // des modules), d'où des clés factices ailleurs. La cryptographie est donc la vraie.
+const realKeyTrust = { ...await import('./keyTrust') };
+afterAll(() => { mock.module('./keyTrust', () => realKeyTrust); });
 mock.module('./keyTrust', () => ({
     // Clé épinglée qui a changé : refusée, comme resolveRecipientKey le fait (audit FC1).
     resolveRecipientKey: async (id: string, pub: string) => { if (id === 'changed') throw new Error('changed'); return pub; },

@@ -185,11 +185,13 @@ const useWSocket = async (): Promise<Ref<Socket | null>> => {
             void import('@/services/e2eeIdentity').then(m => m.onIdentityChanged(payload));
         });
 
-        // Clé d'un MP renouvelée : la copie en mémoire n'est plus la bonne.
-        socket.value.on("dm:key-rotated", (payload: { peerId?: string }) => {
+        // Clé d'un MP renouvelée (la copie en mémoire n'est plus la bonne), ou confirmée par un appareil qui la connaît.
+        const onDmKey = (payload: { peerId?: string }) => {
             const peerId = payload?.peerId;
-            if (peerId) void import('@/assets/utils/dmCrypto').then(m => m.forgetDMConversationKey(peerId));
-        });
+            if (peerId) void import('@/assets/utils/dmCrypto').then(m => m.onDmKeyChanged(peerId));
+        };
+        socket.value.on("dm:key-rotated", onDmKey);
+        socket.value.on("dm:key-signed", onDmKey);
 
         // Émis par le serveur au moment exact où un administrateur bannit le
         // compte, juste avant de couper la connexion. Sans lui, l'utilisateur

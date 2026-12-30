@@ -249,6 +249,8 @@
             </div>
             </Teleport>
 
+                <DmKeyNotice v-if="!isPrivateMeet" :state="dmKeyState" :text-blocked="textBlocked" :renewing="renewingKey" :renew="renewKey" />
+
                 <div class="relative flex items-center bg-(--bg) border border-(--text)/10 rounded-xl px-4 py-2 focus-within:border-(--primary)/50 transition-all shadow-2xl">
 
                     <input
@@ -261,6 +263,7 @@
 
                     <ComposerPlusMenu
                         v-if="!voiceActive"
+                        :disabled="textBlocked"
                         polls
                         @upload="triggerFileSearch"
                         @poll="openPollDialog"
@@ -275,8 +278,9 @@
                         @input="handleTyping"
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
-                        :placeholder="'Message @' + $p(recipient.name)"
-                        :voice="fileSendProgress === null"
+                        :placeholder="textBlocked ? 'Lecture seule pour le moment' : 'Message @' + $p(recipient.name)"
+                        :disabled="textBlocked"
+                        :voice="fileSendProgress === null && !filesBlocked"
                         v-model:voice-active="voiceActive"
                         @send-voice="sendVoice"
                     />
@@ -418,7 +422,10 @@ import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
 import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
-import { dmKeyAtFor } from '@/assets/utils/dmCrypto';
+import { dmKeyAtFor, DmKeyUnusableError, getDMConversationKey } from '@/assets/utils/dmCrypto';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
+import { useDmKey } from '@/composables/useDmKey';
+import DmKeyNotice from '@/components/common/DmKeyNotice.vue';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
 import { identityCodeWith } from '@/assets/utils/identityCode';
 import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, type KeyTrustResult } from '@/assets/utils/keyTrust';
@@ -1161,6 +1168,11 @@ const trustCurrentKey = async () => {
     toast.show('Code de sécurité vérifié.', 'success');
 };
 
+// Clé de conversation : elle chiffre les pièces jointes, et tout le texte d'un compte v5.
+const { state: dmKeyState, textBlocked, filesBlocked, renewing: renewingKey, renew: renewKey, check: checkDmKey } = useDmKey(() => recipient.value?.id);
+const dmKeyErrorText = (e: unknown): string | null =>
+    (e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError ? e.message : null);
+
 const sendMessage = async () => {
 
     if ((!newMessage.value.trim() && selectedFiles.value.length === 0) || !socket.value || !recipient.value) return;
@@ -1238,6 +1250,8 @@ const sendMessage = async () => {
         try {
             
             if (!user.value?.id) throw new Error('Session introuvable.');
+            // Pièces jointes : la clé de conversation est vérifiée AVANT l'envoi, sinon le message partirait sans elles.
+            if (selectedFiles.value.length) await getDMConversationKey(recipient.value.id);
             // Compte v5 : d4 (clé de conversation, D18) ; sinon d2 (clé par message).
             const encryptedData = await encryptDm(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
 
@@ -1248,8 +1262,10 @@ const sendMessage = async () => {
 
         } catch (e) {
             console.error("Erreur de chiffrement:", e);
-            toast.show("Erreur lors du chiffrement.", "error");
+            void checkDmKey();
+            toast.show(dmKeyErrorText(e) ?? "Erreur lors du chiffrement.", "error");
             messages.value = messages.value.filter(m => m.id !== tempId);
+            newMessage.value = clearContent;
             return;
         }
     }

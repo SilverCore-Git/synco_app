@@ -336,6 +336,7 @@ import MessageAuthBadge from './MessageAuthBadge.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
 import { dmClientMsgIdOf, dmMessageSeal, dmRevisionOf, encryptAgentDm, encryptDm, isAgentDmNonce } from '@/assets/utils/messageAuth';
+import { fileErrorMessage } from '@/assets/utils/downloadFile';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
 import { usePinnedMessages } from '@/composables/usePinnedMessages';
@@ -771,10 +772,19 @@ const saveEdit = async () => {
 
     // Une édition garde l'identifiant du message d'origine ; un DM ancien reste en ancien format.
     const originalId = dmClientMsgIdOf(props.msg.nonce);
-    const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = originalId && user.value?.id
-        // Révision d'un MP de l'agent (d3 / d5) : garde l'auteur `ai`, la mention « avec Synco AI » ne disparaît pas (12 §4.3, D31).
-        ? await (isAgentDmNonce(props.msg.nonce) ? encryptAgentDm : encryptDm)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
-        : await encryptForPeer(content, trustedPeerKey, dmMessageSeal({ senderId: props.msg.senderId, recipientId: props.msg.recipientId }), myPubKey);
+    let encrypted: Awaited<ReturnType<typeof encryptDm>>;
+    try {
+        encrypted = originalId && user.value?.id
+            // Révision d'un MP de l'agent (d3 / d5) : garde l'auteur `ai`, la mention « avec Synco AI » ne disparaît pas (12 §4.3, D31).
+            ? await (isAgentDmNonce(props.msg.nonce) ? encryptAgentDm : encryptDm)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
+            : await encryptForPeer(content, trustedPeerKey, dmMessageSeal({ senderId: props.msg.senderId, recipientId: props.msg.recipientId }), myPubKey);
+    } catch (e) {
+        // Le texte modifié reste dans le champ (clé de conversation en lecture seule sur cet appareil, par exemple).
+        console.error('[E2EE] Modification non chiffrée :', e);
+        toast.show(fileErrorMessage(e, 'Erreur lors du chiffrement.'), 'error');
+        return;
+    }
+    const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = encrypted;
 
     const socket = await useWSocket();
 

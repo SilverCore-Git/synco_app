@@ -98,7 +98,7 @@ export class UnprovenKeyError extends Error {
 }
 
 /**
- * Point de passage unique d'une clé COURANTE servie (salon, espace) : jamais plus ancienne que la plus haute version déjà
+ * Point de passage unique d'une clé COURANTE servie (salon, espace, MP) : jamais plus ancienne que la plus haute version déjà
  * acceptée ici, enveloppe vérifiée, épinglée à sa version, puis version mémorisée. Une ANCIENNE version demandée pour
  * relire l'historique ne passe pas par ici (deriveKeyAtVersion).
  *
@@ -111,9 +111,11 @@ export async function acceptServedCurrentKey(
     version: number,
     data: ServedEnvelope,
     memberIds: readonly string[],
+    /** Contexte signé par le créateur, quand il diffère de celui de l'épingle (MP : dmEnvelopeContext). */
+    envelopeCtx: KeyContext = ctx,
 ): Promise<KeyStanding> {
     if (version < await highestSeenVersion(ctx)) throw new KeyEnvelopeError('rolled-back');
-    const origin = await verifyServedKeyEnvelope(rawKey, ctx, version, data, memberIds);
+    const origin = await verifyServedKeyEnvelope(rawKey, envelopeCtx, version, data, memberIds);
     // Une autre clé que celle épinglée est refusée dans tous les cas.
     const pinned = await isPinnedKey(rawKey, ctx, version);
     if (origin === 'unproven' && !(version === 1 && pinned)) return { writable: false, needsEnvelope: false };

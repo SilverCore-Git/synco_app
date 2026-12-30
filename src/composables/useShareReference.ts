@@ -7,6 +7,8 @@ import {
 import { KeyChangedError } from '@/assets/utils/keyPinning';
 import { openServedThreadKey, THREAD_ACCESS_PAYLOAD, ThreadUpdateRequiredError, type ServedThreadAccess } from '@/assets/utils/threadKeys';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
+import { DmKeyUnusableError } from '@/assets/utils/dmCrypto';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { encryptDm, encryptThreadMessage } from '@/assets/utils/messageAuth';
 import { buildReferenceToken, extractReferenceTokens, type ReferenceKind } from '@/composables/useReferences';
 
@@ -112,7 +114,7 @@ async function sendToDM(recipientId: string, recipientPublicKey: string, content
         encrypted = await encryptDm(content, recipientPublicKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId });
     } catch (e) {
         console.error('[useShareReference] DM encryption failed:', e);
-        return { ok: false, error: 'Erreur lors du chiffrement.' };
+        return { ok: false, error: e instanceof UnprovenKeyError || e instanceof DmKeyUnusableError ? e.message : 'Erreur lors du chiffrement.' };
     }
 
     const references = extractReferenceTokens(content);

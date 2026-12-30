@@ -1,6 +1,7 @@
 import sfetch from "./sfetch";
 import { NoFileKeyError, resolveFileKek, resolveFileKekAtVersion, resolveFileKekAtVersionForWriting } from "./fileKeys";
 import { UnprovenKeyError } from "./keyVersions";
+import { DmKeyUnusableError } from "./dmCrypto";
 import { WorkspaceKeyNotSharedError } from "./workspaceCrypto";
 import { StaffKeyNotSharedError, resolveSupportFileKek } from "@/services/support/keys";
 import { useToast } from "@/composables/useToast";
@@ -52,7 +53,7 @@ export interface FileMetadata {
 
 /** Message à montrer à l'utilisateur pour une erreur de lecture/envoi. */
 export const fileErrorMessage = (error: unknown, fallback: string) =>
-    error instanceof WorkspaceKeyNotSharedError || error instanceof NoFileKeyError || error instanceof StaffKeyNotSharedError || error instanceof UnprovenKeyError ? error.message : fallback;
+    error instanceof WorkspaceKeyNotSharedError || error instanceof NoFileKeyError || error instanceof StaffKeyNotSharedError || error instanceof UnprovenKeyError || error instanceof DmKeyUnusableError ? error.message : fallback;
 
 // Au-delà, un fichier est écrit directement sur le disque (si le navigateur
 // le permet) plutôt qu'assemblé en mémoire.
