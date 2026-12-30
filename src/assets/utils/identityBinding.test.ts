@@ -134,6 +134,25 @@ describe('validation à la main', () => {
         expect(kt.keyTrustAlerts.value).toHaveLength(1);
         expect(kt.keyTrustPanelOpen.value).toBe(false);
     });
+
+    test('vague de renouvellements non prouvés : un seul écran, qui ne se rouvre pas après « Plus tard » ; une clé remplacée, si', async () => {
+        const contact = async (to: Id, proven: boolean) => {
+            A = `a-${crypto.randomUUID()}`;
+            store.set(`trusted-pubkey:moi:${A}`, kt.canonicalRsaJwk(alice.pub));
+            store.set(`trusted-signkey:moi:${A}`, kt.canonicalEcJwk(alice.sign));
+            transitions = proven ? [await transition(alice, to)] : [];
+            serve(to.pub, to.sign);
+            await expect(kt.requireTrustedKey(A, to.pub)).rejects.toBeInstanceOf(kt.UntrustedKeyError);
+        };
+        for (let i = 0; i < 3; i++) await contact(alice2, true);
+        kt.postponeKeyTrustAlerts();
+        for (let i = 0; i < 3; i++) await contact(alice2, true);
+        expect(kt.keyTrustAlerts.value.map(a => a.reason)).toEqual(Array(6).fill('unproven'));
+        expect(kt.keyTrustPanelOpen.value).toBe(false);
+        await contact(evil, false);
+        expect(kt.keyTrustPanelOpen.value).toBe(true);
+        expect(kt.keyTrustAlerts.value).toHaveLength(7);
+    });
 });
 
 describe('code de sécurité', () => {

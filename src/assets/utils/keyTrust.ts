@@ -118,14 +118,19 @@ export interface KeyTrustAlert {
     reason: 'unproven' | 'changed';
 }
 export const keyTrustAlerts = shallowRef<KeyTrustAlert[]>([]);
-/** Écran groupé ouvert ? Un contact remis à plus tard ne le rouvre pas de la session (Paramètres › Sécurité y mène). */
+/**
+ * Écran groupé ouvert ? Un contact remis à plus tard ne le rouvre pas de la session (Paramètres › Sécurité y mène). Après un
+ * premier « Plus tard », un renouvellement seulement non prouvé ne le rouvre plus non plus : pendant une migration, des
+ * dizaines de contacts en annoncent un. Une clé remplacée sans renouvellement signé, si.
+ */
 export const keyTrustPanelOpen = shallowRef(false);
 const postponed = new Set<string>();
+let unprovenPostponed = false;
 
 function reportUntrusted(userId: string, publicKey: string, reason: KeyTrustAlert['reason']) {
     if (keyTrustAlerts.value.some(a => a.userId === userId)) return;
     keyTrustAlerts.value = [...keyTrustAlerts.value, { userId, publicKey, publicSignKey: servedKeysOf(userId).sign, reason }];
-    if (!postponed.has(userId)) keyTrustPanelOpen.value = true;
+    if (!postponed.has(userId) && !(reason === 'unproven' && unprovenPostponed)) keyTrustPanelOpen.value = true;
 }
 
 export function dismissKeyTrustAlert(userId: string) {
@@ -136,6 +141,7 @@ export function dismissKeyTrustAlert(userId: string) {
 /** « Plus tard » : les alertes restent consultables, rien n'est transmis à ces contacts en attendant. */
 export function postponeKeyTrustAlerts() {
     for (const a of keyTrustAlerts.value) postponed.add(a.userId);
+    unprovenPostponed = true;
     keyTrustPanelOpen.value = false;
 }
 
