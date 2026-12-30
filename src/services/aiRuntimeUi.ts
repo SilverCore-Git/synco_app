@@ -95,6 +95,8 @@ export function explainRuntimeError(e: unknown, extra: { pinnedFingerprint?: str
             return P(e.code, 'warning', 'Un runtime est déjà appairé', 'Désappairez-le avant d\'en appairer un autre.');
         case 'runtime_already_paired':
             return P(e.code, 'warning', 'Runtime déjà utilisé', 'Ce runtime est appairé à une autre organisation.');
+        case 'runtime_update_required':
+            return P(e.code, 'warning', 'Runtime à mettre à jour', "Votre compte utilise le chiffrement post-quantique, que cette version du runtime ne connaît pas. Un administrateur doit mettre à jour le runtime de l'organisation, puis le recertifier.");
         case 'runtime_id_conflict':
             return P(e.code, 'warning', 'Runtime à réinitialiser', 'Ce runtime a déjà servi ailleurs : il doit régénérer ses clés avant un nouvel appairage.');
         case 'challenge_failed':

@@ -249,6 +249,9 @@
             </div>
             </Teleport>
 
+                <KeyChangeNotice v-if="recipient && !isPrivateMeet" :user-id="recipient.id" />
+                <DmKeyNotice v-if="!isPrivateMeet" :state="dmKeyState" :text-blocked="textBlocked" :renewing="renewingKey" :renew="renewKey" />
+
                 <div class="relative flex items-center bg-(--bg) border border-(--text)/10 rounded-xl px-4 py-2 focus-within:border-(--primary)/50 transition-all shadow-2xl">
 
                     <input
@@ -261,6 +264,7 @@
 
                     <ComposerPlusMenu
                         v-if="!voiceActive"
+                        :disabled="textBlocked"
                         polls
                         @upload="triggerFileSearch"
                         @poll="openPollDialog"
@@ -275,8 +279,9 @@
                         @input="handleTyping"
                         @edit-last="editLastOwnMessage"
                         ref="TextareaRef"
-                        :placeholder="'Message @' + $p(recipient.name)"
-                        :voice="fileSendProgress === null"
+                        :placeholder="textBlocked ? 'Lecture seule pour le moment' : 'Message @' + $p(recipient.name)"
+                        :disabled="textBlocked"
+                        :voice="fileSendProgress === null && !filesBlocked"
                         v-model:voice-active="voiceActive"
                         @send-voice="sendVoice"
                     />
@@ -328,32 +333,18 @@
             <PrivateMeetView />
         </div>
 
-        <Popup :isOpen="showKeyPanel" @close="showKeyPanel = false">
+        <Popup :isOpen="showKeyPanel" width="sm" @close="showKeyPanel = false">
             <template #title>Code de sécurité</template>
 
-            <div v-if="keyTrustState === 'changed'" class="mb-4 flex items-start gap-3 p-3 rounded-lg bg-red-500/10 border border-red-500/20">
-                <i class="bi bi-exclamation-triangle-fill text-red-400 mt-0.5" />
-                <p class="text-xs text-red-400 leading-relaxed">
-                    La clé de {{ $p(recipient?.name) }} a changé depuis votre dernière conversation chiffrée.
-                    Cela peut signifier qu'{{ $p(recipient?.name) }} a réinstallé l'application — ou qu'un tiers
-                    intercepte vos messages. Vérifiez ce code avec {{ $p(recipient?.name) }} par un autre moyen
-                    (appel, en personne) avant de faire confiance à la nouvelle clé.
-                </p>
-            </div>
-            <p v-else class="text-sm text-(--text2) mb-4 leading-relaxed">
-                Comparez ce code avec {{ $p(recipient?.name) }} par un autre moyen (appel, en personne) pour
-                confirmer que vos messages sont chiffrés uniquement entre vous deux.
-            </p>
-
-            <div class="px-4 py-3 rounded-xl bg-(--bg2) border border-(--border-color) text-center">
-                <!-- Empreinte complète (SHA-256, RFC 7638), en groupes de 4 (audit FC1) -->
-                <span class="text-sm font-mono tracking-wider break-all text-(--text)">{{ keyFingerprint }}</span>
-            </div>
+            <SecurityCode
+                v-if="recipient" :user-id="recipient.id" :name="recipient.name" :code="keyFingerprint"
+                :state="keyTrustState === 'changed' ? 'changed' : keyVerified ? 'verified' : 'idle'"
+            />
 
             <template #footer>
-                <button @click="showKeyPanel = false" class="default">Fermer</button>
-                <button v-if="keyTrustState === 'changed'" @click="trustCurrentKey" class="danger">
-                    Faire confiance à cette clé
+                <button @click="showKeyPanel = false" class="default text-sm">Fermer</button>
+                <button v-if="keyFingerprint && keyFingerprint !== '—' && (keyTrustState === 'changed' || !keyVerified)" @click="trustCurrentKey" class="primary text-sm">
+                    Codes identiques
                 </button>
             </template>
         </Popup>
@@ -373,7 +364,8 @@
 
 <script lang="ts" setup>
 
-import { undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { messageCryptoError, undecryptableMessageText } from '@/assets/utils/undecryptable';
+import { cryptoErrorInfo, messageFormat } from '@/assets/utils/cryptoErrors';
 import { defaultAvatar } from '@/assets/utils/defaultAvatar';
 import { autoFocus } from '@/assets/utils/autoFocus';
 import { computed, ref, reactive, onMounted, onUnmounted, watch, nextTick, provide } from 'vue';
@@ -392,10 +384,10 @@ import EmojiPickerPopover from '@/components/common/EmojiPickerPopover.vue';
 import MobileBackBtn from '@/components/common/MobileBackBtn.vue';
 import useSecurePeer from '@/composables/useSecurePeer';
 
-import { E2EEUnloked, privateKey, encryptForPeer, decryptFromPeer, openDmMessageKey } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey, decryptFromPeer } from '@/assets/utils/crypto';
 import ComposerPlusMenu from '@/components/polls/ComposerPlusMenu.vue';
 import PollCreateDialog from '@/components/polls/PollCreateDialog.vue';
-import { POLL_CONTEXT_KEY, dmPollContext, outgoingPoll, type PollDraft } from '@/composables/polls';
+import { POLL_CONTEXT_KEY, dmPollContext, dmPollKey, outgoingPoll, type PollDraft } from '@/composables/polls';
 import { extractReferenceTokens } from '@/composables/useReferences';
 import PrivateMeetView from './PrivateMeetView.vue';
 import usePrivateMeet from '@/composables/usePrivatMeet';
@@ -412,9 +404,16 @@ import { getFileInfo } from '@/assets/utils/getFileIcon';
 import { useNotification } from '@/composables/useNotification';
 import { useRecentDMs } from '@/composables/useRecentDMs';
 import { getCachedAuth, getCachedPlaintext, setCachedPlaintext } from '@/assets/utils/dmPlaintextCache';
-import { decryptDmV2, findReplayedDms, isAuthenticatedDmNonce, encryptDmV2 } from '@/assets/utils/messageAuth';
+import { decryptDmV2, dmMessageSeal, findReplayedDms, isAuthenticatedDmNonce, isConversationKeyDm, encryptDm } from '@/assets/utils/messageAuth';
+import { dmKeyAtFor, getDMConversationKey } from '@/assets/utils/dmCrypto';
+import { useDmKey } from '@/composables/useDmKey';
+import KeyChangeNotice from '@/components/security/KeyChangeNotice.vue';
+import SecurityCode from '@/components/security/SecurityCode.vue';
+import DmKeyNotice from '@/components/common/DmKeyNotice.vue';
 import { UNVERIFIED_SENDER_TEXT } from '@/assets/utils/decryptMessages';
-import { checkKeyTrust, trustKey, computeKeyFingerprint, requireTrustedKey, dismissKeyTrustAlert, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { identityCodeWith } from '@/assets/utils/identityCode';
+import { checkIdentity, trustVerifiedIdentity, requireTrustedKey, dismissKeyTrustAlert, servedSignKey, identityTrustRevision, type KeyTrustResult } from '@/assets/utils/keyTrust';
+import { processPendingKeyRequestsSoon } from '@/services/e2ee/pendingKeyRequests';
 import Popup from '@/components/Popup.vue';
 import PinnedMessagesButton from '@/components/common/PinnedMessagesButton.vue';
 import { registerPinnedHost, revealByPaging } from '@/composables/usePinnedMessages';
@@ -460,7 +459,8 @@ useMessageDraft(
     () => (isPrivateMeet.value ? null : (route.params.userId as string) || null),
     () => {
         const pub = user.value?.publicKey;
-        return pub && privateKey.value ? selfCipher(pub, privateKey.value) : null;
+        const me = user.value?.id;
+        return pub && me && E2EEUnloked.value ? selfCipher(me, pub, privateKey.value) : null;
     },
 );
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -713,15 +713,25 @@ const hydrateParticipants = (msg: DMMessage): DMMessage => {
     return hydrated;
 };
 
-const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed = false): Promise<DMMessage | null> => {
+/** Repères techniques d'un MP (mode développeur). */
+const messageFacts = (msg: DMMessage) => ({
+    Format: messageFormat(msg.nonce),
+    'Id du message': msg.id,
+    'Id de l\'expéditeur': msg.senderId,
+    Date: String(msg.createdAt),
+});
 
-        if (!msg) return null;
+const decryptSingleMessage = async (served: DMMessage | null | undefined, replayed = false): Promise<DMMessage | null> => {
+
+        if (!served) return null;
+        // Posé par le déchiffrement local seulement : une valeur servie est retirée.
+        const { cryptoError: _served, ...msg } = served;
         
         if (!msg.content || msg.content.trim() === "") return { ...msg, authState: undefined };
 
         // Check if E2EE is unlocked and we have a private key
-        if (!E2EEUnloked.value || !privateKey.value) {
-            return { ...msg, content: "[🔒 E2EE non déverrouillé]", authState: undefined };
+        if (!E2EEUnloked.value) {
+            return { ...msg, content: undecryptableMessageText(), cryptoError: cryptoErrorInfo('message', null, messageFacts(msg), 'locked'), authState: undefined };
         }
 
         // Check if this message has E2EE data
@@ -730,7 +740,8 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
             : msg.encryptedAesKey;
 
         // Only attempt decryption if message is marked as E2EE and has the required keys
-        if (!msg.isE2EE || !keyToUse || !msg.nonce) {
+        // (un MP v5 `d4` n'a pas de clé par message : il se lit avec la clé de conversation).
+        if (!msg.isE2EE || !msg.nonce || (!keyToUse && !isConversationKeyDm(msg.nonce))) {
             // Contenu en clair (ou drapeau isE2EE posé à faux par le serveur) :
             // affiché avec un marqueur explicite, jamais comme un message
             // chiffré authentique (audit FC7).
@@ -747,26 +758,30 @@ const decryptSingleMessage = async (msg: DMMessage | null | undefined, replayed 
                 // Les citations (replyMessage) n'embarquent pas recipientId : c'est l'autre participant.
                 const recipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
                 if (!recipientId) throw new Error('DM recipient unknown');
-                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId }, replayed);
-                if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, authState: 'invalid' };
+                const { text, auth } = await decryptDmV2(msg, keyToUse, privateKey.value, { senderId: msg.senderId, recipientId, createdAt: msg.createdAt }, replayed, dmKeyAtFor(msg.senderId, recipientId));
+                if (auth === 'invalid') return { ...msg, content: UNVERIFIED_SENDER_TEXT, cryptoError: cryptoErrorInfo('message', null, messageFacts(msg), 'sender'), authState: 'invalid' };
                 setCachedPlaintext(msg.id, msg.nonce, text, auth === 'legacy' ? undefined : auth);
                 return { ...msg, content: text, authState: auth };
             }
 
-            const clearText = await decryptFromPeer(msg.content, keyToUse, msg.nonce, privateKey.value);
+            // DM sans préfixe : contexte de scellé par expéditeur et destinataire (D30), comme d2/d3.
+            const legacyRecipientId = msg.recipientId ?? (msg.senderId === user.value?.id ? recipient.value?.id : user.value?.id);
+            if (!legacyRecipientId) throw new Error('DM recipient unknown');
+            if (!keyToUse) throw new Error('DM message key missing');
+            const clearText = await decryptFromPeer(msg.content, keyToUse, msg.nonce, privateKey.value, dmMessageSeal({ senderId: msg.senderId, recipientId: legacyRecipientId }));
             setCachedPlaintext(msg.id, msg.nonce, clearText);
             return { ...msg, content: clearText, authState: 'legacy' };
 
         } 
         catch (cryptoErr) {
             console.error(`[E2EE] Échec du déchiffrement pour le message ${msg.id}:`, cryptoErr);
-            return { ...msg, content: undecryptableMessageText(), authState: 'invalid' };
+            return { ...msg, content: undecryptableMessageText(), cryptoError: messageCryptoError(cryptoErr, messageFacts(msg), msg.createdAt), authState: 'invalid' };
         }
 
 };
 
 // Contenu principal uniquement (pas la citation), tous les messages en même
-// temps : WebCrypto parallélise lui-même les déchiffrements RSA.
+// temps : WebCrypto parallélise lui-même les déchiffrements (anciens DM : un RSA chacun).
 const decryptMain = (list: DMMessage[]): Promise<DMMessage[]> => {
     // DM qui rejouent l'identifiant d'un DM plus ancien de la liste (FC7).
     const replayed = findReplayedDms(list as any);
@@ -822,8 +837,8 @@ const updateKeepingScroll = async (update: () => void) => {
     el.scrollTop = stickToBottom ? el.scrollHeight : el.scrollHeight - fromBottom;
 };
 
-// Paliers de déchiffrement d'un historique (RSA-4096 par message : quelques
-// ms chacun, bien plus sur certains moteurs) :
+// Paliers de déchiffrement d'un historique (anciens DM, `d2` / `d3` : un
+// RSA-4096 par message, quelques ms chacun, bien plus sur certains moteurs) :
 //   1. les FIRST_TIER_SIZE messages les plus récents — ceux à l'écran —
 //      puis affichage immédiat, les plus anciens en chargement ;
 //   2. le reste de l'historique ;
@@ -1119,21 +1134,40 @@ const scrollToSelectedMessage = async () => {
 const showKeyPanel = ref<boolean>(false);
 const keyTrustState = ref<KeyTrustResult | null>(null);
 const keyFingerprint = ref<string>('');
+// L'utilisateur a déjà comparé le code de ces deux clés sur cet appareil.
+const keyVerified = ref<boolean>(false);
+
+// Clés dont le code est affiché : c'est cette paire, et aucune autre reçue entre-temps, que l'utilisateur valide.
+let shownKeys: { userId: string; publicKey: string; publicSignKey: string | null } | null = null;
+const showCode = async (contact: User) => {
+    shownKeys = { userId: contact.id, publicKey: contact.publicKey!, publicSignKey: servedSignKey(contact) ?? null };
+    keyFingerprint.value = '';
+    keyFingerprint.value = await identityCodeWith(shownKeys).catch(() => '—');
+};
 
 const openKeyPanel = async () => {
     if (!recipient.value?.publicKey) return;
-    keyFingerprint.value = await computeKeyFingerprint(recipient.value.publicKey);
-    keyTrustState.value = await checkKeyTrust(recipient.value.id, recipient.value.publicKey);
+    await showCode(recipient.value);
+    ({ state: keyTrustState.value, verified: keyVerified.value } = await checkIdentity(recipient.value.id, recipient.value.publicKey, servedSignKey(recipient.value)));
     showKeyPanel.value = true;
 };
 
 const trustCurrentKey = async () => {
-    if (!recipient.value?.publicKey) return;
-    await trustKey(recipient.value.id, recipient.value.publicKey);
-    dismissKeyTrustAlert(recipient.value.id);
+    if (!shownKeys || shownKeys.userId !== recipient.value?.id) return;
+    await trustVerifiedIdentity(shownKeys.userId, shownKeys.publicKey, shownKeys.publicSignKey);
+    dismissKeyTrustAlert(shownKeys.userId);
     keyTrustState.value = 'match';
-    toast.show('Nouvelle clé de sécurité approuvée.', 'warning');
+    keyVerified.value = true;
+    processPendingKeyRequestsSoon(0);
+    showKeyPanel.value = false;
+    toast.show('Code de sécurité vérifié.', 'success');
 };
+
+// Code validé, ici ou depuis la fenêtre des contacts à vérifier : les messages masqués redeviennent lisibles.
+watch(identityTrustRevision, () => { if (recipient.value?.id) joinDM(recipient.value.id, true); });
+
+// Clé de conversation : elle chiffre les pièces jointes, et tout le texte d'un compte v5.
+const { state: dmKeyState, textBlocked, filesBlocked, renewing: renewingKey, renew: renewKey, check: checkDmKey } = useDmKey(() => recipient.value?.id);
 
 const sendMessage = async () => {
 
@@ -1192,7 +1226,7 @@ const sendMessage = async () => {
         // refusée (keyTrust.ts, audit FC1).
         let trust: KeyTrustResult = 'match';
         try { await requireTrustedKey(recipient.value.id, recipientPubKey); }
-        catch { trust = 'changed'; dismissKeyTrustAlert(recipient.value.id); }
+        catch { trust = 'changed'; }
         if (trust === 'changed')
         {
             toast.show(
@@ -1202,27 +1236,32 @@ const sendMessage = async () => {
             );
             messages.value = messages.value.filter(m => m.id !== tempId);
             newMessage.value = clearContent;
-            keyFingerprint.value = await computeKeyFingerprint(recipientPubKey);
+            await showCode(recipient.value);
             keyTrustState.value = trust;
+            keyVerified.value = false;
             showKeyPanel.value = true;
             return;
         }
 
         try {
             
-            const encryptedData = user.value?.id
-                ? await encryptDmV2(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id })
-                : await encryptForPeer(clearContent, recipientPubKey, myPubKey || undefined);
+            if (!user.value?.id) throw new Error('Session introuvable.');
+            // Pièces jointes : la clé de conversation est vérifiée AVANT l'envoi, sinon le message partirait sans elles.
+            if (selectedFiles.value.length) await getDMConversationKey(recipient.value.id);
+            // Compte v5 : d4 (clé de conversation, D18) ; sinon d2 (clé par message).
+            const encryptedData = await encryptDm(clearContent, recipientPubKey, myPubKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
 
             finalContent = encryptedData.ciphertext;
-            finalEncryptedAesKey = encryptedData.encryptedAesKey;
+            finalEncryptedAesKey = encryptedData.encryptedAesKey ?? null;
             finalIv = encryptedData.iv;
             selfEncryptedAesKey = encryptedData.selfEncryptedAesKey || null;
 
         } catch (e) {
             console.error("Erreur de chiffrement:", e);
-            toast.show("Erreur lors du chiffrement.", "error");
+            void checkDmKey();
+            toast.showError(e, "Erreur lors du chiffrement.", 'send');
             messages.value = messages.value.filter(m => m.id !== tempId);
+            newMessage.value = clearContent;
             return;
         }
     }
@@ -1249,8 +1288,9 @@ const sendMessage = async () => {
     const payload = {
         recipientId: recipient.value!.id,
         content: finalContent,
-        encryptedAesKey: finalEncryptedAesKey,
-        selfEncryptedAesKey: selfEncryptedAesKey,
+        // MP v5 : pas de clé par message ; l'API attend des champs absents, jamais `null`.
+        encryptedAesKey: finalEncryptedAesKey ?? undefined,
+        selfEncryptedAesKey: selfEncryptedAesKey ?? undefined,
         nonce: finalIv,
         isE2EE: useEncryption,
         replyToId: tempMessage.replyToId,
@@ -1292,12 +1332,12 @@ const openPollDialog = (origin: { x: number; y: number } | null) => {
     pollDialog.open = true;
 };
 
-// La question est chiffrée comme un MP (v2, signé) ; les libellés des options le sont avec la même clé AES,
-// rouverte depuis la copie emballée pour moi (selfEncryptedAesKey). Toujours chiffré : pas de sondage en clair.
+// La question est chiffrée et signée comme un MP ; les libellés des options le sont avec la même clé (dmPollKey : clé
+// de conversation en v5, clé AES du message avant). Toujours chiffré : pas de sondage en clair.
 // Pas de message temporaire : la carte a besoin de l'id du serveur, le message arrive par dm:new-message.
 const sendPoll = async (draft: PollDraft) => {
     if (!socket.value || !recipient.value || !user.value?.id) return;
-    if (!E2EEUnloked.value || !privateKey.value) {
+    if (!E2EEUnloked.value) {
         pollDialog.error = 'Déverrouillez le chiffrement (code PIN) pour publier un sondage.';
         return;
     }
@@ -1305,19 +1345,21 @@ const sendPoll = async (draft: PollDraft) => {
     if (!recipientPubKey) { pollDialog.error = 'Clé du destinataire introuvable.'; return; }
     try { await requireTrustedKey(recipient.value.id, recipientPubKey); }
     catch {
-        dismissKeyTrustAlert(recipient.value.id);
         pollDialog.error = `La clé de sécurité de ${recipient.value.name} a changé : vérifiez le code de sécurité avant de continuer.`;
-        keyFingerprint.value = await computeKeyFingerprint(recipientPubKey);
+        await showCode(recipient.value);
         keyTrustState.value = 'changed';
+        keyVerified.value = false;
         return;
     }
 
     pollDialog.submitting = true;
     pollDialog.error = null;
     try {
-        const encrypted = await encryptDmV2(draft.question, recipientPubKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
-        if (!encrypted.selfEncryptedAesKey) throw new Error('Votre clé publique est introuvable.');
-        const key = await openDmMessageKey(encrypted.selfEncryptedAesKey, privateKey.value);
+        const encrypted = await encryptDm(draft.question, recipientPubKey, user.value.publicKey || undefined, { senderId: user.value.id, recipientId: recipient.value.id });
+        const key = await dmPollKey({
+            senderId: user.value.id, recipientId: recipient.value.id, nonce: encrypted.iv,
+            encryptedAesKey: encrypted.encryptedAesKey, selfEncryptedAesKey: encrypted.selfEncryptedAesKey,
+        });
         const payload = {
             recipientId: recipient.value.id,
             content: encrypted.ciphertext,

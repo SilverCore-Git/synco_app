@@ -201,7 +201,8 @@
                                     <div class="h-3.5 w-3/4 max-w-md rounded-lg bg-(--text)/5 animate-pulse" />
                                 </div>
                                 <div v-else class="text-(--text) text-sm leading-relaxed wrap-break-word">
-                                    <PollCard v-if="msg.type === 'poll'" :msg="msg" :question="msg.content" />
+                                    <CryptoErrorCard v-if="msg.cryptoError" :error="msg.cryptoError" class="mt-1" />
+                                    <PollCard v-else-if="msg.type === 'poll'" :msg="msg" :question="msg.content" />
                                     <!-- Message vocal : son texte réservé (« 🎤 Message vocal ») laisse place au lecteur. -->
                                     <template v-else-if="!isVoiceNote">
                                         <ForwardedMessageCard v-if="forwarded" :payload="forwarded.payload" class="mb-1.5" />
@@ -333,10 +334,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { user, openedOrg } from '@/assets/var';
 import { encryptForPeer } from '@/assets/utils/crypto';
 import MessageAuthBadge from './MessageAuthBadge.vue';
+import CryptoErrorCard from '@/components/common/CryptoErrorCard.vue';
 import AgentMessageMark from './AgentMessageMark.vue';
 import { agentPreviewMark } from './agentMessageMark';
-import { dmClientMsgIdOf, dmRevisionOf, encryptDmV2, encryptDmV3 } from '@/assets/utils/messageAuth';
-import { isD3Nonce } from '@/assets/utils/agentMessage';
+import { dmClientMsgIdOf, dmMessageSeal, dmRevisionOf, encryptAgentDm, encryptDm, isAgentDmNonce } from '@/assets/utils/messageAuth';
 import { requireTrustedKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
 import { usePinnedMessages } from '@/composables/usePinnedMessages';
@@ -750,7 +751,7 @@ const saveEdit = async () => {
     // `show` guard above), so props.msg.sender is always the current user —
     // using it here as the "peer" key would re-wrap encryptedAesKey with our
     // own public key instead of the recipient's, leaving them unable to
-    // decrypt the edited message (RSA-OAEP DOMException on their side).
+    // decrypt the edited message.
     const peerPubKey = props.msg.recipient?.publicKey;
 
     if (!peerPubKey) {
@@ -772,10 +773,19 @@ const saveEdit = async () => {
 
     // Une édition garde l'identifiant du message d'origine ; un DM ancien reste en ancien format.
     const originalId = dmClientMsgIdOf(props.msg.nonce);
-    const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = originalId && user.value?.id
-        // Révision d'un MP de l'agent (d3) : reste d3, la mention « avec Synco AI » ne disparaît pas (12 §4.3).
-        ? await (isD3Nonce(props.msg.nonce) ? encryptDmV3 : encryptDmV2)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
-        : await encryptForPeer(content, trustedPeerKey, myPubKey);
+    let encrypted: Awaited<ReturnType<typeof encryptDm>>;
+    try {
+        encrypted = originalId && user.value?.id
+            // Révision d'un MP de l'agent (d3 / d5) : garde l'auteur `ai`, la mention « avec Synco AI » ne disparaît pas (12 §4.3, D31).
+            ? await (isAgentDmNonce(props.msg.nonce) ? encryptAgentDm : encryptDm)(content, trustedPeerKey, myPubKey, { senderId: user.value.id, recipientId: props.msg.recipientId }, originalId, dmRevisionOf(props.msg.nonce) + 1)
+            : await encryptForPeer(content, trustedPeerKey, dmMessageSeal({ senderId: props.msg.senderId, recipientId: props.msg.recipientId }), myPubKey);
+    } catch (e) {
+        // Le texte modifié reste dans le champ (clé de conversation en lecture seule sur cet appareil, par exemple).
+        console.error('[E2EE] Modification non chiffrée :', e);
+        toast.showError(e, 'Erreur lors du chiffrement.', 'send');
+        return;
+    }
+    const { ciphertext, encryptedAesKey, iv, selfEncryptedAesKey } = encrypted;
 
     const socket = await useWSocket();
 

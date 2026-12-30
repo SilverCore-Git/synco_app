@@ -335,7 +335,7 @@ describe('échec fermé si la délégation n\'est pas prête', () => {
 
     test('chiffrement verrouillé (CK neuve à sceller) : e2ee_locked', async () => {
         const b = await bench();
-        b.h.deps.identity.verifiedRsaPublicKey = async () => null;
+        b.h.deps.identity.verifiedEncryptionKey = async () => null;
         expect(await code(build(b))).toBe('e2ee_locked');
     });
 });

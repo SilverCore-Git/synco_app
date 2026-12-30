@@ -17,7 +17,7 @@ import { buildPlanModel, isSmallPlan, type PlanModel } from './planModel';
 import type { LocalIdField } from '../actionPlan';
 import { buildTextDeclarations } from './textDeclarations';
 import { user } from '@/assets/var';
-import { privateSignKey } from '@/assets/utils/crypto';
+import { sessionIdentitySigner } from '@/assets/utils/crypto';
 
 export interface PlanSessionDeps {
     api: ApiPort;
@@ -65,7 +65,7 @@ export async function acceptPlan(deps: PlanSessionDeps, loaded: Extract<LoadedPl
     const body = buildAcceptDecision(loaded.opened, checked);
     // PC94 : le texte de chaque message d'agent accepté est engagé par l'utilisateur ici, depuis le plan déchiffré.
     const textDeclarations = await buildTextDeclarations(loaded.opened, body.accepted, {
-        ck: deps.ck, sessionId: deps.sessionId, orgId: deps.orgId, userId: user.value?.id, userSignKey: privateSignKey.value,
+        ck: deps.ck, sessionId: deps.sessionId, orgId: deps.orgId, userId: user.value?.id, userSignKey: sessionIdentitySigner(),
     });
     if (textDeclarations.length) body.textDeclarations = textDeclarations;
     return postPlanDecision(deps.api, deps.orgId, deps.sessionId, loaded.view.planId, body);

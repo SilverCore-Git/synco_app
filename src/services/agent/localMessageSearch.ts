@@ -5,7 +5,7 @@
  */
 import { toRaw } from 'vue';
 import { openedOrg } from '@/assets/var';
-import { privateKey } from '@/assets/utils/crypto';
+import { E2EEUnloked, privateKey } from '@/assets/utils/crypto';
 
 /** Résultats locaux au plus pour `search_messages` (comme avant L15z). */
 export const LOCAL_SEARCH_LIMIT = 5;
@@ -16,9 +16,9 @@ export async function searchLocalIndex(query: string, limit = LOCAL_SEARCH_LIMIT
         import('@/services/GlobalVectorWorker'), import('@/services/LocalSearchVectorDB'), import('@/services/SearchSyncService'),
     ]);
     const org = openedOrg.value;
-    if (org && org.spaces && privateKey.value) {
+    if (org && org.spaces && E2EEUnloked.value) {
         for (const space of org.spaces) {
-            await SearchSyncService.restoreWorkspaceIndexes(space.id, toRaw(privateKey.value));
+            await SearchSyncService.restoreWorkspaceIndexes(space.id, privateKey.value ? toRaw(privateKey.value) : null);
         }
     }
     const workerId = Date.now().toString();

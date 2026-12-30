@@ -35,12 +35,13 @@ function forget() {
     pending = null;
 }
 
-async function checkNow(): Promise<void> {
+/** `force` : propose aussi une version reportée avec « Plus tard » (écran de mise à jour obligatoire). */
+async function checkNow({ force = false } = {}): Promise<void> {
     if (!isDesktopApp() || state.value === 'downloading' || state.value === 'installing') return;
     try {
         const { check } = await import('@tauri-apps/plugin-updater');
         const update = await check();
-        if (!update || update.version === snoozedVersion || update.version === version.value) {
+        if (!update || (!force && update.version === snoozedVersion) || update.version === version.value) {
             void update?.close().catch(() => {});
             return;
         }
@@ -80,8 +81,8 @@ async function install(): Promise<void> {
     }
 }
 
-function later(): void {
-    snoozedVersion = version.value;
+function later({ snooze = true } = {}): void {
+    if (snooze) snoozedVersion = version.value;
     version.value = '';
     state.value = 'idle';
     forget();

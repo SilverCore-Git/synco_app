@@ -11,6 +11,7 @@
  * menus de Synco (--bg, filet --border-color), à plat ; les ombres sont réservées à ce qui flotte
  * (dialogues, menus) ; survols et sélection reprennent ceux de l'app ; police d'interface de l'app.
  * Seules les variables publiques ou de surface sont touchées : le rendu du dessin n'est pas modifié.
+ * Le fond du tableau suit aussi la palette (cf. themedCanvas.ts), sans changer le fichier.
  */
 
 body .excalidraw,
@@ -103,4 +104,14 @@ body .excalidraw {
 }
 body .excalidraw.theme--dark {
   --color-selection: #009f61;
+}
+
+/* Fond du tableau : visible à travers le canevas quand le fichier garde le fond blanc par défaut
+   (themedCanvas.ts). Sombre : la zone de travail de la palette ; clair : sa surface la plus claire, comme
+   une feuille. Posé sur le conteneur et non sur le canevas, qui est filtré (inversé) en sombre. */
+body .excalidraw.excalidraw-container {
+  background-color: var(--bg2);
+}
+body .excalidraw.excalidraw-container.theme--dark {
+  background-color: var(--bg3);
 }

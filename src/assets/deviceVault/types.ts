@@ -1,7 +1,7 @@
 /**
- * Coffre de la clé locale d'appareil (DK) — E2EE v4, doc/securite/13-e2ee-v4-multi-appareil.md §3.
+ * Coffre de la clé locale d'appareil (DK) — E2EE v4 et v5, doc/securite/13-e2ee-v4-multi-appareil.md §3.
  *
- * DK (256 bits) ne scelle que la clé privée ECDH de l'appareil ; elle ne quitte jamais l'appareil et
+ * DK (256 bits) ne scelle que la clé privée de l'appareil (ECDH en v4, graine ML-KEM en v5) ; elle ne quitte jamais l'appareil et
  * n'est jamais envoyée au serveur. Chaque plateforme la protège avec ce que son système offre de
  * mieux. L'interface est la même partout : `create` produit (ou dérive) DK, `load` la restitue après
  * déverrouillage de l'utilisateur.

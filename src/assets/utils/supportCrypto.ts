@@ -3,11 +3,14 @@ import { shallowRef } from 'vue';
 import { user } from '@/assets/var';
 import type { SupportChannel, SupportStaffKeyInfo } from '@/types/support';
 import {
-    privateSignKey,
+    sessionIdentitySigner,
     encryptBufferForPeer, decryptBufferFromPeer,
     encryptThreadKeyForMember, decryptThreadKeyWithRsa, generateThreadKey,
+    type SealParams,
 } from './crypto';
-import { canonicalRsaJwk, requireTrustedSignKey, UntrustedKeyError } from './keyTrust';
+import { canonicalEncryptionJwk, canonicalRsaJwk, readPinnedSignKey, requireTrustedSignKey, UntrustedKeyError, verifyWithSignKeys } from './keyTrust';
+import { generateKemSeed, KEM_LENGTHS, kemPublicKeyFromSeed, openSealedWithSeed } from './pqKem';
+import { verifyIdentitySignature } from './identitySig';
 import { signKeyEnvelope, verifyKeyEnvelopeFrom } from './keyEnvelope';
 import { pinOrCheckKey, type KeyContext } from './keyPinning';
 import { registerKeyCache } from './keyCaches';
@@ -16,14 +19,13 @@ import { registerKeyCache } from './keyCaches';
  * Chiffrement du SAV intégré (SUPPORT_FEATURE.md §2) — uniquement des
  * compositions des primitives existantes, aucune crypto écrite à la main :
  *
- * - clé d'équipe : paire RSA-OAEP 4096/SHA-256 (mêmes paramètres que les
- *   clés utilisateur), signée par le super-admin avec sa clé d'identité
- *   ECDSA (FC4), dont la clé privée pkcs8 est scellée pour chaque membre de
+ * - clé d'équipe : ML-KEM-1024 (RSA-OAEP 4096 pour les versions d'avant
+ *   l'E2EE v5, toujours lues), signée par le super-admin avec sa clé
+ *   d'identité (FC4), dont la clé privée est scellée pour chaque membre de
  *   l'équipe par encryptBufferForPeer ;
- * - clés de ticket : une clé AES-GCM par canal (PUBLIC/INTERNAL), scellée en
- *   RSA-OAEP brut (encryptThreadKeyForMember) pour le créateur et/ou la clé
- *   d'équipe, avec l'enveloppe signée FC4 et l'épinglage FC4 §1 comme les
- *   clés de salon.
+ * - clés de ticket : une clé AES-GCM par canal (PUBLIC/INTERNAL), scellée
+ *   (encryptThreadKeyForMember) pour le créateur et/ou la clé d'équipe, avec
+ *   l'enveloppe signée FC4 et l'épinglage FC4 §1 comme les clés de salon.
  *
  * Rien de ce module ne parle au réseau : les appels API sont dans
  * src/services/support/. Rien n'est journalisé hormis des identifiants.
@@ -90,38 +92,37 @@ export const staffKeyAlert = shallowRef<{ reason: StaffKeyErrorReason; signerId:
 // Clé d'équipe : génération, signature, vérification
 // ---------------------------------------------------------------------------
 
-/** Octets signés par le super-admin (§2.1). */
+/** Octets signés par le super-admin (§2.1) ; clé d'équipe RSA ou ML-KEM-1024 (forme canonique §3.3). */
 export function staffKeySignedBytes(version: number, publicKeyJwk: string | object): Uint8Array {
-    return new TextEncoder().encode(`synco-support-staff-key-v1|${version}|${canonicalRsaJwk(publicKeyJwk)}`);
+    return new TextEncoder().encode(`synco-support-staff-key-v1|${version}|${canonicalEncryptionJwk(publicKeyJwk)}`);
 }
+
+/** Graine ML-KEM-1024 d'une version récente de la clé d'équipe. */
+export interface StaffKeySeed { readonly seed: Uint8Array }
+
+/** Clé privée d'équipe : graine ML-KEM (E2EE v5, D14), ou clé RSA d'une version antérieure, lue seulement. */
+export type StaffPrivateKey = CryptoKey | StaffKeySeed;
+
+const isSeed = (k: StaffPrivateKey | null): k is StaffKeySeed => !!k && 'seed' in k;
 
 export interface GeneratedStaffKey {
     /** JWK publique (chaîne JSON), telle que publiée. */
     publicKey: string;
-    /** Clé privée (extractible : elle doit être re-scellée à chaque nomination). */
-    privateKey: CryptoKey;
+    /** Clé privée, re-scellée à chaque nomination. */
+    privateKey: StaffKeySeed;
 }
 
-/** Nouvelle paire de clé d'équipe (RSA-OAEP 4096 / SHA-256). */
-export async function generateStaffKeyPair(): Promise<GeneratedStaffKey> {
-    const pair = await crypto.subtle.generateKey(
-        { name: 'RSA-OAEP', modulusLength: 4096, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
-        true,
-        ['encrypt', 'decrypt']
-    );
-    const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
-    return { publicKey: JSON.stringify(jwk), privateKey: pair.privateKey };
+/** Nouvelle clé d'équipe : ML-KEM-1024. */
+export function generateStaffKeyPair(): GeneratedStaffKey {
+    const seed = generateKemSeed();
+    return { publicKey: kemPublicKeyFromSeed(seed), privateKey: { seed } };
 }
 
 /** Signature (base64) de la version `version` par la clé d'identité déverrouillée. */
 export async function signStaffKey(version: number, publicKeyJwk: string): Promise<string> {
-    if (!privateSignKey.value) throw new Error('Clé de signature verrouillée');
-    const sig = await crypto.subtle.sign(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        privateSignKey.value,
-        staffKeySignedBytes(version, publicKeyJwk) as BufferSource
-    );
-    return toB64(sig);
+    const signer = sessionIdentitySigner();
+    if (!signer) throw new Error('Clé de signature verrouillée');
+    return signer.sign(staffKeySignedBytes(version, publicKeyJwk), 'supportStaffKey');
 }
 
 /** Vérification pure de la signature (aucun épinglage). */
@@ -131,16 +132,10 @@ export async function verifyStaffKeySignature(
     signature: string,
     signerPublicSignKeyJwk: string | object
 ): Promise<void> {
-    const jwk = typeof signerPublicSignKeyJwk === 'string' ? JSON.parse(signerPublicSignKeyJwk) : signerPublicSignKeyJwk;
+    // ECDSA (identité v4) ou ML-DSA-87, domaine `synco-e5-support-staff-key` (identité v5, D29).
     let ok = false;
     try {
-        const pub = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-        ok = await crypto.subtle.verify(
-            { name: 'ECDSA', hash: 'SHA-256' },
-            pub,
-            new Uint8Array(fromB64(signature)) as BufferSource,
-            staffKeySignedBytes(version, publicKeyJwk) as BufferSource
-        );
+        ok = await verifyIdentitySignature(signerPublicSignKeyJwk, signature, staffKeySignedBytes(version, publicKeyJwk), 'supportStaffKey');
     } catch {
         ok = false;
     }
@@ -153,9 +148,10 @@ const signerSlot = () => `support-staff-signer:${user.value?.id ?? 'anon'}`;
  * Vérifie une version de la clé d'équipe avant tout usage (chiffrement d'une
  * copie de ticket, acceptation d'une copie privée) :
  *  1. le signataire est celui épinglé à la première vue (TOFU, §2.1) ;
- *  2. la signature est valide pour la clé de signature fournie ;
- *  3. cette clé de signature est celle épinglée pour le signataire
- *     (requireTrustedSignKey, FC4 §2) — épinglée à la première vue.
+ *  2. la signature est valide pour la clé de signature fournie, ou pour une
+ *     ancienne clé du signataire prouvée sur cet appareil ;
+ *  3. cette clé de signature est celle épinglée pour le signataire, ou suit sa
+ *     chaîne de transitions (requireTrustedSignKey, FC4 §2) — épinglée à la première vue.
  * Le signataire n'est épinglé qu'après une signature valide : une première
  * réponse falsifiée ne peut pas imposer son signataire.
  */
@@ -167,10 +163,24 @@ export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
     }
     if (!info.signerPublicSignKey) throw new StaffKeyError('no-signer-key');
 
-    await verifyStaffKeySignature(info.version, info.publicKey, info.signature, info.signerPublicSignKey);
+    let byCurrentKey = true;
+    try {
+        await verifyStaffKeySignature(info.version, info.publicKey, info.signature, info.signerPublicSignKey);
+    } catch (e) {
+        // Rien d'épinglé pour ce signataire : aucune ancienne clé ne peut être prouvée.
+        if (!(await readPinnedSignKey(info.signerId))) throw e;
+        byCurrentKey = false;
+    }
 
     try {
-        await requireTrustedSignKey(info.signerId, info.signerPublicSignKey);
+        if (byCurrentKey) {
+            await requireTrustedSignKey(info.signerId, info.signerPublicSignKey);
+        } else {
+            // Version signée avant un renouvellement d'identité du super-admin : seulement par une ancienne clé PROUVÉE ici.
+            const trust = await verifyWithSignKeys(info.signerId, info.signerPublicSignKey, (jwk) =>
+                verifyStaffKeySignature(info.version, info.publicKey, info.signature, jwk).then(() => true));
+            if (trust !== 'trusted') throw new StaffKeyError('bad-signature');
+        }
     } catch (e) {
         if (e instanceof UntrustedKeyError) {
             staffKeyAlert.value = { reason: 'signer-key-changed', signerId: info.signerId };
@@ -186,55 +196,66 @@ export async function verifyStaffKey(info: SupportStaffKeyInfo): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const SHARE_PREFIX = 'v1';
+/** Copie pour une clé ML-KEM : même découpage, clé AES scellée en pq1 (octets bruts). */
+const SHARE_PREFIX_PQ = 'v2';
+
+/** Contexte du scellé d'une copie de la clé d'équipe (D30) : destinataire et version de la clé d'équipe. */
+export const staffShareSeal = (recipientUserId: string, staffKeyVersion: number): SealParams =>
+    ({ ctx: `supportstaff:${recipientUserId}`, version: staffKeyVersion });
 
 /**
- * Scelle la clé privée d'équipe (pkcs8) pour un membre : hybride AES/RSA
- * d'encryptBufferForPeer. Chaîne opaque `v1.<clé AES scellée>.<iv>.<chiffré>`
- * (~4 Ko pour une clé 4096, sous la borne de 16 384 caractères de l'API).
+ * Scelle la clé privée d'équipe pour un membre (encryptBufferForPeer) : graine de 64 octets, ou pkcs8 d'une ancienne
+ * version RSA. Chaîne opaque `v1.<clé AES scellée>.<iv>.<chiffré>` (sous la borne de 16 384 caractères de l'API) ;
+ * `v2.…` quand le destinataire a une clé ML-KEM (scellé pq1 lié à `seal`).
  * `recipientPublicKey` doit déjà être la clé épinglée (resolveRecipientKey).
  */
-export async function encryptStaffKeyShare(privateKey: CryptoKey, recipientPublicKey: string): Promise<string> {
-    const pkcs8 = await crypto.subtle.exportKey('pkcs8', privateKey);
+export async function encryptStaffKeyShare(privateKey: StaffPrivateKey, recipientPublicKey: string, seal: SealParams): Promise<string> {
+    const raw = isSeed(privateKey) ? privateKey.seed.slice().buffer as ArrayBuffer : await crypto.subtle.exportKey('pkcs8', privateKey);
     try {
-        const { ciphertext, encryptedAesKey, iv } = await encryptBufferForPeer(pkcs8, recipientPublicKey);
-        return [SHARE_PREFIX, toB64(encryptedAesKey), toB64(iv), toB64(ciphertext)].join('.');
+        const { ciphertext, encryptedAesKey, iv, alg } = await encryptBufferForPeer(raw, recipientPublicKey, seal);
+        return [alg === 'pq1' ? SHARE_PREFIX_PQ : SHARE_PREFIX, toB64(encryptedAesKey), toB64(iv), toB64(ciphertext)].join('.');
     } finally {
-        new Uint8Array(pkcs8).fill(0);
+        new Uint8Array(raw).fill(0);
     }
 }
 
 /**
- * Ouvre sa propre copie et importe la clé privée d'équipe. Si
- * `expectedPublicKey` (la clé publique signée de cette version) est fournie,
- * la clé privée doit lui correspondre (module et exposant identiques) :
- * une copie fabriquée par un tiers à partir d'une autre paire est refusée.
+ * Ouvre sa propre copie. La clé privée doit correspondre à `expectedPublicKey`, la clé publique signée de cette
+ * version, si elle est fournie : une copie fabriquée par un tiers à partir d'une autre paire est refusée.
  */
 export async function decryptStaffKeyShare(
     share: string,
-    myPrivateKey: CryptoKey,
+    myPrivateKey: CryptoKey | null,
+    seal: SealParams,
     expectedPublicKey?: string
-): Promise<CryptoKey> {
+): Promise<StaffPrivateKey> {
     const parts = share.split('.');
-    if (parts.length !== 4 || parts[0] !== SHARE_PREFIX) throw new StaffKeyError('bad-share');
+    if (parts.length !== 4 || (parts[0] !== SHARE_PREFIX && parts[0] !== SHARE_PREFIX_PQ)) throw new StaffKeyError('bad-share');
 
-    let pkcs8: ArrayBuffer;
+    let raw: ArrayBuffer;
     try {
-        pkcs8 = await decryptBufferFromPeer(fromB64(parts[3]!), fromB64(parts[1]!), fromB64(parts[2]!), myPrivateKey);
+        raw = await decryptBufferFromPeer(fromB64(parts[3]!), fromB64(parts[1]!), fromB64(parts[2]!), myPrivateKey, seal, parts[0] === SHARE_PREFIX_PQ ? 'pq1' : 'rsa');
     } catch {
         throw new StaffKeyError('bad-share');
     }
 
     try {
-        const key = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['decrypt'])
-            .catch(() => { throw new StaffKeyError('bad-share'); });
-        if (expectedPublicKey) {
+        let key: StaffPrivateKey;
+        let mine: string;
+        if (raw.byteLength === KEM_LENGTHS.seed) {
+            const seed = new Uint8Array(raw).slice();
+            key = { seed };
+            mine = kemPublicKeyFromSeed(seed);
+        } else {
+            key = await crypto.subtle.importKey('pkcs8', raw, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['decrypt'])
+                .catch(() => { throw new StaffKeyError('bad-share'); });
             const jwk = await crypto.subtle.exportKey('jwk', key);
-            const mine = canonicalRsaJwk({ kty: jwk.kty, n: jwk.n, e: jwk.e });
-            if (mine !== canonicalRsaJwk(expectedPublicKey)) throw new StaffKeyError('key-mismatch');
+            mine = canonicalRsaJwk({ kty: jwk.kty, n: jwk.n, e: jwk.e });
         }
+        if (expectedPublicKey && mine !== canonicalEncryptionJwk(expectedPublicKey)) throw new StaffKeyError('key-mismatch');
         return key;
     } finally {
-        new Uint8Array(pkcs8).fill(0);
+        new Uint8Array(raw).fill(0);
     }
 }
 
@@ -251,9 +272,9 @@ export const SUPPORT_KEY_VERSION = 1;
 /** Nouvelle clé de canal (AES-GCM 256, comme une clé de salon). */
 export const generateTicketKey = (): Promise<CryptoKey> => generateThreadKey();
 
-/** Scelle une clé de canal pour une clé publique RSA (créateur ou clé d'équipe). */
-export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object): Promise<string> =>
-    encryptThreadKeyForMember(key, publicKeyJwk);
+/** Scelle une clé de canal pour une clé publique (créateur ou clé d'équipe), liée au ticket et au canal (D30). */
+export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object, ticketId: string, channel: SupportChannel): Promise<string> =>
+    encryptThreadKeyForMember(key, publicKeyJwk, { ctx: supportKeyContext(ticketId, channel), version: SUPPORT_KEY_VERSION });
 
 /**
  * Enveloppe FC4 du créateur de la clé. `null` si la clé d'identité n'est pas
@@ -262,7 +283,7 @@ export const sealTicketKey = (key: CryptoKey, publicKeyJwk: string | object): Pr
  * traitera comme non vérifiable, pas comme invalide).
  */
 export async function signTicketKey(key: CryptoKey, ticketId: string, channel: SupportChannel): Promise<{ commitment: string; signature: string } | null> {
-    if (!privateSignKey.value) return null;
+    if (!sessionIdentitySigner()) return null;
     return signKeyEnvelope(key, supportKeyContext(ticketId, channel), SUPPORT_KEY_VERSION);
 }
 
@@ -303,7 +324,7 @@ export async function verifyTicketKeyEnvelope(
 }
 
 /**
- * Ouvre une copie de clé de ticket avec la clé RSA qui la déchiffre (clé
+ * Ouvre une copie de clé de ticket avec la clé qui la déchiffre (clé
  * personnelle pour le créateur, clé d'équipe de la bonne version pour
  * l'équipe), vérifie son enveloppe puis l'épingle (FC4 §1) : une clé
  * différente servie plus tard pour le même ticket et canal est refusée
@@ -311,13 +332,24 @@ export async function verifyTicketKeyEnvelope(
  */
 export async function openTicketKey(
     encryptedKey: string,
-    rsaPrivateKey: CryptoKey,
+    opener: StaffPrivateKey | null,
     ticketId: string,
     channel: SupportChannel,
     envelope: TicketKeyEnvelopeData,
     signKeyOf: (userId: string) => string | null | undefined
 ): Promise<CryptoKey> {
-    const key = await decryptThreadKeyWithRsa(encryptedKey, rsaPrivateKey);
+    const seal: SealParams = { ctx: supportKeyContext(ticketId, channel), version: SUPPORT_KEY_VERSION };
+    let key: CryptoKey;
+    if (isSeed(opener)) {
+        const raw = await openSealedWithSeed(encryptedKey, opener.seed, seal.ctx, seal.version);
+        try {
+            key = await crypto.subtle.importKey('raw', raw as BufferSource, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+        } finally {
+            raw.fill(0);
+        }
+    } else {
+        key = await decryptThreadKeyWithRsa(encryptedKey, opener, seal);
+    }
     await verifyTicketKeyEnvelope(key, ticketId, channel, envelope, signKeyOf);
     await pinOrCheckKey(key, supportKeyContext(ticketId, channel), SUPPORT_KEY_VERSION);
     return key;
@@ -327,16 +359,17 @@ export async function openTicketKey(
 // Caches mémoire (vidés au verrouillage, cf. keyCaches.ts)
 // ---------------------------------------------------------------------------
 
-const staffPrivateKeys = new Map<number, CryptoKey>();
+const staffPrivateKeys = new Map<number, StaffPrivateKey>();
 const ticketKeys = new Map<string, { encryptedKey: string; key: CryptoKey }>();
 
 registerKeyCache(() => {
+    for (const k of staffPrivateKeys.values()) if (isSeed(k)) k.seed.fill(0);
     staffPrivateKeys.clear();
     ticketKeys.clear();
 });
 
 export const getCachedStaffPrivateKey = (version: number) => staffPrivateKeys.get(version);
-export const setCachedStaffPrivateKey = (version: number, key: CryptoKey) => { staffPrivateKeys.set(version, key); };
+export const setCachedStaffPrivateKey = (version: number, key: StaffPrivateKey) => { staffPrivateKeys.set(version, key); };
 export const cachedStaffKeyVersions = (): number[] => [...staffPrivateKeys.keys()].sort((a, b) => a - b);
 
 const ticketSlot = (ticketId: string, channel: SupportChannel) => `${ticketId}:${channel}`;

@@ -353,7 +353,7 @@
                     :save-signed-pdf="saveSignedPdf"
                     :user-id="me"
                     :collaborative="!!loadedMeta && isCollaborative(loadedMeta)"
-                    :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                    :kek-at="(keyVersion: number) => fileWriteKekOf({ ...loadedMeta!, keyVersion })"
                     :key-version="() => loadedMeta!.keyVersion"
                     :display-name="memberName"
                     :save-pdf="savePdf"
@@ -438,7 +438,7 @@
                   :markdown="fileContent"
                   :can-write="canEditDoc"
                   :collaborative="isCollaborative(loadedMeta)"
-                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :kek-at="(keyVersion: number) => fileWriteKekOf({ ...loadedMeta!, keyVersion })"
                   :key-version="() => loadedMeta!.keyVersion"
                   :display-name="memberName"
                   :save-markdown="saveMarkdown"
@@ -476,7 +476,7 @@
                   :file-name="file.originalName"
                   :can-write="canEditOffice"
                   :collaborative="isCollaborative(loadedMeta)"
-                  :kek-at="(keyVersion: number) => fileKekOf({ ...loadedMeta!, keyVersion })"
+                  :kek-at="(keyVersion: number) => fileWriteKekOf({ ...loadedMeta!, keyVersion })"
                   :key-version="() => loadedMeta!.keyVersion"
                   :display-name="memberName"
                   :save-file="saveOffice"
@@ -663,7 +663,7 @@ import { navigateToReference, revealFileInFiles } from '@/composables/useReferen
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import type { StoredFile } from '@/types/types';
 import { getFileInfo } from '@/assets/utils/getFileIcon';
-import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileKekOf, type FileMetadata } from '@/assets/utils/downloadFile';
+import { downloadFile, fetchDecryptedFile, fetchFileMetadata, fileErrorMessage, fileWriteKekOf, isFileKeyWritable, type FileMetadata } from '@/assets/utils/downloadFile';
 import uploadFile, { replaceFileContent } from '@/assets/uploadFile';
 import { assertWriteUnderOpeningKey, keyScopeOf } from '@/assets/utils/fileKeys';
 import { useToast } from '@/composables/useToast';
@@ -756,6 +756,7 @@ const fileUrl = computed(() => previewUrl.value ?? '');
 // Métadonnées complètes (clé, contexte de chiffrement) lues au chargement :
 // la sauvegarde rechiffre avec la même clé d'espace / de DM / de salon.
 const loadedMeta = ref<FileMetadata | null>(null);
+const fileKeyWritable = ref(true);
 // Clé qui a réellement ouvert le fichier : toute ré-écriture se fait sous elle, jamais sous celle que des métadonnées
 // renvoyées plus tard par le serveur désigneraient (un salon ne doit pas passer sous la clé d'espace).
 let openedScope: string | null = null;
@@ -874,6 +875,9 @@ const fingerprintOf = (elements: readonly OrderedExcalidrawElement[], appState: 
  * jointe de message, de MP ou de support n'est modifiable que par son auteur.
  */
 const resolveCanWrite = async (meta: FileMetadata): Promise<boolean> => {
+  // Clé dont l'origine n'est pas prouvée sur cet appareil : lecture seule, sans collaboration en direct.
+  fileKeyWritable.value = await isFileKeyWritable(meta);
+  if (!fileKeyWritable.value) return false;
   const me = keycloak.userInfo?.sub ?? keycloak.subject;
   if (me && props.file.ownerId === me) return true;
   if (meta.messageId || meta.dmMessageId || meta.supportMessageId || meta.supportTicketId) return false;
@@ -914,7 +918,7 @@ const loadBoard = async () => {
     hasError.value = true;
     boardInitial.value = null;
     boardError.value = err instanceof BoardFileError ? err.message : fileErrorMessage(err, "Erreur lors du chargement du tableau blanc.");
-    toast.show(boardError.value, 'error');
+    toast.showError(err, boardError.value);
   } finally {
     isLoading.value = false;
   }
@@ -935,7 +939,7 @@ const memberName = (userId: string): string => {
 
 /** Périmètre v1 : fichiers de space et de salon (ni MP, dont la clé fonctionne autrement, ni support). */
 const isCollaborative = (meta: FileMetadata): boolean =>
-  !(meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) && !!(meta.workspaceId || meta.threadId);
+  fileKeyWritable.value && !(meta.dmPeerId || meta.dmMessageId || meta.supportTicketId || meta.supportMessageId) && !!(meta.workspaceId || meta.threadId);
 
 const startCollaboration = async () => {
   const meta = loadedMeta.value;
@@ -951,7 +955,7 @@ const startCollaboration = async () => {
     userId: me,
     excalidraw: excalidrawRt.excalidraw,
     api,
-    kekAt: (keyVersion) => fileKekOf({ ...loadedMeta.value!, keyVersion }),
+    kekAt: (keyVersion) => fileWriteKekOf({ ...loadedMeta.value!, keyVersion }),
     keyVersion: () => loadedMeta.value!.keyVersion,
     displayName: memberName,
     onCanWrite: (canWrite) => { canEditBoard.value = canWrite; },
@@ -1344,7 +1348,7 @@ const loadPdf = async () => {
     console.error('[FileViewer] lecture du PDF', err);
     hasError.value = true;
     pdfBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du PDF.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du PDF.');
   } finally {
     isLoading.value = false;
   }
@@ -1400,7 +1404,7 @@ const loadOffice = async () => {
     console.error('[FileViewer] lecture du document Office', err);
     hasError.value = true;
     officeBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du document.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du document.');
   } finally {
     isLoading.value = false;
   }
@@ -1462,7 +1466,7 @@ const prepareSignaturePdf = async (): Promise<PreparedPdf> => {
   const bytes = await editor.prepareSignatureBase();
   const meta = await fetchFileMetadata(props.file.id);
   if (!loadedMeta.value || meta.blobId !== loadedMeta.value.blobId) throw new Error('Le PDF a changé entre-temps : rechargez-le.');
-  return { bytes, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, keyVersion: meta.keyVersion, kek: await fileKekOf(meta) };
+  return { bytes, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, keyVersion: meta.keyVersion, kek: await fileWriteKekOf(meta) };
 };
 
 /**
@@ -1472,7 +1476,7 @@ const prepareSignaturePdf = async (): Promise<PreparedPdf> => {
 const saveSignedPdf = async (bytes: Uint8Array): Promise<string | null> => {
   const meta = loadedMeta.value;
   if (!meta) throw new Error('PDF non chargé.');
-  await uploadSelfSignedPdf({ fileId: props.file.id, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, kek: await fileKekOf(meta) }, bytes);
+  await uploadSelfSignedPdf({ fileId: props.file.id, blobId: meta.blobId, encryptedFileKey: meta.encryptedFileKey, kek: await fileWriteKekOf(meta) }, bytes);
   loadedMeta.value = await fetchFileMetadata(props.file.id);
   pdfBytes.value = bytes;
   emit('updated', loadedMeta.value);
@@ -1517,7 +1521,7 @@ const fetchTextContent = async () => {
   } catch (err) {
     console.error('[FileViewer] lecture du fichier texte', err);
     hasError.value = true;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement du fichier texte.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement du fichier texte.');
   } finally {
     isLoading.value = false;
   }
@@ -1534,7 +1538,7 @@ const loadDataBytes = async () => {
     console.error('[FileViewer] lecture de la base de données', err);
     hasError.value = true;
     dataBytes.value = null;
-    toast.show(fileErrorMessage(err, 'Erreur lors du chargement de la base de données.'), 'error');
+    toast.showError(err, 'Erreur lors du chargement de la base de données.');
   } finally {
     isLoading.value = false;
   }
@@ -1549,7 +1553,7 @@ const loadPreview = async () => {
   } catch (err) {
     console.error('[FileViewer] aperçu', err);
     hasError.value = true;
-    toast.show(fileErrorMessage(err, 'Erreur de déchiffrement de l\'aperçu.'), 'error');
+    toast.showError(err, 'Erreur de déchiffrement de l\'aperçu.');
   } finally {
     isLoading.value = false;
   }

@@ -205,27 +205,54 @@ export class RuntimeKeySync {
         await addMissingEntries(this.deps, this.orgId);
     }
 
-    /**
-     * Nouvelle délégation complète. Le mode reconduit est celui du mandat VÉRIFIÉ de la délégation
-     * active (signé par l'utilisateur), jamais le champ servi seul : une API ne peut pas faire signer
-     * un `auto` sans consentement. Sans délégation active : la préférence locale. Mandat illisible :
-     * `plan` (échec fermé). Un `auto` refusé par l'org (PC40) repart en `plan`.
-     */
     private async redelegate(activeId: string | null, preferred: MandateMode): Promise<void> {
-        const verified = await verifyRuntimeForDelegation(this.deps, this.orgId);
-        let mode: MandateMode = preferred;
-        if (activeId) {
-            mode = await readVerifiedMandate(this.deps, this.orgId, activeId, verified).then(m => m.mode, () => 'plan' as const);
+        if ((await redelegate(this.deps, this.orgId, activeId, preferred)).autonomyWithdrawn) this.set({ autonomyWithdrawn: true });
+    }
+}
+
+/**
+ * Nouvelle délégation complète. Le mode reconduit est celui du mandat VÉRIFIÉ de la délégation
+ * active (signé par l'utilisateur), jamais le champ servi seul : une API ne peut pas faire signer
+ * un `auto` sans consentement. Sans délégation active : la préférence locale. Mandat illisible :
+ * `plan` (échec fermé). Un `auto` refusé par l'org (PC40) repart en `plan`.
+ */
+async function redelegate(deps: AiRuntimeDeps, orgId: string, activeId: string | null, preferred: MandateMode): Promise<{ autonomyWithdrawn: boolean }> {
+    const verified = await verifyRuntimeForDelegation(deps, orgId);
+    let mode: MandateMode = preferred;
+    if (activeId) {
+        mode = await readVerifiedMandate(deps, orgId, activeId, verified).then(m => m.mode, () => 'plan' as const);
+    }
+    try {
+        await createDelegation(deps, orgId, { mode, verified });
+    } catch (e) {
+        if (mode === 'auto' && e instanceof AiRuntimeError && e.code === 'feature_not_allowed') {
+            await createDelegation(deps, orgId, { mode: 'plan', verified });
+            return { autonomyWithdrawn: true };
         }
+        throw e;
+    }
+    return { autonomyWithdrawn: false };
+}
+
+/** Refus qu'un nouvel essai ne changerait pas : l'utilisateur ou l'org doit agir (Paramètres › Synco AI). */
+const SETTLED: readonly AiRuntimeErrorCode[] = [...TERMINAL.filter(c => c !== 'e2ee_locked'), 'runtime_update_required', 'delegation_duration_too_short'];
+
+/**
+ * Après un changement d'identité : la délégation active a été signée par l'ancienne clé, et elle est scellée pour une
+ * identité qui n'est plus celle du compte. Elle est remplacée dans chaque org qui en a une, au même mode ; aucune
+ * délégation n'est créée ailleurs. Rend `false` si une org est à réessayer (réseau, API).
+ */
+export async function renewDelegations(deps: AiRuntimeDeps, orgIds: readonly string[]): Promise<boolean> {
+    let settled = true;
+    for (const orgId of orgIds) {
         try {
-            await createDelegation(this.deps, this.orgId, { mode, verified });
+            const current = await fetchCurrentDelegation(deps, orgId);
+            if (!current || current.status !== 'active' || current.exp <= deps.clock.now()) continue;
+            await redelegate(deps, orgId, current.delegationId, 'plan');
         } catch (e) {
-            if (mode === 'auto' && e instanceof AiRuntimeError && e.code === 'feature_not_allowed') {
-                await createDelegation(this.deps, this.orgId, { mode: 'plan', verified });
-                this.set({ autonomyWithdrawn: true });
-                return;
-            }
-            throw e;
+            if (!(e instanceof AiRuntimeError && SETTLED.includes(e.code))) settled = false;
+            console.warn(`[E2EE] délégation Synco AI non renouvelée (org ${orgId}) :`, e);
         }
     }
+    return settled;
 }

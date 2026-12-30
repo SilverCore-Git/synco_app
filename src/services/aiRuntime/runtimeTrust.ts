@@ -4,19 +4,23 @@
  * `verifyRuntimeForDelegation` ; aucun dépôt n'a lieu si une étape échoue.
  */
 import {
-    canonicalRuntimeEcJwk,
+    canonicalRuntimeKeys,
     canonicalRuntimeUrl,
     createChallengeRequest,
+    createChallengeRequestV2,
     formatRuntimeFingerprint,
     fromB64u,
     isValidId,
     runtimeCertBytes,
     runtimeFingerprint,
+    runtimeKeyGeneration,
     toHex,
     verifyChallengeResponse,
+    verifyChallengeResponseV2,
     verifyRuntimeCertificate,
     type ChallengePurpose,
     type RuntimeCertificate,
+    type RuntimeKeyGeneration,
     type RuntimePublicKeys,
 } from '@/assets/utils/runtimeCert';
 import { AiRuntimeError, apiError } from './errors';
@@ -25,15 +29,16 @@ import { checkRuntimePin, pinRuntime, type RuntimePinState } from './runtimePin'
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 
-/** Clés canoniques ; `null` si l'une est invalide. */
-function readKeys(value: unknown): RuntimePublicKeys | null {
+/**
+ * Clés canoniques d'une génération (D37) : v1 EC P-256 distinctes, v2 ML-KEM-1024 / ML-DSA-87 ; `null`
+ * si l'une est invalide, si les générations sont mêlées, ou si `v` annoncé n'est pas celle des clés.
+ */
+function readKeys(value: unknown, v: unknown): RuntimePublicKeys | null {
     if (!isObj(value) || typeof value.sig !== 'string' || !value.kex || !value.csk) return null;
     try {
         if (fromB64u(value.sig).length !== 32) return null;
-        const kex = canonicalRuntimeEcJwk(value.kex as string | object);
-        const csk = canonicalRuntimeEcJwk(value.csk as string | object);
-        if (kex === csk) return null;
-        return { sig: value.sig, kex, csk };
+        const keys = canonicalRuntimeKeys({ sig: value.sig, kex: value.kex as string, csk: value.csk as string });
+        return runtimeKeyGeneration(keys) === v ? keys : null;
     } catch {
         return null;
     }
@@ -83,8 +88,8 @@ export async function fetchRuntimeIdentity(deps: AiRuntimeDeps, url: string): Pr
     const res = await direct(() => deps.runtime.identity(url));
     if (res.status !== 200) throw new AiRuntimeError('runtime_unreachable', { status: res.status });
     const b = res.body;
-    const keys = isObj(b) ? readKeys(b.keys) : null;
-    if (!isObj(b) || b.v !== 1 || typeof b.runtimeId !== 'string' || !isValidId(b.runtimeId) || !keys
+    const keys = isObj(b) ? readKeys(b.keys, b.v) : null;
+    if (!isObj(b) || typeof b.runtimeId !== 'string' || !isValidId(b.runtimeId) || !keys
         || !(b.orgId === null || (typeof b.orgId === 'string' && isValidId(b.orgId)))) {
         throw new AiRuntimeError('cert_runtime_mismatch');
     }
@@ -95,9 +100,11 @@ export async function fetchRuntimeIdentity(deps: AiRuntimeDeps, url: string): Pr
 /**
  * Défi de possession (01 §5) : `mac` (clé `kex`) ET `sig` (clé `csk`) vérifiés avec l'empreinte
  * calculée par le client. La clé éphémère n'est jamais extractable et n'est plus référencée ensuite.
+ * Runtime v2 : défi v2 (D39), encapsulation ML-KEM-1024 vers `kex` et signature ML-DSA-87 de `csk`.
  */
 export async function runChallenge(deps: AiRuntimeDeps, purpose: ChallengePurpose, orgId: string, identity: RuntimeIdentity): Promise<void> {
     const userId = requireUserId(deps);
+    if (runtimeKeyGeneration(identity.keys) === 2) return runChallengeV2(deps, purpose, orgId, userId, identity);
     let created: Awaited<ReturnType<typeof createChallengeRequest>>;
     try {
         created = await createChallengeRequest(purpose, orgId, userId);
@@ -111,6 +118,30 @@ export async function runChallenge(deps: AiRuntimeDeps, purpose: ChallengePurpos
         throw new AiRuntimeError('challenge_failed');
     }
     const ok = await verifyChallengeResponse(request, identity.runtimeId, identity.fprHex, ephemeralPrivateKey, identity.keys, { mac: b.mac, sig: b.sig });
+    if (!ok) throw new AiRuntimeError('challenge_failed');
+}
+
+async function runChallengeV2(deps: AiRuntimeDeps, purpose: ChallengePurpose, orgId: string, userId: string, identity: RuntimeIdentity): Promise<void> {
+    let created: ReturnType<typeof createChallengeRequestV2>;
+    try {
+        created = createChallengeRequestV2(purpose, orgId, userId, identity.keys.kex);
+    } catch {
+        throw new AiRuntimeError('challenge_failed');
+    }
+    const { request, shared } = created;
+    let res: HttpResult;
+    try {
+        res = await direct(() => deps.runtime.challenge(identity.url, request));
+    } catch (e) {
+        shared.fill(0);
+        throw e;
+    }
+    const b = res.body;
+    if (res.status !== 200 || !isObj(b) || b.v !== 2 || b.runtimeId !== identity.runtimeId || typeof b.mac !== 'string' || typeof b.sig !== 'string') {
+        shared.fill(0);
+        throw new AiRuntimeError('challenge_failed');
+    }
+    const ok = await verifyChallengeResponseV2(request, identity.runtimeId, identity.fprHex, shared, identity.keys, { mac: b.mac, sig: b.sig });
     if (!ok) throw new AiRuntimeError('challenge_failed');
 }
 
@@ -137,8 +168,8 @@ export interface RuntimeRegistry {
 
 /** Forme du certificat (01 §6.2) ; `null` si non conforme. Aussi lue hors ligne (auteur `rt1:` d'un message, 03 §10). */
 export function readCertificate(value: unknown): { cert: RuntimeCertificate; signature: string } | null {
-    if (!isObj(value) || value.v !== 1) return null;
-    const keys = readKeys(value.keys);
+    if (!isObj(value)) return null;
+    const keys = readKeys(value.keys, value.v);
     const { orgId, runtimeId, url, adminId, issuedAt, serial, signature } = value;
     if (!keys || typeof orgId !== 'string' || typeof runtimeId !== 'string' || typeof url !== 'string' || typeof adminId !== 'string'
         || typeof issuedAt !== 'number' || typeof serial !== 'number' || typeof signature !== 'string') return null;
@@ -179,6 +210,8 @@ export interface VerifiedRuntime {
     runtimeId: string;
     url: string;
     keys: RuntimePublicKeys;
+    /** Génération des clés (D37) : choisit l'enveloppe et le mandat de la délégation (D43). */
+    generation: RuntimeKeyGeneration;
     fprHex: string;
     /** Empreinte formatée pour l'affichage (groupes de 4, 01 §2.1). */
     fingerprint: string;
@@ -274,6 +307,7 @@ export async function verifyRuntimeForDelegation(deps: AiRuntimeDeps, orgId: str
         runtimeId: identity.runtimeId,
         url: cert.url,
         keys: identity.keys,
+        generation: runtimeKeyGeneration(identity.keys),
         fprHex: identity.fprHex,
         fingerprint,
         adminId: cert.adminId,

@@ -219,6 +219,12 @@ export async function unwrapSecretFromSpace(wrapped: string, spaceKey: CryptoKey
 
 const recipientLabel = (linkId: string, userId: string) => enc.encode(`synco-link-recipient-v1|${linkId}|${userId}`);
 
+/**
+ * Contexte du scellé pq1 du secret pour un destinataire à clé ML-KEM (E2EE v5, D30) : lien et compte, version 0. Le
+ * scellé lui-même est fait côté app (shareLinks/manage.ts) : ce module reste sans dépendance.
+ */
+export const linkSealContext = (linkId: string, userId: string): `link:${string}` => `link:${linkId}:${userId}`;
+
 /** S chiffré pour la clé publique RSA-OAEP d'un destinataire, lié au lien et à son compte. */
 export async function wrapSecretForRecipient(secret: Uint8Array, publicKeyJwk: string, linkId: string, userId: string): Promise<string> {
     const key = await crypto.subtle.importKey('jwk', JSON.parse(publicKeyJwk), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);

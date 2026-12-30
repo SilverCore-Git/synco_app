@@ -15,5 +15,5 @@ self.onmessage = (event: MessageEvent<{ type: 'key'; key: CryptoKey | null }>) =
 (self as any).onrtctransform = (event: any) => {
     const { readable, writable, options } = event.transformer;
     const side: 'send' | 'receive' = options?.side === 'receive' ? 'receive' : 'send';
-    readable.pipeThrough(createFrameTransform(side, () => sessionKey)).pipeTo(writable);
+    readable.pipeThrough(createFrameTransform(side, () => sessionKey, options?.kind === 'video' ? 'video' : 'audio')).pipeTo(writable);
 };

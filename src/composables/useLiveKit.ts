@@ -15,8 +15,9 @@ import {
     type RemoteTrackPublication
 } from 'livekit-client';
 import { openedOrg } from '@/assets/var';
-import { privateKey } from '@/assets/utils/crypto';
+import { E2EEUnloked } from '@/assets/utils/crypto';
 import { openServedThreadKey } from '@/assets/utils/threadKeys';
+import { UnprovenKeyError } from '@/assets/utils/keyVersions';
 import { RNNoiseProcessor } from '@/assets/utils/rnnoiseProcessor';
 import { getVoicePrefs, saveVoicePrefs } from '@/assets/utils/voicePrefs';
 // En dev, Vite force toujours le worker ?worker en type: module (visible en
@@ -93,6 +94,9 @@ export class CallEncryptionError extends Error {
     }
 }
 
+/** Origine de la clé du salon pas encore prouvée sur cet appareil (UnprovenKeyError). */
+export class CallKeyUnprovenError extends CallEncryptionError {}
+
 export interface ConnectOptions {
     /** Le serveur indique que le salon est chiffré (au moins un membre a une ThreadKey). */
     e2eeRequired?: boolean;
@@ -102,6 +106,7 @@ export interface ConnectOptions {
     // /api/livekit/token aux côtés de e2eeKey.
     creatorId?: string | null;
     commitment?: string | null;
+    envelopeDelegationId?: string | null;
     signature?: string | null;
     /** Version de la clé servie (`e2eeKeyVersion` de /api/livekit/token, docs/plan/14 §4.2) ; absente = 1. */
     keyVersion?: number | null;
@@ -169,12 +174,12 @@ function getAudioContext(): AudioContext {
 
 
 /**
- * Unwraps the room's E2EE media key from the RSA-OAEP-encrypted blob the
+ * Unwraps the room's E2EE media key from the sealed blob (`pq1` or RSA-OAEP) the
  * backend returns alongside the LiveKit token. That blob is the thread's
  * existing ThreadKey — the same AES key already used for this thread's
  * text messages, already securely distributed per-member (cf.
  * encryptThreadKeyForMember). The backend only ever handles/stores the
- * ciphertext; it's meaningless without the recipient's RSA private key.
+ * ciphertext; it's meaningless without the recipient's private key.
  *
  * Returns null when there's nothing to decrypt (thread has no E2EE key,
  * e.g. a guest joining via invite link, or a non-E2EE thread) — callers
@@ -202,9 +207,9 @@ async function deriveMediaKey(threadKeyRaw: ArrayBuffer, threadId: string): Prom
 async function unwrapRoomKey(
     encryptedThreadKey: string | null | undefined,
     threadId: string,
-    opts: Pick<ConnectOptions, 'creatorId' | 'commitment' | 'signature' | 'keyVersion'> = {}
+    opts: Pick<ConnectOptions, 'creatorId' | 'commitment' | 'signature' | 'envelopeDelegationId' | 'keyVersion'> = {}
 ): Promise<ArrayBuffer | null> {
-    if (!encryptedThreadKey || !privateKey.value) return null;
+    if (!encryptedThreadKey || !E2EEUnloked.value) return null;
     try {
         // Revue L21c (I5, PC120) : même chemin que les messages du salon — version SERVIE, enveloppe vérifiée par
         // verifyServedKeyEnvelope (stricte en version ≥ 2) puis épinglage à cette version. Plus de version 1 en dur : une clé
@@ -215,9 +220,12 @@ async function unwrapRoomKey(
             creatorId: opts.creatorId,
             commitment: opts.commitment,
             signature: opts.signature,
+            envelopeDelegationId: opts.envelopeDelegationId,
         });
         return await crypto.subtle.exportKey('raw', key);
     } catch (e) {
+        // Un appel est une écriture : refusé, avec sa raison, tant que l'origine de la clé n'est pas prouvée ici.
+        if (e instanceof UnprovenKeyError) throw new CallKeyUnprovenError(e.message);
         console.error('[LiveKit E2EE] Impossible de déchiffrer la clé du salon:', e);
         return null;
     }

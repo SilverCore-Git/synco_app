@@ -13,7 +13,7 @@
                     </p>
                     <div class="flex items-center gap-3 mt-3">
                         <button class="primary text-xs" @click="install">Mettre à jour</button>
-                        <button class="text-xs text-(--text2) hover:text-(--text) transition-colors" @click="later">Plus tard</button>
+                        <button class="text-xs text-(--text2) hover:text-(--text) transition-colors" @click="later()">Plus tard</button>
                     </div>
                 </template>
 
@@ -32,12 +32,12 @@
                     <p class="text-xs text-(--text2) mt-1 leading-relaxed">Vérifiez votre connexion, puis réessayez.</p>
                     <div class="flex items-center gap-3 mt-3">
                         <button class="primary text-xs" @click="install">Réessayer</button>
-                        <button class="text-xs text-(--text2) hover:text-(--text) transition-colors" @click="later">Plus tard</button>
+                        <button class="text-xs text-(--text2) hover:text-(--text) transition-colors" @click="later()">Plus tard</button>
                     </div>
                 </template>
             </div>
 
-            <button v-if="!busy" class="text-(--text2) hover:text-(--text) transition-colors self-start" aria-label="Fermer" @click="later">
+            <button v-if="!busy" class="text-(--text2) hover:text-(--text) transition-colors self-start" aria-label="Fermer" @click="later()">
                 <i class="bi bi-x-lg text-xs" />
             </button>
         </div>

@@ -13,7 +13,7 @@ import { ref } from 'vue';
 export interface V3MigrationSource {
     rsaPkcs8: Uint8Array;
     signPkcs8: Uint8Array;
-    verifier: string;
+    verifier: string | null;
 }
 
 let pending: V3MigrationSource | null = null;

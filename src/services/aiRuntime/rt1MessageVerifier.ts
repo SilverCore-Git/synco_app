@@ -9,7 +9,7 @@
  *   2. certificat du runtime du mandat (01 §6.3 étapes 1 et 3, hors ligne) : forme, même org, même runtime, signé
  *      par une clé de l'admin signataire au résultat `trusted` ; empreinte `fprHex` RECALCULÉE depuis ses clés ;
  *   3. mandat vérifié avec les clés de signature de l'expéditeur (`verifyWithSignKeys`, `trusted`), en reconstruisant
- *      les octets v1 ou v2 avec `fprHex` et le `wrapHash` servi ;
+ *      les octets v1, v2 ou v3 (E2EE v5, D41) avec `fprHex` et le `wrapHash` servi ;
  *   4. signature du message vérifiée avec la `csk` du certificat sur les octets `synco-sig-v2|thread|…|td` (la
  *      déclaration du texte est couverte : l'ôter casse la signature) ;
  *   5. règle de `rt1Policy` (12 §10.2) : v2 `auto` → `verified` ; v2 `plan` → `invalid` ; v1 → `unsigned` hors
@@ -20,7 +20,7 @@
  */
 import type { Rt1AuthorVerifier } from '@/assets/utils/messageAuth';
 import { isRt1Author, parseM3Iv, threadSignedV3 } from '@/assets/utils/agentMessage';
-import { ecdsaVerify, fromB64, isValidId, runtimeCertBytes, runtimeFingerprint, toHex, verifyRuntimeCertificate, type RuntimeCertificate } from '@/assets/utils/runtimeCert';
+import { cskVerify, fromB64, isValidId, RT_MESSAGE_DOMAIN, runtimeCertBytes, runtimeFingerprint, toHex, verifyRuntimeCertificate, type RuntimeCertificate } from '@/assets/utils/runtimeCert';
 import { rt1Verdict, verifyMandateVersionedOfflineFromWrapHash, type DelegationContext, type VerifiedMandate } from '@/assets/utils/runtimeDelegation';
 import type { SignatureTrust } from '@/assets/utils/keyTrust';
 import type { ApiPort, SignTrustPort } from './ports';
@@ -110,6 +110,7 @@ export function createDelegationChecker(deps: Rt1VerifierDeps): (orgId: string, 
             mandateVersion: typeof m.version === 'number' ? m.version : undefined,
             mode: typeof m.mode === 'string' ? m.mode : undefined,
             ownerRsaSpkiHex: typeof m.ownerRsaSpkiHex === 'string' ? m.ownerRsaSpkiHex : undefined,
+            ownerEncKeyFp: typeof m.ownerEncKeyFp === 'string' ? m.ownerEncKeyFp : undefined,
         };
         const out: { verified: VerifiedMandate | null } = { verified: null };
         const wrapHash = m.wrapHash;
@@ -164,7 +165,8 @@ export function createRt1AuthorVerifier(deps: Rt1VerifierDeps, checker = createD
         } catch {
             return 'invalid';
         }
-        const cskValid = await ecdsaVerify(d.csk, bytes, signature);
+        // csk EC (runtime v1) : ECDSA sans domaine ; csk ML-DSA-87 (runtime v2) : domaine `synco-e5-rt-message` (D44).
+        const cskValid = await cskVerify(d.csk, bytes, signature, RT_MESSAGE_DOMAIN);
         const verdict = rt1Verdict(d.mandate, cskValid, deps.production);
         return verdict === 'verified' ? 'verified' : verdict === 'tofu_warning' ? 'unsigned' : 'invalid';
     };

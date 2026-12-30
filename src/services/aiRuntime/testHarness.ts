@@ -4,15 +4,24 @@
  * mémoire, horloge manuelle.
  */
 import {
+    CHALLENGE_DOMAIN_V2,
     canonicalRuntimeEcJwk,
+    challengeMacV2,
+    challengeTranscriptV2,
+    fromB64u,
     respondChallenge,
     runtimeFingerprintHex,
     signRuntimeCertificate,
     toB64u,
     type ChallengeRequest,
+    type ChallengeRequestV2,
     type RuntimeCertificate,
     type RuntimePublicKeys,
 } from '@/assets/utils/runtimeCert';
+import { kemDecapsulateWithSeed, kemPublicKeyFromSeed } from '@/assets/utils/pqKem';
+import { pqSignPublicKeyFromSeed, pqSignWithSeed } from '@/assets/utils/pqSig';
+import { IDENTITY_DOMAINS } from '@/assets/utils/identitySig';
+import type { IdentitySigner } from '@/assets/utils/identitySigner';
 import type { SignatureTrust } from '@/assets/utils/keyTrust';
 import type { AiRuntimeDeps, HttpMethod, HttpResult, KeyRef } from './ports';
 
@@ -37,13 +46,25 @@ export interface FakeRuntime {
     impostor?: { kex: CryptoKeyPair; csk: CryptoKeyPair };
     orgId: string | null;
     challenges: number;
+    /** Génération des clés (D37). */
+    gen: 1 | 2;
+    /** Runtime v2 : graines `kex` (64 o) et `csk` (32 o). */
+    seeds?: { kex: Uint8Array; csk: Uint8Array };
 }
 
 export async function makeRuntime(orgId: string | null = ORG): Promise<FakeRuntime> {
     const kex = await ecdh(), csk = await ecdsa();
     const runtimeId = crypto.randomUUID();
     const keys = { sig: toB64u(crypto.getRandomValues(new Uint8Array(32))), kex: await pubJwk(kex.publicKey), csk: await pubJwk(csk.publicKey) };
-    return { runtimeId, url: URL_RT, kex, csk, keys, fprHex: await runtimeFingerprintHex(runtimeId, keys), orgId, challenges: 0 };
+    return { runtimeId, url: URL_RT, kex, csk, keys, fprHex: await runtimeFingerprintHex(runtimeId, keys), orgId, challenges: 0, gen: 1 };
+}
+
+/** Runtime v2 (D37) : `kex` ML-KEM-1024 et `csk` ML-DSA-87 tirées de graines. `kex` / `csk` WebCrypto inutilisées. */
+export async function makeRuntimeV2(orgId: string | null = ORG): Promise<FakeRuntime> {
+    const seeds = { kex: crypto.getRandomValues(new Uint8Array(64)), csk: crypto.getRandomValues(new Uint8Array(32)) };
+    const runtimeId = crypto.randomUUID();
+    const keys = { sig: toB64u(crypto.getRandomValues(new Uint8Array(32))), kex: kemPublicKeyFromSeed(seeds.kex), csk: pqSignPublicKeyFromSeed('ML-DSA-87', seeds.csk) };
+    return { runtimeId, url: URL_RT, kex: await ecdh(), csk: await ecdsa(), keys, fprHex: await runtimeFingerprintHex(runtimeId, keys), orgId, challenges: 0, gen: 2, seeds };
 }
 
 export interface Person {
@@ -51,7 +72,10 @@ export interface Person {
     sign: CryptoKeyPair;
     signPub: string;
     rsa: CryptoKeyPair;
+    /** Clé publique de chiffrement : RSA (v4) ou ML-KEM-1024 (v5). */
     rsaPub: string;
+    /** Identité v5 : signataire ML-DSA-87 (alors `signPub` est la clé ML-DSA-87 et `sign` est inutilisée). */
+    signer?: IdentitySigner;
 }
 
 export async function makePerson(id: string): Promise<Person> {
@@ -62,10 +86,26 @@ export async function makePerson(id: string): Promise<Person> {
     return { id, sign, signPub: await pubJwk(sign.publicKey), rsa, rsaPub: JSON.stringify(await crypto.subtle.exportKey('jwk', rsa.publicKey)) };
 }
 
+/** Personne à identité v5 : ML-DSA-87 (graine) et ML-KEM-1024 (graine). */
+export async function makePersonV5(id: string): Promise<Person> {
+    const base = await makePerson(id);
+    const signSeed = crypto.getRandomValues(new Uint8Array(32));
+    const signer: IdentitySigner = {
+        generation: 'v5',
+        async sign(bytes, family) {
+            const sig = pqSignWithSeed('ML-DSA-87', signSeed, bytes, IDENTITY_DOMAINS[family]);
+            let bin = '';
+            for (let i = 0; i < sig.length; i += 0x8000) bin += String.fromCharCode(...sig.subarray(i, i + 0x8000));
+            return btoa(bin);
+        },
+    };
+    return { ...base, signer, signPub: pqSignPublicKeyFromSeed('ML-DSA-87', signSeed), rsaPub: kemPublicKeyFromSeed(crypto.getRandomValues(new Uint8Array(64))) };
+}
+
 export async function certify(rt: FakeRuntime, admin: Person, orgId = ORG, serial = 1): Promise<Record<string, unknown>> {
     const cert: RuntimeCertificate = { orgId, runtimeId: rt.runtimeId, url: rt.url, keys: rt.keys, adminId: admin.id, issuedAt: 1_795_000_000, serial };
-    const signature = await signRuntimeCertificate(admin.sign.privateKey, cert);
-    return { v: 1, ...cert, keys: { sig: rt.keys.sig, kex: JSON.parse(rt.keys.kex), csk: JSON.parse(rt.keys.csk) }, signature };
+    const signature = await signRuntimeCertificate(admin.signer ?? admin.sign.privateKey, cert);
+    return { v: rt.gen, ...cert, keys: { sig: rt.keys.sig, kex: JSON.parse(rt.keys.kex), csk: JSON.parse(rt.keys.csk) }, signature };
 }
 
 export interface Recorded {
@@ -158,7 +198,7 @@ export async function makeHarness(options: { rt?: FakeRuntime; admin?: Person; u
             h.mandates.set(String(b.delegationId), {
                 delegationId: b.delegationId, userId: USER, orgId: ORG, runtimeId: b.runtimeId, scope: 'org', iat: b.iat, exp: b.exp,
                 wrapHash: b64u(await sha256(new TextEncoder().encode(String(b.wrap)))), signature: b.mandateSignature,
-                version: b.mandateVersion, mode: b.mode, ownerRsaSpkiHex: b.ownerRsaSpkiHex, certificate: null,
+                version: b.mandateVersion, mode: b.mode, ownerRsaSpkiHex: b.ownerRsaSpkiHex, ownerEncKeyFp: b.ownerEncKeyFp, certificate: null,
             });
             return { status: 201, body: h.current };
         }
@@ -189,10 +229,21 @@ export async function makeHarness(options: { rt?: FakeRuntime; admin?: Person; u
         runtime: {
             async identity(url) {
                 if (url !== rt.url) return { status: 404, body: null };
-                return { status: 200, body: { v: 1, runtimeId: rt.runtimeId, url: rt.url, keys: { sig: rt.keys.sig, kex: JSON.parse(rt.keys.kex), csk: JSON.parse(rt.keys.csk) }, fingerprint: rt.fprHex, orgId: rt.orgId } };
+                return { status: 200, body: { v: rt.gen, runtimeId: rt.runtimeId, url: rt.url, keys: { sig: rt.keys.sig, kex: JSON.parse(rt.keys.kex), csk: JSON.parse(rt.keys.csk) }, fingerprint: rt.fprHex, orgId: rt.orgId } };
             },
             async challenge(_url, body) {
                 rt.challenges++;
+                if ((body as { v?: unknown }).v === 2) {
+                    // Runtime v2 (D39) : le runtime v1 du banc refuse ce défi, comme le vrai.
+                    if (!rt.seeds) return { status: 400, body: { error: 'challenge_invalid' } };
+                    const req = body as ChallengeRequestV2;
+                    const transcript = await challengeTranscriptV2(req, rt.runtimeId, rt.fprHex);
+                    const shared = kemDecapsulateWithSeed(fromB64u(req.clientCt), rt.impostor ? crypto.getRandomValues(new Uint8Array(64)) : rt.seeds.kex);
+                    const mac = await challengeMacV2(shared, transcript);
+                    const sig = toB64u(pqSignWithSeed('ML-DSA-87', rt.seeds.csk, new TextEncoder().encode(transcript), CHALLENGE_DOMAIN_V2));
+                    return { status: 200, body: { v: 2, runtimeId: rt.runtimeId, mac, sig } };
+                }
+                if (rt.seeds) return { status: 400, body: { error: 'challenge_version_unsupported' } };
                 const b = body as ChallengeRequest & { clientEph: object };
                 const req: ChallengeRequest = { purpose: b.purpose, orgId: b.orgId, userId: b.userId, nonce: b.nonce, clientEph: canonicalRuntimeEcJwk(b.clientEph) };
                 const k = rt.impostor ?? { kex: rt.kex, csk: rt.csk };
@@ -206,9 +257,9 @@ export async function makeHarness(options: { rt?: FakeRuntime; admin?: Person; u
         },
         identity: {
             userId: () => user.id,
-            signKey: () => user.sign.privateKey,
+            signKey: () => user.signer ?? user.sign.privateKey,
             publicSignKey: () => user.signPub,
-            verifiedRsaPublicKey: async () => user.rsaPub,
+            verifiedEncryptionKey: async () => user.rsaPub,
         },
         signTrust: {
             async verify(userId, _served, verify) {

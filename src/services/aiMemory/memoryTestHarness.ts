@@ -59,7 +59,7 @@ export async function makeDeps(api: FakeApi, over: Partial<MemoryDeps> = {}) {
         api,
         store: { get: async k => store.get(k), set: async (k, v) => void store.set(k, v) },
         userId: () => 'user-1',
-        ownRsaPublicKey: async () => JSON.stringify(await crypto.subtle.exportKey('jwk', rsa.publicKey)),
+        ownPublicKey: async () => JSON.stringify(await crypto.subtle.exportKey('jwk', rsa.publicKey)),
         signKey: () => ec.privateKey,
         publicSignKey: () => pubSign,
         signTrust: { verify: async (_u, served, verify) => (served && (await verify(served)) ? 'trusted' : 'none') },

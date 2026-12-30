@@ -3,6 +3,7 @@
  * Vue, réseau ni IndexedDB. Le câblage réel est dans `defaults.ts`.
  */
 import type { SignatureTrust } from '@/assets/utils/keyTrust';
+import type { IdentitySigner } from '@/assets/utils/identitySigner';
 import type { DelegationEntryKind } from '@/assets/utils/runtimeDelegation';
 
 export interface HttpResult {
@@ -34,15 +35,19 @@ export interface LocalStorePort {
 /** Identité locale déverrouillée. Rien de ce qui sort d'ici n'est envoyé en clair. */
 export interface IdentityPort {
     userId(): string | null;
-    /** Clé privée de signature d'identité (ECDSA P-256), `null` si verrouillé. */
-    signKey(): CryptoKey | null;
+    /**
+     * Signataire d'identité, `null` si verrouillé : clé privée ECDSA P-256 (compte v4) ou signataire
+     * ML-DSA-87 du Worker de clé (compte v5, E2EE v5).
+     */
+    signKey(): CryptoKey | IdentitySigner | null;
     /** Clé publique de signature servie par l'annuaire pour soi-même (JWK). */
     publicSignKey(): string | null;
     /**
-     * Clé publique RSA d'identité (JWK) dont la correspondance avec la clé privée locale est vérifiée
-     * (`assertOwnPublicKeyMatches`) ; `null` si verrouillé ou si elle ne correspond pas.
+     * Clé publique de chiffrement d'identité (JWK) dont la correspondance avec la clé privée locale est
+     * vérifiée : RSA (compte v4, `assertOwnPublicKeyMatches`) ou ML-KEM-1024 (compte v5, clé recalculée
+     * depuis la graine) ; `null` si verrouillé ou si elle ne correspond pas.
      */
-    verifiedRsaPublicKey(): Promise<string | null>;
+    verifiedEncryptionKey(): Promise<string | null>;
 }
 
 /** Vérification d'une signature d'identité d'un membre (`verifyWithSignKeys`, keyTrust.ts). */
@@ -67,7 +72,7 @@ export interface KeyRef {
 }
 
 /**
- * Ouverture locale d'une clé détenue par l'utilisateur (scellé RSA, enveloppe FC4, épinglage FC4).
+ * Ouverture locale d'une clé détenue par l'utilisateur (scellé `pq1` ou RSA, enveloppe FC4, épinglage FC4).
  * Rend les 32 octets, que l'appelant efface aussitôt après usage, ou `null` si la clé n'est pas
  * disponible sur cet appareil (version ancienne non servie, clé non partagée…).
  */
@@ -98,3 +103,7 @@ export interface AiRuntimeDeps {
     /** Build de dev : `http://localhost|127.0.0.1` admis pour l'URL du runtime. */
     allowDevHttp: boolean;
 }
+
+/** Génération de l'identité du signataire : `v4` (ECDSA) ou `v5` (ML-DSA-87). */
+export const signerGeneration = (k: CryptoKey | IdentitySigner): 'v4' | 'v5' =>
+    (typeof CryptoKey !== 'undefined' && k instanceof CryptoKey) ? 'v4' : (k as IdentitySigner).generation;

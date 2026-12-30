@@ -7,12 +7,16 @@
             <div v-if="state.step === 'pin'" class="flex flex-col items-center">
                 <p class="text-sm text-(--text2) mb-6 text-center">Saisissez votre code PIN actuel, une dernière fois.</p>
                 <p v-if="lockoutSeconds > 0" class="text-amber-500 text-sm mb-4">Trop de tentatives. Réessayez dans {{ lockoutSeconds }} s.</p>
+                <!-- Compte v2 : code de 6 à 10 chiffres, sans envoi automatique -->
+                <input v-else-if="longPin" v-model="state.pin" type="password" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Code PIN actuel"
+                    :disabled="state.busy" @keydown.stop @keyup.enter="submitPin"
+                    class="w-full max-w-60 bg-(--bg) border border-(--border-color) rounded-xl px-4 py-2 text-center text-lg tracking-[0.3em] text-(--text) focus:outline-none focus:border-(--primary)" />
                 <PinPad v-else v-model="state.pin" auto-submit :disabled="state.busy" :error-tick="state.errorTick" @submit="submitPin" />
             </div>
 
             <div v-else-if="state.step === 'choose-pin'" class="flex flex-col items-center">
                 <p class="text-sm text-(--text2) mb-6 text-center max-w-sm">
-                    {{ state.firstPin ? 'Saisissez-le une seconde fois.' : "Ce navigateur n'a pas de passkey compatible. Choisissez 4 chiffres pour déverrouiller cet appareil." }}
+                    {{ state.firstPin ? 'Saisissez-le une seconde fois.' : state.pinOnly ? 'La demande a été annulée. Choisissez 4 chiffres pour déverrouiller cet appareil, ou réessayez.' : "Ce navigateur n'a pas de passkey compatible. Choisissez 4 chiffres pour déverrouiller cet appareil." }}
                 </p>
                 <PinPad v-model="state.pin" :error-tick="state.errorTick" @submit="submitLocalPin" />
             </div>
@@ -29,6 +33,8 @@
 
             <template #footer>
                 <button class="default" :disabled="state.busy" @click="close">Annuler</button>
+                <button v-if="state.step === 'choose-pin' && state.pinOnly" class="second" :disabled="state.busy" @click="retryVaults">Réessayer</button>
+                <button v-if="state.step === 'pin' && longPin" class="primary" :class="{ loader: state.busy }" :disabled="state.busy || !pinComplete" @click="submitPin">Continuer</button>
                 <template v-if="state.step === 'recovery'">
                     <!-- Une seule action principale : Terminer n'apparaît qu'une fois la clé gardée -->
                     <button v-if="!state.saved" class="second" :disabled="state.busy" @click="state.skipConfirm = true">Continuer sans clé</button>
@@ -63,15 +69,15 @@ import RecoveryKeyPanel from './RecoveryKeyPanel.vue';
 import { user } from '@/assets/var';
 import { refetchUser } from '@/assets/init';
 import sfetch from '@/assets/utils/sfetch';
-import { openV3IdentityForMigration } from '@/assets/utils/crypto';
+import { openV3IdentityForMigration, SALT_V2_PREFIX } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
 import { VaultError } from '@/assets/deviceVault';
 import { IdentityMismatchError, V4ApiError, prepareV4Account, type DeviceContext, type EnrollOptions, type PreparedAccount } from '@/assets/e2eeV4/session';
 import { applyIdentityKeys, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, sealedFrom, servedFrom } from '@/assets/e2eeV4/runtime';
-import { takeV3Migration, v3MigrationOffered } from '@/assets/e2eeV4/v3MigrationHandoff';
+import { takeV3Migration, v3MigrationOffered, type V3MigrationSource } from '@/assets/e2eeV4/v3MigrationHandoff';
 
 /**
- * Fenêtre de migration v3 → v4 d'un compte v3 déverrouillé (doc/securite/13-e2ee-v4-multi-appareil.md §8, §13.4).
+ * Fenêtre de migration v3 (ou v2) → v4 d'un compte déverrouillé (doc/securite/13-e2ee-v4-multi-appareil.md §8, §13.4).
  * Les MÊMES clés privées sont réenveloppées sous la clé de compte ; le serveur supprime alors le
  * matériel PIN (UserPinSecret). Pas de double écriture : l'ancien blob v3 est remplacé.
  *
@@ -79,9 +85,18 @@ import { takeV3Migration, v3MigrationOffered } from '@/assets/e2eeV4/v3Migration
  * - open() : depuis Paramètres › Appareils (E2eeUpgrade.vue), le PIN v3 est redemandé une dernière fois ;
  * - `takesHandoff` : proposée à l'ouverture (App.vue), l'utilisateur a accepté avant de déverrouiller, et le PIN
  *   saisi a déjà ouvert les clés v3 (v3MigrationHandoff.ts) : la fenêtre s'ouvre directement sur le choix du verrou.
+ *
+ * `chained` : première étape de la migration vers la v5 (V5MigrationDialog.vue). La clé de récupération v4 est enregistrée
+ * sans être montrée : la rotation qui suit la remplace aussitôt, et l'appelant la montre si cette rotation échoue.
  */
 
-const props = defineProps<{ takesHandoff?: boolean }>();
+const props = defineProps<{ takesHandoff?: boolean; chained?: boolean }>();
+const emit = defineEmits<{
+    /** `chained` : compte passé en v4, clé de récupération v4 enregistrée ; `pin` : code local choisi, s'il y en a un. */
+    migrated: [result: { recoveryText: string; pin?: string }];
+    /** `chained` : fenêtre fermée ou échec, le compte n'a pas changé. */
+    aborted: [];
+}>();
 
 const toast = useToast();
 const accountLabel = computed(() => user.value?.email || user.value?.name || '');
@@ -91,6 +106,8 @@ const state = reactive({
     step: 'pin' as 'pin' | 'choose-pin' | 'working' | 'recovery',
     pin: '',
     firstPin: '',
+    /** Passkey ou extension refusée : le code PIN local est le seul verrou essayé. */
+    pinOnly: false,
     errorTick: 0,
     busy: false,
     recoveryText: '',
@@ -98,11 +115,14 @@ const state = reactive({
     skipConfirm: false,
 });
 const lockoutSeconds = ref(0);
+/** Compte v2 : code de 6 à 10 chiffres. */
+const longPin = computed(() => !!user.value?.pinSalt?.startsWith(SALT_V2_PREFIX));
+const pinComplete = computed(() => longPin.value ? /^\d{6,10}$/.test(state.pin) : state.pin.length === 4);
 let lockoutTimer: ReturnType<typeof setInterval> | null = null;
 
 let dev: DeviceContext | null = null;
 let prepared: PreparedAccount | null = null;
-let source: { rsaPkcs8: Uint8Array; signPkcs8: Uint8Array; verifier: string } | null = null;
+let source: V3MigrationSource | null = null;
 
 function wipeSource() {
     source?.rsaPkcs8.fill(0);
@@ -111,7 +131,7 @@ function wipeSource() {
 }
 
 function open() {
-    Object.assign(state, { open: true, step: 'pin', pin: '', firstPin: '', busy: false, recoveryText: '', saved: false, skipConfirm: false });
+    Object.assign(state, { open: true, step: 'pin', pin: '', firstPin: '', pinOnly: false, busy: false, recoveryText: '', saved: false, skipConfirm: false });
 }
 
 // Clés v3 déjà ouvertes par le déverrouillage (proposition à l'ouverture) : pas de PIN à redemander.
@@ -125,7 +145,7 @@ function openFromHandoff() {
     }
     wipeSource();
     source = handed;
-    Object.assign(state, { open: true, step: 'working', pin: '', firstPin: '', busy: false, recoveryText: '', saved: false, skipConfirm: false });
+    Object.assign(state, { open: true, step: 'working', pin: '', firstPin: '', pinOnly: false, busy: false, recoveryText: '', saved: false, skipConfirm: false });
     void enroll();
 }
 
@@ -140,12 +160,13 @@ onBeforeUnmount(() => {
 defineExpose({ open });
 
 async function close() {
-    if (state.busy) return;
+    if (state.busy || !state.open) return; // Popup émet « close » sur Échap même fermée
     state.open = false;
     state.recoveryText = '';
     wipeSource();
     await prepared?.discard();
     prepared = null;
+    if (props.chained) emit('aborted');
 }
 
 // Même aller-retour que le déverrouillage v3 (App.vue) : même verrou anti-force-brute côté serveur.
@@ -160,7 +181,7 @@ async function fetchWrapSecret(verifier: string): Promise<{ wrapSecret: string }
 }
 
 async function submitPin() {
-    if (state.busy || state.pin.length !== 4 || !user.value?.pinSalt) return;
+    if (state.busy || !pinComplete.value || !user.value?.pinSalt) return;
     state.busy = true;
     const pin = state.pin;
     state.pin = '';
@@ -190,7 +211,8 @@ async function enroll(localPin?: string) {
     try {
         dev ??= await deviceContext();
         const platform = await detectPlatform();
-        const vaults = await enrollmentVaults();
+        const offered = await enrollmentVaults();
+        const vaults = localPin && state.pinOnly ? offered.filter(v => v.capabilities.kind === 'web-pin') : offered;
         const opts: EnrollOptions = { name: defaultDeviceName(platform), platform, vaults, ...(localPin ? { ctx: { pin: localPin } } : {}) };
         // Copies : prepareV4Account efface les octets qu'on lui passe ; on garde l'original pour
         // pouvoir réessayer (PIN local à choisir, invite annulée) sans redemander le PIN v3.
@@ -199,12 +221,17 @@ async function enroll(localPin?: string) {
         wipeSource();
         state.recoveryText = prepared.recoveryKeyText;
         state.saved = false;
-        state.step = 'recovery';
+        if (props.chained) await finish(true, localPin);
+        else state.step = 'recovery';
     } catch (e) {
+        state.busy = false;
         if (e instanceof VaultError && e.code === 'pin-required' && !localPin) {
             state.firstPin = '';
             state.pin = '';
             state.step = 'choose-pin';
+        } else if (e instanceof VaultError && e.code === 'cancelled' && !localPin && (await enrollmentVaults()).some(v => v.capabilities.kind === 'web-pin')) {
+            // Web : une passkey refusée, ou impossible à créer, ne doit pas bloquer la migration (elle peut être imposée).
+            Object.assign(state, { firstPin: '', pin: '', pinOnly: true, step: 'choose-pin' });
         } else if (e instanceof VaultError && e.code === 'cancelled') {
             toast.show('Opération annulée.', 'info');
             await close();
@@ -219,6 +246,12 @@ async function enroll(localPin?: string) {
     } finally {
         state.busy = false;
     }
+}
+
+/** Après un refus : repropose la passkey ou l'extension. */
+function retryVaults() {
+    Object.assign(state, { firstPin: '', pin: '', pinOnly: false });
+    void enroll();
 }
 
 function submitLocalPin() {
@@ -241,17 +274,19 @@ function submitLocalPin() {
     enroll(chosen);
 }
 
-async function finish(withRecovery: boolean) {
+async function finish(withRecovery: boolean, localPin?: string) {
     if (!prepared) return;
     state.busy = true;
     try {
         await prepared.commit(withRecovery);
         const keys = prepared.keys;
+        const recoveryText = prepared.recoveryKeyText;
         prepared = null;
         state.recoveryText = '';
         await refetchUser();
         applyIdentityKeys(keys);
         state.open = false;
+        if (props.chained) { emit('migrated', { recoveryText, ...(localPin ? { pin: localPin } : {}) }); return; }
         toast.show('C\'est activé. Ajoutez vos autres appareils dans Paramètres › Appareils.', 'success', 8000);
     } catch (e) {
         prepared = null;
@@ -260,6 +295,7 @@ async function finish(withRecovery: boolean) {
         if (e instanceof V4ApiError && e.status === 422) toast.show('Code PIN incorrect.', 'error');
         else if (e instanceof V4ApiError) toast.show(e.message, 'error', 8000);
         else toast.show('La mise à niveau a échoué.', 'error');
+        if (props.chained) emit('aborted');
     } finally {
         state.busy = false;
     }

@@ -1,5 +1,5 @@
 import { useToast } from "@/composables/useToast";
-import type { DMMessage, Message, OrgMember } from "@/types/types";
+import type { CryptoErrorDetail, DMMessage, Message, OrgMember } from "@/types/types";
 import { ref, watch } from "vue";
 import useWSocket, { waitForSocketConnection } from "./useWSocket";
 import router from "@/router";
@@ -18,6 +18,8 @@ interface Notification {
     message?: string;
     toastType?: 'success' | 'error' | 'warning' | 'info';
     playSound?: boolean;
+    helpUrl?: string;
+    details?: CryptoErrorDetail[];
 
     // if notif:msg
     msg?: Message;
@@ -136,12 +138,14 @@ watch(() => toasts.value, () => {
             createdAt: new Date(),
             message: toasts.value[toasts.value.length - 1]?.message,
             toastType: toasts.value[toasts.value.length - 1]?.type,
-            playSound: toasts.value[toasts.value.length - 1]?.playSound
+            playSound: toasts.value[toasts.value.length - 1]?.playSound,
+            helpUrl: toasts.value[toasts.value.length - 1]?.helpUrl,
+            details: toasts.value[toasts.value.length - 1]?.details
         });
 
         setTimeout(() => {
             remove(id);
-        }, removeAfter);
+        }, toasts.value[toasts.value.length - 1]?.duration ?? removeAfter);
 
     }
 

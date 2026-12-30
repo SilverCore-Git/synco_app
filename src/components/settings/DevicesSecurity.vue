@@ -130,6 +130,7 @@
                                 <template v-if="!pinRecoveryConfigured">Non proposé sur ce serveur.</template>
                                 <template v-else-if="!pinRec.reachable">Le service de récupération ne répond pas pour le moment.</template>
                                 <template v-else-if="pinRec.enabled && pinRec.locked">Trop d'essais. Réactivez-le depuis cet appareil.</template>
+                                <template v-else-if="pinRec.enabled && pinRec.upgrade">Réactivez-le pour profiter d'une protection renforcée. Vous pouvez garder le même code.</template>
                                 <template v-else-if="pinRec.enabled">{{ pinRec.attemptsLeft }} essai(s) avant blocage.</template>
                                 <template v-else>4 chiffres, si vous n'avez plus ni appareil ni clé. Moins sûr.</template>
                             </p>
@@ -140,7 +141,7 @@
                         </div>
                         <div v-if="pinRecoveryConfigured && pinRec.reachable" class="flex gap-2">
                             <button class="text-sm whitespace-nowrap" :class="pinRec.enabled ? 'second' : 'primary'" :disabled="!E2EEUnloked || pinRec.busy" @click="openEnablePin">
-                                {{ pinRec.enabled ? (pinRec.locked ? 'Réactiver' : 'Changer') : 'Activer' }}
+                                {{ pinRec.enabled ? (pinRec.locked || pinRec.upgrade ? 'Réactiver' : 'Changer') : 'Activer' }}
                             </button>
                             <button v-if="pinRec.enabled" class="quiet-btn" :disabled="pinRec.busy" @click="confirmDisablePin = true">Désactiver</button>
                         </div>
@@ -154,12 +155,26 @@
                     <div class="setting-row">
                         <i class="bi bi-arrow-repeat row-ico" aria-hidden="true" />
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-bold text-(--text)">Renouveler mes clés de chiffrement</p>
-                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">
+                            <p class="text-sm font-bold text-(--text)">{{ mustMigrate ? 'Mettre à jour mon chiffrement' : 'Renouveler mes clés de chiffrement' }}</p>
+                            <p v-if="mustMigrate" class="text-xs text-(--text2) mt-1 leading-relaxed">
+                                Vos nouvelles clés résisteront aussi aux ordinateurs quantiques. Votre historique reste lisible.
+                            </p>
+                            <p v-else class="text-xs text-(--text2) mt-1 leading-relaxed">
                                 Un appareil perdu était déverrouillé ? Il ne pourra plus lire ce qu'on vous enverra ensuite. Votre historique reste lisible.
                             </p>
                         </div>
-                        <button class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
+                        <button v-if="mustMigrate" class="primary text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="requestMigration">Migrer</button>
+                        <button v-else class="second text-sm whitespace-nowrap" :disabled="!E2EEUnloked || rotating" @click="confirmRotate = true">Renouveler</button>
+                    </div>
+                    <div v-if="keyTrustAlerts.length" class="setting-row">
+                        <i class="bi bi-shield-exclamation row-ico" aria-hidden="true" />
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-bold text-(--text) flex items-center gap-2 flex-wrap">
+                                Contacts à vérifier <span class="pill pill-warn">{{ keyTrustAlerts.length.toLocaleString('fr-FR') }}</span>
+                            </p>
+                            <p class="text-xs text-(--text2) mt-1 leading-relaxed">Leur clé a changé. Comparez leur code pour reprendre les échanges.</p>
+                        </div>
+                        <button class="second text-sm whitespace-nowrap" @click="keyTrustPanel = keyTrustAlerts.map(a => a.userId)">Vérifier</button>
                     </div>
                 </div>
             </div>
@@ -177,7 +192,7 @@
                 <div>
                     <label for="add-code" class="field-label">{{ add.useCamera ? 'Ou saisissez le code affiché sous le QR code' : 'Code affiché sous le QR code' }}</label>
                     <input id="add-code" v-model="add.code" type="text" spellcheck="false" autocomplete="off" autocapitalize="characters" @keydown.stop @keyup.enter="submitCode"
-                        placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" class="field font-mono tracking-wider" />
+                        :placeholder="kemUnlocked ? 'XXXX-XXXX-XXXX-XXXX-…  (14 groupes)' : 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX'" class="field font-mono tracking-wider" />
                 </div>
             </div>
 
@@ -227,12 +242,8 @@
             </template>
         </Popup>
 
-        <!-- Confirmation par le coffre (PIN local) -->
-        <Popup :isOpen="stepUp.open" :zIndex="2200" @close="cancelStepUp">
-            <template #title>Code PIN de cet appareil</template>
-            <p class="text-sm text-(--text2) mb-6 text-center">{{ stepUp.reason }}</p>
-            <PinPad v-if="stepUp.open" v-model="stepUp.pin" auto-submit :error-tick="stepUp.errorTick" @submit="submitStepUp" />
-        </Popup>
+        <!-- Confirmation par le verrou de cet appareil, et code de récupération à conserver -->
+        <VaultConfirm ref="vaultConfirm" />
 
         <!-- Nouvelle clé de récupération -->
         <Popup :isOpen="!!newRecovery" :zIndex="2100" @close="closeNewRecovery">
@@ -291,18 +302,7 @@
             </div>
             <template #footer>
                 <button class="default" :disabled="pinRec.busy" @click="closeEnablePin">Annuler</button>
-                <button v-if="enablePin.step === 'warn'" class="primary" :disabled="!enablePin.ack" @click="enablePin.step = 'choose'">Continuer</button>
-            </template>
-        </Popup>
-
-        <!-- Code de récupération demandé lors d'un retrait d'appareil -->
-        <Popup :isOpen="recPinAsk.open" :zIndex="2200" @close="answerRecPin(undefined)">
-            <template #title>Garder le code PIN de récupération ?</template>
-            <p class="text-sm text-(--text2) mb-6 text-center">Vos clés vont changer. Saisissez ce code pour qu'il reste valable.</p>
-            <PinPad v-if="recPinAsk.open" v-model="recPinAsk.pin" auto-submit @submit="answerRecPin(recPinAsk.pin)" />
-            <template #footer>
-                <button class="default" @click="answerRecPin(undefined)">Annuler</button>
-                <button class="second" @click="answerRecPin(null)">Ne pas le garder</button>
+                <button v-if="enablePin.step === 'warn'" class="primary" :disabled="!enablePin.ack" @click="acceptPinWarning">Continuer</button>
             </template>
         </Popup>
 
@@ -317,9 +317,6 @@
             @confirm="confirmSwitch"
             @cancel="switchTarget = null"
         />
-
-        <!-- Fenêtre de Synco Extension ouverte : la même barre d'attente que l'écran de verrouillage, au-dessus de tout -->
-        <ExtensionScene :view="scene" @cancel="cancelExtensionWait" />
 
         <ConfirmDelete
             :show="confirmDisablePin"
@@ -343,8 +340,6 @@
             button-text="Déconnecter"
             :checkbox="!!removeTarget?.isThisDevice"
             checkbox-label="Je comprends que je devrai reconnecter cet appareil pour lire mes messages."
-            extra-option-label="Renouveler aussi mes clés (si l'appareil était déverrouillé quand vous l'avez perdu)"
-            v-model:extra-option-value="rotateWithRemoval"
             @confirm="confirmRemove"
             @cancel="removeTarget = null"
         />
@@ -358,7 +353,7 @@
             :extra-warning="hasRecovery ? 'Vous recevrez aussi une nouvelle clé de récupération.' : ''"
             button-text="Renouveler"
             :loading="rotating"
-            @confirm="confirmRotate = false; runRotation([], true)"
+            @confirm="confirmRotate = false; runRotation([])"
             @cancel="confirmRotate = false"
         />
 
@@ -380,7 +375,8 @@
 
 <script setup lang="ts">
 
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { keyTrustAlerts, keyTrustPanel } from '@/assets/utils/keyTrust';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import DropDown from '../DropDown.vue';
 import Popup from '../Popup.vue';
 import ConfirmDelete from '../common/ConfirmDelete.vue';
@@ -388,23 +384,25 @@ import SpinLoader from '../SpinLoader.vue';
 import PinPad from '../e2ee/PinPad.vue';
 import QrScanner from '../e2ee/QrScanner.vue';
 import RecoveryKeyPanel from '../e2ee/RecoveryKeyPanel.vue';
-import ExtensionScene from '../e2ee/ExtensionScene.vue';
-import { createExtensionScene, type SceneMode, type SceneView } from '@/assets/e2eeV4/extensionScene';
+import VaultConfirm from '../e2ee/VaultConfirm.vue';
 import { user } from '@/assets/var';
-import { refetchUser } from '@/assets/init';
-import { E2EEUnloked, lockSecurity } from '@/assets/utils/crypto';
+import { E2EEUnloked, kemUnlocked, lockSecurity } from '@/assets/utils/crypto';
 import { useToast } from '@/composables/useToast';
+import useE2eeMigration from '@/composables/useE2eeMigration';
+import { recoveryKeySaved, renewIdentity } from '@/services/e2eeIdentity';
+import { explainProtectedError } from '@/assets/e2eeV4/protectedErrors';
 import { getLocalDevice, idbStore, switchVault, VaultError, type VaultContext, type VaultKind } from '@/assets/deviceVault';
 import { PinVault } from '@/assets/deviceVault/pinVault';
 import { isWebVaultKind, switchTargets } from '@/assets/deviceVault/selection';
 import { E2eeV4Error, parseLinkSecret } from '@/assets/utils/e2eeV4';
 import {
-    IdentityCheckUnavailableError, IdentityMismatchError, V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey, removeDevices, rotateIdentity,
+    V4ApiError, answerLink, checkDevices, parseLinkQr, regenerateRecoveryKey,
     type CheckedDevice, type DeviceContext, type PendingLink,
 } from '@/assets/e2eeV4/session';
-import { PinRecoveryFailure, disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
+import { disablePinRecovery, enablePinRecovery, keepPinRecovery, pinRecoveryStatus } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
-import { applyIdentityKeys, PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, sealedFrom, vaultFor } from '@/assets/e2eeV4/runtime';
+import { useKeyguardAccess } from '@/composables/useKeyguardAccess';
+import { PLATFORM_ICONS, PLATFORM_LABELS, deviceContext, enrollmentVaults, vaultFor } from '@/assets/e2eeV4/runtime';
 
 /**
  * Paramètres › Appareils (view="devices") et › Sécurité (view="security") (E2EE v4, doc/securite/13-e2ee-v4-multi-appareil.md §11).
@@ -473,6 +471,10 @@ const SWITCH_DONE: Partial<Record<VaultKind, string>> = {
 
 let dev: DeviceContext | null = null;
 
+const { available: migrationAvailable, refresh: refreshMigration, requestMigration } = useE2eeMigration();
+/** Compte v4, E2EE v5 ouverte : des clés neuves ne peuvent plus être que post-quantiques. */
+const mustMigrate = computed(() => migrationAvailable.value && !kemUnlocked.value);
+
 const loading = ref(true);
 const devices = ref<CheckedDevice[]>([]);
 const search = ref('');
@@ -516,6 +518,9 @@ async function reload() {
     }
 }
 
+// Migration faite depuis sa fenêtre (V5MigrationDialog) : appareils et clé de récupération ont changé.
+watch(kemUnlocked, (now) => { if (now) void reload(); });
+
 onMounted(async () => {
     dev = await deviceContext();
     const available = await enrollmentVaults();
@@ -525,89 +530,17 @@ onMounted(async () => {
     await refreshPinRec();
 });
 
-onUnmounted(() => { cancelExtensionWait(); sceneCtl.dispose(); });
-
-// --- fenêtre de Synco Extension -------------------------------------------------------
-
-/** Barre d'attente partagée avec l'écran de verrouillage (ExtensionScene) tant que la fenêtre de l'extension est ouverte. */
-const scene = ref<SceneView | null>(null);
-const sceneCtl = createExtensionScene({ onChange: v => { scene.value = v; } });
-let extensionAbort: AbortController | null = null;
-
-/**
- * Contexte d'une opération du coffre : raison affichée, annulation côté page, barre d'attente tant que la fenêtre
- * de l'extension est ouverte. `op` partage l'annulation entre les deux étapes d'un changement de verrou. Aucune clé
- * ni aucun PIN ne passe par cet état.
- */
-function promptCtx(reason: string, op = new AbortController(), mode: SceneMode = 'confirm'): VaultContext {
-    return {
-        reason, signal: op.signal,
-        onPrompt: () => {
-            extensionAbort = op;
-            const end = sceneCtl.begin(mode);
-            return (outcome) => {
-                if (extensionAbort === op) extensionAbort = null;
-                end(outcome);
-            };
-        },
-    };
-}
-
-/** La page cesse d'attendre et demande à l'extension de fermer sa fenêtre. Pas de message : l'utilisateur sait ce qu'il a fait. */
-function cancelExtensionWait() {
-    sceneCtl.markUserCancel();
-    extensionAbort?.abort();
-}
-
 // --- confirmation par le coffre ------------------------------------------------
 
-const stepUp = reactive({ open: false, pin: '', reason: '', errorTick: 0 });
-let stepUpResolver: { resolve: (ctx: VaultContext) => void; reject: (e: unknown) => void } | null = null;
-
+const vaultConfirm = ref<InstanceType<typeof VaultConfirm> | null>(null);
 /** Contexte du coffre pour une opération sensible : demande le PIN local si ce coffre l'exige. */
-async function vaultCtx(reason: string, op?: AbortController): Promise<VaultContext> {
-    const record = dev ? await getLocalDevice(idbStore, dev.userId) : undefined;
-    const vault = record ? dev!.vaultFor(record.vaultKind) : undefined;
-    if (!vault?.capabilities.needsPin) return promptCtx(reason, op);
-    stepUp.pin = '';
-    stepUp.reason = reason;
-    stepUp.open = true;
-    return new Promise((resolve, reject) => { stepUpResolver = { resolve, reject }; });
-}
-
-function submitStepUp() {
-    const r = stepUpResolver;
-    stepUpResolver = null;
-    const pin = stepUp.pin;
-    stepUp.open = false;
-    stepUp.pin = '';
-    r?.resolve({ pin });
-}
-
-function cancelStepUp() {
-    const r = stepUpResolver;
-    stepUpResolver = null;
-    stepUp.open = false;
-    stepUp.pin = '';
-    r?.reject(new VaultError('cancelled'));
-}
+const vaultCtx = (reason: string, op?: AbortController): Promise<VaultContext> => vaultConfirm.value!.vaultCtx(dev!, reason, op);
 
 /** Erreurs communes aux opérations protégées. */
 function reportError(e: unknown, fallback: string) {
-    if (e instanceof VaultError) {
-        if (e.code === 'cancelled') return;
-        if (e.code === 'wrong-pin') return toast.show(e.retryAfterSeconds ? `Code PIN incorrect. Réessayez dans ${e.retryAfterSeconds} s.` : 'Code PIN incorrect.', 'error');
-        if (e.code === 'locked') return toast.show(`Trop d'essais. Réessayez dans ${e.retryAfterSeconds ?? 30} s.`, 'error');
-        if (e.code === 'wiped') { toast.show("Trop d'essais : les clés de cet appareil ont été effacées. Reconnectez-le.", 'error', 10000); lockSecurity(); return; }
-        return toast.show(e.message && e.message !== e.code ? e.message : fallback, 'error');
-    }
-    if (e instanceof IdentityMismatchError) {
-        lockSecurity();
-        return toast.show(`Alerte de sécurité : ${e.message} Le chiffrement a été verrouillé.`, 'error', 20000);
-    }
-    if (e instanceof IdentityCheckUnavailableError || e instanceof V4ApiError) return toast.show(e.message, 'error', 8000);
-    console.error('[E2EE v4]', e);
-    toast.show(fallback, 'error');
+    const { message, lock } = explainProtectedError(e, fallback);
+    if (lock) lockSecurity();
+    if (message) toast.show(message, 'error', lock ? 20000 : 8000);
 }
 
 // --- renommer -------------------------------------------------------------------
@@ -650,7 +583,11 @@ const removeWarning = computed(() => {
     if (pinRec.enabled) parts.push('Votre code PIN de récupération vous sera demandé.');
     const uncertified = devices.value.filter(x => !x.certified && x.id !== removeTarget.value?.id).length;
     if (uncertified) parts.push(`${uncertified} appareil(s) non certifié(s) seront aussi retirés.`);
-    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Cochez le renouvellement des clés et changez votre mot de passe.');
+    parts.push('Vos clés de chiffrement seront renouvelées.');
+    // Compte v4, migration ouverte : renouveler ses clés, c'est passer en v5, donc sans les appareils qui n'y sont pas prêts (D45).
+    const notReady = mustMigrate.value ? devices.value.filter(x => x.certified && !x.ready && !x.isThisDevice && x.id !== removeTarget.value?.id).length : 0;
+    if (notReady) parts.push(`${notReady} autre(s) appareil(s) seront à reconnecter.`);
+    if (!removeTarget.value?.isThisDevice) parts.push('Appareil perdu ou volé ? Changez aussi votre mot de passe.');
     return parts.join(' ');
 });
 
@@ -663,21 +600,18 @@ async function confirmRemove() {
     if (!d) return;
     // La confirmation (z-index 3000) doit être fermée avant de demander le coffre : la fenêtre du PIN
     // local (2200) et celle du code de récupération s'ouvriraient sinon derrière elle, sans issue.
-    const renewIdentity = rotateWithRemoval.value;
     removeTarget.value = null;
-    rotateWithRemoval.value = false;
-    await runRotation([d.id], renewIdentity, d.name);
+    await runRotation([d.id], d.name);
 }
 
-const rotateWithRemoval = ref(false);
 const confirmRotate = ref(false);
 const rotating = ref(false);
 
 /**
- * Nouvelle clé de compte (retrait d'appareils) et, si `newIdentity`, nouvelles clés d'identité.
+ * Nouvelle clé de compte et nouvelles clés d'identité, avec ou sans retrait d'appareils (cf. rotateIdentity).
  * Redemande le coffre, puis le code de récupération par PIN s'il faut la conserver.
  */
-async function runRotation(removeIds: string[], newIdentity: boolean, deviceName?: string) {
+async function runRotation(removeIds: string[], deviceName?: string) {
     if (!dev) return;
     rotating.value = true;
     try {
@@ -685,25 +619,20 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         // Récupération par PIN active : on la conserve (code demandé) ou on la désactive, au choix.
         let keep: ReturnType<typeof keepPinRecovery> | undefined;
         if (pinRec.enabled && !pinRec.locked) {
-            const recPin = await askRecoveryPin();
+            const recPin = await vaultConfirm.value!.askRecoveryPin();
             if (recPin === undefined) return;
+            if (recPin && !(await openKeyguardAccess())) return;
             if (recPin) keep = keepPinRecovery(pinRecoveryActors, dev.userId, recPin);
         }
-        const fetchSealed = async () => { await refetchUser({ required: true }); return sealedFrom(user.value); };
-        const result = newIdentity
-            ? await rotateIdentity(dev, removeIds, fetchSealed, ctx, keep)
-            : await removeDevices(dev, removeIds, fetchSealed, ctx, keep);
+        const result = await renewIdentity(dev, removeIds, ctx, keep);
         if (result.pinRecoveryDisabled) {
             await pinRecoveryActors.guard.disable().catch(() => {});
             toast.show('La récupération par code PIN a été désactivée.', 'info');
         }
         const extra = result.removed.length - removeIds.length;
-        if (removeIds.length) toast.show(extra > 0 ? `Appareil déconnecté (et ${extra} appareil(s) non certifié(s) retiré(s)).` : 'Appareil déconnecté.', 'success');
-        if (newIdentity) {
-            await refetchUser();
-            if (result.keys && !result.removedThisDevice) applyIdentityKeys(result.keys);
-            toast.show('Clés de chiffrement renouvelées.', 'success');
-        }
+        if (removeIds.length) toast.show(extra > 0 ? `Appareil déconnecté (${extra} autre(s) appareil(s) à reconnecter).` : 'Appareil déconnecté.', 'success');
+        void refreshMigration();
+        if (!removeIds.length) toast.show('Clés de chiffrement renouvelées.', 'success');
         if (result.recoveryKeyText) {
             recoveryAck.value = false;
             newRecovery.value = result.recoveryKeyText;
@@ -717,8 +646,8 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
         await reload();
     } catch (e) {
         if (e instanceof E2eeV4Error && /remain/.test(e.message)) toast.show('Impossible de déconnecter votre seul appareil.', 'error');
-        else if (e instanceof PinRecoveryFailure) toast.show(e.reason === 'wrong-pin' ? `Code PIN de récupération incorrect (${e.attemptsLeft} essai(s) restant(s)). Rien n'a été modifié.` : `${e.message} Rien n'a été modifié.`, 'error', 8000);
-        else reportError(e, newIdentity ? 'Le renouvellement des clés a échoué.' : "La déconnexion de l'appareil a échoué.");
+        else if (e instanceof E2eeV4Error && /No other device/.test(e.message)) toast.show("Aucun de vos autres appareils ne peut recevoir vos nouvelles clés. Ouvrez Synco à jour sur l'un d'eux, déverrouillez-le, puis réessayez.", 'error', 10000);
+        else reportError(e, removeIds.length ? "La déconnexion de l'appareil a échoué." : 'Le renouvellement des clés a échoué.');
     } finally {
         rotating.value = false;
         refreshPinRec();
@@ -727,14 +656,15 @@ async function runRotation(removeIds: string[], newIdentity: boolean, deviceName
 
 // --- récupération par code PIN ------------------------------------------------------
 
-const pinRec = reactive({ enabled: false, locked: false, attemptsLeft: 0, reachable: true, busy: false });
+const { openKeyguardAccess } = useKeyguardAccess();
+const pinRec = reactive({ enabled: false, locked: false, attemptsLeft: 0, reachable: true, upgrade: false, busy: false });
 const confirmDisablePin = ref(false);
 
 async function refreshPinRec() {
     if (!pinRecoveryConfigured) return;
     try {
         const st = await pinRecoveryStatus(pinRecoveryActors);
-        Object.assign(pinRec, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable });
+        Object.assign(pinRec, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable, upgrade: st.upgradeSuggested });
     } catch {
         pinRec.reachable = false;
     }
@@ -742,8 +672,13 @@ async function refreshPinRec() {
 
 const enablePin = reactive({ open: false, step: 'warn' as 'warn' | 'choose' | 'confirm', ack: false, pin: '', first: '', errorTick: 0 });
 
-function openEnablePin() {
+async function openEnablePin() {
+    if (pinRec.enabled && !(await openKeyguardAccess())) return;
     Object.assign(enablePin, { open: true, step: pinRec.enabled ? 'choose' : 'warn', ack: false, pin: '', first: '' });
+}
+
+async function acceptPinWarning() {
+    if (await openKeyguardAccess()) enablePin.step = 'choose';
 }
 
 function closeEnablePin() {
@@ -784,6 +719,8 @@ async function submitEnablePin() {
 
 async function disablePin() {
     if (!dev) return;
+    // Pour effacer aussi la clé du keyguard. En cas de refus, la désactivation chez synco_api a lieu quand même.
+    await openKeyguardAccess();
     pinRec.busy = true;
     try {
         const ctx = await vaultCtx('Confirmez la désactivation de la récupération par code PIN.');
@@ -798,27 +735,10 @@ async function disablePin() {
     }
 }
 
-/** Code de récupération pour une rotation : la chaîne, `null` = désactiver, `undefined` = annuler. */
-const recPinAsk = reactive({ open: false, pin: '' });
-let recPinResolver: ((v: string | null | undefined) => void) | null = null;
-
-function askRecoveryPin(): Promise<string | null | undefined> {
-    recPinAsk.pin = '';
-    recPinAsk.open = true;
-    return new Promise((resolve) => { recPinResolver = resolve; });
-}
-
-function answerRecPin(v: string | null | undefined) {
-    const r = recPinResolver;
-    recPinResolver = null;
-    recPinAsk.open = false;
-    recPinAsk.pin = '';
-    r?.(v);
-}
-
 let pendingLockAfterRecovery = false;
 function closeNewRecovery() {
     if (!recoveryAck.value) return;
+    recoveryKeySaved();
     newRecovery.value = '';
     if (pendingLockAfterRecovery) { pendingLockAfterRecovery = false; lockSecurity(); }
 }
@@ -1006,7 +926,7 @@ async function runSwitch(target: VaultKind, newPin?: string): Promise<boolean> {
         if (!from || !to) throw new VaultError('unavailable', target === 'webauthn-prf' ? 'Ce navigateur ne propose pas de passkey compatible.' : undefined);
         const op = new AbortController();
         const fromCtx = await vaultCtx('Confirmez avec le verrou actuel pour changer le verrou de cet appareil.', op);
-        const toCtx: VaultContext = target === 'web-pin' ? { pin: newPin } : promptCtx('Nouveau verrou de cet appareil', op, 'enroll');
+        const toCtx: VaultContext = target === 'web-pin' ? { pin: newPin } : vaultConfirm.value!.promptCtx('Nouveau verrou de cet appareil', op, 'enroll');
         await switchVault({ userId: dev.userId, store: idbStore, from, to, fromCtx, toCtx });
         const done = SWITCH_DONE[target];
         if (done) toast.show(done, 'success');

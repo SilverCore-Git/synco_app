@@ -9,7 +9,7 @@ import type { JsonObject } from '@/assets/utils/aiActionPlan';
 import sfetch from '@/assets/utils/sfetch';
 import { encryptThreadKeyForMember, generateThreadKey } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
-import { signKeyEnvelope } from '@/assets/utils/keyEnvelope';
+import { adoptCreatedKey } from '@/assets/utils/keyAttestation';
 import { openedOrg, user } from '@/assets/var';
 import { createFolderRequest, createTextFile } from '@/services/fileActions';
 import type { Category, Thread, User } from '@/types/types';
@@ -17,6 +17,7 @@ import type { DeviceCall } from './deviceRunner';
 import { mapBounded } from './bounded';
 import { DeviceHttpError, DeviceNotSentError } from './deviceErrors';
 import { pickCategory } from './pickCategory';
+import { newThreadId } from '@/assets/utils/threadKeySealing';
 import { deliverKeyBatches, splitKeyBatches } from '@/services/threadKeyBatches';
 import { planKindExecutor } from '../planKinds';
 
@@ -63,12 +64,15 @@ async function createThread(args: JsonObject, header: string): Promise<Record<st
     if (!members.some(m => m.id === me.id)) members = [...members, me];
 
     const threadKey = await generateThreadKey();
+    // D19 : id tiré ici ; les scellés sont liés à `thread:<id>`, version 1.
+    const newId = newThreadId();
+    const seal = { ctx: `thread:${newId}`, version: 1 } as const;
     // Résolution des clés des membres par lots bornés (une org compte des centaines de membres) ; un membre
     // dont la clé est absente ou a changé (FC1, clé épinglée) est écarté, jamais contourné.
     const resolved = await mapBounded(members, KEY_BATCH, async (member): Promise<{ userId: string; encryptedKey: string } | null> => {
         if (typeof member.publicKey !== 'string' || !member.publicKey.trim().startsWith('{')) return null;
         try {
-            return { userId: member.id, encryptedKey: await encryptThreadKeyForMember(threadKey, await resolveRecipientKey(member.id, member.publicKey)) };
+            return { userId: member.id, encryptedKey: await encryptThreadKeyForMember(threadKey, await resolveRecipientKey(member.id, member.publicKey), seal) };
         } catch { return null; }
     });
     const keys = resolved.filter((k): k is { userId: string; encryptedKey: string } => k !== null);
@@ -77,8 +81,10 @@ async function createThread(args: JsonObject, header: string): Promise<Record<st
     // Au plus 500 clés avec la création, les suivantes par lots (organisation ou espace de plus de 500 membres).
     const { first, rest } = splitKeyBatches(keys, me.id);
     const type = args.type === 'voice' ? 'vocal' : 'text';
-    const data = await postJson(space ? `/api/threads/space/${space.id}` : `/api/threads/org/${org.id}`, { name: str(args.name), type, keys: first, index: 0, categoryId }, header);
+    const data = await postJson(space ? `/api/threads/space/${space.id}` : `/api/threads/org/${org.id}`, { id: newId, name: str(args.name), type, keys: first, index: 0, categoryId }, header);
     const thread = data as unknown as Thread & { workspaceId?: string };
+    // Réponse 2xx d'un autre salon : issue inconnue (12 §8.2), jamais `failed`.
+    if (thread.id !== newId) throw new Error('invalid_response');
     if (space) { thread.workspaceId = space.id; (space.threads ??= []).push(thread); }
     else (org.home.threads ??= []).push(thread);
 
@@ -87,11 +93,8 @@ async function createThread(args: JsonObject, header: string): Promise<Record<st
         (await sfetch(`/api/threads/${thread.id}/keys`, { method: 'POST', body: JSON.stringify({ keyVersion: 1, keys: batch }) })).status);
     if (undelivered.length) console.warn(`[thread.create] clé du salon non distribuée à ${undelivered.length} membre(s)`);
 
-    // Enveloppe FC4 du créateur (12 §4) : un échec ne défait pas le salon, la clé reste utilisable.
-    try {
-        const envelope = await signKeyEnvelope(threadKey, `thread:${thread.id}`, 1);
-        await sfetch(`/api/threads/${thread.id}/key-envelope`, { method: 'POST', body: JSON.stringify({ ctx: `thread:${thread.id}`, version: 1, ...envelope }) });
-    } catch { /* non bloquant */ }
+    // Enveloppe FC4 du créateur (12 §4) : un échec ne défait pas le salon, elle sera signée à la prochaine ouverture.
+    await adoptCreatedKey('thread', thread.id, threadKey).catch(() => {});
     return space ? { id: thread.id, spaceId: space.id } : { id: thread.id };
 }
 

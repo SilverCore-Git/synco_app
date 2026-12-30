@@ -107,6 +107,36 @@ async function generateCodeChallenge(verifier: string): Promise<string> {
   return base64UrlEncode(digest);
 }
 
+export interface Pkce { state: string; verifier: string; challenge: string }
+
+export async function newPkce(): Promise<Pkce> {
+  const verifier = generateCodeVerifier();
+  return { state: crypto.randomUUID(), verifier, challenge: await generateCodeChallenge(verifier) };
+}
+
+/** Adresse de connexion Keycloak (code + PKCE) pour un client du realm. */
+export function keycloakAuthUrl(clientId: string, redirectUri: string, pkce: Pkce, extra: Record<string, string> = {}): string {
+  return `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/auth?` + new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid', state: pkce.state,
+    code_challenge: pkce.challenge, code_challenge_method: 'S256', ...extra,
+  }).toString();
+}
+
+/** Échange un code ou un jeton de renouvellement auprès de Keycloak ; `null` en cas de refus. */
+export async function exchangeKeycloakTokens(clientId: string, params: Record<string, string>): Promise<{ token: string; refreshToken?: string } | null> {
+  const res = await fetch(`${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, ...params }),
+  });
+  if (!res.ok) {
+    console.error('[Keycloak] Échange de jeton refusé', res.status);
+    return null;
+  }
+  const tokens = await res.json();
+  return { token: tokens.access_token, refreshToken: tokens.refresh_token };
+}
+
 const LOGIN_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
 
 // `state` était généré puis envoyé à Keycloak, mais jamais revérifié sur le
@@ -130,7 +160,7 @@ function extractValidatedCode(url: string, expectedState: string): string | null
   return code;
 }
 
-async function nativeLogin(): Promise<{ token?: string; refreshToken?: string }> {
+async function nativeLogin(clientId = KC_CLIENT_ID, extraAuthParams?: Record<string, string>): Promise<{ token?: string; refreshToken?: string }> {
   const redirectUri = 'fr.silvercore.synco://callback';
   const codeVerifier = generateCodeVerifier();
   const codeChallenge = await generateCodeChallenge(codeVerifier);
@@ -154,10 +184,11 @@ async function nativeLogin(): Promise<{ token?: string; refreshToken?: string }>
   });
 
   const authUrl = `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/auth`
-    + `?client_id=${encodeURIComponent(KC_CLIENT_ID)}`
+    + `?client_id=${encodeURIComponent(clientId)}`
     + `&redirect_uri=${encodeURIComponent(redirectUri)}`
     + `&response_type=code&scope=openid&state=${state}`
-    + `&code_challenge=${codeChallenge}&code_challenge_method=S256`;
+    + `&code_challenge=${codeChallenge}&code_challenge_method=S256`
+    + Object.entries(extraAuthParams ?? {}).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
 
   await Browser.open({ url: authUrl });
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), LOGIN_FLOW_TIMEOUT_MS));
@@ -170,7 +201,7 @@ async function nativeLogin(): Promise<{ token?: string; refreshToken?: string }>
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
-      client_id: KC_CLIENT_ID,
+      client_id: clientId,
       code,
       redirect_uri: redirectUri,
       code_verifier: codeVerifier,
@@ -186,7 +217,7 @@ async function nativeLogin(): Promise<{ token?: string; refreshToken?: string }>
 }
 
 /** `signal` : l'utilisateur abandonne depuis l'écran de connexion ; le retour du navigateur sera alors ignoré. */
-async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string, string>): Promise<{ token?: string; refreshToken?: string }> {
+async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string, string>, clientId = KC_CLIENT_ID): Promise<{ token?: string; refreshToken?: string }> {
   if (signal?.aborted) return {};
   const redirectUri = 'fr.silvercore.synco://callback';
   const codeVerifier = generateCodeVerifier();
@@ -212,7 +243,7 @@ async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string,
   });
 
   const authUrl = `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/auth`
-    + `?client_id=${encodeURIComponent(KC_CLIENT_ID)}`
+    + `?client_id=${encodeURIComponent(clientId)}`
     + `&redirect_uri=${encodeURIComponent(redirectUri)}`
     + `&response_type=code&scope=openid&state=${state}`
     + `&code_challenge=${codeChallenge}&code_challenge_method=S256`
@@ -237,7 +268,7 @@ async function tauriLogin(signal?: AbortSignal, extraAuthParams?: Record<string,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
-      client_id: KC_CLIENT_ID,
+      client_id: clientId,
       code,
       redirect_uri: redirectUri,
       code_verifier: codeVerifier,
@@ -324,11 +355,17 @@ async function reauthenticateForAction(signal?: AbortSignal): Promise<string | n
   return fresh.token ?? null;
 }
 
+/** Bureau et mobile : jetons d'un AUTRE client du realm, par le navigateur du système. La session de l'app ne change pas. */
+export async function loginClientInSystemBrowser(clientId: string, extra: Record<string, string>): Promise<{ token: string; refreshToken?: string } | null> {
+  const fresh = isTauriPlatform() ? await tauriLogin(undefined, extra, clientId) : await nativeLogin(clientId, extra);
+  return fresh.token ? { token: fresh.token, refreshToken: fresh.refreshToken } : null;
+}
+
 // Clés propres à l'utilisateur : tout ce qui révèle son activité ou permet
 // de reprendre sa session. Les préférences purement visuelles (thème...)
 // peuvent rester pour la prochaine personne sur ce poste.
 const USER_SCOPED_PREFIXES = ['kc_', 'lastRead_', 'agenda-hidden-', 'task-filters', 'draft_'];
-const USER_SCOPED_KEYS = ['userId', 'lastOpenedOrgId', 'fcm-device-id'];
+const USER_SCOPED_KEYS = ['userId', 'lastOpenedOrgId', 'fcm-device-id', 'pinrec-proof-refused'];
 
 /**
  * Déconnexion complète : révoque la session côté Keycloak SANS afficher le

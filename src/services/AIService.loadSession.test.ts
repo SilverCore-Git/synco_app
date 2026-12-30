@@ -69,7 +69,7 @@ describe("loadSession — the 3 message formats it must distinguish", () => {
         privateKey.value = identity.privateKey;
 
         const original = [{ role: "user", content: "Message confidentiel" }];
-        const encrypted = await encryptForPeer(JSON.stringify(original), identity.publicKeyJWK, identity.publicKeyJWK);
+        const encrypted = await encryptForPeer(JSON.stringify(original), identity.publicKeyJWK, { ctx: `self:${user.value?.id ?? ''}`, version: 0 }, identity.publicKeyJWK);
 
         sfetchImpl = routeByUrl({
             "/ai/sessions/sess-legacy": () => new Response(JSON.stringify({

@@ -5,7 +5,7 @@
 import { get, set } from 'idb-keyval';
 import sfetch from '@/assets/utils/sfetch';
 import { user } from '@/assets/var';
-import { assertOwnPublicKeyMatches, privateKey, privateSignKey, unwrapAiSessionKey } from '@/assets/utils/crypto';
+import { privateKey, sessionIdentitySigner, unwrapAiSessionKey, verifiedOwnPublicKey } from '@/assets/utils/crypto';
 import { verifyWithSignKeys } from '@/assets/utils/keyTrust';
 import { forgetKeyPins, pinOrCheckKey } from '@/assets/utils/keyPinning';
 import type { HttpMethod, HttpResult } from '@/services/aiRuntime/ports';
@@ -29,22 +29,12 @@ export function defaultMemoryDeps(): MemoryDeps {
         },
         store: { get: key => get(key), set: (key, value) => set(key, value) },
         userId: () => user.value?.id ?? null,
-        async ownRsaPublicKey() {
-            const pub = user.value?.publicKey ?? null;
-            if (!pub || !privateKey.value) return null;
-            try {
-                await assertOwnPublicKeyMatches(pub, privateKey.value);
-                return pub;
-            } catch {
-                return null;
-            }
-        },
-        signKey: () => privateSignKey.value,
+        ownPublicKey: () => verifiedOwnPublicKey(user.value?.publicKey),
+        signKey: () => sessionIdentitySigner(),
         publicSignKey: () => user.value?.publicSignKey ?? null,
         signTrust: { verify: (userId, served, verify) => verifyWithSignKeys(userId, served, verify) },
-        unwrap(sealed) {
-            if (!privateKey.value) return Promise.reject(new Error('verrouillé'));
-            return unwrapAiSessionKey(sealed, privateKey.value);
+        unwrap(sealed, seal) {
+            return unwrapAiSessionKey(sealed, privateKey.value, seal);
         },
         pin: (raw, ctx, version) => pinOrCheckKey(raw, ctx, version),
         forgetPins: ctx => forgetKeyPins(ctx),

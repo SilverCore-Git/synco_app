@@ -2,6 +2,7 @@ import { onBeforeUnmount, watch, type Ref } from 'vue';
 import { user } from '@/assets/var';
 import {
     decryptFromPeer, decryptMessageWithContentKey, encryptForPeer, encryptMessageWithContentKey,
+    selfSeal,
 } from '@/assets/utils/crypto';
 
 // Préfixe purgé à la déconnexion (USER_SCOPED_PREFIXES, assets/keycloak.ts).
@@ -30,15 +31,18 @@ export const channelKeyCipher = (key: CryptoKey): DraftCipher => ({
     decrypt: (stored) => decryptMessageWithContentKey(stored.c, stored.iv, key),
 });
 
-/** Messages privés : chiffré pour soi-même avec sa clé publique, lu avec sa clé privée déverrouillée. */
-export const selfCipher = (myPublicKeyJWK: string, myPrivateKey: CryptoKey): DraftCipher => ({
+/**
+ * Messages privés : chiffré pour soi-même avec sa clé publique, lu avec sa clé privée déverrouillée (RSA, ou Worker de
+ * clé pour un scellé pq1 lié à `self:<userId>`, D30).
+ */
+export const selfCipher = (myUserId: string, myPublicKeyJWK: string, myPrivateKey: CryptoKey | null): DraftCipher => ({
     async encrypt(plain) {
-        const r = await encryptForPeer(plain, myPublicKeyJWK);
+        const r = await encryptForPeer(plain, myPublicKeyJWK, selfSeal(myUserId));
         return { c: r.ciphertext, iv: r.iv, k: r.encryptedAesKey };
     },
     async decrypt(stored) {
         if (!stored.k) return '';
-        try { return await decryptFromPeer(stored.c, stored.k, stored.iv, myPrivateKey); }
+        try { return await decryptFromPeer(stored.c, stored.k, stored.iv, myPrivateKey, selfSeal(myUserId)); }
         catch { return ''; }
     },
 });

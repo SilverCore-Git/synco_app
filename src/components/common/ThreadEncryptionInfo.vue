@@ -10,7 +10,7 @@
                     <p class="text-(--text) font-semibold mb-1">Une clé propre à ce salon</p>
                     <p>
                         Ce salon a sa propre clé de chiffrement, distribuée à chaque membre
-                        chiffrée individuellement avec sa clé publique RSA — seuls les membres
+                        chiffrée individuellement avec sa propre clé publique : seuls les membres
                         du salon peuvent la reconstituer.
                     </p>
                 </div>

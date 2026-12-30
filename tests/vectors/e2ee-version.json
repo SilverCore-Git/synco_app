@@ -1,0 +1,125 @@
+{
+  "description": "Cas partagés de e2eeVersionOf (D9). Fichier identique dans synco_app et synco_api : toute modification se fait dans les deux.",
+  "cases": [
+    {
+      "name": "sans pinSalt",
+      "pinSalt": null,
+      "publicKey": null,
+      "publicSignKey": null,
+      "expected": "none"
+    },
+    {
+      "name": "pinSalt vide",
+      "pinSalt": "",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "none"
+    },
+    {
+      "name": "legacy",
+      "pinSalt": "c2FsdA==",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "legacy"
+    },
+    {
+      "name": "v2",
+      "pinSalt": "v2:c2FsdA==",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "v2"
+    },
+    {
+      "name": "v3",
+      "pinSalt": "v3:c2FsdA==",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "v3"
+    },
+    {
+      "name": "v4 RSA + ECDSA",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v5",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v5"
+    },
+    {
+      "name": "v5, clés en objets",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": {
+        "alg": "ML-KEM-1024",
+        "kty": "AKP",
+        "pub": "AAAA"
+      },
+      "publicSignKey": {
+        "alg": "ML-DSA-87",
+        "kty": "AKP",
+        "pub": "AAAA"
+      },
+      "expected": "v5"
+    },
+    {
+      "name": "v4:, ML-KEM seul",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "publicSignKey": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"a\",\"y\":\"b\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v4:, ML-DSA-87 seul",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"x\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v4:, ML-DSA-44 en identité",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-44\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v4:, clé ML-KEM sans pub",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v4:, JSON invalide",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": "{pas du json",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v4"
+    },
+    {
+      "name": "v4:, clés absentes",
+      "pinSalt": "v4:c2FsdA==",
+      "publicKey": null,
+      "publicSignKey": null,
+      "expected": "v4"
+    },
+    {
+      "name": "v3: avec clés PQ (ne doit pas exister)",
+      "pinSalt": "v3:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "v3"
+    },
+    {
+      "name": "préfixe en majuscules = legacy",
+      "pinSalt": "V4:c2FsdA==",
+      "publicKey": "{\"alg\":\"ML-KEM-1024\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "publicSignKey": "{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"AAAA\"}",
+      "expected": "legacy"
+    }
+  ]
+}

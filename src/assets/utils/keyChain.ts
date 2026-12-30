@@ -1,7 +1,7 @@
 /**
  * Maillon de chaîne de clés `skc1` (synco_ai_runtime/docs/plan/14 §3.2) : `K_{n-1}` chiffrée sous `K_n`.
  *
- *   aad   = "synco-key-chain-v1|" ctx "|" n                  ctx = thread:<id> | space:<id>, n ≥ 2
+ *   aad   = "synco-key-chain-v1|" ctx "|" n                  ctx = thread:<id> | space:<id> | dm:<idA>:<idB> (triés), n ≥ 2
  *   chain = "skc1." b64u(iv(12) ‖ AES-256-GCM(K_n, iv, K_{n-1}, aad))      (85 caractères exactement)
  *
  * L'AAD lie le maillon à son contexte et à sa version : il ne se déplace ni d'un salon à un autre, ni d'un salon à un
@@ -9,7 +9,7 @@
  * `ChainInvalidError` (code interne, jamais transmis).
  */
 
-export type ChainContext = `thread:${string}` | `space:${string}`;
+export type ChainContext = `thread:${string}` | `space:${string}` | `dm:${string}:${string}`;
 
 export const CHAIN_PREFIX = 'skc1.';
 export const CHAIN_LENGTH = 85;
@@ -36,8 +36,9 @@ function fromB64u(text: string): Uint8Array {
 }
 
 function aadOf(ctx: ChainContext, version: number): Uint8Array {
-    const id = ctx.startsWith('thread:') ? ctx.slice(7) : ctx.startsWith('space:') ? ctx.slice(6) : null;
-    if (id === null || !ID_PATTERN.test(id) || !Number.isSafeInteger(version) || version < 2) throw new ChainInvalidError();
+    const [kind, ...ids] = ctx.split(':');
+    const count = kind === 'dm' ? 2 : kind === 'thread' || kind === 'space' ? 1 : 0;
+    if (!count || ids.length !== count || !ids.every((id) => ID_PATTERN.test(id)) || !Number.isSafeInteger(version) || version < 2) throw new ChainInvalidError();
     return new TextEncoder().encode(`synco-key-chain-v1|${ctx}|${version}`);
 }
 

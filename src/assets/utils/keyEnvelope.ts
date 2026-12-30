@@ -1,6 +1,8 @@
-import { privateSignKey } from './crypto';
+import { sessionIdentitySigner } from './crypto';
+import { asIdentitySigner, type IdentitySigner } from './identitySigner';
 import { keyCommitment, type KeyContext } from './keyPinning';
 import { lookupCreatorSignKey, verifyWithSignKeys } from './keyTrust';
+import { canonicalIdentitySignKey, verifyIdentitySignature } from './identitySig';
 
 /**
  * Enveloppe signée d'une clé symétrique distribuée (ThreadKey/WorkspaceKey/
@@ -10,7 +12,7 @@ import { lookupCreatorSignKey, verifyWithSignKeys } from './keyTrust';
  * épinglée une première fois, mais fait confiance sans preuve à la toute
  * première clé vue pour un (contexte, version). Cette enveloppe comble ce
  * trou : le créateur signe (ctx, version, commitment) avec sa propre clé
- * d'identité (ECDSA P-256, voir crypto.ts), et le destinataire vérifie cette
+ * d'identité (ECDSA P-256 en v4, ML-DSA-87 en v5), et le destinataire vérifie cette
  * signature contre la clé d'identité épinglée du créateur (keyTrust.ts)
  * avant de faire confiance à la clé — y compris au premier contact.
  *
@@ -30,28 +32,25 @@ function envelopeBytes(ctx: KeyContext, version: number, commitment: string): Ui
 }
 
 /**
- * Signe la clé `rawKey` pour (ctx, version) avec la clé de signature déverrouillée, ou avec `signKey`
- * quand l'appelant injecte la sienne (service runtime, testable sans état global).
+ * Signe la clé `rawKey` pour (ctx, version) avec l'identité déverrouillée (ECDSA en v4, ML-DSA-87 et
+ * domaine `synco-e5-key-envelope` en v5, D29), ou avec `signKey` quand l'appelant injecte la sienne
+ * (service runtime, testable sans état global).
  */
 export async function signKeyEnvelope(
     rawKey: CryptoKey | ArrayBuffer,
     ctx: KeyContext,
     version: number,
-    signKey: CryptoKey | null = privateSignKey.value
+    signKey: CryptoKey | IdentitySigner | null = sessionIdentitySigner()
 ): Promise<{ commitment: string; signature: string }> {
     if (!signKey) throw new Error('Clé de signature verrouillée');
     const commitment = await keyCommitment(rawKey, ctx, version);
-    const sig = await crypto.subtle.sign(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        signKey,
-        envelopeBytes(ctx, version, commitment) as BufferSource
-    );
-    return { commitment, signature: btoa(String.fromCharCode(...new Uint8Array(sig))) };
+    const signature = await asIdentitySigner(signKey).sign(envelopeBytes(ctx, version, commitment), 'keyEnvelope');
+    return { commitment, signature };
 }
 
 export class KeyEnvelopeError extends Error {
-    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator';
-    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator') {
+    readonly reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back';
+    constructor(reason: 'commitment-mismatch' | 'bad-signature' | 'untrusted-creator' | 'rolled-back') {
         super("L'origine de cette clé de chiffrement n'a pas pu être vérifiée.");
         this.name = 'KeyEnvelopeError';
         this.reason = reason;
@@ -63,20 +62,16 @@ async function assertCommitment(rawKey: CryptoKey | ArrayBuffer, envelope: { ctx
     if (commitment !== envelope.commitment) throw new KeyEnvelopeError('commitment-mismatch');
 }
 
+/**
+ * Signature de l'enveloppe par la clé d'identité `publicSignKeyJWK` : ECDSA P-256 (v4) ou ML-DSA-87
+ * avec le domaine `synco-e5-key-envelope` (v5, D29). Clé inexploitable : 'bad-signature'.
+ */
 export async function envelopeSignedBy(
     envelope: { ctx: KeyContext; version: number; commitment: string; signature: string },
     publicSignKeyJWK: string | object
 ): Promise<boolean> {
-    const jwk = typeof publicSignKeyJWK === 'string' ? JSON.parse(publicSignKeyJWK) : publicSignKeyJWK;
-    const pub = await crypto.subtle.importKey(
-        'jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']
-    ).catch(() => { throw new KeyEnvelopeError('bad-signature'); });
-    const sig = Uint8Array.from(atob(envelope.signature), c => c.charCodeAt(0));
-    return crypto.subtle.verify(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        pub, sig as BufferSource,
-        envelopeBytes(envelope.ctx, envelope.version, envelope.commitment) as BufferSource
-    );
+    if (!canonicalIdentitySignKey(publicSignKeyJWK)) throw new KeyEnvelopeError('bad-signature');
+    return verifyIdentitySignature(publicSignKeyJWK, envelope.signature, envelopeBytes(envelope.ctx, envelope.version, envelope.commitment), 'keyEnvelope');
 }
 
 /**
@@ -105,14 +100,35 @@ export async function verifyKeyEnvelopeFrom(
     creatorId: string,
     servedSignKey: string | object
 ): Promise<void> {
+    if (await keyEnvelopeOrigin(rawKey, envelope, creatorId, servedSignKey) === 'unproven') {
+        console.warn(`[E2EE] Clé ${envelope.ctx} signée par une ancienne clé de ${creatorId} (avant renouvellement), non prouvée sur cet appareil : acceptée comme sans enveloppe.`);
+    }
+}
+
+/**
+ * Ce que l'enveloppe prouve : `proven` (signée par une clé de confiance de `creatorId`) ou `unproven` (ancienne clé que sa
+ * clé actuelle n'a pas reconnue). Lève KeyEnvelopeError si l'engagement ou la signature sont faux.
+ */
+export async function keyEnvelopeOrigin(
+    rawKey: CryptoKey | ArrayBuffer,
+    envelope: { ctx: KeyContext; version: number; commitment: string; signature: string },
+    creatorId: string,
+    servedSignKey: string | object | null
+): Promise<'proven' | 'unproven'> {
     await assertCommitment(rawKey, envelope);
     const trust = await verifyWithSignKeys(creatorId, servedSignKey, (jwk) => envelopeSignedBy(envelope, jwk));
-    if (trust === 'trusted') return;
-    if (trust === 'history') {
-        console.warn(`[E2EE] Clé ${envelope.ctx} signée par une ancienne clé de ${creatorId} (avant renouvellement), non prouvée sur cet appareil : acceptée comme sans enveloppe.`);
-        return;
-    }
+    if (trust === 'trusted') return 'proven';
+    if (trust === 'history') return 'unproven';
     throw new KeyEnvelopeError('bad-signature');
+}
+
+/**
+ * Contexte FC4 d'une clé de MP, tel que son créateur l'a signé : `dm:<son pair>`. Le créateur
+ * signe `dm:<l'autre participant>` ; lu par cet autre participant, ce contexte est donc
+ * `dm:<moi>`, pas `dm:<peerId>` (qui reste le contexte d'épinglage local).
+ */
+export function dmEnvelopeContext(creatorId: string | null | undefined, peerId: string, myId: string): KeyContext {
+    return `dm:${creatorId === peerId ? myId : peerId}`;
 }
 
 /**

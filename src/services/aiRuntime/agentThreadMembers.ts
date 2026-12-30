@@ -10,6 +10,7 @@
  * un autre créateur. Tout refus local intervient avant l'envoi (`DeviceNotSentError`).
  */
 import { DeviceHttpError, DeviceNotSentError } from './plan/deviceErrors';
+import type { SealParams } from '@/assets/utils/crypto';
 
 export interface AddMembersEnv {
     me: string;
@@ -18,7 +19,7 @@ export interface AddMembersEnv {
     resolveRecipientKey(userId: string, publicKey: string): Promise<string>;
     /** `version` : version de la clé du salon (14 §3.1) ; absente = 1. */
     threadKey(threadId: string): Promise<{ key: CryptoKey; version?: number; access: { commitment?: string | null; signature?: string | null; envelopeResetAt?: string | null } }>;
-    seal(key: CryptoKey, recipientKey: string): Promise<string>;
+    seal(key: CryptoKey, recipientKey: string, seal: SealParams): Promise<string>;
     sign(key: CryptoKey, ctx: `thread:${string}`, version: number): Promise<{ commitment: string; signature: string }>;
     post(path: string, body: unknown, planHeader?: string): Promise<void>;
 }
@@ -47,7 +48,7 @@ export async function addThreadMembersOnDevice(
     for (let i = 0; i < targets.length; i += KEY_BATCH) {
         const part = await Promise.all(targets.slice(i, i + KEY_BATCH).map(async t => {
             try {
-                return { userId: t.id, encryptedKey: await env.seal(key, await env.resolveRecipientKey(t.id, t.entry!.publicKey!)) };
+                return { userId: t.id, encryptedKey: await env.seal(key, await env.resolveRecipientKey(t.id, t.entry!.publicKey!), { ctx: `thread:${args.threadId}`, version }) };
             } catch { throw new DeviceNotSentError('member_without_key'); }
         }));
         sealed.push(...part);

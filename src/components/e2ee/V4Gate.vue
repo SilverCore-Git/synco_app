@@ -319,8 +319,9 @@ import {
 import { E2eeV4Error } from '@/assets/utils/e2eeV4';
 import { PinRecoveryFailure, pinRecoveryStatus, recoverWithPin } from '@/assets/e2eeV4/pinRecovery';
 import { pinRecoveryActors, pinRecoveryConfigured } from '@/assets/e2eeV4/pinRecoveryApi';
+import { useKeyguardAccess } from '@/composables/useKeyguardAccess';
 import {
-    applyIdentityKeys, autoUnlock, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, freshIdentity,
+    applyIdentityKeys, autoUnlock, defaultDeviceName, detectPlatform, deviceContext, enrollmentVaults, freshIdentity, servedFrom,
 } from '@/assets/e2eeV4/runtime';
 
 /**
@@ -331,7 +332,8 @@ import {
  * - compte neuf : création de l'identité, de la clé de compte et du premier appareil.
  * Les comptes legacy / v2 / v3 n'arrivent jamais ici (App.vue garde leur écran PIN).
  */
-const props = defineProps<{ mode: 'unlock' | 'onboard' }>();
+// 'reset' : réinitialisation du PIN d'un compte v3 une fois la v5 ouverte (D6) : nouvelles clés v5 d'emblée.
+const props = defineProps<{ mode: 'unlock' | 'onboard' | 'reset' }>();
 
 const toast = useToast();
 const { resolvedTheme: theme } = useTheme();
@@ -751,7 +753,7 @@ async function beginLink() {
     linkQr.value = '';
     step.value = 'link';
     try {
-        started = await startLink(dev, defaultDeviceName(platform.value), platform.value);
+        started = await startLink(dev, defaultDeviceName(platform.value), platform.value, servedFrom(user.value));
         linkQr.value = started.qrPayload;
         linkCode.value = started.codeText;
         linkExpiresAt = new Date(started.expiresAt).getTime() || Date.now() + 5 * 60_000;
@@ -893,7 +895,8 @@ function onRecoveryInput(e: Event) {
 
 // --- récupération par PIN -----------------------------------------------------
 
-const pinRecovery = reactive({ enabled: false, locked: false, attemptsLeft: 0, checked: false, reachable: true });
+const { openKeyguardAccess } = useKeyguardAccess();
+const pinRecovery = reactive({ enabled: false, locked: false, attemptsLeft: 0, checked: false, reachable: true, pending: false });
 const pinRecoveryUnavailableText = computed(() => {
     if (!pinRecoveryConfigured) return 'Non proposée sur ce serveur.';
     if (!pinRecovery.checked) return 'Vérification…';
@@ -903,10 +906,10 @@ const pinRecoveryUnavailableText = computed(() => {
 });
 
 async function refreshPinRecovery() {
-    if (!pinRecoveryConfigured || props.mode === 'onboard') return;
+    if (!pinRecoveryConfigured || props.mode !== 'unlock') return;
     try {
         const st = await pinRecoveryStatus(pinRecoveryActors);
-        Object.assign(pinRecovery, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable });
+        Object.assign(pinRecovery, { enabled: st.enabled, locked: st.locked, attemptsLeft: st.attemptsLeft, reachable: st.guardReachable, pending: st.guardPending });
     } catch {
         pinRecovery.enabled = false;
     } finally {
@@ -914,7 +917,13 @@ async function refreshPinRecovery() {
     }
 }
 
-function openPinRecovery() {
+async function openPinRecovery() {
+    if (!(await openKeyguardAccess())) return;
+    if (step.value !== 'connect') return;
+    if (pinRecovery.pending) {
+        await refreshPinRecovery();
+        if (step.value !== 'connect' || !pinRecovery.enabled || pinRecovery.locked) return;
+    }
     pin.value = '';
     step.value = 'pin-recovery';
 }
@@ -1056,7 +1065,7 @@ onMounted(async () => {
         vaults = await enrollmentVaults();
         hasPinVault.value = vaults.some(v => v.capabilities.needsPin);
         if (props.mode === 'onboard') { step.value = 'onboard-intro'; return; }
-        if (consumeV4ResetRequest()) { await beginReset(); return; }
+        if (props.mode === 'reset' || consumeV4ResetRequest()) { await beginReset(); return; }
         refreshPinRecovery();
         const local = await refreshLocalState();
         if (!local?.record) { await beginLink(); return; }
@@ -1113,7 +1122,8 @@ onMounted(async () => {
     } catch (e) {
         console.error('[E2EE v4] initialisation :', e);
         toast.show("Impossible d'initialiser le chiffrement sur cet appareil.", 'error');
-        step.value = props.mode === 'onboard' ? 'onboard-intro' : 'connect';
+        if (props.mode === 'reset') resetMode.value = true;
+        step.value = props.mode === 'unlock' ? 'connect' : 'onboard-intro';
     }
 });
 
