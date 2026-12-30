@@ -51,6 +51,14 @@
         >
           Réessayer
         </button>
+        <button
+          v-if="staffKeyAdmin.unrecognized.value"
+          class="default text-xs"
+          title="Les tickets existants restent illisibles sur cet appareil tant que l'ancienne clé n'a pas été reconnue."
+          @click="staffKeyAdmin.rotate()"
+        >
+          Créer une nouvelle clé
+        </button>
       </div>
     </nav>
 
@@ -79,7 +87,9 @@ const staffKeyBannerText = computed(() => {
     case 'creating': return 'Clé du support : création et partage à l\'équipe…';
     case 'rotating': return 'Clé du support : renouvellement et partage aux membres restants…';
     case 'locked': return 'Clé du support : déverrouillez votre session (code PIN) pour la gérer.';
-    case 'error': return `Clé du support : ${staffKeyAdmin.error.value ?? 'erreur'}`;
+    case 'error':
+      if (staffKeyAdmin.unrecognized.value) return 'Clé du support : signature non reconnue sur cet appareil. Ouvrez ce panel sur un appareil que vous utilisiez déjà, puis réessayez ici.';
+      return `Clé du support : ${staffKeyAdmin.error.value ?? 'erreur'}`;
     case 'ready':
       return staffKeyAdmin.rotationPending.value
         ? 'Clé du support : un renouvellement est en attente après un retrait de l\'équipe.'

@@ -4,7 +4,7 @@ import { E2EEUnloked } from '@/assets/utils/crypto';
 import { resolveRecipientKey } from '@/assets/utils/keyTrust';
 import { useToast } from '@/composables/useToast';
 import { useStaffKey } from '@/composables/useStaffKey';
-import { buildStaffKeySharesFor, fillMissingStaffKeyShares, StaffKeySetupError } from '@/services/support/keys';
+import { buildStaffKeySharesFor, fillMissingStaffKeyShares, resignStaffKeys, staffKeysNeedResign, StaffKeySetupError } from '@/services/support/keys';
 import { loadSupportRole } from '@/services/support/role';
 
 /**
@@ -43,7 +43,8 @@ export function useStaffKeyAdmin() {
     /**
      * À l'ouverture du panel : pour le super-admin seulement, crée la clé
      * d'équipe (v1) si elle n'existe pas, la renouvelle si l'API la dit à
-     * passer en post-quantique, puis comble les copies manquantes.
+     * passer en post-quantique, la signe à nouveau si elle porte encore une
+     * ancienne identité du super-admin, puis comble les copies manquantes.
      */
     const ensureSetup = async () => {
         if (state.value === 'checking' || state.value === 'creating') return;
@@ -70,6 +71,11 @@ export function useStaffKeyAdmin() {
                 state.value = 'rotating';
                 await staffKey.createNextVersion();
                 toast.show("Clé du support renouvelée avec la nouvelle version du chiffrement.", 'success');
+            }
+            // Signature d'avant un renouvellement d'identité : valable ici, refusée sur un appareil neuf (le sien, ou
+            // celui d'un client qui ouvre un ticket). Un échec ne bloque rien : retenté à la prochaine ouverture.
+            if (staffKeysNeedResign()) {
+                await resignStaffKeys().catch((e) => console.warn("[Support] Clé d'équipe non re-signée :", describe(e)));
             }
             state.value = 'ready';
         } catch (e) {
@@ -142,6 +148,8 @@ export function useStaffKeyAdmin() {
         error: computed(() => error.value),
         rotationPending: computed(() => rotationPending.value),
         isSuperAdmin: computed(() => isSuperAdmin.value),
+        /** Signature non reconnue sur cet appareil : le super-admin peut créer une nouvelle version (`rotate`). */
+        unrecognized: computed(() => state.value === 'error' && staffKey.errorReason.value === 'bad-signature'),
         busy: computed(() => state.value === 'checking' || state.value === 'creating' || state.value === 'rotating'),
         current: staffKey.current,
         ensureSetup,
