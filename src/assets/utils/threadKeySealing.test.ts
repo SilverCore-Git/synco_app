@@ -6,6 +6,7 @@ const realKeyTrust = { ...await import('./keyTrust') };
 afterAll(() => { mock.module('./keyTrust', () => realKeyTrust); });
 mock.module('./keyTrust', () => ({
     // Clé épinglée qui a changé : refusée, comme resolveRecipientKey le fait (audit FC1).
+    preloadIdentityChains: async () => {},
     resolveRecipientKey: async (id: string, pub: string) => { if (id === 'changed') throw new Error('changed'); return pub; },
 }));
 const { decryptThreadKeyWithRsa, privateKey } = await import('./crypto');

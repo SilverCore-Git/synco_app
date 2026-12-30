@@ -1,7 +1,7 @@
 import sfetch from './sfetch';
 import { privateKey, E2EEUnloked, decryptSpaceKeyWithRsa, generateSpaceKey, encryptSpaceKeyForMember } from './crypto';
 import { registerKeyCache } from './keyCaches';
-import { lookupCreatorSignKey, resolveRecipientKey } from './keyTrust';
+import { lookupCreatorSignKey, preloadIdentityChains, resolveRecipientKey } from './keyTrust';
 import { isPinnedKey, pinOrCheckKey } from './keyPinning';
 import { signKeyEnvelope } from './keyEnvelope';
 import { adoptCreatedKey, attestKey } from './keyAttestation';
@@ -93,6 +93,7 @@ export async function shareWorkspaceKeyWithMissingMembers(workspaceId: string, k
 
         const keys = [];
         const firstSeen: string[] = [];
+        await preloadIdentityChains(missing.members);
         for (const member of missing.members) {
             try {
                 // Absente de la liste affichée : elle ne reçoit rien (keyRecipients.ts).
@@ -187,6 +188,7 @@ async function resolveWorkspaceKey(workspaceId: string): Promise<OpenedWorkspace
             
             const keysToDistribute = [];
             const firstSeen: string[] = [];
+            await preloadIdentityChains(members);
             for (const member of members) {
                 if (!member.publicKey) continue; // Skip users who haven't generated their keypair yet
                 

@@ -1,6 +1,6 @@
 import sfetch from './sfetch';
 import { encryptSpaceKeyForMember, encryptThreadKeyForMember, generateSpaceKey, generateThreadKey, type SealParams } from './crypto';
-import { resolveRecipientKey } from './keyTrust';
+import { preloadIdentityChains, resolveRecipientKey } from './keyTrust';
 import { isFirstSeen, isShownMember, noteAccessGrants, UnknownRecipientError } from './keyRecipients';
 import { signKeyEnvelope } from './keyEnvelope';
 import { sealKeyChainLink, type ChainContext } from './keyChain';
@@ -24,6 +24,8 @@ export interface RotationCrypto {
     /** `K_n` aléatoire. */
     generate(kind: RotationKind): Promise<CryptoKey>;
     /** Clé publique ÉPINGLÉE du destinataire (lève si elle a changé sans validation) puis scellé de `K_n` lié à (ctx, version). */
+    /** Charge d'un coup ce que `sealFor` lirait sinon personne par personne. */
+    preload?(people: Array<{ id: string; publicKey: string }>): Promise<void>;
     sealFor(kind: RotationKind, key: CryptoKey, userId: string, publicKey: string, seal: SealParams): Promise<string>;
     /** Enveloppe FC4 signée par l'identité de l'appareil. */
     signEnvelope(key: CryptoKey, ctx: KeyContext, version: number): Promise<{ commitment: string; signature: string }>;
@@ -53,6 +55,7 @@ export const defaultRotationDeps = (): RotationDeps => ({
     },
     crypto: {
         generate: (kind) => (kind === 'thread' ? generateThreadKey() : generateSpaceKey()),
+        preload: preloadIdentityChains,
         async sealFor(kind, key, userId, publicKey, seal) {
             const trusted = await resolveRecipientKey(userId, publicKey);
             return kind === 'thread' ? encryptThreadKeyForMember(key, trusted, seal) : encryptSpaceKeyForMember(key, trusted, seal);
@@ -149,6 +152,7 @@ export async function rotateKey(
         if (page.status !== 200 || !page.body) throw new RotationFailedError(String(page.body?.error ?? 'recipients_failed'), page.status);
         const recipients = page.body.recipients as Array<{ userId: string; publicKey: string }>;
         const copies: Array<{ userId: string; encryptedKey: string }> = [];
+        await c.preload?.(recipients.map((r) => ({ id: r.userId, publicKey: r.publicKey })));
         for (const r of recipients) {
             // Personne absente de la liste des membres affichée : la rotation s'arrête, rien n'est encore utilisable.
             if (r.userId !== options.selfId && !await known.isShown(kind, ref, r.userId)) throw new UnknownRecipientError();

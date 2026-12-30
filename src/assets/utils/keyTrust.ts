@@ -1,7 +1,7 @@
 import { get, set, del } from 'idb-keyval';
 import { shallowRef } from 'vue';
 import { user, openedOrg } from '@/assets/var';
-import sfetch from './sfetch';
+import { readIdentityChain } from './identityChains';
 import { identityChainPath, predecessorSignKeys, provenPredecessorKeys, type IdentityTransition } from './e2eeV4';
 import { canonicalIdentityEncryptionKey, canonicalIdentitySignKey } from './identitySig';
 
@@ -398,15 +398,25 @@ export function forgetCachedTransitions(userId?: string): void {
 async function fetchTransitions(userId: string, fresh = false): Promise<IdentityTransition[]> {
     const hit = transitionsCache.get(userId);
     if (!fresh && hit && Date.now() - hit.at < TRANSITIONS_TTL_MS) return hit.chain;
-    const chain = (async () => {
-        const res = await sfetch(`/api/e2ee/v4/users/${encodeURIComponent(userId)}/transitions`);
-        if (!res.ok) throw new Error(`transitions HTTP ${res.status}`);
-        const body = await res.json();
-        return Array.isArray(body) ? (body as IdentityTransition[]) : [];
-    })();
+    const chain = readIdentityChain(userId);
     transitionsCache.set(userId, { at: Date.now(), chain });
     chain.catch(() => transitionsCache.delete(userId));
     return chain;
+}
+
+/**
+ * Avant de sceller une clé pour beaucoup de monde : charge d'un coup les chaînes des personnes dont la clé a changé, que
+ * requireTrustedKey lirait sinon l'une après l'autre. Ne décide de rien ; un échec laisse chaque lecture se refaire.
+ */
+export async function preloadIdentityChains(people: Iterable<{ id: string; publicKey?: string | object | null }>): Promise<void> {
+    const changed: string[] = [];
+    for (const { id, publicKey } of people) {
+        if (!publicKey || id === user.value?.id) continue;
+        try {
+            if (await checkKeyTrust(id, typeof publicKey === 'string' ? publicKey : JSON.stringify(publicKey)) === 'changed') changed.push(id);
+        } catch { /* clé illisible : refusée plus loin */ }
+    }
+    await Promise.allSettled(changed.map((id) => fetchTransitions(id)));
 }
 
 /**

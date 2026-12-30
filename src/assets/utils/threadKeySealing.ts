@@ -1,5 +1,5 @@
 import { generateThreadKey, encryptThreadKeyForMember, E2EEUnloked } from './crypto';
-import { resolveRecipientKey } from './keyTrust';
+import { preloadIdentityChains, resolveRecipientKey } from './keyTrust';
 
 /** Destinataire d'une clé de salon : un utilisateur et sa clé publique (JWK sérialisée). */
 export interface KeyRecipient {
@@ -36,6 +36,7 @@ export async function sealNewThreadKey(threadId: string, recipients: KeyRecipien
     const keys: Array<{ userId: string; encryptedKey: string }> = [];
     const skipped: string[] = [];
     const seen = new Set<string>();
+    await preloadIdentityChains(recipients);
     for (const r of recipients) {
         if (seen.has(r.id)) continue;
         seen.add(r.id);
