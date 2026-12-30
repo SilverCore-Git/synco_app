@@ -3,6 +3,8 @@ use url::Url;
 
 mod discord_presence;
 #[cfg(target_os = "linux")]
+mod linux_notification;
+#[cfg(target_os = "linux")]
 mod linux_webrtc;
 
 // Seule destination légitime : la page d'autorisation Keycloak (keycloak.ts,
@@ -81,6 +83,21 @@ fn open_external_url(url: String) -> Result<(), String> {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         Err("open_external_url is not supported on this platform".into())
+    }
+}
+
+/// Notification système. `key` identifie la conversation : sur Linux, la suivante remplace la précédente.
+#[tauri::command(async)]
+fn show_notification(app: tauri::AppHandle, key: i32, title: String, body: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        app.state::<linux_notification::LinuxNotifier>()
+            .show(app.path().app_cache_dir().ok(), key, &title, &body)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        app.notification().builder().id(key).title(title).body(body).show().map_err(|e| e.to_string())
     }
 }
 
@@ -170,6 +187,7 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     let builder = builder
         .plugin(tauri_plugin_webrtc::init())
+        .manage(linux_notification::LinuxNotifier::default())
         .on_permission_request(linux_webrtc::on_permission_request);
 
     builder
@@ -185,6 +203,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             open_external_url,
+            show_notification,
             secure_store::secure_store_set,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,

@@ -111,6 +111,7 @@ dependencies = [
  "tauri-plugin-webrtc",
  "url",
  "webkit2gtk",
+ "zbus",
 ]
 
 [[package]]

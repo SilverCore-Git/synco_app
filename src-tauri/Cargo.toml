@@ -59,3 +59,6 @@ discord-rich-presence = "=1.1.0"
 tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11" }
 # Déjà présent transitivement (via wry) : promu pour activer enable-media-stream (getUserMedia) dans lib.rs.
 webkit2gtk = "3.1"
+# Déjà présent transitivement (tauri-plugin-single-instance, notify-rust) : promu pour envoyer les notifications sur
+# une connexion D-Bus gardée ouverte (linux_notification.rs).
+zbus = "5"
